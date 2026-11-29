@@ -165,6 +165,15 @@ internal fun X14uPresetPlate(
                     name,
                     fontFamily = X14uFont,
                     fontSize = dpText(12.5f),
+                    // Centred in the bar: no font padding, the line box trimmed to the glyphs.
+                    style = androidx.compose.ui.text.TextStyle(
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                            androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                            androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                        )
+                    ),
+                    lineHeight = dpText(14f),
                     color = engraved.copy(alpha = .92f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -185,6 +194,9 @@ internal fun X14uPresetPlate(
             Text(
                 label,
                 fontFamily = PresetMono,
+                style = androidx.compose.ui.text.TextStyle(
+                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                ),
                 fontSize = dpText(if (label.length > 3) 10f else 11.5f),
                 fontWeight = FontWeight.Medium,
                 color = if (accent) CaptureColors.Accent else engraved.copy(alpha = .9f),

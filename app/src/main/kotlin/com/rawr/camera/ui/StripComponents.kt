@@ -454,9 +454,12 @@ internal fun CompactSidePill(
                 color = contentColor,
                 fontFamily = CaptureMono,
                 fontWeight = FontWeight.Bold,
-                fontSize = if (classic) 9.sp else 7.sp,
+                fontSize = if (classic) (if ('\n' in label) 8.sp else 9.sp) else 7.sp,
                 letterSpacing = if (classic) .3.sp else .5.sp,
-                maxLines = 1
+                // X14U (Nov 29): a two-line label ("12\nFRAMES" on a Classic knob) stays centred on the cap.
+                lineHeight = if (classic) 9.sp else 8.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = label.count { it == '\n' } + 1
             )
         }
     }

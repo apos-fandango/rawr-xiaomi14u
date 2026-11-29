@@ -2019,9 +2019,10 @@ internal fun X14uCaptureLayout(
             )
             if (activePreset != null && plateBelow) {
                 Row(
-                    // Nov 29: the FILM plate mirrors the preset plate (its round end on the right).
-                    Modifier.fillMaxWidth().offset(y = plateCenter - 13.dp).height(26.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    // Nov 29: the preset plate under the gallery's left edge, the FILM plate (mirrored) under the frames
+                    // button's right edge.
+                    Modifier.fillMaxWidth().offset(y = plateCenter - 13.dp).height(26.dp).padding(horizontal = 30.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     X14uPresetPlate(
@@ -4244,7 +4245,9 @@ private fun X14uShutterRow(
                             val capped = cap != null && cap < quick.mergeFrames
                             CompactSidePill(
                                 icon = Icons.Outlined.Layers,
-                                label = if (capped) "$cap MAX" else "${quick.mergeFrames} FRAMES",
+                                // Classic / Bronze knobs show it on two lines, centred on the cap.
+                                label = (if (capped) "$cap MAX" else "${quick.mergeFrames} FRAMES")
+                                    .let { if (isClassicStyle()) it.replace(" ", "\n") else it },
                                 active = state.experimentalMultiframeEnabled && framesOpen,
                                 testTag = "x14u_frames",
                                 contentDescription = "Merge frames ${if (capped) cap else quick.mergeFrames}. Tap for the ruler. Long press for settings.",
