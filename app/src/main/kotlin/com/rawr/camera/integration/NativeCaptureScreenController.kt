@@ -243,6 +243,10 @@ class NativeCaptureScreenController(
                 setFocusMode(action.mode)
             }
 
+            LockFocusInPlace -> {
+                lockFocusInPlace()
+            }
+
             is ActivateSpotAe -> {
                 if (state.value.exposureControl.mode == ExposureMode.Auto) {
                     update { CaptureTransitions.beginSpotAe(it, action.point) }
@@ -428,6 +432,15 @@ class NativeCaptureScreenController(
         if (state.value.faceDetections != faces) {
             update { it.copy(faceDetections = faces) }
         }
+    }
+
+    /** AF-L at the lens's current distance: the native side gets no focus point (-1, -1), so it doesn't scan. */
+    private fun lockFocusInPlace() {
+        val state = state.value
+        if (!state.capabilities.tapAfSupported || state.focus.mode == FocusMode.AfLock) return
+        val requestId = focusRequestIds.incrementAndGet()
+        coordinator.setFocusMode(1, -1f, -1f, requestId)
+        update { NativeFocusPresentation.requestMode(it, FocusMode.AfLock) }
     }
 
     private fun setFocusMode(mode: FocusMode) {

@@ -161,6 +161,9 @@ data object ClearAutofocus : ApplicationCaptureAction
 
 data class SetFocusMode(val mode: FocusMode) : ApplicationCaptureAction
 
+/** X14U (Nov 29): AF-L where the lens is now, with no new focus scan (Pro's A button). */
+data object LockFocusInPlace : ApplicationCaptureAction
+
 data class ActivateSpotAe(val point: NormalizedPoint) : ApplicationCaptureAction
 
 data class MoveSpotAe(val point: NormalizedPoint) : ApplicationCaptureAction

@@ -3237,13 +3237,14 @@ private fun focusRuler(state: CaptureUiState, dispatch: CaptureDispatch, onMfTou
     return X14uEditor.Ruler(
         count = FOCUS_STEPS + 1,
         index = indexOf(seed),
-        valueText = if (mode == FocusMode.Mf) state.focusDistanceLabel() else "AF",
+        valueText = when (mode) { FocusMode.Mf -> state.focusDistanceLabel(); FocusMode.AfLock -> "AF-L"; else -> "AF" },
         label = { i -> if (i in labelled) focusLabel(diopters(i)) else null },
         major = { i -> i in labelled || i == FOCUS_STEPS },
         spacing = 6.dp,
         enabled = ladder != null,
         auto = mode == FocusMode.Af,
-        onAuto = toAf,
+        // X14U (Nov 29): A in AF locks focus where it is (AF-L, no new scan); in AF-L or MF it goes back to AF.
+        onAuto = { if (mode == FocusMode.Af) dispatch(com.rawr.camera.architecture.LockFocusInPlace) else toAf() },
         onReset = toAf,
         endIcons = true,
         onDragStart = {
