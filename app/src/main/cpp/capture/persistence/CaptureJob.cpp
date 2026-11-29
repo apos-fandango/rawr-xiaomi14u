@@ -229,9 +229,18 @@ struct Reader {
         bytes(&n, sizeof(n));
         if (n == sizeof(v)) {
             bytes(&v, sizeof(v));
-        } else if (n == offsetof(tonemap::TonemapParams, lutStrength)) {
+        } else if (n == offsetof(tonemap::TonemapParams, localTone) + offsetof(tonemap::LocalToneParams, shadowDetail) +
+                              sizeof(float)) {
+            // X14U LUT strength, before Shadow detail (local tone ended at boostLocalContrast): the shot keeps the
+            // guided regression it was taken with (detail 0) and its LUT strength.
             v = {};
-            bytes(&v, n);  // Before X14U LUT strength; the LUT stays at full strength.
+            bytes(&v, offsetof(tonemap::TonemapParams, localTone) + offsetof(tonemap::LocalToneParams, shadowDetail));
+            v.localTone.shadowDetail = 0.0f;
+            bytes(&v.lutStrength, sizeof(float));
+        } else if (n == offsetof(tonemap::TonemapParams, localTone) + offsetof(tonemap::LocalToneParams, shadowDetail)) {
+            v = {};
+            bytes(&v, n);  // Before LUT strength and Shadow detail: full-strength LUT, Ed's guided regression.
+            v.localTone.shadowDetail = 0.0f;
         } else if (n == offsetof(tonemap::TonemapParams, localTone) + offsetof(tonemap::LocalToneParams, sigma)) {
             v = {};
             bytes(&v, n);  // Two-field local tone recipe; new controls keep their defaults.

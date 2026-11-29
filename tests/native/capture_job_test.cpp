@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
                                    uint32_t(offsetof(tonemap::TonemapParams, agx)),
                                    uint32_t(offsetof(tonemap::TonemapParams, localTone)),
                                    uint32_t(offsetof(tonemap::TonemapParams, localTone) + offsetof(tonemap::LocalToneParams, sigma)),
-                                   uint32_t(offsetof(tonemap::TonemapParams, lutStrength))}) {
+                                   uint32_t(offsetof(tonemap::TonemapParams, localTone) + offsetof(tonemap::LocalToneParams, shadowDetail))}) {
         std::ifstream in(path, std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), {});
         uint32_t fullSize = sizeof(j.tone);
@@ -136,11 +136,39 @@ int main(int argc, char** argv) {
         const bool hadLocal = oldSize > offsetof(tonemap::TonemapParams, localTone);
         assert(old.tone.localTone.shadowsEv == (hadLocal ? 2.5f : 0.0f));
         assert(old.tone.localTone.highlightsEv == (hadLocal ? 1.5f : 2.0f));
-        if (oldSize == offsetof(tonemap::TonemapParams, lutStrength))
+        const bool fullLocal = oldSize == offsetof(tonemap::TonemapParams, localTone) + offsetof(tonemap::LocalToneParams, shadowDetail);
+        if (fullLocal)
             assert(old.tone.localTone.sigma == 3.5f && old.tone.localTone.coarsestMip == 8u && old.tone.localTone.boostLocalContrast);
         else
             assert(old.tone.localTone.sigma == 5.0f && old.tone.localTone.coarsestMip == 6u && !old.tone.localTone.boostLocalContrast);
+        assert(old.tone.localTone.shadowDetail == (fullLocal ? 0.0f : 0.75f));
         assert(old.tone.lutStrength == 1.0f);
+        std::filesystem::remove(oldPath);
+    }
+    // The X14U LUT-strength layout before Shadow detail: local tone ended at boostLocalContrast, then lutStrength.
+    {
+        std::ifstream in(path, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(in)), {});
+        uint32_t fullSize = sizeof(j.tone);
+        std::string record(reinterpret_cast<const char*>(&fullSize), sizeof(fullSize));
+        record.append(reinterpret_cast<const char*>(&j.tone), sizeof(j.tone));
+        const auto pos = bytes.find(record);
+        assert(pos != std::string::npos);
+        const uint32_t prefix = offsetof(tonemap::TonemapParams, localTone) + offsetof(tonemap::LocalToneParams, shadowDetail);
+        const uint32_t oldSize = prefix + sizeof(float);
+        std::string old(reinterpret_cast<const char*>(&oldSize), sizeof(oldSize));
+        old.append(reinterpret_cast<const char*>(&j.tone), prefix);
+        old.append(reinterpret_cast<const char*>(&j.tone.lutStrength), sizeof(float));
+        bytes.replace(pos, record.size(), old);
+        const auto oldPath = root + "/old-lut.job";
+        {
+            std::ofstream out(oldPath, std::ios::binary);
+            out.write(bytes.data(), bytes.size());
+        }
+        const auto restoredOld = load(oldPath);
+        assert(restoredOld.tone.localTone.sigma == 3.5f && restoredOld.tone.localTone.boostLocalContrast);
+        assert(restoredOld.tone.localTone.shadowDetail == 0.0f);
+        assert(restoredOld.tone.lutStrength == 0.6f);
         std::filesystem::remove(oldPath);
     }
 
