@@ -97,8 +97,8 @@ internal fun X14uPresetBadge(
 }
 
 /**
- * The active preset (or film recipe) under the shutter row: Nov 29 "dumbbell" plate (user's sketch, variant B at
- * the compact size): a round 36 dp end with the number in serif, an accent ring when a preset / recipe is in use,
+ * The active preset (or film recipe) under the shutter row: Nov 29 "dumbbell" plate (user's sketch, variant B in the
+ * plate's existing size): a round 26 dp end with the number, an accent ring when a preset / recipe is in use,
  * and a filled bar with the name (fitted to it, ends in …). [mirrored]: the round end on the right (the FILM plate).
  * Classic / Bronze fill the bar and the end with brushed metal. In landscape only the round end, turned with the
  * phone. Tap = the strip; [onDoubleTap] / [onLongPress] where given.
@@ -125,7 +125,7 @@ internal fun X14uPresetPlate(
     val engraved = if (classic) ClassicColors.Engraved else Color.White
     val landscape = orientation == Orientation.Landscape
     val fill = Color(0xFF2A2622)
-    val end = 36.dp
+    val end = 26.dp
     val showName = !landscape && name.isNotBlank()
     Box(
         modifier
@@ -148,11 +148,11 @@ internal fun X14uPresetPlate(
         contentAlignment = if (mirrored) Alignment.CenterEnd else Alignment.CenterStart
     ) {
         if (showName) {
-            val barShape = RoundedCornerShape(11.dp)
+            val barShape = RoundedCornerShape(10.dp)
             Box(
                 Modifier
                     .padding(start = if (mirrored) 0.dp else end - 6.dp, end = if (mirrored) end - 6.dp else 0.dp)
-                    .height(22.dp)
+                    .height(20.dp)
                     .clip(barShape)
                     .then(
                         if (classic) Modifier.drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
@@ -163,7 +163,7 @@ internal fun X14uPresetPlate(
             ) {
                 Text(
                     name,
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = X14uFont,
                     fontSize = dpText(12.5f),
                     color = engraved.copy(alpha = .92f),
                     maxLines = 1,
@@ -184,8 +184,9 @@ internal fun X14uPresetPlate(
         ) {
             Text(
                 label,
-                fontFamily = FontFamily.Serif,
-                fontSize = dpText(if (label.length > 3) 13f else 16f),
+                fontFamily = PresetMono,
+                fontSize = dpText(if (label.length > 3) 10f else 11.5f),
+                fontWeight = FontWeight.Medium,
                 color = if (accent) CaptureColors.Accent else engraved.copy(alpha = .9f),
                 maxLines = 1,
                 modifier = Modifier.uprightLayoutInLandscape(orientation)

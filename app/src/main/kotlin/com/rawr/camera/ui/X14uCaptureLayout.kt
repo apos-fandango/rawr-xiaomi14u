@@ -1452,7 +1452,7 @@ internal fun X14uCaptureLayout(
         val panoStripShown = pano && panoSet.frames > 0
         // The preset nameplate goes under the shutter row when there's room (Nov 19), else above the Look button.
         val plateCenter = minOf(shutterCenter + 58.dp, fullHeight - 24.dp)
-        val plateBelow = plateCenter - 18.dp >= shutterCenter + 40.dp
+        val plateBelow = plateCenter - 13.dp >= shutterCenter + 40.dp
         // Each plate takes at most 42% of the row (long names end in …).
         val plateMax = maxWidth * .42f
         val slotIdle = !(burst && state.burst.running) && !timedRun.running && !presetsShown &&
@@ -2019,9 +2019,9 @@ internal fun X14uCaptureLayout(
             )
             if (activePreset != null && plateBelow) {
                 Row(
-                    // Nov 29: the preset plate at the left edge, the FILM plate mirrored at the right (user's sketch).
-                    Modifier.fillMaxWidth().offset(y = plateCenter - 18.dp).height(36.dp).padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    // Nov 29: the FILM plate mirrors the preset plate (its round end on the right).
+                    Modifier.fillMaxWidth().offset(y = plateCenter - 13.dp).height(26.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     X14uPresetPlate(

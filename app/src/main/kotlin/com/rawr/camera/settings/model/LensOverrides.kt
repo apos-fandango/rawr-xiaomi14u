@@ -208,3 +208,11 @@ fun SettingsValues.editThroughLens(
     }
     return if (next == overrides) base else base.withLensOverrideMap(lens.name, next, deviceDefaults)
 }
+
+/** X14U (Nov 29): the lenses that set their own Detail settings, e.g. "1x: Demosaic RCD · 50MP: Sharpening Sharpest". */
+fun lensDetailSummary(values: SettingsValues): String =
+    values.lensProfiles.orEmpty().filter { it.overrides.isNotEmpty() }.joinToString(" · ") { lens ->
+        lens.name + ": " + lens.overrides.entries.mapNotNull { (k, v) ->
+            LensOverrides.spec(k)?.let { "${it.title.removePrefix("Capture ")} ${it.label(v)}" }
+        }.joinToString(", ")
+    }

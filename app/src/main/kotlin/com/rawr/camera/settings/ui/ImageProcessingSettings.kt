@@ -283,6 +283,17 @@ internal fun ImageSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
             )
         }
         SettingsGroup(title = "Enhancement") {
+            // X14U (Nov 29): demosaic, sharpening, defringe and false colour are lens settings where a lens sets its
+            // own (Lens settings → Overrides); these rows are the value for every other lens.
+            val perLens = com.rawr.camera.settings.model.lensDetailSummary(v)
+            if (perLens.isNotEmpty()) {
+                SettingsRow(
+                    title = "Set per lens",
+                    supportingText = perLens + ". The rows below apply to the other lenses.",
+                    testTag = SettingsTestTags.row("Image", "per_lens")
+                )
+                SettingDivider()
+            }
             SettingsRow(
                 "Demosaic",
                 if (v.videoFccEnabled) {
