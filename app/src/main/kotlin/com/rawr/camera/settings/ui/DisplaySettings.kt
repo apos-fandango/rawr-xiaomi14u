@@ -13,6 +13,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.rawr.camera.model.CaptureControlLayout
@@ -60,20 +62,17 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
         }
         SettingsGroup(
             title = "Xiaomi 14 Ultra grip",
-            description = "Reads the 14 Ultra grip over USB (asks permission) so the dial and record button work too. Off: only the shutter and zoom lever."
+            description = "Reads the 14 Ultra grip over USB (asks permission) so the dial and Rec button work too. Off: only the shutter and zoom lever."
         ) {
+            val gripContext = androidx.compose.ui.platform.LocalContext.current
+            androidx.compose.runtime.remember(gripContext) {
+                GripLeverSettings.init(gripContext)
+                GripControlSettings.init(gripContext)
+            }
             SettingsSwitchRow(
                 title = "Read the grip over USB",
                 checked = state.values.gripUsb,
                 onCheckedChange = { dispatch.invoke(com.rawr.camera.settings.architecture.SetGripUsb(it)) }
-            )
-            SettingDivider()
-            DropdownChoiceRow(
-                title = "Dial",
-                selected = state.values.gripDial,
-                values = com.rawr.camera.settings.model.GripDial.entries.toList(),
-                label = { it.label },
-                onSelect = { dispatch.invoke(com.rawr.camera.settings.architecture.SetGripDial(it)) }
             )
             SettingDivider()
             SettingsSwitchRow(
@@ -82,17 +81,24 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 onCheckedChange = { dispatch.invoke(com.rawr.camera.settings.architecture.SetGripDialReverse(it)) }
             )
             SettingDivider()
-            // Nov 19: the lever steps along the lens pill, or zooms smoothly while held (Photo and Pro).
-            val leverContext = androidx.compose.ui.platform.LocalContext.current
-            androidx.compose.runtime.remember(leverContext) { com.rawr.camera.settings.model.GripLeverSettings.init(leverContext) }
             DropdownChoiceRow(
-                title = "Zoom lever",
-                selected = com.rawr.camera.settings.model.GripLeverSettings.mode,
-                values = com.rawr.camera.settings.model.GripLeverSettings.Mode.entries.toList(),
-                label = { it.label },
-                onSelect = { com.rawr.camera.settings.model.GripLeverSettings.select(it) }
+                title = "Hold time",
+                selected = GripControlSettings.holdMs,
+                values = GripControlSettings.HOLD_TIMES,
+                label = { String.format(java.util.Locale.US, "%.1f s", it / 1000f) },
+                supportingText = "How long the Rec button is held for its hold action",
+                onSelect = { GripControlSettings.setHoldMs(it) }
+            )
+            SettingDivider()
+            SettingsSwitchRow(
+                title = "Navigate menus with the grip",
+                checked = GripControlSettings.navigateMenus,
+                supportingText = "While a menu or panel is open: lever T / W next / previous item, dial changes it, " +
+                    "Rec Enter, half press Back, Rec held closes all. The shutter still shoots.",
+                onCheckedChange = { GripControlSettings.setNavigateMenus(it) }
             )
         }
+        GripControlsGroup(state)
     }
 }
 
@@ -308,5 +314,81 @@ private fun ViewfinderResolutionRow(divisor: Int, onSelect: (Int) -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** X14U (Nov 29): the grip's controls, set per mode ("Set for", as Lens buttons). */
+@Composable
+private fun GripControlsGroup(state: SettingsUiState) {
+    var mode by remember { mutableStateOf(GripMode.Photo) }
+    val legacyDial = state.values.gripDial
+    val videoLock by com.rawr.camera.video.VideoLockSettings.values.collectAsState()
+    val saved = GripControlSettings.modes[mode] ?: GripModeControls()
+    val r = GripControlSettings.resolve(mode, legacyDial, videoLock.enabled)
+    SettingsGroup(
+        title = "Grip controls",
+        description = "What the dial, zoom lever, Rec button and half press do. Photo, Pro, Video, Burst and Pano each keep their own."
+    ) {
+        Column(Modifier.padding(horizontal = SettingsRowHorizontalPadding, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Set for", style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+            SegmentedOptionRow(GripMode.entries.map { it.label }, mode.ordinal, { mode = GripMode.entries[it] })
+        }
+        SettingDivider()
+        DropdownChoiceRow(
+            title = "Dial",
+            selected = r.dial,
+            values = GripTarget.entries.toList(),
+            label = { it.label },
+            onSelect = { GripControlSettings.set(mode, saved.copy(dial = it)) }
+        )
+        SettingDivider()
+        DropdownChoiceRow(
+            title = "Zoom lever",
+            selected = r.lever,
+            values = GripLever.entries,
+            label = { it.label },
+            supportingText = if (r.lever.target != null) "T next, W previous" else null,
+            onSelect = { GripControlSettings.set(mode, saved.copy(lever = it)) }
+        )
+        SettingDivider()
+        DropdownChoiceRow(
+            title = "Rec button",
+            selected = r.rec,
+            values = GripButton.entries.toList(),
+            label = { it.label },
+            optionText = { it.help },
+            onSelect = { GripControlSettings.set(mode, saved.copy(rec = it)) }
+        )
+        SettingDivider()
+        DropdownChoiceRow(
+            title = "Rec button hold",
+            selected = r.recHold,
+            values = GripButton.entries.toList(),
+            label = { it.label },
+            optionText = { it.help },
+            supportingText = if (r.recHold == GripButton.Nothing) "Nothing: a press acts at once" else "A press acts on release",
+            onSelect = { GripControlSettings.set(mode, saved.copy(recHold = it)) }
+        )
+        SettingDivider()
+        DropdownChoiceRow(
+            title = "Half press",
+            selected = r.halfPress,
+            values = GripButton.entries.toList(),
+            label = { it.label },
+            optionText = { it.help },
+            onSelect = { GripControlSettings.set(mode, saved.copy(halfPress = it)) }
+        )
+        SettingDivider()
+        SettingsRow(
+            title = "Copy Photo to all modes",
+            onClick = { GripControlSettings.copyPhotoToAll(legacyDial, videoLock.enabled) }
+        )
+        SettingDivider()
+        SettingsRow(
+            title = "Reset to defaults",
+            supportingText = "${mode.label} only",
+            onClick = { GripControlSettings.reset(mode) }
+        )
     }
 }

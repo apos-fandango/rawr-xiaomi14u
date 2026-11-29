@@ -18,9 +18,34 @@ object GripEvents {
     /** Set by the capture screen while the lever zooms smoothly (Photo / Pro with Smooth zoom): no lens steps then. */
     @Volatile var leverZooms: Boolean = false
 
+    /**
+     * Set by the capture screen (Nov 29): a new lever press (+1 / -1) it handles itself (menu navigation, a control
+     * the lever is set to). Called on the main thread; true = handled, no lens step and no smooth zoom for that press.
+     */
+    @Volatile var leverRouter: ((Int) -> Boolean)? = null
+    /** Set by the capture screen (Nov 29): a grip action it handles itself (main thread); true = handled. */
+    @Volatile var router: ((Action) -> Boolean)? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var leverTaken = false
+
     /** The lever pressed (+1 / -1) or let go (0): a lens step on a new press unless it zooms smoothly. */
     fun lever(direction: Int) {
-        if (direction != 0 && zoomHeld.value != direction && !leverZooms) lensSteps.tryEmit(direction)
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            main.post { lever(direction) }
+            return
+        }
+        if (direction == 0) {
+            leverTaken = false
+            zoomHeld.value = 0
+            return
+        }
+        if (zoomHeld.value == direction || (leverTaken && zoomHeld.value == 0)) return
+        if (leverRouter?.invoke(direction) == true) {
+            leverTaken = true
+            zoomHeld.value = 0
+            return
+        }
+        if (!leverZooms) lensSteps.tryEmit(direction)
         zoomHeld.value = direction
     }
     /** Dial: clicks (+ / -) for the control chosen in Settings. */

@@ -306,42 +306,6 @@ internal fun X14uCaptureLayout(
         videoLock.lock(state, dispatch, videoLockSettings)
         onToggleVideoRecording()
     }
-    // The grip's red button works the same way in Video (Nov 17): let go before the hold time and it records as
-    // usual, keep holding and it records locked; a press while recording stops. (Off: a press records at once,
-    // handled by the activity.)
-    val gripHold = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-    val gripScope = androidx.compose.runtime.rememberCoroutineScope()
-    val gripVideo by rememberUpdatedState(videoControls)
-    val gripLockSettings by rememberUpdatedState(videoLockSettings)
-    val gripInVideo by rememberUpdatedState(isVideo)
-    val gripToggle by rememberUpdatedState(onToggleVideoRecording)
-    val gripLock by rememberUpdatedState(onVideoHoldLock)
-    LaunchedEffect(Unit) {
-        com.rawr.camera.integration.GripEvents.actions.collect { action ->
-            if (!gripInVideo || !gripLockSettings.enabled) return@collect
-            when (action) {
-                com.rawr.camera.integration.GripEvents.Action.Record -> {
-                    if (gripVideo.recording) {
-                        gripToggle()
-                    } else if (!gripVideo.busy) {
-                        gripHold[0]?.cancel()
-                        gripHold[0] = gripScope.launch {
-                            kotlinx.coroutines.delay(gripLockSettings.holdMs.toLong())
-                            gripHold[0] = null
-                            gripLock()
-                        }
-                    }
-                }
-                com.rawr.camera.integration.GripEvents.Action.RecordRelease -> {
-                    val pending = gripHold[0] ?: return@collect
-                    pending.cancel()
-                    gripHold[0] = null
-                    gripToggle()
-                }
-                else -> Unit
-            }
-        }
-    }
     // Video recording, or a 50 MP shot running (its camera switch must not meet a lens change).
     // A burst run too (a lens or mode change mid-run would mix cameras).
     val recordingLock = (isVideo && videoLocked) || LocalCaptureExtras.current.fullSizeBusy || state.burst.running
@@ -542,6 +506,21 @@ internal fun X14uCaptureLayout(
     }
     // Photo's own row (S · A · I); Pro, Pano and Burst use the Pro row (Nov 19).
     val simplePhoto = !isVideo && !LocalCaptureExtras.current.proUi && !pano && !burst
+    // X14U (Nov 29): the grip is set per mode (Settings → Display → Grip controls).
+    val gripContext = LocalContext.current
+    remember(gripContext) {
+        com.rawr.camera.settings.model.GripLeverSettings.init(gripContext)
+        com.rawr.camera.settings.model.GripControlSettings.init(gripContext)
+    }
+    val gripMode = when {
+        isVideo -> com.rawr.camera.settings.model.GripMode.Video
+        pano -> com.rawr.camera.settings.model.GripMode.Pano
+        burst -> com.rawr.camera.settings.model.GripMode.Burst
+        simplePhoto -> com.rawr.camera.settings.model.GripMode.Photo
+        else -> com.rawr.camera.settings.model.GripMode.Pro
+    }
+    val gripConfig = com.rawr.camera.settings.model.GripControlSettings.resolve(
+        gripMode, LocalCaptureExtras.current.tools.gripDial, videoLockSettings.enabled)
     // Lens pill memory: the focal length last in use per mode (digital ones too) comes back when the screen starts,
     // and a hidden lens is never landed on at its own focal length (start, mode change, a lens picked elsewhere): the
     // nearest focal length on the pill takes its place. Pinch and the ruler are left alone.
@@ -1063,10 +1042,7 @@ internal fun X14uCaptureLayout(
     // Grip zoom lever with Smooth zoom (Nov 19, Photo / Pro): held, it zooms steadily (a doubling about every 1.2 s)
     // through the lenses as the zoom ruler does, with the ruler open to show where it is; it closes 1.5 s after the
     // lever is let go (if the lever opened it). Elsewhere, or with Lens steps, the lever steps along the pill.
-    val leverContext = LocalContext.current
-    remember(leverContext) { com.rawr.camera.settings.model.GripLeverSettings.init(leverContext) }
-    val leverZooms = zoomOn && !recordingLock &&
-        com.rawr.camera.settings.model.GripLeverSettings.mode == com.rawr.camera.settings.model.GripLeverSettings.Mode.Zoom
+    val leverZooms = zoomOn && !recordingLock && gripConfig.lever == com.rawr.camera.settings.model.GripLever.SMOOTH_ZOOM
     androidx.compose.runtime.DisposableEffect(leverZooms) {
         com.rawr.camera.integration.GripEvents.leverZooms = leverZooms
         onDispose { com.rawr.camera.integration.GripEvents.leverZooms = false }
@@ -1098,35 +1074,338 @@ internal fun X14uCaptureLayout(
             setZoomNow(zoomNow * Math.pow(2.0, (leverHeld * seconds / 1.2f).toDouble()).toFloat())
         }
     }
-    // Photography Kit dial (read over USB): clicks move the chosen control's ruler or choices, which open to show it.
+    val currentKey = if (panel == null && filmEditing) selected?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key
+    else if (panel == null) selected?.takeIf { k -> (k == PHOTO_FOCUS_KEY && simplePhoto) || (k == ZOOM_KEY && zoomOn) || cells.any { it.key == k } } else (panelKey?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key)
+
+    // ---- Photography Kit grip (Nov 29): per mode controls and menu navigation -------------------------------------
+    // The dial (read over USB) and the lever step a control (its ruler or choices open to show it); the Rec button,
+    // its hold and the half press run the mode's actions. With "Navigate menus" on, while a menu or panel is open
+    // (one the grip itself showed doesn't count): lever next / previous item, dial its value, Rec Enter, half press
+    // Back, Rec held closes all; the shutter closes them and shoots.
     val gripTools = LocalCaptureExtras.current.tools
-    val dialStep by androidx.compose.runtime.rememberUpdatedState { clicks: Int ->
-        val key = gripTools.gripDial.key.let { if (it == "zoom") ZOOM_KEY else it }
-        val steps = if (gripTools.gripDialReverse) -clicks else clicks
-        val editor = when {
-            panoLocked || (recordingLock && key in setOf("f", ZOOM_KEY)) -> null
-            key == ZOOM_KEY -> if (zoomOn) zoomRuler(zoom, zoomChain, setZoom) else null
-            else -> exposureEditor(key, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch)
-        }
+    val toolsNav = remember { X14uToolsNav() }
+    LaunchedEffect(toolsOpen) { toolsNav.focus = 0 }
+    var gripShown by remember { mutableStateOf<Triple<String?, X14uPanel?, String?>?>(null) }
+    val gripStripsOpen = presetsOpen || (filmOpen && film && !filmEditing)
+    val gripAnyMenu = selected != null || panel != null || toolsOpen || cropOpen || timedOpen || gripStripsOpen
+    LaunchedEffect(gripAnyMenu) { if (!gripAnyMenu) gripShown = null }
+    val gripOnly = gripShown == Triple(selected, panel, panelKey) && !toolsOpen && !cropOpen && !timedOpen && !gripStripsOpen
+    val gripNavOn = com.rawr.camera.settings.model.GripControlSettings.navigateMenus
+    val gripNavActive = gripNavOn && gripAnyMenu && !gripOnly && !(panel == null && selected == ZOOM_KEY && leverOpened) &&
+        presetSheet == null && filmSheet == null
+    toolsNav.active = gripNavActive && toolsOpen
+    val markGripShown: () -> Unit = { gripShown = Triple(selected, panel, panelKey) }
+    val stepEditor: (X14uEditor?, Int) -> Boolean = step@{ editor, steps ->
         when (editor) {
             is X14uEditor.Ruler -> if (editor.enabled) {
                 val next = (editor.index + steps).coerceIn(0, editor.count - 1)
                 if (next != editor.index) editor.onIndex(next, editor.index)
-                panel = null
-                selected = key
-            }
+                true
+            } else false
             is X14uEditor.Chips -> if (editor.enabled && editor.labels.isNotEmpty()) {
                 val next = (editor.selected + steps).coerceIn(0, editor.labels.lastIndex)
                 if (next != editor.selected) editor.onPick(next)
-                panel = null
-                selected = key
+                true
+            } else false
+            is X14uEditor.Stacked -> {
+                val below = editor.below
+                if (below is X14uEditor.Ruler || below is X14uEditor.Chips) {
+                    val r = below
+                    when (r) {
+                        is X14uEditor.Ruler -> if (r.enabled) {
+                            val next = (r.index + steps).coerceIn(0, r.count - 1)
+                            if (next != r.index) r.onIndex(next, r.index)
+                            true
+                        } else false
+                        is X14uEditor.Chips -> if (r.enabled && r.labels.isNotEmpty()) {
+                            val next = (r.selected + steps).coerceIn(0, r.labels.lastIndex)
+                            if (next != r.selected) r.onPick(next)
+                            true
+                        } else false
+                        else -> false
+                    }
+                } else if (editor.top.enabled && editor.top.labels.isNotEmpty()) {
+                    val next = (editor.top.selected + steps).coerceIn(0, editor.top.labels.lastIndex)
+                    if (next != editor.top.selected) editor.top.onPick(next)
+                    true
+                } else false
+            }
+            else -> false
+        }
+    }
+    val gripLutId = (renderProfiles.selectedId as? com.rawr.camera.model.RenderProfileSelection.Imported)
+        ?.profileId?.takeIf { !renderProfiles.log }
+    val showLook: (String) -> Unit = { key ->
+        selected = null
+        presetsOpen = false
+        filmOpen = false
+        panel = X14uPanel.Look
+        lookTab = "PROFILE"
+        panelKey = key
+    }
+    val stepRecipe: (Int, Boolean) -> Unit = { steps, allowOff ->
+        val items = filmRecipes.items
+        if (!isVideo && items.isNotEmpty()) {
+            val on = state.filmSimEnabled
+            val cur = if (!on) -1 else items.indexOfFirst { it.id == filmRecipes.activeId }
+            val next = (cur + steps).coerceIn(if (allowOff) -1 else 0, items.lastIndex)
+            if (next != cur) {
+                if (next < 0) {
+                    if (on) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+                } else {
+                    if (!on) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+                    filmRecipeActions.apply(items[next].id)
+                }
+            }
+        }
+    }
+    val stepPreset: (Int, Boolean) -> Unit = { steps, wrap ->
+        val items = presetsUi.items
+        if (items.isNotEmpty() && !recordingLock && !panoLocked) {
+            val cur = items.indexOfFirst { it.id == presetsUi.activeId }
+            val next = if (wrap) (cur + steps).mod(items.size) else (cur + steps).coerceIn(0, items.lastIndex)
+            if (next != cur) applyPreset(items[next])
+        }
+    }
+    // A control one step on (dial clicks, or a lever press: +1 T, -1 W).
+    val gripTarget: (com.rawr.camera.settings.model.GripTarget, Int) -> Unit = { target, steps ->
+        val key = target.key
+        when (target) {
+            com.rawr.camera.settings.model.GripTarget.Ev, com.rawr.camera.settings.model.GripTarget.Shutter,
+            com.rawr.camera.settings.model.GripTarget.Iso, com.rawr.camera.settings.model.GripTarget.WhiteBalance,
+            com.rawr.camera.settings.model.GripTarget.Aperture, com.rawr.camera.settings.model.GripTarget.Focus,
+            com.rawr.camera.settings.model.GripTarget.Zoom -> {
+                val k = if (key == "zoom") ZOOM_KEY else key
+                val editor = when {
+                    panoLocked || (recordingLock && k in setOf("f", ZOOM_KEY)) -> null
+                    k == ZOOM_KEY -> if (zoomOn) zoomRuler(zoom, zoomChain, setZoom) else null
+                    else -> exposureEditor(k, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch)
+                }
+                if (stepEditor(editor, steps)) {
+                    panel = null
+                    selected = k
+                    markGripShown()
+                }
+            }
+            com.rawr.camera.settings.model.GripTarget.Metering, com.rawr.camera.settings.model.GripTarget.AeEngine -> {
+                if (stepEditor(aeEditor(key, quick, onQuickEvent), steps)) {
+                    selected = null
+                    presetsOpen = false
+                    filmOpen = false
+                    panel = X14uPanel.Exposure
+                    panelKey = key
+                    markGripShown()
+                }
+            }
+            com.rawr.camera.settings.model.GripTarget.Profile -> {
+                val options = renderProfiles.options
+                if (!renderProfiles.locked && options.isNotEmpty()) {
+                    val cur = options.indexOfFirst { it.id == renderProfiles.selectedId }
+                    val next = (cur + steps).coerceIn(0, options.lastIndex)
+                    if (next != cur) onSelectRenderProfile(options[next].id)
+                    showLook("profile")
+                    markGripShown()
+                }
+            }
+            com.rawr.camera.settings.model.GripTarget.LutStrength -> {
+                val lut = gripLutId
+                if (lut != null && !film && !renderProfiles.locked) {
+                    val cur = ((lutStrengths[lut] ?: 1f) * 20f).roundToInt().coerceIn(0, 20)
+                    val next = (cur + steps).coerceIn(0, 20)
+                    if (next != cur) com.rawr.camera.settings.model.LutStrengthSettings.set(lut, next / 20f)
+                    showLook("profile.strength")
+                    markGripShown()
+                }
+            }
+            com.rawr.camera.settings.model.GripTarget.FilmRecipe -> stepRecipe(steps, true)
+            com.rawr.camera.settings.model.GripTarget.Preset -> stepPreset(steps, false)
+            com.rawr.camera.settings.model.GripTarget.Selected ->
+                if (panel != null || selected != null || filmEditing) currentKey?.let { stepEditor(editorFor(it), steps) }
+        }
+    }
+    // Menu navigation: the next / previous item (lever), its value (dial), Enter, Back.
+    val gripNavMove: (Int) -> Unit = { dir ->
+        when {
+            toolsOpen -> if (toolsChoice != null) toolsNav.stepChoice(dir) else toolsNav.move(dir)
+            filmOpen && film && !filmEditing -> stepRecipe(dir, false)
+            presetsOpen -> stepPreset(dir, false)
+            cropOpen || timedOpen -> Unit
+            cells.isNotEmpty() -> {
+                val idx = cells.indexOfFirst { it.key == currentKey }
+                var n = if (idx < 0) (if (dir > 0) 0 else cells.lastIndex) else idx + dir
+                while (n in cells.indices && !cells[n].enabled) n += dir
+                if (panel == X14uPanel.Look && n !in cells.indices) {
+                    // Past the tab's ends: the next / previous tab (round).
+                    val tabs = lookTabs(film)
+                    val t = (tabs.indexOf(lookTab).coerceAtLeast(0) + dir).mod(tabs.size)
+                    lookTab = tabs[t]
+                    panelMemory.lookTab = tabs[t]
+                    panelKey = null
+                } else {
+                    val k = cells[n.mod(cells.size)].key
+                    if (panel != null) {
+                        panelKey = k
+                        panelMemory.remember(if (panel == X14uPanel.Look) "look.$lookTab" else "exposure", k)
+                    } else selected = k
+                }
             }
             else -> Unit
         }
     }
-    LaunchedEffect(Unit) { com.rawr.camera.integration.GripEvents.dialSteps.collect { dialStep(it) } }
-    val currentKey = if (panel == null && filmEditing) selected?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key
-    else if (panel == null) selected?.takeIf { k -> (k == PHOTO_FOCUS_KEY && simplePhoto) || (k == ZOOM_KEY && zoomOn) || cells.any { it.key == k } } else (panelKey?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key)
+    val gripNavValue: (Int) -> Unit = { steps ->
+        when {
+            toolsOpen || gripStripsOpen -> gripNavMove(steps)
+            cropOpen || timedOpen -> Unit
+            else -> currentKey?.let { stepEditor(editorFor(it), steps) }
+        }
+    }
+    val gripBack: () -> Unit = {
+        when {
+            toolsOpen && toolsChoice != null -> toolsChoice = null
+            toolsOpen -> openTools(false)
+            filmOpen -> filmOpen = false
+            presetsOpen -> presetsOpen = false
+            cropOpen -> cropOpen = false
+            timedOpen -> timedOpen = false
+            panel != null -> panel = null
+            selected != null -> selected = null
+        }
+    }
+    val gripEnter: () -> Unit = {
+        when {
+            toolsOpen && toolsChoice != null -> toolsChoice = null
+            toolsOpen -> toolsNav.tap()
+            panel == X14uPanel.Look -> {
+                val tabs = lookTabs(film)
+                val t = (tabs.indexOf(lookTab).coerceAtLeast(0) + 1).mod(tabs.size)
+                lookTab = tabs[t]
+                panelMemory.lookTab = tabs[t]
+                panelKey = panelMemory.keyFor("look.${tabs[t]}")
+            }
+            else -> gripBack()
+        }
+    }
+    // The 50 MP option of the lens (its run-as row): on / off (25 MP goes back to 50 MP).
+    val gripFiftyMp: () -> Unit = {
+        val o = lensOptions
+        val row = o?.options?.indexOfFirst { opt -> opt.choices.any { !it.runAs.isNullOrBlank() } } ?: -1
+        if (o != null && row >= 0 && row !in o.unavailable && !isVideo && !burst && !pano && !recordingLock) {
+            com.rawr.camera.settings.model.FullSizeJpegSettings.setHalf(o.lensId, false)
+            onQuickEvent(CaptureQuickEvent.SelectLensOption(o.lensId, row, if (o.picks.getOrElse(row) { 0 } == 1) 0 else 1))
+        }
+    }
+    val gripRun: (com.rawr.camera.settings.model.GripButton) -> Unit = { b ->
+        when (b) {
+            com.rawr.camera.settings.model.GripButton.Record, com.rawr.camera.settings.model.GripButton.RecordLocked -> when {
+                !isVideo -> if (!recordingLock) dispatch(SetCaptureMode(CaptureMode.Video))
+                videoControls.recording -> onToggleVideoRecording()
+                videoControls.busy -> Unit
+                b == com.rawr.camera.settings.model.GripButton.RecordLocked -> onVideoHoldLock()
+                else -> onToggleVideoRecording()
+            }
+            com.rawr.camera.settings.model.GripButton.PhotoVideo ->
+                if (!recordingLock) dispatch(SetCaptureMode(if (isVideo) CaptureMode.Photo else CaptureMode.Video))
+            com.rawr.camera.settings.model.GripButton.Focus -> dispatch(com.rawr.camera.architecture.Refocus)
+            com.rawr.camera.settings.model.GripButton.AfLock -> when (state.focus.mode) {
+                FocusMode.AfLock -> dispatch(SetFocusMode(FocusMode.Af))
+                FocusMode.Af -> dispatch(SetFocusMode(FocusMode.AfLock))
+                else -> Unit
+            }
+            com.rawr.camera.settings.model.GripButton.FiftyMp -> gripFiftyMp()
+            com.rawr.camera.settings.model.GripButton.Hdr -> if (!isVideo) dispatch(com.rawr.camera.architecture.ToggleMultiframe)
+            com.rawr.camera.settings.model.GripButton.Film -> if (!isVideo) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+            com.rawr.camera.settings.model.GripButton.NextPreset -> stepPreset(1, true)
+            com.rawr.camera.settings.model.GripButton.NextFilmRecipe -> {
+                val items = filmRecipes.items
+                if (!isVideo && items.isNotEmpty()) {
+                    if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+                    else {
+                        val cur = items.indexOfFirst { it.id == filmRecipes.activeId }
+                        filmRecipeActions.apply(items[(cur + 1).mod(items.size)].id)
+                    }
+                }
+            }
+            com.rawr.camera.settings.model.GripButton.AeEngine -> onQuickEvent(CaptureQuickEvent.ToggleRawrAe)
+            com.rawr.camera.settings.model.GripButton.OpenLook -> if (panel == X14uPanel.Look) panel = null else {
+                closeAll()
+                panel = X14uPanel.Look
+                panelKey = panelMemory.keyFor("look.$lookTab")
+            }
+            com.rawr.camera.settings.model.GripButton.OpenTools -> openTools(!toolsOpen)
+            com.rawr.camera.settings.model.GripButton.Nothing -> Unit
+        }
+    }
+    // The Rec button: with a hold action, a press acts on release (before the hold time) and the hold at it.
+    val gripRec = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    val gripRecPress = remember { arrayOfNulls<(() -> Unit)>(1) }
+    val gripScope = androidx.compose.runtime.rememberCoroutineScope()
+    val gripRunNow by rememberUpdatedState(gripRun)
+    val gripCloseNow by rememberUpdatedState(closeAll)
+    val armRec: (() -> Unit, () -> Unit) -> Unit = { press, hold ->
+        gripRec[0]?.cancel()
+        gripRecPress[0] = press
+        gripRec[0] = gripScope.launch {
+            kotlinx.coroutines.delay(com.rawr.camera.settings.model.GripControlSettings.holdMs.toLong())
+            gripRec[0] = null
+            gripRecPress[0] = null
+            hold()
+        }
+    }
+    val gripRouter: (com.rawr.camera.integration.GripEvents.Action) -> Boolean = { action ->
+        when (action) {
+            com.rawr.camera.integration.GripEvents.Action.Shutter -> {
+                if (gripNavOn && gripAnyMenu && presetSheet == null && filmSheet == null) closeAll()
+                false
+            }
+            com.rawr.camera.integration.GripEvents.Action.ShutterRelease -> false
+            com.rawr.camera.integration.GripEvents.Action.Focus -> {
+                if (gripNavActive) gripBack() else gripRun(gripConfig.halfPress)
+                true
+            }
+            com.rawr.camera.integration.GripEvents.Action.Record -> {
+                val stops = isVideo && videoControls.recording && gripConfig.rec in setOf(
+                    com.rawr.camera.settings.model.GripButton.Record, com.rawr.camera.settings.model.GripButton.RecordLocked)
+                val hold = gripConfig.recHold
+                when {
+                    gripNavActive -> armRec(gripEnter) { gripCloseNow() }
+                    stops || hold == com.rawr.camera.settings.model.GripButton.Nothing -> gripRun(gripConfig.rec)
+                    else -> { val press = gripConfig.rec; armRec({ gripRunNow(press) }) { gripRunNow(hold) } }
+                }
+                true
+            }
+            com.rawr.camera.integration.GripEvents.Action.RecordRelease -> {
+                val pending = gripRec[0]
+                if (pending != null) {
+                    pending.cancel()
+                    gripRec[0] = null
+                    gripRecPress[0]?.invoke()
+                }
+                gripRecPress[0] = null
+                true
+            }
+        }
+    }
+    val gripLeverRouter: (Int) -> Boolean = { dir ->
+        if (gripNavActive) {
+            gripNavMove(dir)
+            true
+        } else gripConfig.lever.target?.let { gripTarget(it, dir); true } ?: false
+    }
+    val gripDialNow by rememberUpdatedState { clicks: Int ->
+        val steps = if (gripTools.gripDialReverse) -clicks else clicks
+        if (gripNavActive) gripNavValue(steps) else gripTarget(gripConfig.dial, steps)
+    }
+    val gripRouterNow by rememberUpdatedState(gripRouter)
+    val gripLeverNow by rememberUpdatedState(gripLeverRouter)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.rawr.camera.integration.GripEvents.router = { gripRouterNow(it) }
+        com.rawr.camera.integration.GripEvents.leverRouter = { gripLeverNow(it) }
+        onDispose {
+            com.rawr.camera.integration.GripEvents.router = null
+            com.rawr.camera.integration.GripEvents.leverRouter = null
+        }
+    }
+    LaunchedEffect(Unit) { com.rawr.camera.integration.GripEvents.dialSteps.collect { gripDialNow(it) } }
 
     BoxWithConstraints(modifier) {
         val s = ((maxHeight - cutoutTop) / X14uGeometry.reference).coerceIn(.8f, 1.25f)
@@ -1789,7 +2068,8 @@ internal fun X14uCaptureLayout(
                         onTimedBurst = {
                             openTools(false)
                             timedOpen = true
-                        }
+                        },
+                        nav = toolsNav
                     )
                 }
             }

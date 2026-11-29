@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -143,6 +144,30 @@ private class X14uTile(
 )
 
 /**
+ * X14U (Nov 29): the grip moving through the tools panel. The panel fills in its tiles and open choice row each
+ * time it draws; the capture screen moves [focus] (a ring on that tile while [active]) and taps or picks.
+ */
+internal class X14uToolsNav {
+    var active by androidx.compose.runtime.mutableStateOf(false)
+    var focus by androidx.compose.runtime.mutableIntStateOf(0)
+    internal var taps: List<() -> Unit> = emptyList()
+    internal var choiceCount = 0
+    internal var choiceSelected = -1
+    internal var choicePick: (Int) -> Unit = {}
+
+    fun move(dir: Int) {
+        if (taps.isNotEmpty()) focus = (focus + dir).mod(taps.size)
+    }
+    fun tap() { taps.getOrNull(focus)?.invoke() }
+    /** The open choice row one step on (picked at once, the row stays open). */
+    fun stepChoice(dir: Int) {
+        if (choiceCount <= 0) return
+        val next = (choiceSelected.coerceAtLeast(0) + dir).coerceIn(0, choiceCount - 1)
+        if (next != choiceSelected) choicePick(next)
+    }
+}
+
+/**
  * X14U tools panel (swipe down on the viewfinder, or the top-bar arrow): 4 × 3 tiles like stock. On/off tiles toggle;
  * tiles with choices (Grid, Aspect, Histogram, White balance) open them in the bottom row.
  */
@@ -166,7 +191,8 @@ internal fun X14uToolsPanel(
     panoSet: PanoSet? = null,
     /** Photo / Photo+: the timed burst (its tile opens the panel); null where it doesn't run. */
     timedBurst: com.rawr.camera.burst.TimedBurstSettings.Values? = null,
-    onTimedBurst: () -> Unit = {}
+    onTimedBurst: () -> Unit = {},
+    nav: X14uToolsNav? = null
 ) {
     val extras = LocalCaptureExtras.current
     val tools = extras.tools
@@ -249,6 +275,8 @@ internal fun X14uToolsPanel(
         }
     }
     val rows = tiles.chunked(4)
+    nav?.taps = tiles.map { it.onTap }
+    val navFocusKey = if (nav?.active == true) tiles.getOrNull(nav.focus.coerceIn(0, (tiles.size - 1).coerceAtLeast(0)))?.key else null
     val shape = RoundedCornerShape(14.dp)
     // Classic / Bronze (Nov 19): smoked glass in a thin metal rim, engraved grooves between the tiles, the open
     // tile's choices in a recessed window as the rulers. Minimal: the plain dark sheet.
@@ -324,6 +352,9 @@ internal fun X14uToolsPanel(
                 }
                 else -> Triple(WbPresets.map { it.label }, WbPresets.indexOf(wb)) { i: Int -> dispatch(SetWhiteBalanceMode(WbPresets[i])) }
             }
+            nav?.choiceCount = labels.size
+            nav?.choiceSelected = selectedIndex
+            nav?.choicePick = pick
             Row(
                 Modifier.fillMaxWidth().height(tileHeight)
                     .then(if (classic) Modifier.padding(horizontal = 8.dp, vertical = if (orientation == Orientation.Landscape) 6.dp else 16.dp).classicWindow(knurlWidth = 10.dp)
@@ -367,7 +398,8 @@ internal fun X14uToolsPanel(
                     // Vertical hairlines (Classic: grooves) between columns, matching the ones between rows.
                     if (c > 0) groove(true)
                     Box(Modifier.weight(1f).height(tileHeight)) {
-                        if (tile != null) X14uTileView(tile, open = tile.key == choice, orientation = orientation) {
+                        if (tile != null) X14uTileView(tile, open = tile.key == choice, orientation = orientation,
+                            focused = tile.key == navFocusKey) {
                             haptics.selection()
                             tile.onTap()
                         }
@@ -380,7 +412,7 @@ internal fun X14uToolsPanel(
 }
 
 @Composable
-private fun X14uTileView(tile: X14uTile, open: Boolean, orientation: Orientation, onTap: () -> Unit) {
+private fun X14uTileView(tile: X14uTile, open: Boolean, orientation: Orientation, focused: Boolean = false, onTap: () -> Unit) {
     val classic = isClassicStyle()
     val ink = if (classic) ClassicColors.KnobText else Color.White
     val color = when {
@@ -391,6 +423,8 @@ private fun X14uTileView(tile: X14uTile, open: Boolean, orientation: Orientation
         Modifier
             .fillMaxSize()
             .background(if (open) Color.White.copy(alpha = .07f) else Color.Transparent)
+            // The grip's focus (menu navigation): a thin accent ring inside the tile.
+            .then(if (focused) Modifier.padding(3.dp).border(1.5.dp, CaptureColors.Accent, RoundedCornerShape(10.dp)) else Modifier)
             .captureClickable(shape = RoundedCornerShape(0.dp), role = Role.Button) { onTap() }
             .semantics { contentDescription = "${tile.label.replace('\n', ' ')} ${tile.value ?: tile.text ?: if (tile.on) "on" else "off"}" }
             .testTag("x14u_tool_${tile.key}"),

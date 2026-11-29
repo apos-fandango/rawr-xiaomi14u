@@ -38,3 +38,164 @@ object GripLeverSettings {
         prefs?.edit()?.putString("mode", next.name)?.apply()
     }
 }
+
+/** X14U (Nov 29): what a grip control can change (the dial, or the lever: T = next, W = previous). */
+enum class GripTarget(val label: String, val key: String) {
+    Ev("EV", "ev"),
+    Shutter("Shutter", "ss"),
+    Iso("ISO", "iso"),
+    WhiteBalance("White balance", "wb"),
+    Aperture("Aperture", "f"),
+    Focus("Focus", "af"),
+    Zoom("Zoom", "zoom"),
+    Metering("Metering", "ae.metering"),
+    AeEngine("Rawr AE / Device AE", "ae"),
+    Profile("Profile", "profile"),
+    FilmRecipe("Film recipe", "film.recipe"),
+    Preset("Preset", "preset"),
+    LutStrength("LUT strength", "profile.strength"),
+    Selected("Selected control", "selected");
+
+    companion object {
+        fun of(dial: GripDial): GripTarget = entries.firstOrNull { it.key == dial.key } ?: Ev
+    }
+}
+
+/** The zoom lever: lens steps, smooth zoom, or a [GripTarget] stepped once per press. */
+data class GripLever(val code: String) {
+    val target: GripTarget? get() = GripTarget.entries.firstOrNull { "t:${it.name}" == code }
+    val label: String get() = when (code) {
+        LENS_STEPS.code -> "Lens steps"
+        SMOOTH_ZOOM.code -> "Smooth zoom"
+        else -> target?.label ?: "Lens steps"
+    }
+
+    companion object {
+        val LENS_STEPS = GripLever("lens")
+        val SMOOTH_ZOOM = GripLever("smooth")
+        fun of(target: GripTarget) = GripLever("t:${target.name}")
+        val entries: List<GripLever> = listOf(LENS_STEPS, SMOOTH_ZOOM) +
+            GripTarget.entries.filter { it != GripTarget.Zoom }.map { of(it) }
+        fun parse(code: String?): GripLever? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/** What a grip button (Rec button, its hold, the half press) does. */
+enum class GripButton(val label: String, val help: String? = null) {
+    Record("Record", "Starts / stops a recording. Outside Video: switches to Video"),
+    RecordLocked("Record locked", "Records with exposure, focus and WB locked (Video lock settings). Outside Video: switches to Video"),
+    PhotoVideo("Photo / Video", "Switches between Photo and Video"),
+    Focus("Focus", "Focuses (and meters) at the focus point"),
+    AfLock("AF lock on / off"),
+    FiftyMp("50 MP on / off", "The lens's 50 MP option (Photo and Pro)"),
+    Hdr("HDR+ on / off"),
+    Film("Film on / off"),
+    NextPreset("Next preset"),
+    NextFilmRecipe("Next film recipe", "Turns film on if it is off"),
+    AeEngine("Rawr AE ↔ Device AE"),
+    OpenLook("Open Look panel"),
+    OpenTools("Open Tools panel"),
+    Nothing("Nothing")
+}
+
+/** The capture modes the grip is set for separately. */
+enum class GripMode(val label: String) { Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano") }
+
+/** One mode's grip setup; null = the default ([GripControlSettings.resolve]). */
+data class GripModeControls(
+    val dial: GripTarget? = null,
+    val lever: GripLever? = null,
+    val rec: GripButton? = null,
+    val recHold: GripButton? = null,
+    val halfPress: GripButton? = null
+)
+
+/** A mode's grip setup with the defaults filled in. */
+data class GripResolved(
+    val dial: GripTarget,
+    val lever: GripLever,
+    val rec: GripButton,
+    val recHold: GripButton,
+    val halfPress: GripButton
+)
+
+/**
+ * X14U (Nov 29): the Photography Kit grip set per mode (dial, lever, Rec button, its hold, half press), plus the
+ * global hold time and menu navigation. Defaults reproduce the earlier behaviour: the dial as the old Dial setting,
+ * the lever as the old Zoom lever setting in Photo / Pro (lens steps elsewhere), the Rec button switching to Video
+ * (recording in Video, held: recording locked while Video lock is on) and the half press focusing.
+ */
+object GripControlSettings {
+    val HOLD_TIMES = listOf(500, 1000, 1500)
+
+    private var prefs: android.content.SharedPreferences? = null
+
+    var modes by androidx.compose.runtime.mutableStateOf<Map<GripMode, GripModeControls>>(emptyMap())
+        private set
+    /** While a menu or panel is open, the grip moves through it (lever: item, dial: value, Rec: Enter, half press: Back). */
+    var navigateMenus by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    var holdMs by androidx.compose.runtime.mutableStateOf(1000)
+        private set
+
+    fun init(context: android.content.Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences("x14u_grip_controls", android.content.Context.MODE_PRIVATE)
+        prefs = p
+        navigateMenus = p.getBoolean("nav", false)
+        holdMs = p.getInt("holdMs", 1000).takeIf { it in HOLD_TIMES } ?: 1000
+        modes = GripMode.entries.associateWith { m ->
+            GripModeControls(
+                dial = GripTarget.entries.firstOrNull { it.name == p.getString("${m.name}.dial", null) },
+                lever = GripLever.parse(p.getString("${m.name}.lever", null)),
+                rec = GripButton.entries.firstOrNull { it.name == p.getString("${m.name}.rec", null) },
+                recHold = GripButton.entries.firstOrNull { it.name == p.getString("${m.name}.hold", null) },
+                halfPress = GripButton.entries.firstOrNull { it.name == p.getString("${m.name}.half", null) }
+            )
+        }
+    }
+
+    fun resolve(mode: GripMode, legacyDial: GripDial, videoLock: Boolean): GripResolved {
+        val c = modes[mode] ?: GripModeControls()
+        val photoLike = mode == GripMode.Photo || mode == GripMode.Pro
+        return GripResolved(
+            dial = c.dial ?: GripTarget.of(legacyDial),
+            lever = c.lever ?: if (photoLike && GripLeverSettings.mode == GripLeverSettings.Mode.Zoom) GripLever.SMOOTH_ZOOM
+                else GripLever.LENS_STEPS,
+            rec = c.rec ?: GripButton.Record,
+            recHold = c.recHold ?: if (mode == GripMode.Video && videoLock) GripButton.RecordLocked else GripButton.Nothing,
+            halfPress = c.halfPress ?: GripButton.Focus
+        )
+    }
+
+    fun set(mode: GripMode, next: GripModeControls) {
+        modes = modes + (mode to next)
+        prefs?.edit()?.apply {
+            fun put(key: String, value: String?) { if (value == null) remove("${mode.name}.$key") else putString("${mode.name}.$key", value) }
+            put("dial", next.dial?.name)
+            put("lever", next.lever?.code)
+            put("rec", next.rec?.name)
+            put("hold", next.recHold?.name)
+            put("half", next.halfPress?.name)
+        }?.apply()
+    }
+
+    /** Photo's setup (as it resolves now) into every other mode. */
+    fun copyPhotoToAll(legacyDial: GripDial, videoLock: Boolean) {
+        val r = resolve(GripMode.Photo, legacyDial, videoLock)
+        val c = GripModeControls(r.dial, r.lever, r.rec, r.recHold, r.halfPress)
+        GripMode.entries.forEach { set(it, c) }
+    }
+
+    fun reset(mode: GripMode) = set(mode, GripModeControls())
+
+    fun setNavigateMenus(on: Boolean) {
+        navigateMenus = on
+        prefs?.edit()?.putBoolean("nav", on)?.apply()
+    }
+
+    fun setHoldMs(ms: Int) {
+        holdMs = ms
+        prefs?.edit()?.putInt("holdMs", ms)?.apply()
+    }
+}

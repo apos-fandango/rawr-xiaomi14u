@@ -86,23 +86,7 @@ class MainActivity : ComponentActivity() {
         // Photography Kit grip (read over USB): half press focuses, full press shoots, the red button records.
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                com.rawr.camera.integration.GripEvents.actions.collect { action ->
-                    when (action) {
-                        com.rawr.camera.integration.GripEvents.Action.Shutter -> triggerShutter()
-                        com.rawr.camera.integration.GripEvents.Action.ShutterRelease -> shutterReleased()
-                        com.rawr.camera.integration.GripEvents.Action.Focus ->
-                            captureViewModel.controller.dispatch(com.rawr.camera.architecture.Refocus)
-                        // In Video with hold-to-lock on, the capture screen takes the press and the release (tap:
-                        // record on release; hold: record locked); otherwise a press records at once.
-                        com.rawr.camera.integration.GripEvents.Action.Record ->
-                            if (captureViewModel.controller.state.value.captureMode != CaptureMode.Video) {
-                                captureViewModel.controller.dispatch(com.rawr.camera.architecture.SetCaptureMode(CaptureMode.Video))
-                            } else if (!com.rawr.camera.video.VideoLockSettings.values.value.enabled) {
-                                toggleVideoRecording()
-                            }
-                        com.rawr.camera.integration.GripEvents.Action.RecordRelease -> Unit
-                    }
-                }
+                com.rawr.camera.integration.GripEvents.actions.collect { action -> onGripAction(action) }
             }
         }
         if (intent.getBooleanExtra("video_capability_probe", false)) {
@@ -511,12 +495,15 @@ class MainActivity : ComponentActivity() {
     // KEYCODE_ZOOM_IN / ZOOM_OUT. Its record button reaches no app; the dial sends KEYCODE_UNKNOWN (scan 240).
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_CAMERA -> {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
                 if (started && event.repeatCount == 0) triggerShutter()
+            }
+            KeyEvent.KEYCODE_CAMERA -> {
+                if (started && event.repeatCount == 0) onGripAction(com.rawr.camera.integration.GripEvents.Action.Shutter)
             }
             // Half press: focus (and meter) where the focus point is.
             KeyEvent.KEYCODE_FOCUS -> {
-                if (started && event.repeatCount == 0) captureViewModel.controller.dispatch(com.rawr.camera.architecture.Refocus)
+                if (started && event.repeatCount == 0) onGripAction(com.rawr.camera.integration.GripEvents.Action.Focus)
             }
             KeyEvent.KEYCODE_ZOOM_IN, KeyEvent.KEYCODE_ZOOM_OUT -> {
                 if (started && event.repeatCount == 0) {
@@ -539,6 +526,28 @@ class MainActivity : ComponentActivity() {
         }
         KeyEvent.KEYCODE_FOCUS -> true
         else -> super.onKeyUp(keyCode, event)
+    }
+
+    /**
+     * Photography Kit grip (half press, full press, Rec button): the capture screen's grip controls first (Nov 29:
+     * per mode actions, menu navigation); otherwise half press focuses, full press shoots, Rec switches to Video /
+     * records.
+     */
+    private fun onGripAction(action: com.rawr.camera.integration.GripEvents.Action) {
+        if (com.rawr.camera.integration.GripEvents.router?.invoke(action) == true) return
+        when (action) {
+            com.rawr.camera.integration.GripEvents.Action.Shutter -> triggerShutter()
+            com.rawr.camera.integration.GripEvents.Action.ShutterRelease -> shutterReleased()
+            com.rawr.camera.integration.GripEvents.Action.Focus ->
+                captureViewModel.controller.dispatch(com.rawr.camera.architecture.Refocus)
+            com.rawr.camera.integration.GripEvents.Action.Record ->
+                if (captureViewModel.controller.state.value.captureMode != CaptureMode.Video) {
+                    captureViewModel.controller.dispatch(com.rawr.camera.architecture.SetCaptureMode(CaptureMode.Video))
+                } else {
+                    toggleVideoRecording()
+                }
+            com.rawr.camera.integration.GripEvents.Action.RecordRelease -> Unit
+        }
     }
 
     /** Burst: a shutter key let go ends the run. */
