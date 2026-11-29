@@ -189,12 +189,12 @@ object GripControlSettings {
 
     fun reset(mode: GripMode) = set(mode, GripModeControls())
 
-    fun setNavigateMenus(on: Boolean) {
+    fun chooseNavigateMenus(on: Boolean) {
         navigateMenus = on
         prefs?.edit()?.putBoolean("nav", on)?.apply()
     }
 
-    fun setHoldMs(ms: Int) {
+    fun chooseHoldMs(ms: Int) {
         holdMs = ms
         prefs?.edit()?.putInt("holdMs", ms)?.apply()
     }

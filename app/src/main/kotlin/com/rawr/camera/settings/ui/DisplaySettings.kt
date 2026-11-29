@@ -87,7 +87,7 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 values = GripControlSettings.HOLD_TIMES,
                 label = { String.format(java.util.Locale.US, "%.1f s", it / 1000f) },
                 supportingText = "How long the Rec button is held for its hold action",
-                onSelect = { GripControlSettings.setHoldMs(it) }
+                onSelect = { GripControlSettings.chooseHoldMs(it) }
             )
             SettingDivider()
             SettingsSwitchRow(
@@ -95,7 +95,7 @@ internal fun DisplayControlsSettings(state: SettingsUiState, dispatch: SettingsD
                 checked = GripControlSettings.navigateMenus,
                 supportingText = "While a menu or panel is open: lever T / W next / previous item, dial changes it, " +
                     "Rec Enter, half press Back, Rec held closes all. The shutter still shoots.",
-                onCheckedChange = { GripControlSettings.setNavigateMenus(it) }
+                onCheckedChange = { GripControlSettings.chooseNavigateMenus(it) }
             )
         }
         GripControlsGroup(state)
