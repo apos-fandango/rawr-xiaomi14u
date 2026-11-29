@@ -87,6 +87,16 @@ internal fun CaptureSettings(state: SettingsUiState, dispatch: SettingsDispatch)
                 supportingText = "Brightness set for the face; a tapped exposure point takes over"
             ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(exposure = it)) }
             SettingDivider()
+            // X14U (Nov 29): how long a tap's focus holds in continuous AF ("Until next tap" only with faces off).
+            DropdownChoiceRow(
+                title = "Tap focus holds for",
+                selected = faces.effectiveTapHoldMs,
+                values = com.rawr.camera.settings.model.FaceSettings.TAP_HOLDS.filter { it != 0 || !faces.focus },
+                label = { if (it == 0) "Until next tap" else "${it / 1000} s" },
+                supportingText = if (faces.effectiveTapHoldMs == 0) "Until another tap, or a focus mode or lens change"
+                    else if (faces.focus) "Then AF goes back to the face" else "Then AF goes back to the whole frame"
+            ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(tapHoldMs = it)) }
+            SettingDivider()
             SettingsSwitchRow(
                 title = "Location Tagging",
                 checked = state.values.locationTagging && locationGranted,

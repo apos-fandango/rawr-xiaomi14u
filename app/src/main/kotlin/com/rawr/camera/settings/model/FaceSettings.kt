@@ -11,7 +11,13 @@ import kotlinx.coroutines.flow.asStateFlow
  * faces" (exposure set for it). A tapped focus or exposure point takes priority. Kept across launches.
  */
 object FaceSettings {
-    data class Values(val focus: Boolean = true, val exposure: Boolean = true)
+    data class Values(val focus: Boolean = true, val exposure: Boolean = true, val tapHoldMs: Int = 4000) {
+        /** "Until the next tap" isn't offered with Focus on faces on (faces would never come back): 4 s then. */
+        val effectiveTapHoldMs: Int get() = if (tapHoldMs == 0 && focus) 4000 else tapHoldMs
+    }
+
+    /** Tap focus hold choices (ms); 0 = until the next tap. */
+    val TAP_HOLDS = listOf(2000, 4000, 6000, 10000, 20000, 30000, 0)
 
     private var prefs: SharedPreferences? = null
     private val flow = MutableStateFlow(Values())
@@ -21,11 +27,13 @@ object FaceSettings {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_faces", Context.MODE_PRIVATE)
         prefs = p
-        flow.value = Values(p.getBoolean("focus", true), p.getBoolean("exposure", true))
+        flow.value = Values(p.getBoolean("focus", true), p.getBoolean("exposure", true),
+            p.getInt("tapHoldMs", 4000).takeIf { it in TAP_HOLDS } ?: 4000)
     }
 
     fun update(next: Values) {
         flow.value = next
-        prefs?.edit()?.putBoolean("focus", next.focus)?.putBoolean("exposure", next.exposure)?.apply()
+        prefs?.edit()?.putBoolean("focus", next.focus)?.putBoolean("exposure", next.exposure)
+            ?.putInt("tapHoldMs", next.tapHoldMs)?.apply()
     }
 }

@@ -39,8 +39,11 @@ class NativePreviewEngine {
 
     /** X14U 50 MP shot: carry the viewfinder's white balance into the shot's session (true) or let go (false). */
     external fun setCarryWhiteBalance(on: Boolean)
-    /** X14U: continuous AF follows the main face / exposure is set for it (Settings → Focus and exposure). */
-    external fun setFaceOptions(focus: Boolean, exposure: Boolean)
+    /**
+     * X14U: continuous AF follows the main face / exposure is set for it (Settings → Capture), and how long a tap's
+     * focus holds in continuous AF (ms; 0 = until the next tap).
+     */
+    external fun setFaceOptions(focus: Boolean, exposure: Boolean, tapHoldMs: Int)
 
     /** X14U 50 MP shot: hold the viewfinder on its last frame (frames are developed, not shown). */
     external fun setViewfinderHold(on: Boolean)

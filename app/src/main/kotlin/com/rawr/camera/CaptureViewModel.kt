@@ -962,7 +962,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 .collect { previewCoordinator.setFullSizeJpegHalf(it) }
         }
         viewModelScope.launch {
-            com.rawr.camera.settings.model.FaceSettings.values.collect { previewCoordinator.setFaceOptions(it.focus, it.exposure) }
+            com.rawr.camera.settings.model.FaceSettings.values.collect { previewCoordinator.setFaceOptions(it.focus, it.exposure, it.effectiveTapHoldMs) }
         }
         viewModelScope.launch {
             // A per-shot 50 MP job owns the switch while it runs (it puts it back itself).
