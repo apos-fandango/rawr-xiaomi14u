@@ -144,7 +144,10 @@ internal fun X14uFilmRecipeStrip(
     onSaveNew: () -> Unit,
     onUpdate: () -> Unit,
     onRevert: () -> Unit,
-    onMove: (from: Int, to: Int) -> Unit
+    onMove: (from: Int, to: Int) -> Unit,
+    /** X14U (Nov 29): film on or off; with [onOff], an OFF card leads the strip (the FILM plate is the only film control). */
+    filmOn: Boolean = true,
+    onOff: (() -> Unit)? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     val accent = CaptureColors.Accent
@@ -164,8 +167,9 @@ internal fun X14uFilmRecipeStrip(
     val engraved = if (isClassicStyle()) ClassicColors.Engraved else Color.White
     Column(Modifier.fillMaxSize().testTag("x14u_film_strip")) {
         val active = recipes.active
+        val filmOnNow by rememberUpdatedState(filmOn)
         Box(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp)) {
-            if (recipes.modified && active != null) {
+            if (filmOn && recipes.modified && active != null) {
                 Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
                     Text("${active.label} changed", fontFamily = X14uFont, fontSize = dpText(13f), color = engraved.copy(alpha = .75f))
                     Spacer(Modifier.width(14.dp))
@@ -200,11 +204,35 @@ internal fun X14uFilmRecipeStrip(
                 .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(gap)
         ) {
+            // OFF first: film off (the recipe stays chosen; tapping a recipe turns film back on with it).
+            if (onOff != null) {
+                val off = !filmOn
+                Box(
+                    Modifier
+                        .width(cardWidth)
+                        .heightIn(max = 84.dp)
+                        .fillMaxHeight()
+                        .background(cardFill, RoundedCornerShape(12.dp))
+                        .then(
+                            if (off) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
+                            else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
+                        )
+                        .clickable(enabled = enabled && !off) { haptics.selection(); onOff() }
+                        .testTag("x14u_film_off")
+                        .semantics { contentDescription = if (off) "Film off" else "Turn film off" }
+                        .padding(start = 9.dp, end = 4.dp, top = 6.dp, bottom = 7.dp)
+                ) {
+                    Text("OFF", fontFamily = FilmMono, fontSize = dpText(12.5f),
+                        color = if (off) accent else engraved.copy(alpha = .85f), modifier = Modifier.align(Alignment.TopStart))
+                    Text("No film", fontFamily = X14uFont, fontSize = dpText(13f), color = engraved,
+                        modifier = Modifier.align(Alignment.BottomStart))
+                }
+            }
             // key() straight in the loop (see X14uPresetStrip): a keyed card must be able to move between places.
             order.mapNotNull { id -> recipes.items.firstOrNull { it.id == id } }.forEach { item ->
                 val id = item.id
                 key(id) {
-                    val selected = id == recipes.activeId
+                    val selected = filmOn && id == recipes.activeId
                     val dragging = id == dragId
                     Box(
                         Modifier
@@ -214,7 +242,7 @@ internal fun X14uFilmRecipeStrip(
                                 detectTapGestures {
                                     haptics.selection()
                                     val now = items.firstOrNull { it.id == id } ?: return@detectTapGestures
-                                    if (now.id == activeNow) detailsNow(now) else applyNow(now)
+                                    if (now.id == activeNow && filmOnNow) detailsNow(now) else applyNow(now)
                                 }
                             }
                             .then(with(reorder) {

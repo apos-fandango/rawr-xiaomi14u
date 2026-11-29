@@ -61,7 +61,10 @@ data class ViewfinderQuickState(
     /** X14U: true in video mode (the DCP pill then edits the video DCP). */
     val video: Boolean = false,
     /** X14U: each lens's fixed f-number (LENS_INFO_AVAILABLE_APERTURES), for lenses without an Aperture row. */
-    val nativeApertures: Map<String, Float> = emptyMap()
+    val nativeApertures: Map<String, Float> = emptyMap(),
+    /** X14U (Nov 29): HDR+ "Maximum Frames", and the cap the shot's lens puts on it (null: none). */
+    val mergeFrames: Int = 6,
+    val mergeFrameCap: Int? = null
 )
 
 internal const val HIGHLIGHT_THRESHOLD_DEFAULT = 1f
@@ -90,6 +93,8 @@ internal fun SettingsValues.toViewfinderQuickState(
             }.map { it.name }.toSet()
         },
         overrideLens = overrideLens()?.name,
+        mergeFrames = multiframeTuning.maxFrames,
+        mergeFrameCap = mergeFrameCap(),
         overrideGroups = overrideLens()?.overrides?.keys.orEmpty()
             .mapNotNull { com.rawr.camera.settings.model.LensOverrides.spec(it)?.group }.toSet(),
         video = isVideo,
@@ -119,4 +124,18 @@ internal fun SettingsValues.toViewfinderQuickState(
             compressionDefault = compressionDefault
         )
     )
+}
+
+/**
+ * X14U (Nov 29): the most frames a merged photo gets on the lens the shot runs on: its "Merged photo frame limit"
+ * (companion lenses), or 8 for a 50 MP shot on the live path (the RAW ring holds ~830 MB = 8 full-size frames).
+ */
+internal fun SettingsValues.mergeFrameCap(): Int? {
+    if (isVideo) return null
+    val lenses = lensProfiles ?: return null
+    val shot = overrideLens() ?: return null
+    val limit = shot.streams.photo?.mergeFrameLimit ?: 0
+    if (limit > 0) return limit
+    val selected = lenses.firstOrNull { it.name.trim().equals(lastLensId?.trim(), ignoreCase = true) }
+    return if (selected != null && selected.name != shot.name && !shot.session.companionViewfinder) 8 else null
 }

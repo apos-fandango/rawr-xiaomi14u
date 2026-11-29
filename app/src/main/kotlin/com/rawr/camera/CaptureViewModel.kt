@@ -1205,6 +1205,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 is CaptureQuickEvent.SelectDcp, is CaptureQuickEvent.SelectLensOption -> c
                 is CaptureQuickEvent.SetRawrAeOption -> c.copy(rawrAe = event.edit(c.rawrAe))
                 CaptureQuickEvent.ToggleRawrAe -> c.copy(rawrAe = c.rawrAe.copy(enabled = !c.rawrAe.enabled))
+                is CaptureQuickEvent.SetMergeFrames -> c.copy(multiframeTuning = c.multiframeTuning.copy(
+                    maxFrames = event.frames.coerceIn(2, com.rawr.camera.settings.model.MAX_BURST_FRAMES)))
                 is CaptureQuickEvent.SetMetering -> c.copy(rawrAe = c.rawrAe.copy(metering = event.metering))
                 is CaptureQuickEvent.SetHighlightMode -> {
                     val enabled = event.mode != HighlightQuickMode.Off

@@ -222,6 +222,8 @@ internal fun PhotoLookToggles(
     /** X14U: spread across its side of the shutter row, mirroring the left side. */
     modifier: Modifier = Modifier,
     arrangement: Arrangement.Horizontal = Arrangement.spacedBy(0.dp),
+    /** X14U (Nov 29): no FILM pill (the FILM plate is the film control). */
+    showFilm: Boolean = true,
     /** Extra buttons after FILM (last, so callers can pass it as a trailing lambda). */
     trailing: @Composable () -> Unit = {}
 ) {
@@ -249,7 +251,7 @@ internal fun PhotoLookToggles(
             modifier = pillModifier,
             minWidth = SidePillWidth
         )
-        CompactSidePill(
+        if (showFilm) CompactSidePill(
             icon = Icons.Outlined.MovieFilter,
             label = "FILM",
             active = state.filmSimEnabled,

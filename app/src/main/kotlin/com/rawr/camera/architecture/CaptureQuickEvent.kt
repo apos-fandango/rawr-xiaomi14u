@@ -12,6 +12,8 @@ sealed interface CaptureQuickEvent {
     /** Lens options (X14U build): choice [choice] in option row [row] of lens [lensId]. */
     data class SelectLensOption(val lensId: String, val row: Int, val choice: Int) : CaptureQuickEvent
     data object ToggleRawrAe : CaptureQuickEvent
+    /** X14U (Nov 29): the frames one merged photo takes (Multiframe "Maximum Frames"), from the shutter row's ruler. */
+    data class SetMergeFrames(val frames: Int) : CaptureQuickEvent
     data class SetMetering(val metering: RawrMetering) : CaptureQuickEvent
     data class SetHighlightMode(val mode: HighlightQuickMode) : CaptureQuickEvent
     data class SetHighlightThreshold(val value: Float) : CaptureQuickEvent

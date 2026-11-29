@@ -136,6 +136,7 @@ import com.rawr.camera.settings.model.RawrMetering
 import com.rawr.camera.settings.model.RawrNightLook
 import com.rawr.camera.ui.icons.Icons
 import com.rawr.camera.ui.icons.outlined.Exposure
+import com.rawr.camera.ui.icons.outlined.Layers
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
@@ -475,6 +476,8 @@ internal fun X14uCaptureLayout(
         toolsChoice = null
     }
     val film = state.filmSimEnabled && !isVideo && filmQuick != null
+    // X14U (Nov 29): the FILM plate is the only film control (its strip leads with OFF), so it works with film off too.
+    val filmAvailable = !isVideo && filmQuick != null
     val lutStrengths by com.rawr.camera.settings.model.LutStrengthSettings.strengths.collectAsState()
     // The recipe editor takes the exposure row (film cells) and the slot (their editors), its header above.
     val filmEditing = filmEdit != null && film
@@ -956,6 +959,7 @@ internal fun X14uCaptureLayout(
             cells = photoCells
             editorFor = { key ->
                 if (key == ZOOM_KEY) zoomRuler(zoom, zoomChain, setZoom)
+                else if (key == FRAMES_KEY) framesRuler(quick, onQuickEvent)
                 else if (key == PHOTO_FOCUS_KEY) photoFocusEditor(state, dispatch, onMfTouch)
                 else if (key == "f" && fiftyMp && apertureRow(lensOptions).let { it >= 0 && it in lensOptions!!.locked })
                     X14uEditor.Message("f/2 while 50 MP is on")
@@ -1075,7 +1079,7 @@ internal fun X14uCaptureLayout(
         }
     }
     val currentKey = if (panel == null && filmEditing) selected?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key
-    else if (panel == null) selected?.takeIf { k -> (k == PHOTO_FOCUS_KEY && simplePhoto) || (k == ZOOM_KEY && zoomOn) || cells.any { it.key == k } } else (panelKey?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key)
+    else if (panel == null) selected?.takeIf { k -> (k == PHOTO_FOCUS_KEY && simplePhoto) || (k == ZOOM_KEY && zoomOn) || (k == FRAMES_KEY && !isVideo) || cells.any { it.key == k } } else (panelKey?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key)
 
     // ---- Photography Kit grip (Nov 29): per mode controls and menu navigation -------------------------------------
     // The dial (read over USB) and the lever step a control (its ruler or choices open to show it); the Rec button,
@@ -1086,7 +1090,7 @@ internal fun X14uCaptureLayout(
     val toolsNav = remember { X14uToolsNav() }
     LaunchedEffect(toolsOpen) { toolsNav.focus = 0 }
     var gripShown by remember { mutableStateOf<Triple<String?, X14uPanel?, String?>?>(null) }
-    val gripStripsOpen = presetsOpen || (filmOpen && film && !filmEditing)
+    val gripStripsOpen = presetsOpen || (filmOpen && filmAvailable && !filmEditing)
     val gripAnyMenu = selected != null || panel != null || toolsOpen || cropOpen || timedOpen || gripStripsOpen
     LaunchedEffect(gripAnyMenu) { if (!gripAnyMenu) gripShown = null }
     val gripOnly = gripShown == Triple(selected, panel, panelKey) && !toolsOpen && !cropOpen && !timedOpen && !gripStripsOpen
@@ -1217,6 +1221,11 @@ internal fun X14uCaptureLayout(
                     markGripShown()
                 }
             }
+            com.rawr.camera.settings.model.GripTarget.Frames -> if (!isVideo && stepEditor(framesRuler(quick, onQuickEvent), steps)) {
+                panel = null
+                selected = FRAMES_KEY
+                markGripShown()
+            }
             com.rawr.camera.settings.model.GripTarget.FilmRecipe -> stepRecipe(steps, true)
             com.rawr.camera.settings.model.GripTarget.Preset -> stepPreset(steps, false)
             com.rawr.camera.settings.model.GripTarget.Selected ->
@@ -1227,7 +1236,7 @@ internal fun X14uCaptureLayout(
     val gripNavMove: (Int) -> Unit = { dir ->
         when {
             toolsOpen -> if (toolsChoice != null) toolsNav.stepChoice(dir) else toolsNav.move(dir)
-            filmOpen && film && !filmEditing -> stepRecipe(dir, false)
+            filmOpen && filmAvailable && !filmEditing -> stepRecipe(dir, false)
             presetsOpen -> stepPreset(dir, false)
             cropOpen || timedOpen -> Unit
             cells.isNotEmpty() -> {
@@ -1437,7 +1446,7 @@ internal fun X14uCaptureLayout(
         val rowY = bottom + 2.dp * s
         // Presets open: the strip takes the readout row and the slot (the exposure row and lens row hide, as stock).
         // The film recipe strip takes the same place (photo with film on).
-        val filmStripOpen = filmOpen && film && !filmEditing
+        val filmStripOpen = filmOpen && filmAvailable && !filmEditing
         val presetsShown = (presetsOpen || filmStripOpen) && !recordingLock && !panoLocked
         // Pano set (Nov 19): the panorama forming takes the readout row and the slot.
         val panoStripShown = pano && panoSet.frames > 0
@@ -1911,7 +1920,10 @@ internal fun X14uCaptureLayout(
                     X14uFilmRecipeStrip(
                         recipes = filmRecipes,
                         enabled = true,
-                        onApply = { filmRecipeActions.apply(it.id) },
+                        onApply = {
+                            if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+                            filmRecipeActions.apply(it.id)
+                        },
                         onDetails = { filmSheet = it.id },
                         onSaveNew = {
                             // + opens the recipe editor from the live film settings (Save names it).
@@ -1922,7 +1934,9 @@ internal fun X14uCaptureLayout(
                         },
                         onUpdate = { filmRecipes.activeId?.let(filmRecipeActions::update) },
                         onRevert = { filmRecipeActions.revert() },
-                        onMove = filmRecipeActions::move
+                        onMove = filmRecipeActions::move,
+                        filmOn = state.filmSimEnabled,
+                        onOff = { if (state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim) }
                     )
                 }
             } else if (presetsShown) {
@@ -1993,7 +2007,13 @@ internal fun X14uCaptureLayout(
                 burst = burst,
                 timed = if (timedReady || timedRun.running) TimedShutter(timedPress, timedRun.running) else null,
                 videoHold = if (videoLockSettings.enabled) VideoHold(videoLockSettings.holdMs, onVideoHoldLock) {} else null,
-                sideAlpha = recordingDim
+                sideAlpha = recordingDim,
+                onFrames = {
+                    val open = selected != FRAMES_KEY || panel != null
+                    closeAll()
+                    if (open) selected = FRAMES_KEY
+                },
+                framesOpen = selected == FRAMES_KEY && panel == null
             )
             if (activePreset != null && plateBelow) {
                 Row(
@@ -2014,7 +2034,8 @@ internal fun X14uCaptureLayout(
                         },
                         modifier = Modifier.alpha(recordingDim)
                     )
-                    // FILM plate (Nov 26): the active recipe; dim and inert with film off or in video.
+                    // FILM plate (Nov 26): the active recipe. Nov 29: the only film control: tap for the strip (OFF
+                    // first), double tap film on / off, long press film settings; dim but live with film off.
                     val activeRecipe = filmRecipes.active.takeIf { film }
                     X14uPresetPlate(
                         label = activeRecipe?.label?.plus(if (filmRecipes.modified) "*" else "") ?: "F",
@@ -2024,16 +2045,19 @@ internal fun X14uCaptureLayout(
                             else -> "Custom"
                         },
                         accent = activeRecipe != null,
-                        enabled = film && !recordingLock && !panoLocked,
+                        enabled = filmAvailable && !recordingLock && !panoLocked,
                         orientation = orientation,
                         onTap = {
                             val open = !filmOpen
                             closeAll()
                             filmOpen = open
                         },
-                        modifier = Modifier.alpha(recordingDim * if (film) 1f else .35f),
+                        modifier = Modifier.alpha(recordingDim * if (filmAvailable) 1f else .35f),
                         tag = "x14u_film_badge",
-                        description = "Film recipe"
+                        description = "Film recipe",
+                        onDoubleTap = { dispatch(com.rawr.camera.architecture.ToggleFilmSim) },
+                        onLongPress = onOpenFilmSimSettings,
+                        dim = !film
                     )
                 }
             }
@@ -3168,6 +3192,8 @@ private fun focusLabel(diopters: Float): String {
 
 private const val PHOTO_FOCUS_KEY = "photo.focus"
 private const val ZOOM_KEY = "zoom"
+/** X14U (Nov 29): the merge frame-count ruler (from the shutter row's frames button). */
+private const val FRAMES_KEY = "frames"
 
 /** "2.6x", "10x". */
 private fun zoomText(z: Float): String =
@@ -4070,7 +4096,10 @@ private fun X14uShutterRow(
     /** Timed burst on: the shutter starts the run (and stops it while it goes). */
     timed: TimedShutter? = null,
     /** The side buttons' alpha (dim while recording; the record button stays bright). */
-    sideAlpha: Float = 1f
+    sideAlpha: Float = 1f,
+    /** X14U (Nov 29): the frame-count button (opens its ruler); null keeps the FILM pill. */
+    onFrames: (() -> Unit)? = null,
+    framesOpen: Boolean = false
 ) {
     val isVideo = state.captureMode == CaptureMode.Video
     val extras = LocalCaptureExtras.current
@@ -4201,8 +4230,28 @@ private fun X14uShutterRow(
                         state, dispatch, onOpenFilmSimSettings, onOpenMultiframeSettings,
                         modifier = Modifier.fillMaxWidth(),
                         arrangement = Arrangement.SpaceEvenly,
-                        pillModifier = turn
-                    )
+                        pillModifier = turn,
+                        showFilm = onFrames == null
+                    ) {
+                        // Frames (Nov 29): what the next merged photo takes; tap for its ruler, long press for the
+                        // Multiframe settings. A lens cap below the setting shows as "8 MAX".
+                        if (onFrames != null) {
+                            val cap = quick.mergeFrameCap
+                            val capped = cap != null && cap < quick.mergeFrames
+                            CompactSidePill(
+                                icon = Icons.Outlined.Layers,
+                                label = if (capped) "$cap MAX" else "${quick.mergeFrames} FRAMES",
+                                active = state.experimentalMultiframeEnabled && framesOpen,
+                                testTag = "x14u_frames",
+                                contentDescription = "Merge frames ${if (capped) cap else quick.mergeFrames}. Tap for the ruler. Long press for settings.",
+                                onClick = onFrames,
+                                onLongClick = onOpenMultiframeSettings,
+                                onLongClickLabel = "Multiframe settings",
+                                modifier = turn.alpha(if (state.experimentalMultiframeEnabled) 1f else .45f),
+                                minWidth = SidePillWidth
+                            )
+                        }
+                    }
                     if (pano?.locked == true) Box(Modifier.matchParentSize().pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() }
@@ -4370,4 +4419,21 @@ private fun X14uModeRow(
             }
         }
     }
+}
+
+/** X14U (Nov 29): the frames one merged photo takes, 2 to 30 (a lens cap shows in the value: "15 · 8 max"). */
+private fun framesRuler(quick: ViewfinderQuickState, onQuickEvent: (CaptureQuickEvent) -> Unit): X14uEditor {
+    val frames = quick.mergeFrames.coerceIn(2, com.rawr.camera.settings.model.MAX_BURST_FRAMES)
+    val cap = quick.mergeFrameCap
+    return X14uEditor.Ruler(
+        count = com.rawr.camera.settings.model.MAX_BURST_FRAMES - 1,
+        index = frames - 2,
+        valueText = if (cap != null && cap < frames) "$frames · $cap max" else "$frames frames",
+        label = { i -> (i + 2).takeIf { it == 2 || it % 5 == 0 }?.toString() },
+        major = { i -> (i + 2) % 5 == 0 },
+        spacing = 12.dp,
+        enabled = !quick.locked,
+        onReset = { onQuickEvent(CaptureQuickEvent.SetMergeFrames(6)) },
+        onIndex = { new, _ -> onQuickEvent(CaptureQuickEvent.SetMergeFrames(new + 2)) }
+    )
 }

@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -109,7 +110,12 @@ internal fun X14uPresetPlate(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
     tag: String = "x14u_preset_badge",
-    description: String = "Preset"
+    description: String = "Preset",
+    /** X14U (Nov 29, FILM plate): double tap and long press (film on / off, film settings). */
+    onDoubleTap: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
+    /** Dim (film off) yet still tappable. */
+    dim: Boolean = false
 ) {
     val classic = isClassicStyle()
     val shape = RoundedCornerShape(if (classic) 5.dp else 12.dp)
@@ -125,7 +131,18 @@ internal fun X14uPresetPlate(
                     drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A))
                 } else Modifier.background(Color.White.copy(alpha = .09f))
             )
-            .clickable(enabled = enabled, onClick = onTap)
+            .then(
+                if (onDoubleTap == null && onLongPress == null) Modifier.clickable(enabled = enabled, onClick = onTap)
+                else Modifier.pointerInput(enabled, onDoubleTap, onLongPress) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures(
+                        onTap = { onTap() },
+                        onDoubleTap = onDoubleTap?.let { f -> { _: Offset -> f() } },
+                        onLongPress = onLongPress?.let { f -> { _: Offset -> f() } }
+                    )
+                }
+            )
+            .alpha(if (dim) .55f else 1f)
             .padding(horizontal = 10.dp)
             .testTag(tag)
             .semantics { contentDescription = "$description $label $name. Tap for the strip." },

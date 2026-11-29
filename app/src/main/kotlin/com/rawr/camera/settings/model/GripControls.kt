@@ -54,6 +54,7 @@ enum class GripTarget(val label: String, val key: String) {
     FilmRecipe("Film recipe", "film.recipe"),
     Preset("Preset", "preset"),
     LutStrength("LUT strength", "profile.strength"),
+    Frames("Merge frames", "frames"),
     Selected("Selected control", "selected");
 
     companion object {
