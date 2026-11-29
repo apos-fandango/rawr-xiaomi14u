@@ -199,6 +199,10 @@ class InMemoryCaptureScreenController(
                 setFocusMode(action.mode)
             }
 
+            com.rawr.camera.architecture.LockFocusInPlace -> {
+                setFocusMode(com.rawr.camera.model.FocusMode.AfLock)
+            }
+
             is ActivateSpotAe -> {
                 if (state.value.exposureControl.mode == ExposureMode.Auto) beginSpotAe(action.point)
             }
