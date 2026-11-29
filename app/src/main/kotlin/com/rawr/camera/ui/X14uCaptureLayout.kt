@@ -2961,7 +2961,7 @@ private fun X14uAmsiDrum(state: CaptureUiState, dispatch: CaptureDispatch, enabl
                     usable -> ClassicColors.Engraved
                     else -> Color.White.copy(alpha = .3f)
                 }
-                val turn = if (orientation == Orientation.Landscape) 90f else 0f
+                val turn = if (orientation == Orientation.Landscape) DeviceLandscapeSide.turnDegrees else 0f
                 rotate(turn, Offset(x, cy)) {
                     drawText(layout, color = color.copy(alpha = color.alpha * depth.coerceIn(.3f, 1f)),
                         topLeft = Offset(x - w, cy - layout.size.height / 2f))
