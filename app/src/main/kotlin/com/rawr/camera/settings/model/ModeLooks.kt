@@ -85,13 +85,10 @@ fun SettingsValues.withModeLook(l: ModeLook): SettingsValues = copy(
 }
 
 /**
- * After an edit that may have switched mode ([before] -> this): save the left mode's set and load the entered one's.
+ * After an edit that may have switched mode ([before] -> this). X14U (Nov 29): settings no longer change with the mode
+ * (one owner per setting: Look, film and AE options are the preset's, the same in every mode; Video has its own video
+ * profile settings). Each mode still keeps its own exposure mode and white balance on the capture screen. Sets saved
+ * by earlier versions are dropped.
  */
-fun SettingsValues.withModeLookSwitch(before: SettingsValues): SettingsValues {
-    val from = before.lookMode()
-    val to = lookMode()
-    if (from == to) return this
-    val saved = x14uModeLooks + (from to before.modeLook())
-    val target = saved[to]
-    return (if (target != null) withModeLook(target) else this).copy(x14uModeLooks = saved)
-}
+fun SettingsValues.withModeLookSwitch(@Suppress("UNUSED_PARAMETER") before: SettingsValues): SettingsValues =
+    if (x14uModeLooks.isEmpty()) this else copy(x14uModeLooks = emptyMap())

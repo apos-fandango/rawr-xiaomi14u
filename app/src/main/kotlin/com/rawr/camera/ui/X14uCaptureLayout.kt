@@ -2374,7 +2374,7 @@ private fun X14uLensRow(
             X14uRoundButton(
                 X14uIcons.Look, "Look: profile, tone and highlights", orientation,
                 open = panel == X14uPanel.Look,
-                highlighted = groups.any { it != LensOverrides.GROUP_AE },
+                highlighted = false,
                 turn = false,
                 face = ClassicFace.HueWheel
             ) { onTogglePanel(X14uPanel.Look) }
@@ -2383,7 +2383,7 @@ private fun X14uLensRow(
             X14uRoundButton(
                 Icons.Outlined.Exposure, "Exposure: auto exposure and metering. Long press for exposure settings.", orientation,
                 open = panel == X14uPanel.Exposure,
-                highlighted = LensOverrides.GROUP_AE in groups,
+                highlighted = false,
                 onLongClick = extras.onOpenExposureSettings,
                 turn = false,
                 face = ClassicFace.Dial

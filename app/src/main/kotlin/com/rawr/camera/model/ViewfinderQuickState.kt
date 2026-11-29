@@ -91,7 +91,6 @@ internal fun SettingsValues.toViewfinderQuickState(
         },
         overrideLens = overrideLens()?.name,
         overrideGroups = overrideLens()?.overrides?.keys.orEmpty()
-            .filter { it != com.rawr.camera.settings.model.LensOverrides.HDR_PLUS }
             .mapNotNull { com.rawr.camera.settings.model.LensOverrides.spec(it)?.group }.toSet(),
         video = isVideo,
         rawrAe = rawrAe,

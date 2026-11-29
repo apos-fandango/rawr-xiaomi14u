@@ -14,10 +14,13 @@ enum class PresetGroup(val id: String, val label: String) {
     WhiteBalance("wb", "White balance"),
     /** Lens, zoom (or the video crop) and aperture. */
     Lens("lens", "Lens and zoom"),
-    /** Profile, tone (or AgX), highlights and tone mapping. */
+    /** Profile, tone (or AgX), highlights and tone mapping, and the LUTs' strengths. */
     Look("look", "Look"),
     Film("film", "Film recipe"),
-    /** HDR+ (multiframe) and its tuning, demosaic, denoise, sharpening, defringe, UltraHDR. */
+    /**
+     * HDR+ (multiframe) and its tuning (merge, frames, reference, Rexturation), denoise. X14U (Nov 29): demosaic,
+     * sharpening, defringe and false colour are the lens's (one owner per setting); UltraHDR is an output setting.
+     */
     Processing("processing", "Merge and processing");
 
     companion object {
@@ -55,7 +58,9 @@ data class CapturePreset(
     val groups: Set<PresetGroup>,
     /** The settings when saved, as backup-style preference JSON (see PresetSettingsCodec). */
     val settings: String,
-    val camera: PresetCamera = PresetCamera()
+    val camera: PresetCamera = PresetCamera(),
+    /** X14U (Nov 29): LUT strengths by LUT id when saved (Look group); kept outside SettingsValues. */
+    val lutStrengths: Map<String, Float> = emptyMap()
 ) {
     val isBaseline: Boolean get() = id == BASELINE_ID
 
@@ -78,6 +83,9 @@ data class CapturePreset(
                     p.camera.whiteBalance?.let { w ->
                         put("wb", JSONObject().put("mode", w.mode).put("k", w.kelvin).put("tint", w.tint))
                     }
+                    if (p.lutStrengths.isNotEmpty()) put("lut", JSONObject().apply {
+                        p.lutStrengths.forEach { (k, v) -> put(k, v.toDouble()) }
+                    })
                     p.camera.lens?.let { l ->
                         put("lens", JSONObject().put("id", l.lensId).put("zoom", l.zoom.toDouble())
                             .put("crop", l.videoCrop.toDouble()).apply { l.aperture?.let { put("f", it) } })
@@ -112,7 +120,10 @@ data class CapturePreset(
                                 PresetLens(l.getString("id"), l.optDouble("zoom", 0.0).toFloat(),
                                     l.optDouble("crop", 1.0).toFloat(), l.optString("f").takeIf { it.isNotEmpty() })
                             }
-                        )
+                        ),
+                        lutStrengths = o.optJSONObject("lut")?.let { m ->
+                            m.keys().asSequence().associateWith { m.getDouble(it).toFloat().coerceIn(0f, 1f) }
+                        }.orEmpty()
                     )
                 }.getOrNull()
             }.distinctBy { it.id }
@@ -193,18 +204,9 @@ fun SettingsValues.withPresetGroups(snap: SettingsValues, groups: Set<PresetGrou
         multiframeRextureDetailRestore = snap.multiframeRextureDetailRestore,
         multiframeTuning = snap.multiframeTuning,
         zoomMergeAlgorithm = snap.zoomMergeAlgorithm,
-        demosaicAlgorithm = snap.demosaicAlgorithm,
         photoDenoise = snap.photoDenoise,
-        photoCaptureSharpeningEnabled = snap.photoCaptureSharpeningEnabled,
-        photoCaptureSharpeningLevel = snap.photoCaptureSharpeningLevel,
-        photoFccSteps = snap.photoFccSteps,
-        photoDefringeEnabled = snap.photoDefringeEnabled,
-        photoDefringeStrength = snap.photoDefringeStrength,
-        photoDefringeEdgeThreshold = snap.photoDefringeEdgeThreshold,
-        photoDefringeLumaFloor = snap.photoDefringeLumaFloor,
         dualAutoContrast = snap.dualAutoContrast,
-        dualContrastPercent = snap.dualContrastPercent,
-        ultraHdrEnabled = snap.ultraHdrEnabled
+        dualContrastPercent = snap.dualContrastPercent
     )
     return v
 }
@@ -219,9 +221,12 @@ fun SettingsValues.presetSummary(group: PresetGroup): String = when (group) {
         else (filmPresets.firstOrNull { it.id == selectedFilmPresetId }?.name
             ?: FilmFactoryPresets.all.firstOrNull { it.id == selectedFilmPresetId }?.name ?: "On")
     PresetGroup.Processing -> buildList {
-        add(if (experimentalMultiframeEnabled) "HDR+ on" else "HDR+ off")
-        add(demosaicAlgorithm.label)
+        if (experimentalMultiframeEnabled) {
+            add("HDR+ on")
+            add("${multiframeTuning.maxFrames} frames")
+            if (multiframeTuning.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
+                add(if (multiframeRextureDetailRestore) "Rexturation" else "no Rexturation")
+        } else add("HDR+ off")
         if (photoDenoise !is DenoiseConfig.Off) add("denoise")
-        if (photoCaptureSharpeningEnabled) add("sharpen ${photoCaptureSharpeningLevel.label.lowercase()}")
     }.joinToString(" · ")
 }

@@ -253,11 +253,11 @@ class LensOptionsCodecTest {
 
     @Test
     fun runAsAndOverridesRoundTripButNeverReachTheCamera() {
-        val lens = runAsMain.copy(overrides = mapOf("multiframe.enabled" to "true"))
+        val lens = runAsMain.copy(overrides = mapOf("detail.demosaic" to "Rcd"))
         val encoded = LensProfileCodec.encode(listOf(lens, fifty))
         val decoded = LensProfileCodec.decode(encoded)!!
         assertEquals("50MP", decoded[0].options[1].choices[1].runAs)
-        assertEquals(mapOf("multiframe.enabled" to "true"), decoded[0].overrides)
+        assertEquals(mapOf("detail.demosaic" to "Rcd"), decoded[0].overrides)
         assertEquals(mapOf("detail.sharpening" to "Sharp"), decoded[1].overrides)
         val backup = LensProfileCodec.decodeBackup(encoded)
         assertEquals(decoded.map { it.overrides }, backup.map { it.overrides })

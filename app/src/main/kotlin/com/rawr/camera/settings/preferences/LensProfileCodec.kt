@@ -629,7 +629,9 @@ internal object LensProfileCodec {
             options = LensOptionsCodec.decode(o.optJSONArray("options")),
             videoLens = o.optString("videoLens").trim().takeIf { it.isNotEmpty() },
             overrides = o.optJSONObject("overrides")?.let { m ->
-                m.keys().asSequence().mapNotNull { k -> (m.opt(k) as? String)?.let { k to it } }.toMap()
+                // X14U (Nov 29): keys whose setting a lens no longer owns (exposure, tone, denoise, merge) are dropped.
+                m.keys().asSequence().filter { com.rawr.camera.settings.model.LensOverrides.spec(it) != null }
+                    .mapNotNull { k -> (m.opt(k) as? String)?.let { k to it } }.toMap()
             }.orEmpty()
         )
     }

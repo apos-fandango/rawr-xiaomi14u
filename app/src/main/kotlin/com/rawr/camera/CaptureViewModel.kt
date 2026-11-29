@@ -487,8 +487,19 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         id = com.rawr.camera.settings.model.CapturePreset.BASELINE_ID,
         name = "Default",
         groups = com.rawr.camera.settings.model.PresetGroup.entries.toSet(),
-        settings = presetCodec.encode(v)
+        settings = presetCodec.encode(v),
+        lutStrengths = com.rawr.camera.settings.model.LutStrengthSettings.strengths.value
     )
+
+    /** X14U (Nov 29): the LUT strengths a preset keeps (with its Look group). */
+    private fun presetLutStrengths(groups: Set<com.rawr.camera.settings.model.PresetGroup>): Map<String, Float> =
+        if (com.rawr.camera.settings.model.PresetGroup.Look in groups)
+            com.rawr.camera.settings.model.LutStrengthSettings.strengths.value else emptyMap()
+
+    private fun applyPresetLutStrengths(preset: com.rawr.camera.settings.model.CapturePreset) {
+        if (com.rawr.camera.settings.model.PresetGroup.Look !in preset.groups) return
+        preset.lutStrengths.forEach { (id, s) -> com.rawr.camera.settings.model.LutStrengthSettings.set(id, s) }
+    }
 
     private fun SettingsValues.presetList() = capturePresets.withBaseline { newBaseline(this) }
 
@@ -589,6 +600,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     val presetActions: PresetActions = object : PresetActions {
         override fun apply(id: String) {
+            settingsEditor.state.value.presetList().firstOrNull { it.id == id }?.let(::applyPresetLutStrengths)
             settingsEditor.update { v ->
                 val preset = v.presetList().firstOrNull { it.id == id } ?: return@update v
                 val snap = presetSnap(preset, v) ?: return@update v
@@ -607,7 +619,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 back.copy(
                     capturePresets = list + com.rawr.camera.settings.model.CapturePreset(
                         id, name.trim().take(com.rawr.camera.settings.model.CapturePreset.MAX_NAME).ifEmpty { "P${list.size}" },
-                        groups, saved, camera.only(groups)
+                        groups, saved, camera.only(groups), presetLutStrengths(groups)
                     ),
                     activePresetId = id
                 )
@@ -620,7 +632,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 val i = list.indexOfFirst { it.id == id }
                 if (i < 0) return@update v
                 val (saved, back) = encodeForPreset(v, list[i].groups)
-                list[i] = list[i].copy(settings = saved, camera = camera.only(list[i].groups))
+                list[i] = list[i].copy(settings = saved, camera = camera.only(list[i].groups),
+                    lutStrengths = presetLutStrengths(list[i].groups))
                 back.copy(capturePresets = list, activePresetId = id)
             }
         }
@@ -667,6 +680,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             list[0] = list[0].copy(
                 settings = presetCodec.encode(settingsDefaults),
                 groups = com.rawr.camera.settings.model.PresetGroup.entries.toSet(),
+                lutStrengths = com.rawr.camera.settings.model.LutStrengthSettings.strengths.value.mapValues { 1f },
                 camera = com.rawr.camera.settings.model.PresetCamera(
                     exposure = com.rawr.camera.settings.model.PresetExposure(ExposureMode.Auto.name, "", "", ""),
                     whiteBalance = com.rawr.camera.settings.model.PresetWhiteBalance(
@@ -677,6 +691,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         }
 
         override fun resetToBaseline(groups: Set<com.rawr.camera.settings.model.PresetGroup>) {
+            settingsEditor.state.value.presetList().firstOrNull()?.let { if (com.rawr.camera.settings.model.PresetGroup.Look in groups) applyPresetLutStrengths(it) }
             settingsEditor.update { v ->
                 val baseline = v.presetList().first()
                 val snap = presetSnap(baseline, v) ?: return@update v
@@ -877,7 +892,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                             .withModeLookSwitch(prev)
                     }
                 } else {
-                    updateForLens(setOf(com.rawr.camera.settings.model.LensOverrides.HDR_PLUS)) {
+                    // X14U (Nov 29): HDR+ is a preset setting now, the same on every lens.
+                    updateForLens {
                         it.withCapturePreferenceChanges(before, after)
                     }
                 }

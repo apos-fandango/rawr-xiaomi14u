@@ -52,12 +52,7 @@ internal fun formatNumber(value: Float, kind: LensOverrideKind.Number): String {
 }
 
 object LensOverrides {
-    const val GROUP_AE = "Rawr AE"
-    const val GROUP_TONE = "Tone"
     const val GROUP_DETAIL = "Detail"
-    const val GROUP_MULTIFRAME = "Multiframe"
-
-    const val HDR_PLUS = "multiframe.enabled"
 
     private inline fun <reified E : Enum<E>> choice(label: (E) -> String, entries: List<E> = enumValues<E>().toList()) =
         LensOverrideKind.Choice(entries.map { it.name to label(it) })
@@ -70,67 +65,14 @@ object LensOverrides {
 
     private fun num(value: Float): String = if (value == value.roundToInt().toFloat()) value.roundToInt().toString() else value.toString()
 
-    private fun tone(key: String, title: String, get: (ProfileTone) -> Float, set: (ProfileTone, Float) -> ProfileTone) =
-        LensOverrideSpec(
-            key, GROUP_TONE, title,
-            LensOverrideKind.Number(TonemapControlContract.TONE_UI_MIN, TonemapControlContract.TONE_UI_MAX, 1f, 0),
-            read = { num(get(it.activeProfileTone())) },
-            write = { s, v ->
-                val value = float(v, 0f, TonemapControlContract.TONE_UI_MIN, TonemapControlContract.TONE_UI_MAX)
-                s.editActiveProfileTone { set(it, value) }
-            }
-        )
-
-    private val highlightModes = listOf("off" to "Off", "propagation" to "Propagation", "opposed" to "Inpaint Opposed")
     private val sharpening = listOf("off" to "Off") + CaptureSharpeningLevel.entries.map { it.name to it.label }
 
+    /**
+     * X14U (Nov 29): a lens owns only what depends on its optics and sensor (Detail: sharpening, demosaic, defringe,
+     * false colour). Exposure options, tone, denoise and the merge are a preset's (one owner per setting, no
+     * overrides of the live values). Stored keys of retired specs are dropped when the lens list is read.
+     */
     val all: List<LensOverrideSpec> = listOf(
-        // Rawr AE
-        LensOverrideSpec("ae.nightLook", GROUP_AE, "Night Look", choice<RawrNightLook>({ it.label }),
-            read = { it.rawrAe.nightLook.name },
-            write = { s, v -> s.copy(rawrAe = s.rawrAe.copy(nightLook = enumOf(v, s.rawrAe.nightLook))) }),
-        LensOverrideSpec("ae.balance", GROUP_AE, "Shutter / ISO Balance", choice<RawrBalance>({ it.label }),
-            read = { it.rawrAe.balance.name },
-            write = { s, v -> s.copy(rawrAe = s.rawrAe.copy(balance = enumOf(v, s.rawrAe.balance))) }),
-        LensOverrideSpec("ae.maxShutter", GROUP_AE, "Slowest Shutter", choice<RawrMaxShutter>({ it.label }),
-            read = { it.rawrAe.maxShutter.name },
-            write = { s, v -> s.copy(rawrAe = s.rawrAe.copy(maxShutter = enumOf(v, s.rawrAe.maxShutter))) }),
-        LensOverrideSpec("ae.metering", GROUP_AE, "Metering", choice<RawrMetering>({ it.label }),
-            read = { it.rawrAe.metering.name },
-            write = { s, v -> s.copy(rawrAe = s.rawrAe.copy(metering = enumOf(v, s.rawrAe.metering))) }),
-        LensOverrideSpec("ae.digitalGain", GROUP_AE, "Digital Gain", choice<RawrDigitalGain>({ it.label }),
-            read = { it.rawrAe.digitalGain.name },
-            write = { s, v -> s.copy(rawrAe = s.rawrAe.copy(digitalGain = enumOf(v, s.rawrAe.digitalGain))) }),
-        // Tone (the active colour profile's tone)
-        LensOverrideSpec("tone.renderExposure", GROUP_TONE, "Render Exposure",
-            LensOverrideKind.Number(TonemapControlContract.EXPOSURE_MIN_EV, TonemapControlContract.EXPOSURE_MAX_EV, 0.1f, 1, "EV"),
-            read = { num(it.activeProfileTone().renderExposure) },
-            write = { s, v ->
-                val ev = float(v, 0f, TonemapControlContract.EXPOSURE_MIN_EV, TonemapControlContract.EXPOSURE_MAX_EV)
-                s.editActiveProfileTone { it.copy(renderExposure = ev) }
-            }),
-        tone("tone.contrast", "Contrast", { it.contrast }) { t, v -> t.copy(contrast = v) },
-        tone("tone.highlights", "Highlights", { it.highlights }) { t, v -> t.copy(highlights = v) },
-        tone("tone.shadows", "Shadows", { it.shadows }) { t, v -> t.copy(shadows = v) },
-        tone("tone.midtones", "Midtones", { it.midtones }) { t, v -> t.copy(midtones = v) },
-        LensOverrideSpec("tone.dynamicRange", GROUP_TONE, "Dynamic Range",
-            choice<AutoKeyExposure>({ it.label }),
-            read = { it.autoKeyExposure.name },
-            write = { s, v -> s.copy(autoKeyExposure = enumOf(v, s.autoKeyExposure)) }),
-        LensOverrideSpec("tone.highlightReconstruction", GROUP_TONE, "Highlight Reconstruction",
-            LensOverrideKind.Choice(highlightModes),
-            read = { if (!it.photoHighlightEnabled) "off" else if (it.photoHighlightMethod == 0) "propagation" else "opposed" },
-            write = { s, v ->
-                when (v) {
-                    "off" -> s.copy(photoHighlightEnabled = false)
-                    "propagation" -> s.copy(photoHighlightEnabled = true, photoHighlightMethod = 0)
-                    else -> s.copy(photoHighlightEnabled = true, photoHighlightMethod = 1)
-                }
-            }),
-        LensOverrideSpec("tone.highlightCompression", GROUP_TONE, "Highlight Compression",
-            LensOverrideKind.Number(0f, 300f, 5f, 0),
-            read = { num(it.photoHighlightCompression) },
-            write = { s, v -> s.copy(photoHighlightCompression = float(v, s.photoHighlightCompression, 0f, 300f)) }),
         // Detail
         LensOverrideSpec("detail.sharpening", GROUP_DETAIL, "Capture Sharpening", LensOverrideKind.Choice(sharpening),
             read = { if (!it.photoCaptureSharpeningEnabled) "off" else it.photoCaptureSharpeningLevel.name },
@@ -142,17 +84,6 @@ object LensOverrides {
         LensOverrideSpec("detail.demosaic", GROUP_DETAIL, "Demosaic", choice<DemosaicAlgorithm>({ it.label }),
             read = { it.demosaicAlgorithm.name },
             write = { s, v -> s.copy(demosaicAlgorithm = enumOf(v, s.demosaicAlgorithm)) }),
-        LensOverrideSpec("detail.denoise", GROUP_DETAIL, "Denoise", LensOverrideKind.Toggle,
-            read = { (it.photoDenoise is DenoiseConfig.Wavelet).toString() },
-            write = { s, v -> s.copy(photoDenoise = s.photoDenoise.withMaster(v == "true")) }),
-        LensOverrideSpec("detail.denoiseStrength", GROUP_DETAIL, "Denoise Strength",
-            LensOverrideKind.Number(0f, 8f, 0.1f, 1),
-            read = { num(it.photoDenoise.config.strength) },
-            write = { s, v -> s.copy(photoDenoise = s.photoDenoise.withWaveletStrength(float(v, 1f, 0f, 8f))) }),
-        LensOverrideSpec("detail.denoiseLuma", GROUP_DETAIL, "Denoise Luma",
-            LensOverrideKind.Number(0f, 1f, 0.05f, 2),
-            read = { num(it.photoDenoise.config.luma) },
-            write = { s, v -> s.copy(photoDenoise = s.photoDenoise.withWaveletLuma(float(v, 0.25f, 0f, 1f))) }),
         LensOverrideSpec("detail.defringe", GROUP_DETAIL, "Defringe", LensOverrideKind.Toggle,
             read = { it.photoDefringeEnabled.toString() },
             write = { s, v -> s.copy(photoDefringeEnabled = v == "true") }),
@@ -163,37 +94,14 @@ object LensOverrides {
         LensOverrideSpec("detail.fccSteps", GROUP_DETAIL, "False Colour Correction Steps",
             LensOverrideKind.Number(1f, 8f, 1f, 0),
             read = { it.photoFccSteps.toString() },
-            write = { s, v -> s.copy(photoFccSteps = float(v, s.photoFccSteps.toFloat(), 1f, 8f).roundToInt()) }),
-        // Multiframe
-        LensOverrideSpec(HDR_PLUS, GROUP_MULTIFRAME, "HDR+ (multiframe) at start", LensOverrideKind.Toggle,
-            read = { it.experimentalMultiframeEnabled.toString() },
-            write = { s, v -> s.copy(experimentalMultiframeEnabled = v == "true") }),
-        LensOverrideSpec("multiframe.merge", GROUP_MULTIFRAME, "Merge Algorithm",
-            choice<MultiframeMergeAlgorithm>({ it.label }, MultiframeMergeAlgorithm.entries),
-            read = { it.multiframeTuning.mergeAlgorithm.name },
-            write = { s, v ->
-                s.copy(multiframeTuning = s.multiframeTuning.copy(
-                    mergeAlgorithm = enumOf(v, s.multiframeTuning.mergeAlgorithm)
-                        ?: s.multiframeTuning.mergeAlgorithm))
-            }),
-        LensOverrideSpec("multiframe.frames", GROUP_MULTIFRAME, "Maximum Frames",
-            LensOverrideKind.Number(2f, MAX_BURST_FRAMES.toFloat(), 1f, 0),
-            read = { it.multiframeTuning.maxFrames.toString() },
-            write = { s, v ->
-                s.copy(multiframeTuning = s.multiframeTuning.copy(
-                    maxFrames = float(v, s.multiframeTuning.maxFrames.toFloat(), 2f, MAX_BURST_FRAMES.toFloat()).roundToInt()))
-            }),
-        LensOverrideSpec("multiframe.reference", GROUP_MULTIFRAME, "Reference Frame",
-            choice<MultiframeBaseFrameMode>({ it.label }),
-            read = { it.multiframeBaseFrameMode.name },
-            write = { s, v -> s.copy(multiframeBaseFrameMode = enumOf(v, s.multiframeBaseFrameMode)) })
+            write = { s, v -> s.copy(photoFccSteps = float(v, s.photoFccSteps.toFloat(), 1f, 8f).roundToInt()) })
     )
 
     private val byKey = all.associateBy { it.key }
 
     fun spec(key: String): LensOverrideSpec? = byKey[key]
 
-    val groups: List<String> = listOf(GROUP_AE, GROUP_TONE, GROUP_DETAIL, GROUP_MULTIFRAME)
+    val groups: List<String> = listOf(GROUP_DETAIL)
 
     /** [values] with [overrides] applied; unknown keys are ignored. */
     fun apply(values: SettingsValues, overrides: Map<String, String>): SettingsValues =

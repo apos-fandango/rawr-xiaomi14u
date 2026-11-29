@@ -9,7 +9,7 @@ class LensOverridesTest {
     private val base = SettingsCatalog.initialState().values
     private val lenses = listOf(
         LensProfile("1x", "2").copy(
-            overrides = mapOf("ae.nightLook" to RawrNightLook.Off.name, "tone.contrast" to "20"),
+            overrides = mapOf("detail.demosaic" to DemosaicAlgorithm.entries.last().name, "detail.fccSteps" to "5"),
             options = listOf(LensOption("50 mp", listOf(LensOptionChoice("Off"), LensOptionChoice("On", runAs = "50MP")),
                 toggle = true))
         ),
@@ -17,7 +17,7 @@ class LensOverridesTest {
         LensProfile("50MP", "2").copy(overrides = mapOf("detail.sharpening" to "Sharpest"))
     )
     private val settings = base.copy(lensProfiles = lenses, lastLensId = "1x",
-        rawrAe = base.rawrAe.copy(nightLook = RawrNightLook.Natural))
+        demosaicAlgorithm = DemosaicAlgorithm.entries.first(), photoFccSteps = 2)
 
     @Test
     fun everySpecReadsBackWhatItWrites() {
@@ -39,11 +39,11 @@ class LensOverridesTest {
     @Test
     fun activeLensOverridesApplyAndOthersFollowGlobal() {
         val effective = settings.withLensOverrides()
-        assertEquals(RawrNightLook.Off, effective.rawrAe.nightLook)
-        assertEquals(20f, effective.activeProfileTone().contrast)
+        assertEquals(DemosaicAlgorithm.entries.last(), effective.demosaicAlgorithm)
+        assertEquals(5, effective.photoFccSteps)
         val tele = settings.copy(lastLensId = "3.2x").withLensOverrides()
-        assertEquals(RawrNightLook.Natural, tele.rawrAe.nightLook)
-        assertEquals(0f, tele.activeProfileTone().contrast)
+        assertEquals(DemosaicAlgorithm.entries.first(), tele.demosaicAlgorithm)
+        assertEquals(2, tele.photoFccSteps)
     }
 
     @Test
@@ -52,28 +52,26 @@ class LensOverridesTest {
         assertEquals("50MP", fifty.overrideLens()?.name)
         val effective = fifty.withLensOverrides()
         assertEquals(CaptureSharpeningLevel.Sharpest, effective.photoCaptureSharpeningLevel)
-        assertEquals(RawrNightLook.Natural, effective.rawrAe.nightLook)
+        assertEquals(DemosaicAlgorithm.entries.first(), effective.demosaicAlgorithm)
         assertEquals("1x", fifty.copy(captureModeId = "video").overrideLens()?.name)
     }
 
     @Test
     fun captureEditsGoToTheOverrideWhenTheLensHasOne() {
-        // Night Look is overridden on 1x: the edit lands on 1x, the global value stays.
-        val night = settings.editThroughLens { it.copy(rawrAe = it.rawrAe.copy(nightLook = RawrNightLook.Bright)) }
-        assertEquals(RawrNightLook.Natural, night.rawrAe.nightLook)
-        assertEquals(RawrNightLook.Bright.name, night.lensProfiles!!.first().overrides["ae.nightLook"])
-        // Metering isn't: the global value changes.
-        val metering = settings.editThroughLens { it.copy(rawrAe = it.rawrAe.copy(metering = RawrMetering.Highlight)) }
-        assertEquals(RawrMetering.Highlight, metering.rawrAe.metering)
-        assertEquals(lenses.first().overrides, metering.lensProfiles!!.first().overrides)
+        // Demosaic is overridden on 1x: the edit lands on 1x, the global value stays.
+        val other = DemosaicAlgorithm.entries[1]
+        val edited = settings.editThroughLens { it.copy(demosaicAlgorithm = other) }
+        assertEquals(DemosaicAlgorithm.entries.first(), edited.demosaicAlgorithm)
+        assertEquals(other.name, edited.lensProfiles!!.first().overrides["detail.demosaic"])
+        // HDR+ isn't a lens setting: the global value changes, the lens keeps its overrides.
+        val hdr = settings.editThroughLens { it.copy(experimentalMultiframeEnabled = true) }
+        assertTrue(hdr.experimentalMultiframeEnabled)
+        assertEquals(lenses.first().overrides, hdr.lensProfiles!!.first().overrides)
     }
 
     @Test
-    fun hdrPlusTapIsRememberedPerLens() {
-        val on = settings.editThroughLens(setOf(LensOverrides.HDR_PLUS)) { it.copy(experimentalMultiframeEnabled = true) }
-        assertFalse(on.experimentalMultiframeEnabled)
-        assertEquals("true", on.lensProfiles!!.first().overrides[LensOverrides.HDR_PLUS])
-        assertTrue(on.withLensOverrides().experimentalMultiframeEnabled)
-        assertFalse(on.copy(lastLensId = "3.2x").withLensOverrides().experimentalMultiframeEnabled)
+    fun noSettingIsOwnedTwice() {
+        assertFalse(LensOverrides.all.any { it.key.startsWith("ae.") || it.key.startsWith("tone.") ||
+            it.key.startsWith("multiframe.") || it.key.startsWith("detail.denoise") })
     }
 }
