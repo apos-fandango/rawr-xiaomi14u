@@ -1452,7 +1452,7 @@ internal fun X14uCaptureLayout(
         val panoStripShown = pano && panoSet.frames > 0
         // The preset nameplate goes under the shutter row when there's room (Nov 19), else above the Look button.
         val plateCenter = minOf(shutterCenter + 58.dp, fullHeight - 24.dp)
-        val plateBelow = plateCenter - 13.dp >= shutterCenter + 40.dp
+        val plateBelow = plateCenter - 18.dp >= shutterCenter + 40.dp
         val slotIdle = !(burst && state.burst.running) && !timedRun.running && !presetsShown &&
             currentKey == null && panel == null
         val slotY = rowY + rowHeight
@@ -2017,8 +2017,9 @@ internal fun X14uCaptureLayout(
             )
             if (activePreset != null && plateBelow) {
                 Row(
-                    Modifier.fillMaxWidth().offset(y = plateCenter - 13.dp).height(26.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    // Nov 29: the preset plate at the left edge, the FILM plate mirrored at the right (user's sketch).
+                    Modifier.fillMaxWidth().offset(y = plateCenter - 18.dp).height(36.dp).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     X14uPresetPlate(
@@ -2032,7 +2033,7 @@ internal fun X14uCaptureLayout(
                             closeAll()
                             presetsOpen = open
                         },
-                        modifier = Modifier.alpha(recordingDim)
+                        modifier = Modifier.widthIn(max = maxWidth * .42f).alpha(recordingDim)
                     )
                     // FILM plate (Nov 26): the active recipe. Nov 29: the only film control: tap for the strip (OFF
                     // first), double tap film on / off, long press film settings; dim but live with film off.
@@ -2052,9 +2053,10 @@ internal fun X14uCaptureLayout(
                             closeAll()
                             filmOpen = open
                         },
-                        modifier = Modifier.alpha(recordingDim * if (filmAvailable) 1f else .35f),
+                        modifier = Modifier.widthIn(max = maxWidth * .42f).alpha(recordingDim * if (filmAvailable) 1f else .35f),
                         tag = "x14u_film_badge",
                         description = "Film recipe",
+                        mirrored = true,
                         onDoubleTap = { dispatch(com.rawr.camera.architecture.ToggleFilmSim) },
                         onLongPress = onOpenFilmSimSettings,
                         dim = !film

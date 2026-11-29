@@ -1,5 +1,6 @@
 package com.rawr.camera.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -96,9 +97,11 @@ internal fun X14uPresetBadge(
 }
 
 /**
- * The active preset under the shutter row (Nov 19): its number and name ("*" once changed) on a small nameplate,
- * brushed metal in Classic / Bronze, a dark pill in Minimal. Tap = the preset strip. In landscape only the number,
- * turned with the phone.
+ * The active preset (or film recipe) under the shutter row: Nov 29 "dumbbell" plate (user's sketch, variant B at
+ * the compact size): a round 36 dp end with the number in serif, an accent ring when a preset / recipe is in use,
+ * and a filled bar with the name (fitted to it, ends in …). [mirrored]: the round end on the right (the FILM plate).
+ * Classic / Bronze fill the bar and the end with brushed metal. In landscape only the round end, turned with the
+ * phone. Tap = the strip; [onDoubleTap] / [onLongPress] where given.
  */
 @Composable
 internal fun X14uPresetPlate(
@@ -115,22 +118,19 @@ internal fun X14uPresetPlate(
     onDoubleTap: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
     /** Dim (film off) yet still tappable. */
-    dim: Boolean = false
+    dim: Boolean = false,
+    mirrored: Boolean = false
 ) {
     val classic = isClassicStyle()
-    val shape = RoundedCornerShape(if (classic) 5.dp else 12.dp)
     val engraved = if (classic) ClassicColors.Engraved else Color.White
     val landscape = orientation == Orientation.Landscape
-    Row(
+    val fill = Color(0xFF2A2622)
+    val end = 36.dp
+    val showName = !landscape && name.isNotBlank()
+    Box(
         modifier
-            .height(26.dp)
-            .widthIn(min = 44.dp, max = 180.dp)
-            .clip(shape)
-            .then(
-                if (classic) Modifier.drawBehind {
-                    drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A))
-                } else Modifier.background(Color.White.copy(alpha = .09f))
-            )
+            .height(end)
+            .widthIn(min = end, max = 180.dp)
             .then(
                 if (onDoubleTap == null && onLongPress == null) Modifier.clickable(enabled = enabled, onClick = onTap)
                 else Modifier.pointerInput(enabled, onDoubleTap, onLongPress) {
@@ -142,31 +142,53 @@ internal fun X14uPresetPlate(
                     )
                 }
             )
-            .alpha(if (dim) .55f else 1f)
-            .padding(horizontal = 10.dp)
+            .alpha(if (dim) .5f else 1f)
             .testTag(tag)
             .semantics { contentDescription = "$description $label $name. Tap for the strip." },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+        contentAlignment = if (mirrored) Alignment.CenterEnd else Alignment.CenterStart
     ) {
-        Text(
-            label,
-            fontFamily = PresetMono,
-            fontSize = dpText(12.5f),
-            fontWeight = FontWeight.Medium,
-            color = if (accent) CaptureColors.Accent else engraved.copy(alpha = .7f),
-            maxLines = 1,
-            modifier = Modifier.uprightLayoutInLandscape(orientation)
-        )
-        if (!landscape && name.isNotBlank()) {
-            Spacer(Modifier.width(8.dp))
+        if (showName) {
+            val barShape = RoundedCornerShape(11.dp)
+            Box(
+                Modifier
+                    .padding(start = if (mirrored) 0.dp else end - 6.dp, end = if (mirrored) end - 6.dp else 0.dp)
+                    .height(22.dp)
+                    .clip(barShape)
+                    .then(
+                        if (classic) Modifier.drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
+                        else Modifier.background(fill)
+                    )
+                    .padding(start = if (mirrored) 10.dp else 12.dp, end = if (mirrored) 12.dp else 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    name,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = dpText(12.5f),
+                    color = engraved.copy(alpha = .92f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Box(
+            Modifier
+                .size(end)
+                .clip(CircleShape)
+                .then(
+                    if (classic) Modifier.drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
+                    else Modifier.background(fill)
+                )
+                .border(if (accent) 2.dp else 1.5.dp, if (accent) CaptureColors.Accent else Color.White.copy(alpha = .4f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
-                name,
-                fontFamily = X14uFont,
-                fontSize = dpText(12.5f),
-                color = engraved.copy(alpha = .9f),
+                label,
+                fontFamily = FontFamily.Serif,
+                fontSize = dpText(if (label.length > 3) 13f else 16f),
+                color = if (accent) CaptureColors.Accent else engraved.copy(alpha = .9f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.uprightLayoutInLandscape(orientation)
             )
         }
     }
