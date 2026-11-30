@@ -4,8 +4,8 @@ import com.rawr.camera.settings.model.FilmSimLook
 import org.json.JSONObject
 
 /**
- * X14U build: the film recipe in the layout StopBath reads from a DNG's ImageDescription (the layout of
- * Unspektrawesome's recipe: `unspektrawesomeRecipe.capture.metadata.spektra`). Rawr and StopBath both run
+ * X14U build: the film recipe in the layout StopBath reads from a DNG's ImageDescription
+ * (`spektraRecipe.capture.metadata.spektra`). Rawr and StopBath both run
  * spektrafilm, so the settings are Rawr's own spektrafilm field names (as in SpektraParameters.h); the stocks and the
  * format also carry spektrafilm's ids. The native DNG writer wraps this block (see DngExif.cpp).
  */

@@ -168,7 +168,7 @@ std::string filmToneObject(const DngFilmTone& t, const std::string& spektra) {
 
 // X14U: with film on, ImageDescription is JSON for StopBath (Rawr recipe metadata handoff, sections 1-7):
 // {"spektraRecipe":1,"capture":{"metadata":{"identity":{...},"spektra":{...,"rawr":{...}}}},"rawrDescription":"..."}.
-// StopBath 0.124.0+ reads this key and layout (older builds only read "unspektrawesomeRecipe").
+// StopBath 0.124.0+ reads this key and layout.
 constexpr const char* kStopBathRecipeKey = "spektraRecipe";
 
 std::string stopBathDescription(const std::string& text, const std::string& recipe,
