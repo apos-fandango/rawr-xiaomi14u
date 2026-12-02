@@ -12,6 +12,7 @@ import com.rawr.camera.settings.model.effectiveLensProfiles
 import com.rawr.camera.settings.model.selectOption
 import com.rawr.camera.settings.model.withRunAsRowsOff
 import com.rawr.camera.settings.model.withApertureTestStops
+import com.rawr.camera.settings.model.withKeyedF2Picked
 import com.rawr.camera.settings.model.runAsTarget
 import com.rawr.camera.settings.model.runsAsCompanion
 import com.rawr.camera.settings.model.runsAsCompanionForShot
@@ -984,6 +985,13 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                     s.copy(lensProfiles = s.lensProfiles?.map { lens -> lens.withApertureTestStops() })
                 }
                 // Stop indexes moved: the per-mode aperture memory starts over (each mode keeps the lens's pick).
+                com.rawr.camera.settings.model.StartupSettings.keep("aperture", "")
+            }
+        }
+        // X14U (Dec 2): once, lenses on camera 2's f/2 move to camera 0's f/2.0 (the new default f/2).
+        if (com.rawr.camera.settings.model.StartupSettings.once("aperture_f20_default")) {
+            viewModelScope.launch {
+                settingsEditor.update { s -> s.copy(lensProfiles = s.lensProfiles?.map { it.withKeyedF2Picked() }) }
                 com.rawr.camera.settings.model.StartupSettings.keep("aperture", "")
             }
         }

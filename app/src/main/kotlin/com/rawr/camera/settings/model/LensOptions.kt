@@ -118,6 +118,20 @@ fun LensProfile.isLiveApertureChange(row: Int, to: Int): Boolean {
     return from.patch == target.patch
 }
 
+/**
+ * X14U (Dec 2): f/2 on the aperture-key route (camera 0, "f/2.0") replaces camera 2's "f/2" as the pick (it matches in
+ * raw: user test, -0.01 EV). Camera 2's f/2 stays as a choice (CAM 2, and 50 MP's lock). Unchanged without both.
+ */
+fun LensProfile.withKeyedF2Picked(): LensProfile {
+    val row = options.indexOfFirst { o -> !o.toggle && o.choices.isNotEmpty() && o.choices.all { it.label.trim().startsWith("f/") } }
+    if (row < 0) return this
+    val option = options[row]
+    val plain = option.choices.indexOfFirst { it.label.trim() == "f/2" && it.apertureKeyValue() == null }
+    val keyed = option.choices.indexOfFirst { it.label.trim() == "f/2.0" }
+    if (plain < 0 || keyed < 0 || option.selected != plain) return this
+    return copy(options = options.mapIndexed { i, o -> if (i == row) o.copy(selected = keyed) else o })
+}
+
 /** Rows whose chosen choice locks [row], for [picks]. */
 fun List<LensOption>.lockersOf(row: Int, picks: List<Int>): Set<Int> {
     if (row !in indices) return emptySet()

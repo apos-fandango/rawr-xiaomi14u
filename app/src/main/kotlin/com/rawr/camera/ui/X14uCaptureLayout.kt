@@ -769,7 +769,9 @@ internal fun X14uCaptureLayout(
         val option = options.options.getOrNull(apertureRowIndex) ?: return@LaunchedEffect
         val target = memoryOf(apertureMemory.value)[apertureKey]?.toIntOrNull()
             ?: if (com.rawr.camera.settings.model.StartupSettings.values.value.remember) option.selected
-            else option.choices.indexOfFirst { it.label.trim().equals("f/2", ignoreCase = true) }
+            // X14U (Dec 2): the clean start's f/2 is camera 0's f/2.0 where it exists (no camera switch), else f/2.
+            else option.choices.indexOfFirst { it.label.trim().equals("f/2.0", ignoreCase = true) }
+                .takeIf { it >= 0 } ?: option.choices.indexOfFirst { it.label.trim().equals("f/2", ignoreCase = true) }
         // A row locked by another choice (50 MP holds f/2) or unused in this mode is left alone.
         val free = apertureRowIndex !in options.locked && apertureRowIndex !in options.unavailable
         if (free && target in option.choices.indices && target != option.selected && !recordingLock) {
