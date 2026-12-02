@@ -309,9 +309,12 @@ CameraControlApplyResult applyCameraControlState(CameraRequest* request, const C
     const bool focusHold = state.viewfinderFocusHold && std::isfinite(*state.viewfinderFocusHold) &&
                            state.focusMode == FocusControlMode::Continuous && !state.tapAfActive &&
                            state.capabilities.manualFocusSupported;
-    // AF-L that has focused: held by its distance (the driver may drop an AUTO lock on some routes).
-    const bool lockHold = state.focusMode == FocusControlMode::LockedAuto && state.afLockHoldDiopters &&
-                          std::isfinite(*state.afLockHoldDiopters) && state.capabilities.manualFocusSupported;
+    // AF-L or a continuous-AF tap that has focused: held by its distance (the driver may drop an AUTO lock on some
+    // routes).
+    const bool lockHold = (state.focusMode == FocusControlMode::LockedAuto ||
+                           (state.focusMode == FocusControlMode::Continuous && state.tapAfActive)) &&
+                          state.afLockHoldDiopters && std::isfinite(*state.afLockHoldDiopters) &&
+                          state.capabilities.manualFocusSupported;
     if (state.focusMode == FocusControlMode::Manual || focusHold || lockHold) {
         af = ACAMERA_CONTROL_AF_MODE_OFF;
     } else if (state.focusMode == FocusControlMode::LockedAuto || state.tapAfActive) {

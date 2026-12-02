@@ -2079,9 +2079,14 @@ struct NativeCameraController::Impl final : CameraEventSink {
         diag("CAMERA_CONTROL_REQUEST afLockHold diopters=" + std::to_string(*c.afLockHoldDiopters) + " inPlace=1");
         if (deviceSession.request() && deviceSession.session()) submitRepeatingLocked();
     }
+    // X14U (Dec 2): a continuous-AF tap is held the same way once its scan ends, until the tap's hold time runs out
+    // (expireTap -> clearTap -> invalidateFocus drops the hold) or the next tap: camera 0 routes (DCG, apertures other
+    // than f/2, 0.5x) refocused a tap after ~3-4 s whatever "Tap focus holds for" said.
     void holdLockedFocusLocked() {
         auto& c = control;
-        if (c.focusMode != FocusControlMode::LockedAuto || c.afLockHoldDiopters) return;
+        const bool tapHold = c.tapAfActive && c.focusMode == FocusControlMode::Continuous &&
+                             !c.capabilities.tapAfHoldsUntilNextTap;
+        if ((c.focusMode != FocusControlMode::LockedAuto && !tapHold) || c.afLockHoldDiopters) return;
         if (!c.capabilities.manualFocusSupported || !c.capabilities.focusDistanceReadoutTrustworthy) return;
         if (c.focusObservedEpoch != c.focusEpoch || c.focusTriggerTimestampNs == 0 ||
             c.focusTimestampNs <= c.focusTriggerTimestampNs) return;
@@ -2090,7 +2095,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (!c.appliedFocusDistance || !std::isfinite(*c.appliedFocusDistance)) return;
         if (!deviceSession.request() || !deviceSession.session()) return;
         c.afLockHoldDiopters = *c.appliedFocusDistance;
-        diag("CAMERA_CONTROL_REQUEST afLockHold diopters=" + std::to_string(*c.afLockHoldDiopters));
+        diag(std::string("CAMERA_CONTROL_REQUEST ") + (tapHold ? "tapAfHold" : "afLockHold") +
+             " diopters=" + std::to_string(*c.afLockHoldDiopters));
         submitRepeatingLocked();
     }
     void focusAt(float nx, float ny, uint64_t requestId) {

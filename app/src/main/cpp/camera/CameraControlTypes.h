@@ -297,7 +297,8 @@ struct CameraControlState {
     std::optional<float> viewfinderFocusHold;
     // X14U (Nov 29): AF-L held by distance (diopters). On the combined camera 0 (1x DCG / other apertures, 0.5x) the
     // Xiaomi driver lets go of AF_MODE_AUTO after ~3-4 s and refocuses; once the lock has focused, the lens is held
-    // with AF off at the distance it reported. Cleared by a new tap or a focus mode change (invalidateFocus).
+    // with AF off at the distance it reported. Since Dec 2 also a continuous-AF tap once its scan ends, for the tap's
+    // hold time. Cleared by a new tap, the tap expiring or a focus mode change (invalidateFocus).
     std::optional<float> afLockHoldDiopters;
     // Camera2 CONTROL_POST_RAW_SENSITIVITY_BOOST result (100 == 1x).
     // Copied per repeating CaptureResult alongside appliedSensitivity so the
