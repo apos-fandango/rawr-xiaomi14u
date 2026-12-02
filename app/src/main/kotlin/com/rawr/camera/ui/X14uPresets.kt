@@ -338,7 +338,9 @@ internal fun X14uPresetStrip(
                             .width(cardWidth)
                             .heightIn(max = 92.dp)
                             .fillMaxHeight()
-                            .background(cardFill, RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cardFill)
+                            .cardRibbon(engraved.copy(alpha = .12f))
                             .then(
                                 if (selected) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
                                 else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
@@ -346,9 +348,7 @@ internal fun X14uPresetStrip(
                     ) {
                         // X14U (Dec 2, tile design): a neutral ribbon; the title row (P number large, ···) under it; the
                         // name; icons for what the preset holds pinned to the foot (explained in its details).
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                                .background(engraved.copy(alpha = .12f)))
+                        Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON)) {
                             Row(Modifier.fillMaxWidth().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                                 // The card's number goes by where it is now (also while it is dragged).
                                 Text("P${order.indexOf(id)}", fontFamily = PresetMono, fontSize = dpText(17f),

@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -213,7 +214,9 @@ internal fun X14uFilmRecipeStrip(
                         .width(cardWidth)
                         .heightIn(max = 92.dp)
                         .fillMaxHeight()
-                        .background(cardFill, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cardFill)
+                        .cardRibbon(engraved.copy(alpha = .12f))
                         .then(
                             if (off) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
                             else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
@@ -223,9 +226,7 @@ internal fun X14uFilmRecipeStrip(
                         .semantics { contentDescription = if (off) "Film off" else "Turn film off" }
                 ) {
                     // X14U (Dec 2, tile design): the same shape as the recipe cards (ribbon, title row, foot).
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                            .background(engraved.copy(alpha = .12f)))
+                    Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON)) {
                         Text("OFF", fontFamily = FilmMono, fontSize = dpText(13f),
                             color = if (off) accent else engraved, modifier = Modifier.padding(start = 9.dp, top = 6.dp))
                         Text("No film", fontFamily = X14uFont, fontSize = dpText(11f), color = engraved.copy(alpha = .55f),
@@ -280,7 +281,10 @@ internal fun X14uFilmRecipeStrip(
                             .width(cardWidth)
                             .heightIn(max = 92.dp)
                             .fillMaxHeight()
-                            .background(cardFill, RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cardFill)
+                            // X14U (Dec 2): the ribbon is part of the card (clipped to its corners, under its border), not a strip on top.
+                            .cardRibbon(filmRibbonColor(item.film).copy(alpha = if (isClassicStyle()) .75f else 1f))
                             .then(
                                 if (selected) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
                                 else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
@@ -288,18 +292,14 @@ internal fun X14uFilmRecipeStrip(
                     ) {
                         // X14U (Dec 2, tile design): the stock family's ribbon; the title row (F number, name, ···)
                         // under it; ISO and format; the sprocket strip pinned to the foot (every card the same height).
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                                .background(filmRibbonColor(item.film).copy(alpha = if (isClassicStyle()) .75f else 1f)))
+                        Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON)) {
+                            // The title row: the F number and ··· (the name gets its own full-width line below).
                             Row(Modifier.fillMaxWidth().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("F${order.indexOf(id) + 1}", fontFamily = FilmMono, fontSize = dpText(11f),
-                                    color = if (selected) accent else engraved.copy(alpha = .6f))
-                                Spacer(Modifier.width(5.dp))
-                                Text(item.name, fontFamily = X14uFont, fontSize = dpText(13f), color = engraved,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text("F${order.indexOf(id) + 1}", fontFamily = FilmMono, fontSize = dpText(12f),
+                                    color = if (selected) accent else engraved.copy(alpha = .7f), modifier = Modifier.weight(1f))
                                 // ···: this card's details without applying it (as stock).
                                 Box(
-                                    Modifier.size(30.dp, 28.dp)
+                                    Modifier.size(30.dp, 26.dp)
                                         .clickable(enabled = enabled) { haptics.selection(); detailsNow(item) }
                                         .semantics { contentDescription = "${item.label} ${item.name} details" },
                                     contentAlignment = Alignment.Center
@@ -307,7 +307,9 @@ internal fun X14uFilmRecipeStrip(
                                     Text("···", fontSize = dpText(13f), color = engraved.copy(alpha = .7f))
                                 }
                             }
-                            Row(Modifier.fillMaxWidth().padding(start = 9.dp, end = 8.dp)) {
+                            Text(item.name, fontFamily = X14uFont, fontSize = dpText(12.5f), color = engraved,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp, end = 6.dp))
+                            Row(Modifier.fillMaxWidth().padding(start = 9.dp, end = 8.dp, top = 1.dp)) {
                                 Text(filmIsoLabel(item.film) ?: item.film, fontFamily = FilmMono, fontSize = dpText(10.5f),
                                     color = engraved.copy(alpha = .55f), maxLines = 1, modifier = Modifier.weight(1f))
                                 Text(filmFormatShort(item.format), fontFamily = FilmMono, fontSize = dpText(10.5f),
@@ -471,3 +473,11 @@ internal fun FilmSprockets(color: Color, modifier: Modifier = Modifier) {
         repeat(8) { Box(Modifier.size(6.dp, 4.dp).background(color, RoundedCornerShape(1.dp))) }
     }
 }
+
+
+/** X14U (Dec 2): the colour ribbon's height at the top of a film or preset card. */
+internal val CARD_RIBBON = 5.dp
+
+/** The card's ribbon, drawn in its background (clip the card first; its border, drawn after, sits on top). */
+internal fun Modifier.cardRibbon(color: Color): Modifier =
+    drawBehind { drawRect(color, size = androidx.compose.ui.geometry.Size(size.width, CARD_RIBBON.toPx())) }
