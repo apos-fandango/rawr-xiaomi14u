@@ -1892,6 +1892,12 @@ internal fun X14uCaptureLayout(
                         item = item,
                         onEdit = {
                             filmSheet = null
+                            // X14U (Dec 2): with film off, Edit turns film on with this recipe first (the editor needs
+                            // film on; it did nothing before).
+                            if (!state.filmSimEnabled) {
+                                dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+                                filmRecipeActions.apply(item.id)
+                            }
                             filmRecipeActions.beginEdit(item.id)
                             filmOpen = false
                             selected = null
@@ -1969,7 +1975,9 @@ internal fun X14uCaptureLayout(
                         onRevert = { filmRecipeActions.revert() },
                         onMove = filmRecipeActions::move,
                         filmOn = state.filmSimEnabled,
-                        onOff = { if (state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim) }
+                        // X14U (Dec 2): OFF turns film off; tapped while off, film comes back on with the last recipe
+                        // (as a double tap on the FILM plate).
+                        onOff = { dispatch(com.rawr.camera.architecture.ToggleFilmSim) }
                     )
                 }
             } else if (presetsShown) {

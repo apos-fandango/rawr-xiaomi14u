@@ -221,9 +221,9 @@ internal fun X14uFilmRecipeStrip(
                             if (off) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
                             else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
                         )
-                        .clickable(enabled = enabled && !off) { haptics.selection(); onOff() }
+                        .clickable(enabled = enabled) { haptics.selection(); onOff() }
                         .testTag("x14u_film_off")
-                        .semantics { contentDescription = if (off) "Film off" else "Turn film off" }
+                        .semantics { contentDescription = if (off) "Film off. Tap to turn film on with the last recipe" else "Turn film off" }
                 ) {
                     // X14U (Dec 2, tile design): the same shape as the recipe cards (ribbon, title row, foot).
                     Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON)) {
