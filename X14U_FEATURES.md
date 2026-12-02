@@ -58,6 +58,9 @@ git cherry-pick <first> <next> ...
 | **Film recipe in DNG** | Spektra recipe written for StopBath. | `DngExif.cpp`, `StopBathSpektra.kt` | cdfabf7, ecbcfab |
 | **DNG thumbnail** (portable) | A 512 px JPEG thumbnail developed from the RAW, embedded as IFD1, so Google Photos and galleries show the shot instead of a grey placeholder. `debug.rawr.dng_thumb 0` leaves it out. | `DngThumbnail.cpp`, `DngCaptureWriter.cpp`, `tinydng_write.c` | 0e19ea4 |
 | **Film recipe strip** | A FILM plate next to the preset plate (dim with film off or in video) opens the film recipes as cards like the presets: tap to apply, long-press drag to reorder (factory and saved share one order), + opens the recipe editor (the film cells and their rulers / choices in the exposure row, live; Cancel · New recipe · Save names it), ··· shows film / print / exposure / format with Edit (same editor, Update), Rename, Duplicate, Delete. Picking or changing a recipe no longer marks a P preset changed. Film settings (editor and Look → FILM) go by section: the row holds FILM, DIR, PRINT, FILTERS, DIFFUSION, GRAIN, HALATION, SCANNER, OUTPUT; the slot holds the section's settings as chips (the effect's switch first, its settings dimmed while off; picking one turns it on) over the chosen setting's ruler / choices. | `X14uFilmRecipes.kt`, `X14uCaptureLayout.kt`, `FilmSimModels.kt` | 987c7df, 43c57c0, d595415 |
+| **Rexture colour kept at few frames** (X14U) | Grain evening no longer pulls colour towards a 12-frame noise level across the whole frame, which cut red / orange saturation on bursts of few frames (HDR+ Quality was fine). Colour is evened only where the merge kept fewer frames than its surroundings. `debug.rawr.rx_even 0` still skips grain evening. | `rx_even.comp` | 934a308 |
+| **Tap focus hold on camera 0** (X14U) | "Tap focus holds for" now holds on the 1x with DCG or apertures other than f/2 and on the 0.5x: once the tap's scan ends, the lens is held at its reported distance with AF off until the hold time runs out, like AF-L. | `NativeCameraController.cpp`, `CameraRequestControls.cpp` | ad321a4 |
+| **Remember last settings** (X14U) | Settings → Capture, on by default: each mode's aperture, exposure mode and white balance come back after a restart. Off: every mode starts at f/2, Photo on A. | `StartupSettings.kt`, `X14uCaptureLayout.kt` | 08fde0a |
 
 ## Capture screen and controls
 
@@ -135,7 +138,17 @@ git cherry-pick <first> <next> ...
 - **24 fps on the 1x video lens:** the 1x's video lens (1xV, the 16:9 4096x2304 stream) kills the camera a second after a fixed 24 fps range (diagnostics 20261125_112228 and _131228: `Device error received, code 1`, then `encoder output format missing csd-0`, since no frame ever reaches the encoder). Worked around in ab2f3a7: at 24 fps a lens records on its own 4:3 stream. The cause in the camera HAL is unknown.
 - **Idle viewfinder at 60 fps:** drops about one camera frame a second; not investigated yet.
 - **Heat:** the RAW viewfinder runs the GPU about two thirds busy even when idle. Candidates to cut: the HDR+ ring in video (`video_mf_off`), the half-size monitor (`half_monitor`), and UI redraws while recording.
-- **Upstream and forks:** from utalpt, the YUV input and the one-pass fast path are in; his clean recording view, Gyroflow log, WB picker (tap-to-neutralise) and the new look sheet are not ported yet. Upstream is merged up to #168 (skipped: #160 OPPO, vivo, Samsung and UI tooling).
+- **Upstream and forks:** from utalpt, the YUV input and the one-pass fast path are in; his clean recording view, Gyroflow log, WB picker (tap-to-neutralise) and the new look sheet are not ported yet. Upstream is merged up to #171 (skipped: #160 OPPO, vivo, Samsung and UI tooling; #164 / #166 / #169 quad remosaic, which needs raw quad-Bayer). #171's base-frame scoring is ported to our single-buffer full-size path.
+
+## Credits
+
+This fork builds on other people's work. When we take code or ideas from someone, they are named here and in the commit.
+
+- **Fidocia Wima Adityawarman** ([adityawarmanfw/rawr](https://github.com/adityawarmanfw/rawr)): Rawr itself, and every upstream change merged here (Rexture, HDR+ Quality, grain evening, chroma denoise, full-size bursts and more).
+- **Paulo Gonçalves** ([utalpt](https://github.com/utalpt)): the Xiaomi 17 Ultra fork. Taken from it: the video YUV input and one-pass fast path, the encoder hint findings, the shutter dial's marked speeds (b0f5113), Dynamic Range Local (a36bfa3), landscape-right text (a186b428), the 1.2 s camera stop (54758dd4) and long exposure up to 120 s (64c1427c).
+- **Steve:** the v26 Dynamic Range patch behind Dynamic Range Local (via utalpt a36bfa3).
+- **@kavascript:** reported the upside-down landscape-right text (fixed in utalpt a186b428).
+- **PlainCam X's developer:** the X14U's 0x900F (36879) operation mode for 50 MP.
 
 ## Branches
 
