@@ -12,7 +12,6 @@ import com.rawr.camera.settings.model.effectiveLensProfiles
 import com.rawr.camera.settings.model.selectOption
 import com.rawr.camera.settings.model.withRunAsRowsOff
 import com.rawr.camera.settings.model.withApertureTestStops
-import com.rawr.camera.settings.model.isLiveApertureChange
 import com.rawr.camera.settings.model.runAsTarget
 import com.rawr.camera.settings.model.runsAsCompanion
 import com.rawr.camera.settings.model.runsAsCompanionForShot
@@ -1214,10 +1213,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     /** Rail edits go through settings; CaptureSettingsSync projects them onto the preview and stills. */
     fun onQuickEvent(event: CaptureQuickEvent) {
-        // X14U (Dec 2): while recording, only a live aperture change (camera-0 stop to stop, no new session) passes.
-        if (latestSettings.isVideo && videoSelectionLocked() && !(event is CaptureQuickEvent.SelectLensOption &&
-                latestSettings.lensProfiles?.firstOrNull { it.name == event.lensId }?.isLiveApertureChange(event.row, event.choice) == true)
-        ) return
+        if (latestSettings.isVideo && videoSelectionLocked()) return
         when (event) {
             is CaptureQuickEvent.SelectDcp, is CaptureQuickEvent.SelectLensOption -> {
                 settingsEditor.update { c -> c.withLensQuickEvent(event) }

@@ -310,8 +310,9 @@ internal fun X14uCaptureLayout(
     // Video recording, or a 50 MP shot running (its camera switch must not meet a lens change).
     // A burst run too (a lens or mode change mid-run would mix cameras).
     val recordingLock = (isVideo && videoLocked) || LocalCaptureExtras.current.fullSizeBusy || state.burst.running
-    // X14U (Dec 2): recording video and nothing else busy: live aperture changes (camera-0 stops) stay allowed.
-    val apertureLive = isVideo && videoLocked && !LocalCaptureExtras.current.fullSizeBusy && !state.burst.running
+    // X14U (Dec 2): aperture stays locked while recording (user test: a stop change mid-take shows AE catching up,
+    // as the stock camera's Pro video avoids too); shutter and ISO stay live. Flip to re-enable live stops in a take.
+    val apertureLive = false
     // The selected lens's 50 MP shot is on (1x "50 mp"): its aperture is held at f/2.
     val fiftyMp = LocalCaptureExtras.current.fullSizeShot
     // X14U video crop: the viewfinder takes the recording's shape (portrait: its height over its width).
