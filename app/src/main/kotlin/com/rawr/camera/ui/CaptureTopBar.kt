@@ -187,6 +187,8 @@ internal fun CaptureTopBar(
                     )
                 }
             }
+            // The timer's place stays (empty: Burst is hold-to-shoot), so the chevron and toggles sit where they do in Photo.
+            TopBarSlot {}
         } else {
             TopBarSlot {
                 // A DNG-only (200 MP) lens pins the button to DNG; the saved choice returns on other lenses.

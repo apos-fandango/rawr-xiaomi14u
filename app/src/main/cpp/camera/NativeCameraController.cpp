@@ -104,6 +104,14 @@ CameraProfile initialProfile(const ProfileMatch& match) {
 std::string describeRoute(const LensRoute& route) { return serializeCameraProfile({"", {route}}); }
 // X14U (Dec 2): two routes that are the same once request-scope key values are ignored (same camera, streams,
 // session keys and recipe; only per-request vendor key values differ).
+// X14U (Dec 2): the f-number a route sends in com.xiaomi.lens.aperture (0 when it sends none).
+double requestApertureOf(const LensRoute& route) {
+    for (const auto& k : route.vendorKeys)
+        if (k.enabled && k.scope == CameraKeySetting::Scope::Request && k.tag == "com.xiaomi.lens.aperture" &&
+            !k.values.empty())
+            return k.values.front();
+    return 0.0;
+}
 bool sameExceptRequestKeys(const LensRoute& a, const LensRoute& b) {
     auto strip = [](LensRoute r) {
         for (auto& k : r.vendorKeys)
@@ -210,6 +218,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // Frame lane -> camera lane: latest solved pair packed as
     // exposureNs << 24 | ISO, so a tick never reads a torn pair (0 = none).
     std::atomic<uint64_t> rawrAePending{0};
+    int64_t rawrAeHoldUntilMs = 0;  // X14U: live aperture change (guarded by mutex)
     // Last mains flicker Camera2 detected (1 = 50 Hz, 2 = 60 Hz); sticky,
     // AE OFF frames may stop reporting it.
     std::atomic<int32_t> lastSceneFlicker{0};
@@ -331,6 +340,29 @@ struct NativeCameraController::Impl final : CameraEventSink {
             const auto started = std::chrono::steady_clock::now();
             const bool updated = deviceSession.updateRequestKeys(after->vendorKeys, after->cameraId,
                                                                  [this](const std::string& m) { diag(m); });
+            // rawr AE: the same request carries the new stop and an exposure scaled by (f_new / f_old)^2, so the
+            // picture keeps its brightness instead of flashing until AE catches up; pairs solved from frames at the old
+            // stop are ignored for a moment.
+            const double fOld = requestApertureOf(*before), fNew = requestApertureOf(*after);
+            if (updated && control.rawrAeActive && fOld > 0.0 && fNew > 0.0 && control.rawrAeSensitivity > 0 &&
+                control.rawrAeExposureTimeNs > 0) {
+                const double ratio = (fNew / fOld) * (fNew / fOld);
+                const auto& caps = control.capabilities;
+                const double wantIso = double(control.rawrAeSensitivity) * ratio;
+                const int32_t iso = int32_t(std::clamp<double>(std::llround(wantIso), std::max(1, caps.sensitivityMin),
+                                                               std::max(caps.sensitivityMin, caps.sensitivityMax)));
+                const double rest = wantIso / double(iso);
+                const int64_t shutter = std::clamp<int64_t>(int64_t(double(control.rawrAeExposureTimeNs) * rest),
+                                                            std::max<int64_t>(1, caps.exposureTimeMinNs),
+                                                            kViewfinderShutterMaxNs);
+                diag("CAMERA_RAWR_AE_APERTURE f=" + std::to_string(fOld) + "->" + std::to_string(fNew) + " iso=" +
+                     std::to_string(control.rawrAeSensitivity) + "->" + std::to_string(iso) + " shutterNs=" +
+                     std::to_string(control.rawrAeExposureTimeNs) + "->" + std::to_string(shutter));
+                control.rawrAeSensitivity = iso;
+                control.rawrAeExposureTimeNs = shutter;
+                rawrAePending.store(0, std::memory_order_relaxed);
+                rawrAeHoldUntilMs = monotonicMs() + 300;
+            }
             const bool sent = updated && submitRepeatingLocked();
             diag(std::string("CAMERA_PROFILE_LIVE_KEYS applied=") + (sent ? "1" : "0") + " lensId=" + lensId +
                  " ms=" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -2001,6 +2033,11 @@ struct NativeCameraController::Impl final : CameraEventSink {
         control.videoPreviewFps = cadencePolicy.videoFps();
         const bool eligible = rawrAeEligibleLocked();
         publishRawrAeContextLocked(eligible);
+        // X14U (Dec 2): just after a live aperture change, keep the scaled pair (see setProfile).
+        if (control.rawrAeActive && monotonicMs() < rawrAeHoldUntilMs) {
+            rawrAePending.store(0, std::memory_order_relaxed);
+            return;
+        }
         const uint64_t pending = rawrAePending.load(std::memory_order_relaxed);
         const auto exposure = static_cast<int64_t>(pending >> 24);
         const auto sensitivity = static_cast<int32_t>(pending & 0xFFFFFFu);

@@ -46,8 +46,9 @@ float scoreAt(int x, int y) {
 
 float alphaFromScore(float score) {
     float s = clamp(pc.controls.x, 0.0, 1.0);
-    float threshold = mix(4.0, 0.6, s);
-    float width = max(0.08, threshold * 1.2);
+    // X14U (Dec 2): levels about 1.7x apart (Low 5.9, Normal 3.5, High 2.0), narrower ramp (see combined_overlay).
+    float threshold = exp(mix(log(10.0), log(1.2), s));
+    float width = max(0.08, threshold * 0.35);
     float t = clamp((score - threshold) / width, 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t) * clamp(pc.color.a, 0.0, 1.0);
 }

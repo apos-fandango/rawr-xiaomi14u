@@ -78,8 +78,9 @@ float focusScore3x3(const std::array<float, 9>& n, const FocusPeakingParams& p) 
 float focusAlphaFromScore(float score, const FocusPeakingParams& p) noexcept {
     if (!p.enabled) return 0.0f;
     const float s = std::clamp(p.sensitivity, 0.0f, 1.0f);
-    const float threshold = 4.0f + (0.6f - 4.0f) * s;
-    const float width = std::max(0.08f, threshold * 1.2f);
+    // X14U (Dec 2): as the shaders (levels about 1.7x apart, narrower ramp).
+    const float threshold = std::exp(std::log(10.0f) + (std::log(1.2f) - std::log(10.0f)) * s);
+    const float width = std::max(0.08f, threshold * 0.35f);
     const float t = std::clamp((score - threshold) / width, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t) * std::clamp(p.color.a, 0.0f, 1.0f);
 }
