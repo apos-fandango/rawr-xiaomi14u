@@ -321,10 +321,13 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 previewCoordinator.setCarryWhiteBalance(true)
                 previewCoordinator.setCompanionShot(companionShot)
                 previewCoordinator.setRunAsForShot(true)
-                // Shoot only on the full-size session's own frames (never a 12 MP session on the way); a few of them
-                // for exposure to settle. A companion session shows it's up with its camera-processed preview frames.
-                val started = if (companionShot) waitFor(8_000L) { previewCoordinator.heldNewCompanionFrames() >= 3 }
-                else waitFor(8_000L) { previewCoordinator.heldNewFullSizeFrames() >= 3 }
+                // Shoot only on the full-size session's own frames (never a 12 MP session on the way). A companion
+                // session shows it's up with its camera-processed preview frames.
+                // X14U (Dec 2, faster 50 MP): the first frame is enough (was 3): exposure and white balance are carried
+                // in from the 12 MP view, not settled by the new session. debug.rawr.fs_settle_frames 3 = as before.
+                val settleFrames = com.rawr.camera.integration.DebugProps.int("fs_settle_frames", 1).coerceIn(1, 10)
+                val started = if (companionShot) waitFor(8_000L) { previewCoordinator.heldNewCompanionFrames() >= settleFrames }
+                else waitFor(8_000L) { previewCoordinator.heldNewFullSizeFrames() >= settleFrames }
                 if (!started) {
                     status("50 MP didn't start")
                     kotlinx.coroutines.delay(2_500L)
@@ -345,8 +348,12 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                         }
                     }
                     status("50 MP…")
+                    // After the shot's AF: a short moment for the lens to stop (debug.rawr.fs_af_settle_ms, was 300).
+                    kotlinx.coroutines.delay(com.rawr.camera.integration.DebugProps.int("fs_af_settle_ms", 100).coerceIn(0, 1000).toLong())
+                } else {
+                    // No AF in the shot's session: no wait (debug.rawr.fs_settle_ms, was 300).
+                    kotlinx.coroutines.delay(com.rawr.camera.integration.DebugProps.int("fs_settle_ms", 0).coerceIn(0, 1000).toLong())
                 }
-                kotlinx.coroutines.delay(300L)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     controller.dispatch(com.rawr.camera.architecture.TriggerCapture)
                 }
