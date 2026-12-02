@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -210,7 +211,7 @@ internal fun X14uFilmRecipeStrip(
                 Box(
                     Modifier
                         .width(cardWidth)
-                        .heightIn(max = 84.dp)
+                        .heightIn(max = 92.dp)
                         .fillMaxHeight()
                         .background(cardFill, RoundedCornerShape(12.dp))
                         .then(
@@ -220,12 +221,16 @@ internal fun X14uFilmRecipeStrip(
                         .clickable(enabled = enabled && !off) { haptics.selection(); onOff() }
                         .testTag("x14u_film_off")
                         .semantics { contentDescription = if (off) "Film off" else "Turn film off" }
-                        .padding(start = 9.dp, end = 4.dp, top = 6.dp, bottom = 7.dp)
                 ) {
-                    Text("OFF", fontFamily = FilmMono, fontSize = dpText(12.5f),
-                        color = if (off) accent else engraved.copy(alpha = .85f), modifier = Modifier.align(Alignment.TopStart))
-                    Text("No film", fontFamily = X14uFont, fontSize = dpText(13f), color = engraved,
-                        modifier = Modifier.align(Alignment.BottomStart))
+                    // X14U (Dec 2, tile design): the same shape as the recipe cards (ribbon, title row, foot).
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                            .background(engraved.copy(alpha = .12f)))
+                        Text("OFF", fontFamily = FilmMono, fontSize = dpText(13f),
+                            color = if (off) accent else engraved, modifier = Modifier.padding(start = 9.dp, top = 6.dp))
+                        Text("No film", fontFamily = X14uFont, fontSize = dpText(11f), color = engraved.copy(alpha = .55f),
+                            modifier = Modifier.padding(start = 9.dp, top = 2.dp))
+                    }
                 }
             }
             // key() straight in the loop (see X14uPresetStrip): a keyed card must be able to move between places.
@@ -273,41 +278,44 @@ internal fun X14uFilmRecipeStrip(
                                 scaleY = k
                             }
                             .width(cardWidth)
-                            .heightIn(max = 84.dp)
+                            .heightIn(max = 92.dp)
                             .fillMaxHeight()
                             .background(cardFill, RoundedCornerShape(12.dp))
                             .then(
                                 if (selected) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
                                 else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
                             )
-                            .padding(start = 9.dp, end = 4.dp, top = 6.dp, bottom = 7.dp)
                     ) {
-                        Text(
-                            "F${order.indexOf(id) + 1}",
-                            fontFamily = FilmMono,
-                            fontSize = dpText(12.5f),
-                            color = if (selected) accent else engraved.copy(alpha = .85f),
-                            modifier = Modifier.align(Alignment.TopStart)
-                        )
-                        Box(
-                            Modifier.align(Alignment.TopEnd).offset(y = (-6).dp).size(34.dp, 28.dp)
-                                .clickable(enabled = enabled) { haptics.selection(); detailsNow(item) }
-                                .semantics { contentDescription = "${item.label} ${item.name} details" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("···", fontSize = dpText(13f), color = engraved.copy(alpha = .7f))
+                        // X14U (Dec 2, tile design): the stock family's ribbon; the title row (F number, name, ···)
+                        // under it; ISO and format; the sprocket strip pinned to the foot (every card the same height).
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                                .background(filmRibbonColor(item.film).copy(alpha = if (isClassicStyle()) .75f else 1f)))
+                            Row(Modifier.fillMaxWidth().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("F${order.indexOf(id) + 1}", fontFamily = FilmMono, fontSize = dpText(11f),
+                                    color = if (selected) accent else engraved.copy(alpha = .6f))
+                                Spacer(Modifier.width(5.dp))
+                                Text(item.name, fontFamily = X14uFont, fontSize = dpText(13f), color = engraved,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                // ···: this card's details without applying it (as stock).
+                                Box(
+                                    Modifier.size(30.dp, 28.dp)
+                                        .clickable(enabled = enabled) { haptics.selection(); detailsNow(item) }
+                                        .semantics { contentDescription = "${item.label} ${item.name} details" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("···", fontSize = dpText(13f), color = engraved.copy(alpha = .7f))
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth().padding(start = 9.dp, end = 8.dp)) {
+                                Text(filmIsoLabel(item.film) ?: item.film, fontFamily = FilmMono, fontSize = dpText(10.5f),
+                                    color = engraved.copy(alpha = .55f), maxLines = 1, modifier = Modifier.weight(1f))
+                                Text(filmFormatShort(item.format), fontFamily = FilmMono, fontSize = dpText(10.5f),
+                                    color = engraved.copy(alpha = .55f), maxLines = 1)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            FilmSprockets(engraved.copy(alpha = .16f), Modifier.padding(start = 9.dp, bottom = 7.dp))
                         }
-                        // The name only (up to two lines): what a recipe holds is in its details.
-                        Text(
-                            item.name,
-                            fontFamily = X14uFont,
-                            fontSize = dpText(13f),
-                            lineHeight = dpText(16f),
-                            color = engraved,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.align(Alignment.BottomStart).padding(end = 4.dp)
-                        )
                     }
                 }
             }
@@ -374,20 +382,20 @@ internal fun X14uFilmRecipeDetailsSheet(
         if (!item.user) X14uSheetLabel("Built-in recipe: Duplicate makes an editable copy.")
         X14uSheetDivider()
         when {
-            renaming -> X14uSegments(listOf("Cancel", "Done"), selected = null, emphasis = 1, onSelect = {
+            renaming -> X14uSegments(listOf("Cancel", "Done"), selected = null, emphasis = 1, large = true, onSelect = {
                 if (it == 1) onRename(name) else name = item.name
                 renaming = false
             })
             confirm -> {
                 X14uSheetLabel("Delete ${item.label} ${item.name}?")
-                X14uSegments(listOf("Cancel", "Delete"), selected = null, emphasis = 1, onSelect = {
+                X14uSegments(listOf("Cancel", "Delete"), selected = null, emphasis = 1, large = true, onSelect = {
                     if (it == 1) onDelete()
                     confirm = false
                 })
             }
             else -> X14uSegments(
                 labels = listOf("Edit", "Rename", "Duplicate", "Delete"),
-                selected = null, emphasis = null,
+                selected = null, emphasis = null, large = true,
                 enabled = { i -> i == 2 || item.user },
                 onSelect = { i ->
                     when (i) {
@@ -429,5 +437,37 @@ internal fun X14uFilmEditHeader(
         Text(saveLabel, fontFamily = X14uFont, fontSize = dpText(13.5f), color = CaptureColors.Accent,
             modifier = Modifier.align(Alignment.CenterEnd).clickable { haptics.selection(); onSave() }
                 .padding(horizontal = 12.dp, vertical = 8.dp))
+    }
+}
+
+/** X14U (Dec 2, tile design): the colour ribbon of a film card, by stock family. */
+internal fun filmRibbonColor(film: String): Color {
+    val f = film.lowercase()
+    return when {
+        f.startsWith("vision3") && f.trimEnd().endsWith("t") -> Color(0xFF378ADD)   // Kodak cinema, tungsten
+        f.startsWith("vision3") || f.startsWith("verita") -> Color(0xFFD85A30)       // Kodak cinema, daylight
+        listOf("pro 400h", "c200", "xtra", "velvia", "provia").any { f.startsWith(it) } -> Color(0xFF1D9E75)  // Fujifilm
+        listOf("ektar", "portra", "gold", "ultramax", "ektachrome", "kodachrome").any { f.startsWith(it) } -> Color(0xFFEF9F27)  // Kodak
+        else -> Color(0xFFB4B2A9)
+    }
+}
+
+/** "ISO 400" from a stock name ("Portra 800 +1", "Vision3 250D", "C200"); null when it has none. */
+internal fun filmIsoLabel(film: String): String? =
+    Regex("(\\d{2,4})[DTF]?").findAll(film).lastOrNull()?.groupValues?.get(1)?.let { "ISO $it" }
+
+/** A short film format ("35mm", "S16", "IMAX"). */
+internal fun filmFormatShort(format: String): String = when {
+    format.startsWith("IMAX") -> "IMAX"
+    format.startsWith("Super ") -> "S" + format.removePrefix("Super ")
+    format.startsWith("Standard ") -> format.removePrefix("Standard ") + "mm"
+    else -> format
+}
+
+/** The sprocket-hole strip along a film card's foot. */
+@Composable
+internal fun FilmSprockets(color: Color, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        repeat(8) { Box(Modifier.size(6.dp, 4.dp).background(color, RoundedCornerShape(1.dp))) }
     }
 }

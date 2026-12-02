@@ -56,6 +56,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rawr.camera.ui.icons.outlined.Thermostat
+import com.rawr.camera.ui.icons.outlined.Exposure
+import com.rawr.camera.ui.icons.outlined.Layers
+import com.rawr.camera.ui.icons.outlined.MovieFilter
+import com.rawr.camera.ui.icons.outlined.Palette
 import androidx.compose.ui.zIndex
 import com.rawr.camera.model.Orientation
 import com.rawr.camera.settings.model.CapturePreset
@@ -331,52 +336,61 @@ internal fun X14uPresetStrip(
                                 scaleY = k
                             }
                             .width(cardWidth)
-                            .heightIn(max = 84.dp)
+                            .heightIn(max = 92.dp)
                             .fillMaxHeight()
                             .background(cardFill, RoundedCornerShape(12.dp))
                             .then(
                                 if (selected) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
                                 else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
                             )
-                            .padding(start = 9.dp, end = 4.dp, top = 6.dp, bottom = 7.dp)
                     ) {
-                        // The card's number goes by where it is now (also while it is dragged).
-                        Text(
-                            "P${order.indexOf(id)}",
-                            fontFamily = PresetMono,
-                            fontSize = dpText(12.5f),
-                            color = if (selected) accent else engraved.copy(alpha = .85f),
-                            modifier = Modifier.align(Alignment.TopStart)
-                        )
-                        // ···: this card's details without applying it (as stock).
-                        Box(
-                            Modifier.align(Alignment.TopEnd).offset(y = (-6).dp).size(34.dp, 28.dp)
-                                .clickable(enabled = enabled) { haptics.selection(); detailsNow(item) }
-                                .semantics { contentDescription = "${item.label} ${item.name} details" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("···", fontSize = dpText(13f), color = engraved.copy(alpha = .7f))
-                        }
-                        Column(Modifier.align(Alignment.CenterStart).padding(top = 6.dp, end = 4.dp)) {
-                            presetCardLines(item).forEach { line ->
-                                Text(line, fontFamily = X14uFont, fontSize = dpText(10.5f), lineHeight = dpText(13f),
-                                    color = Color.White.copy(alpha = .5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // X14U (Dec 2, tile design): a neutral ribbon; the title row (P number large, ···) under it; the
+                        // name; icons for what the preset holds pinned to the foot (explained in its details).
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                                .background(engraved.copy(alpha = .12f)))
+                            Row(Modifier.fillMaxWidth().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // The card's number goes by where it is now (also while it is dragged).
+                                Text("P${order.indexOf(id)}", fontFamily = PresetMono, fontSize = dpText(17f),
+                                    color = if (selected) accent else engraved, modifier = Modifier.weight(1f))
+                                // ···: this card's details without applying it (as stock).
+                                Box(
+                                    Modifier.size(30.dp, 28.dp)
+                                        .clickable(enabled = enabled) { haptics.selection(); detailsNow(item) }
+                                        .semantics { contentDescription = "${item.label} ${item.name} details" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("···", fontSize = dpText(13f), color = engraved.copy(alpha = .7f))
+                                }
+                            }
+                            Text(item.name, fontFamily = X14uFont, fontSize = dpText(12.5f), color = engraved.copy(alpha = .85f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp, end = 6.dp))
+                            Spacer(Modifier.weight(1f))
+                            Row(Modifier.padding(start = 9.dp, bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PRESET_GROUP_ORDER.filter { it in item.groups }.forEach { g ->
+                                    androidx.compose.material3.Icon(presetGroupIcon(g), contentDescription = null,
+                                        tint = if (selected) accent else engraved.copy(alpha = .55f), modifier = Modifier.size(14.dp))
+                                }
                             }
                         }
-                        Text(
-                            item.name,
-                            fontFamily = X14uFont,
-                            fontSize = dpText(13f),
-                            color = engraved,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.align(Alignment.BottomStart).padding(end = 4.dp)
-                        )
                     }
                 }
             }
         }
     }
+}
+
+/** X14U (Dec 2, tile design): the order of a preset card's icons, and each group's icon. */
+internal val PRESET_GROUP_ORDER = listOf(PresetGroup.Look, PresetGroup.Film, PresetGroup.Processing, PresetGroup.Exposure,
+    PresetGroup.WhiteBalance, PresetGroup.Lens)
+
+internal fun presetGroupIcon(group: PresetGroup): androidx.compose.ui.graphics.vector.ImageVector = when (group) {
+    PresetGroup.Look -> com.rawr.camera.ui.icons.Icons.Outlined.Palette
+    PresetGroup.Film -> com.rawr.camera.ui.icons.Icons.Outlined.MovieFilter
+    PresetGroup.Processing -> com.rawr.camera.ui.icons.Icons.Outlined.Layers
+    PresetGroup.Exposure -> com.rawr.camera.ui.icons.Icons.Outlined.Exposure
+    PresetGroup.WhiteBalance -> com.rawr.camera.ui.icons.Icons.Outlined.Thermostat
+    PresetGroup.Lens -> X14uIcons.CameraSwitch
 }
 
 /** Two short lines for a card: the first two groups it holds, look and film first. */
@@ -514,25 +528,26 @@ internal fun X14uPresetDetailsSheet(
             onTap = if (item.isBaseline || item.groups.size < 2) null else { i ->
                 if (all[i] in item.groups) dropGroup = all[i]
             },
-            dim = { all[it] !in item.groups }
+            dim = { all[it] !in item.groups },
+            icon = { presetGroupIcon(all[it]) }
         )
         X14uSheetDivider()
         when {
-            renaming -> X14uSegments(listOf("Cancel", "Done"), selected = null, emphasis = 1, onSelect = {
+            renaming -> X14uSegments(listOf("Cancel", "Done"), selected = null, emphasis = 1, large = true, onSelect = {
                 if (it == 1) onRename(name) else name = item.name
                 renaming = false
             })
             dropGroup != null -> {
                 val group = dropGroup!!
                 X14uSheetLabel("Leave ${group.label} out of ${item.label} ${item.name}?")
-                X14uSegments(listOf("Cancel", "Leave out"), selected = null, emphasis = 1, onSelect = {
+                X14uSegments(listOf("Cancel", "Leave out"), selected = null, emphasis = 1, large = true, onSelect = {
                     if (it == 1) onRemoveGroup(group)
                     dropGroup = null
                 })
             }
             confirmReplace -> {
                 X14uSheetLabel("Replace ${item.label} ${item.name} with the current settings?")
-                X14uSegments(listOf("Cancel", "Replace"), selected = null, emphasis = 1, onSelect = {
+                X14uSegments(listOf("Cancel", "Replace"), selected = null, emphasis = 1, large = true, onSelect = {
                     if (it == 1) onUpdate()
                     confirmReplace = false
                 })
@@ -540,14 +555,14 @@ internal fun X14uPresetDetailsSheet(
             confirm -> {
                 X14uSheetLabel(if (item.isBaseline) "Put P0 back to the app's defaults?" else "Delete ${item.label} ${item.name}?")
                 X14uSegments(listOf("Cancel", if (item.isBaseline) "App defaults" else "Delete"), selected = null,
-                    emphasis = 1, onSelect = {
+                    emphasis = 1, large = true, onSelect = {
                         if (it == 1) { if (item.isBaseline) onRestoreDefaults() else onDelete() }
                         confirm = false
                     })
             }
             else -> X14uSegments(
                 labels = listOf(if (active) "Update" else "Replace", "Rename", "Duplicate", if (item.isBaseline) "Defaults" else "Delete"),
-                selected = null, emphasis = 0,
+                selected = null, emphasis = 0, large = true,
                 enabled = { it != 2 || !full },
                 onSelect = { i ->
                     when (i) {

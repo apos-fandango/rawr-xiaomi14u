@@ -98,7 +98,9 @@ internal fun X14uSegments(
     onSelect: (Int) -> Unit,
     enabled: (Int) -> Boolean = { true },
     /** Accent text without the outline (a highlighted button such as Save). */
-    emphasis: Int? = null
+    emphasis: Int? = null,
+    /** X14U (Dec 2): action buttons (Update, Rename, Delete…): a finger-sized height and larger text. */
+    large: Boolean = false
 ) {
     val accent = CaptureColors.Accent
     Row(
@@ -109,7 +111,7 @@ internal fun X14uSegments(
             val on = i == selected
             val usable = enabled(i)
             Box(
-                Modifier.weight(1f).height(34.dp)
+                Modifier.weight(1f).height(if (large) 46.dp else 34.dp)
                     .then(if (on) Modifier.background(X14uPanelStyle.Selected, RoundedCornerShape(50))
                         .border(1.dp, accent, RoundedCornerShape(50)) else Modifier)
                     .clickable(enabled = usable) { onSelect(i) },
@@ -122,7 +124,7 @@ internal fun X14uSegments(
                         on || i == emphasis -> accent
                         else -> Color.White.copy(alpha = .75f)
                     },
-                    fontFamily = X14uFont, fontSize = dpText(13f), maxLines = 1
+                    fontFamily = X14uFont, fontSize = dpText(if (large) 15f else 13f), maxLines = 1
                 )
             }
         }
@@ -138,7 +140,9 @@ internal fun X14uTiles(
     title: (Int) -> String,
     subtitle: (Int) -> String?,
     onTap: ((Int) -> Unit)?,
-    dim: (Int) -> Boolean = { false }
+    dim: (Int) -> Boolean = { false },
+    /** X14U (Dec 2): an icon above the title (a preset's groups, as on its card). */
+    icon: ((Int) -> androidx.compose.ui.graphics.vector.ImageVector?)? = null
 ) {
     val accent = CaptureColors.Accent
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -155,6 +159,11 @@ internal fun X14uTiles(
                             .padding(vertical = 10.dp, horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        icon?.invoke(i)?.let {
+                            androidx.compose.material3.Icon(it, contentDescription = null,
+                                tint = Color.White.copy(alpha = if (faint) .3f else .75f),
+                                modifier = Modifier.padding(bottom = 4.dp).size(18.dp))
+                        }
                         Text(title(i), color = if (on) accent else Color.White.copy(alpha = if (faint) .35f else 1f),
                             fontFamily = X14uFont, fontSize = dpText(13f), textAlign = TextAlign.Center, maxLines = 1)
                         subtitle(i)?.let {
