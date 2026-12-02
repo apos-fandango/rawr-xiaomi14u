@@ -311,8 +311,15 @@ internal fun CaptureTopBar(
                 )
             }
         }
-        toggles()
-        if (stills) repeat((2 - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
+        // X14U (Dec 2): in Burst the empty slots come first, so its toggle (DCG) sits at the far right, mirroring the
+        // format button at the far left.
+        if (stills && burstFormat != null) {
+            repeat((2 - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
+            toggles()
+        } else {
+            toggles()
+            if (stills) repeat((2 - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
+        }
         if (toolsOpen == null) TopBarSlot {
             IconButton(
                 enabled = !videoLocked,
