@@ -3155,7 +3155,17 @@ private fun exposureRuler(parameter: ExposureParameter, state: CaptureUiState, d
         },
         enabled = interactive,
         auto = auto,
-        onAuto = reset,
+        // X14U (Dec 2): A is a toggle for shutter and ISO. Lit (auto), a tap locks the value the camera runs now
+        // (manual for that parameter, as dragging would, without a jump); unlit, a tap goes back to auto.
+        onAuto = {
+            val lockMode = if (!isEv && auto) CaptureTransitions.lockModeFor(parameter, mode, supported) else null
+            if (lockMode != null) {
+                dispatch(SetExposureMode(lockMode))
+                val current = applied?.sourceCandidateId?.takeIf { capability.candidate(it) != null }
+                    ?: candidates.getOrNull(stops.getOrElse(index) { seed })?.id
+                current?.let { dispatch(SetExposureCandidate(parameter, it)) }
+            } else reset()
+        },
         onReset = reset,
         onDragStart = {
             if (!isEv && !locked) CaptureTransitions.lockModeFor(parameter, mode, supported)?.let { dispatch(SetExposureMode(it)) }
