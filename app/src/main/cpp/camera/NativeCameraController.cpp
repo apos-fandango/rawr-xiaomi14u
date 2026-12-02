@@ -150,7 +150,12 @@ struct NativeCameraController::Impl final : CameraEventSink {
     CameraControlState control{};
     CameraFocusControls focusControls;
     CameraSpotMeteringControls spotMetering;
-    CameraCadencePolicy cadencePolicy;
+    // X14U (Dec 2): the video shutter offers 1/50, 1/100... too (50 Hz banding).
+    CameraCadencePolicy cadencePolicy = [] {
+        CameraCadencePolicy policy;
+        policy.setFlickerShutters(true);
+        return policy;
+    }();
     mutable std::mutex mutex;
     std::condition_variable captureChanged;
     FullSizeSequence fullSizeSequence;
