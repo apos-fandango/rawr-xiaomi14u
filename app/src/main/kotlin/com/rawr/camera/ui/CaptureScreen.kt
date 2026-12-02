@@ -17,6 +17,7 @@ import com.rawr.camera.model.RenderProfileQuickState
 import com.rawr.camera.model.monitorProjection
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun CaptureScreen(
     state: CaptureUiState,
     dispatch: CaptureDispatch,
@@ -88,11 +89,17 @@ fun CaptureScreen(
                 onQuickEvent = onQuickEvent,
                 videoControls = videoControls,
                 onToggleVideoRecording = onToggleVideoRecording,
+                // X14U (Dec 2): the bars' size, not their visibility: back from the photo viewer (which hides the
+                // system bars) the bars reappear a moment after the window, and the visibility-aware padding grew from
+                // 0 then, shifting the whole layout. Video hides the status bar itself, so it keeps the visible one.
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(
+                            if (state.captureMode == com.rawr.camera.model.CaptureMode.Video) WindowInsets.statusBars
+                            else WindowInsets.statusBarsIgnoringVisibility
+                        )
+                        .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
             )
         }
     }
