@@ -30,6 +30,8 @@ struct MonitorFrame {
     const rawrcam::geometry::LensDistortionModel* lensWarp = nullptr;
     // Lens profile mirror of the viewfinder (geometry::kLensMirror* bits).
     uint32_t lensMirror = 0;
+    // X14U: the display (tonemapped) image's look scale: rendered at 1/focusDetailScale and upscaled (peaking).
+    float focusDetailScale = 1.0f;
 };
 class MonitorRecorder final {
    public:

@@ -44,6 +44,7 @@ internal class OverlayTriggerManager(
     private var peakManualPulse = false
     private var afPeaking = false
     private var afInFlight = false
+    private var manualFocus = false
     private var lastMask = -1
 
     private var hidePeakManual: Job? = null
@@ -65,6 +66,16 @@ internal class OverlayTriggerManager(
 
     /** SS/ISO/EV candidate step (X14U: the RAW highlight overlay shows whenever it is armed). */
     fun pulseRawHighlight() = Unit
+
+    /**
+     * X14U (Dec 2): in MF, armed peaking shows the whole time (like the zebras), not only while the ruler moves: shown
+     * for 0.35 s per drag it read as broken.
+     */
+    fun setManualFocus(active: Boolean) = synchronized(lock) {
+        if (manualFocus == active) return
+        manualFocus = active
+        emitLocked()
+    }
 
     /** MF rail interaction. Visible during the drag, hides on release. */
     fun pulsePeakManual() = synchronized(lock) {
@@ -134,7 +145,7 @@ internal class OverlayTriggerManager(
 
     private fun emitLocked() {
         var mask = 0
-        if (OverlayMode.Peaking in armed && (peakManualPulse || afPeaking)) mask = mask or BIT_PEAK
+        if (OverlayMode.Peaking in armed && (manualFocus || peakManualPulse || afPeaking)) mask = mask or BIT_PEAK
         // X14U: RAW highlights and tonemap shadows show whenever their tile is on, like a camera's zebras (Nov 16:
         // shown only while a ruler / slider moved, they read as broken and missed EV changes from other controls).
         if (OverlayMode.RawHighlights in armed) mask = mask or BIT_RAW

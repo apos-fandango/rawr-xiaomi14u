@@ -570,7 +570,12 @@ RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& i
         }
     }  // else: tonemap path
 
-    monitor_.recordOverlays(monitorFrame);
+    {
+        // X14U (Dec 2): peaking reads the look image, which ran at 1/lookDivisor and was upscaled: tell it how much.
+        auto overlayFrame = monitorFrame;
+        overlayFrame.focusDetailScale = static_cast<float>(lookDivisor);
+        monitor_.recordOverlays(overlayFrame);
+    }
 
     if (in.diagnosticMode == 2u) {
         rawrcam::vulkan::computeWriteToComputeWrite(slot.command, slot.tonemapped.image);

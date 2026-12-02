@@ -123,7 +123,7 @@ void MonitorRecorder::recordOverlays(const MonitorFrame& in) const {
                                  in.lensMirror);
         performance_.markScopesDone(in.command, in.slotIndex);
         monitoringOverlay_.record(in.command, in.slotIndex, in.linearView, in.linearImage, in.tonemappedView,
-                                  in.tonemappedImage, in.shadowLiftEv, in.blackPointEv);
+                                  in.tonemappedImage, in.shadowLiftEv, in.blackPointEv, in.focusDetailScale);
         performance_.markOverlayDone(in.command, in.slotIndex);
     } else {
         performance_.markScopesDone(in.command, in.slotIndex);
