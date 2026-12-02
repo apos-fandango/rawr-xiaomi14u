@@ -112,7 +112,9 @@ internal object NativeCapabilityProjection {
             fullStopIds =
                 photoValues.filter { isFullStopShutter(it) }.mapTo(mutableSetOf()) { candidateId("ss", it) }
             magneticIds =
-                photoValues.filter { isThirdStopShutter(it) || isNominalShutter(it) }.mapTo(mutableSetOf()) { candidateId("ss", it) }
+                // X14U (Dec 2): the longest shutter (the lens's limit, e.g. 60 s) is always a dial stop, on the grid or not.
+            photoValues.filter { isThirdStopShutter(it) || isNominalShutter(it) || it == photoValues.last() }
+                .mapTo(mutableSetOf()) { candidateId("ss", it) }
             initialId = candidateId("ss", ssInitial)
         }
         val evInitial = nearestInt(evValues, s.requestedEvSteps)
@@ -212,6 +214,13 @@ internal object NativeCapabilityProjection {
             values.removeAll { it != min && it != max && abs(log2(it.toDouble() / ns)) < NOMINAL_SNAP_EV }
             values += ns
         }
+        // X14U (Dec 2): from 0.5 s up the grid's third stops (32, 40.3, 50.8, 64, 101.6 s...) give way to the marked
+        // speeds a camera shows (30, 40, 50, 60, 100, 120 s...): within 1/6 stop of one, the grid steps go.
+        for (ns in NOMINAL_LONG_SHUTTER_NS) {
+            if (ns !in min..max) continue
+            values.removeAll { it != min && it != max && abs(log2(it.toDouble() / ns)) < NOMINAL_LONG_SNAP_EV }
+            values += ns
+        }
         return values.sorted()
     }
 
@@ -222,7 +231,14 @@ internal object NativeCapabilityProjection {
             .map { 1_000_000_000L / it }
     private const val NOMINAL_SNAP_EV = 0.03
 
-    private fun isNominalShutter(ns: Long): Boolean = ns in NOMINAL_SHUTTER_NS
+    // X14U (Dec 2): marked speeds from 0.5 s to 120 s (third stops, as cameras mark them).
+    private val NOMINAL_LONG_SHUTTER_NS: List<Long> =
+        listOf(0.5, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0, 2.5, 3.2, 4.0, 5.0, 6.0, 8.0, 10.0, 13.0, 15.0, 20.0, 25.0, 30.0,
+            40.0, 50.0, 60.0, 80.0, 100.0, 120.0)
+            .map { (it * 1_000_000_000L).toLong() }
+    private const val NOMINAL_LONG_SNAP_EV = 0.17
+
+    private fun isNominalShutter(ns: Long): Boolean = ns in NOMINAL_SHUTTER_NS || ns in NOMINAL_LONG_SHUTTER_NS
 
     private fun isWholeEv(ev: Double): Boolean = abs(ev - ev.roundToInt()) < 0.02
 
