@@ -39,7 +39,7 @@ data class LensOptionChoice(
 
 /** Most rows / choices per row the capture-screen panel lays out. */
 const val LENS_OPTION_MAX_ROWS = 4
-const val LENS_OPTION_MAX_CHOICES = 8
+const val LENS_OPTION_MAX_CHOICES = 12  // X14U (Dec 2): 10 for the 1x aperture test row
 
 /**
  * Selects [choice] in [row]. If another row's choice locks [row] (DCG on locks 50 mp off), that row goes back to
@@ -64,6 +64,46 @@ fun LensProfile.selectOption(row: Int, choice: Int): LensProfile {
 fun List<LensProfile>.withRunAsRowsOff(): List<LensProfile> = map { lens ->
     if (lens.options.none { row -> row.choices.any { it.runAs != null } }) lens
     else lens.copy(options = lens.options.map { row -> if (row.choices.any { it.runAs != null }) row.copy(selected = 0) else row })
+}
+
+/** X14U (Dec 2): the camera-0 stops of the aperture test row (com.xiaomi.lens.aperture values). */
+val APERTURE_TEST_STOPS = listOf(1.67, 1.8, 2.0, 2.2, 2.5, 2.8, 3.2, 3.5, 4.0)
+
+private const val APERTURE_TAG = "com.xiaomi.lens.aperture"
+
+private fun LensOptionChoice.apertureKeyValue(): Double? =
+    vendorKeys.firstOrNull { it.enabled && it.tag == APERTURE_TAG && it.scope == VendorKeyScope.Request }?.values?.firstOrNull()
+
+/**
+ * X14U (Dec 2, test): the aperture row with every [APERTURE_TEST_STOPS] stop on the aperture-key route (camera 0),
+ * built from an existing keyed choice (its patch and keys, the aperture value replaced). These change live, without a
+ * camera restart. f/2 on its own camera (no aperture key) stays as "f/2" for comparison; camera 0's is "f/2.0". Choices
+ * that already send a stop are kept as they are; the selected stop is kept by label. Unchanged without a keyed choice.
+ */
+fun LensProfile.withApertureTestStops(): LensProfile {
+    val row = options.indexOfFirst { o -> !o.toggle && o.choices.isNotEmpty() && o.choices.all { it.label.trim().startsWith("f/") } }
+    if (row < 0) return this
+    val option = options[row]
+    val template = option.choices.firstOrNull { it.apertureKeyValue() != null } ?: return this
+    fun label(v: Double) = when {
+        v == 2.0 -> "f/2.0"
+        v == kotlin.math.floor(v) -> "f/${v.toInt()}"
+        else -> "f/" + ("%.2f".format(java.util.Locale.ROOT, v).trimEnd('0').trimEnd('.'))
+    }
+    val keyed = APERTURE_TEST_STOPS.map { v ->
+        option.choices.firstOrNull { c -> c.apertureKeyValue()?.let { kotlin.math.abs(it - v) < 0.005 } == true }
+            ?: template.copy(
+                label = label(v),
+                vendorKeys = template.vendorKeys.map { k -> if (k.tag == APERTURE_TAG && k.scope == VendorKeyScope.Request) k.copy(values = listOf(v)) else k }
+            )
+    }
+    val plain = option.choices.filter { it.apertureKeyValue() == null }
+    // Order by f-number; the plain f/2 sits just before camera 0's f/2.0.
+    val ordered = (keyed.map { (it.apertureKeyValue() ?: 0.0) to it } + plain.map { 1.999 to it }).sortedBy { it.first }.map { it.second }
+    if (ordered.map { it.label } == option.choices.map { it.label }) return this
+    val selectedLabel = option.choices.getOrNull(option.selected)?.label
+    val selected = ordered.indexOfFirst { it.label == selectedLabel }.coerceAtLeast(0)
+    return copy(options = options.mapIndexed { i, o -> if (i == row) o.copy(choices = ordered, selected = selected) else o })
 }
 
 /** Rows whose chosen choice locks [row], for [picks]. */

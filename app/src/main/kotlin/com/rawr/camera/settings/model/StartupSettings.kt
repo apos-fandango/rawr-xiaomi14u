@@ -31,6 +31,14 @@ object StartupSettings {
         prefs?.edit()?.putBoolean("remember", next.remember)?.apply()
     }
 
+    /** True the first time it is asked for [name] (a one-off migration), false after. */
+    fun once(name: String): Boolean {
+        val p = prefs ?: return false
+        if (p.getBoolean("once_$name", false)) return false
+        p.edit().putBoolean("once_$name", true).apply()
+        return true
+    }
+
     /** The stored memory [name] ("aperture", "modes"), or "" when Remember is off. */
     fun restored(name: String): String =
         if (!flow.value.remember) "" else prefs?.getString("memory_$name", "").orEmpty()

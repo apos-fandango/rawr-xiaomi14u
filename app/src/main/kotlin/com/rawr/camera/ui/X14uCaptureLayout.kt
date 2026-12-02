@@ -3037,11 +3037,35 @@ private fun exposureEditor(
         if (row < 0 || options == null) X14uEditor.Message("Fixed aperture on this lens")
         else {
             val option = options.options[row]
-            X14uEditor.Chips(
+            val labels = option.choices.map { it.label.trim() }
+            val pick = options.picks.getOrElse(row) { option.selected }
+            val select = { i: Int -> if (i != option.selected) onQuickEvent(CaptureQuickEvent.SelectLensOption(options.lensId, row, i)) }
+            // X14U (Dec 2, aperture test): with the 1/3-stop row, the live camera-0 stops are a ruler (each tick
+            // applies at once, no restart); "CAM 2" switches to f/2 on its own camera for comparison, so a drag never
+            // crosses a camera switch.
+            val plain = labels.indexOf("f/2")
+            val f20 = labels.indexOf("f/2.0")
+            if (labels.size > 6 && plain >= 0 && f20 >= 0) {
+                val stops = labels.indices.filter { it != plain }
+                val onPlain = pick == plain
+                X14uEditor.Ruler(
+                    count = stops.size,
+                    index = stops.indexOf(if (onPlain) f20 else pick).coerceAtLeast(0),
+                    valueText = if (onPlain) "f/2 · CAM 2" else labels.getOrElse(pick) { "" },
+                    label = { i -> labels[stops[i]].removePrefix("f/") },
+                    major = { true },
+                    spacing = 28.dp,
+                    enabled = row !in options.locked && !recordingLock,
+                    trailing = "CAM 2",
+                    trailingActive = onPlain,
+                    onTrailing = { select(if (onPlain) f20 else plain) },
+                    onIndex = { new, _ -> stops.getOrNull(new)?.let(select) }
+                )
+            } else X14uEditor.Chips(
                 option.choices.map { it.label },
-                options.picks.getOrElse(row) { option.selected },
+                pick,
                 enabled = row !in options.locked && !recordingLock
-            ) { i -> if (i != option.selected) onQuickEvent(CaptureQuickEvent.SelectLensOption(options.lensId, row, i)) }
+            ) { i -> select(i) }
         }
     }
     "wb" -> wbRuler(state, dispatch, wbTint, onToggleWbTint)

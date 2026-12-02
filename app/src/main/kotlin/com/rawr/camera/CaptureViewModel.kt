@@ -11,6 +11,7 @@ import com.rawr.camera.integration.DeviceLensDefaults
 import com.rawr.camera.settings.model.effectiveLensProfiles
 import com.rawr.camera.settings.model.selectOption
 import com.rawr.camera.settings.model.withRunAsRowsOff
+import com.rawr.camera.settings.model.withApertureTestStops
 import com.rawr.camera.settings.model.runAsTarget
 import com.rawr.camera.settings.model.runsAsCompanion
 import com.rawr.camera.settings.model.runsAsCompanionForShot
@@ -966,6 +967,18 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         com.rawr.camera.burst.TimedBurstSettings.init(application)
         com.rawr.camera.settings.model.FaceSettings.init(application)
         com.rawr.camera.settings.model.StartupSettings.init(application)
+        // X14U (Dec 2, aperture test): once, the 1x's aperture row gets every 1/3 stop on the live camera-0 route.
+        if (com.rawr.camera.settings.model.StartupSettings.once("aperture_test_stops")) {
+            viewModelScope.launch {
+                settingsEditor.update { s ->
+                    s.copy(lensProfiles = s.lensProfiles?.map { lens ->
+                        if (lens.name.trim().equals("1x", ignoreCase = true)) lens.withApertureTestStops() else lens
+                    })
+                }
+                // Stop indexes moved: the per-mode aperture memory starts over (each mode keeps the lens's pick).
+                com.rawr.camera.settings.model.StartupSettings.keep("aperture", "")
+            }
+        }
         com.rawr.camera.settings.model.AccentSettings.init(application)
         com.rawr.camera.settings.model.FullSizeJpegSettings.init(application)
         com.rawr.camera.settings.model.LutStrengthSettings.init(application)
