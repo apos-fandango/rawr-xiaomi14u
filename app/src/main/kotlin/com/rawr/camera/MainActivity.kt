@@ -278,6 +278,7 @@ class MainActivity : ComponentActivity() {
                     onToggleLevel = captureViewModel::toggleLevel,
                     onSetHorizonMode = captureViewModel::setHorizonMode,
                     onSetStabilize = captureViewModel::setStabilize,
+                    onSetPeakingSensitivity = captureViewModel::setPeakingSensitivity,
                     onSetLocationTagging = captureViewModel::setLocationTagging,
                     onToggleLensMirror = captureViewModel::toggleLensMirror,
                     stillsHint = stillsHint,

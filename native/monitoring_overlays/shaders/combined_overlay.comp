@@ -164,11 +164,11 @@ void main() {
     if (pc.meta1.x != 0u) {
         float core = alphaTile[y * 12 + x];
         float m = 0.0;
-        // A disc of radius 2 (5x5 without its corners), near full strength: about 5px lines on the preview,
-        // 2-3px on screen (the 1px core with a 0.4 halo vanished when scaled down).
-        for (int dy = -2; dy <= 2; dy++)
-            for (int dx = -2; dx <= 2; dx++)
-                if (abs(dx) + abs(dy) < 4) m = max(m, alphaTile[(y + dy) * 12 + (x + dx)]);
+        // X14U (Dec 2): a 3x3 dilation (was a radius-2 disc, about 5px on the preview): about 3px lines on the
+        // preview, 2px on screen; with the scale-aware score (detailScale) the 5px lines read as too thick.
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                m = max(m, alphaTile[(y + dy) * 12 + (x + dx)]);
         float a = max(core, 0.9 * m);
         vec4 f = vec4(clamp(pc.focusColor.rgb, vec3(0.0), vec3(1.0)) * a, a);
         outv = (pc.meta1.y != 0u) ? over(f, outv) : f;

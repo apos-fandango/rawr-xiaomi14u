@@ -96,6 +96,15 @@ private val WbPresets = listOf(
     WhiteBalanceMode.Incandescent, WhiteBalanceMode.Fluorescent, WhiteBalanceMode.WarmFluorescent, WhiteBalanceMode.Twilight
 )
 
+/** X14U (Dec 2): the Peaking tile's levels (setting id to label). */
+private val PEAKING_LEVELS = listOf("peaking.low" to "Low", "peaking.normal" to "Normal", "peaking.high" to "High")
+
+private fun peakingShort(id: String): String = when (id) {
+    "peaking.low" -> "Low"
+    "peaking.high" -> "High"
+    else -> "Normal"
+}
+
 private enum class HistogramChoice(val label: String, val short: String, val scope: ScopeType?, val mode: WaveformMode?) {
     Off("Off", "Off", null, null),
     // Luma only: the RGB versions cost too much while recording (frame drops, Nov 2026).
@@ -237,9 +246,10 @@ internal fun X14uToolsPanel(
         val histogram = state.histogramChoice()
         add(X14uTile("hist", "Histogram", histogram != HistogramChoice.Off, X14uIcons.Histogram,
             value = histogram.short) { toggleChoice("hist") })
-        add(X14uTile("peaking", "Peaking", OverlayMode.Peaking in state.armedOverlays, Icons.Outlined.CenterFocusStrong) {
-            dispatch(ToggleOverlayArmed(OverlayMode.Peaking))
-        })
+        // X14U (Dec 2): Peaking opens its row (Off · Low · Normal · High), like Histogram.
+        val peakingOn = OverlayMode.Peaking in state.armedOverlays
+        add(X14uTile("peaking", "Peaking", peakingOn, Icons.Outlined.CenterFocusStrong,
+            value = if (peakingOn) peakingShort(tools.peakingSensitivityId) else null) { toggleChoice("peaking") })
         add(X14uTile("rawhl", "Raw\nhighlights", OverlayMode.RawHighlights in state.armedOverlays, X14uIcons.Sun) {
             dispatch(ToggleOverlayArmed(OverlayMode.RawHighlights))
         })
@@ -332,6 +342,18 @@ internal fun X14uToolsPanel(
                 }
                 "stab" -> Triple(VideoStabilize.entries.map { it.label }, tools.stabilize.ordinal) { i: Int ->
                     extras.onSetStabilize(VideoStabilize.entries[i])
+                }
+                "peaking" -> {
+                    val on = OverlayMode.Peaking in state.armedOverlays
+                    Triple(listOf("Off") + PEAKING_LEVELS.map { it.second },
+                        if (!on) 0 else 1 + PEAKING_LEVELS.indexOfFirst { it.first == tools.peakingSensitivityId }.let { if (it < 0) 1 else it }) { i: Int ->
+                        if (i == 0) {
+                            if (on) dispatch(ToggleOverlayArmed(OverlayMode.Peaking))
+                        } else {
+                            extras.onSetPeakingSensitivity(PEAKING_LEVELS[i - 1].first)
+                            if (!on) dispatch(ToggleOverlayArmed(OverlayMode.Peaking))
+                        }
+                    }
                 }
                 "hist" -> Triple(HistogramChoice.entries.map { it.label }, state.histogramChoice().ordinal) { i: Int ->
                     val c = HistogramChoice.entries[i]

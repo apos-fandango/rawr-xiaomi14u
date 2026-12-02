@@ -12,6 +12,7 @@ import com.rawr.camera.settings.model.effectiveLensProfiles
 import com.rawr.camera.settings.model.selectOption
 import com.rawr.camera.settings.model.withRunAsRowsOff
 import com.rawr.camera.settings.model.withApertureTestStops
+import com.rawr.camera.settings.model.isLiveApertureChange
 import com.rawr.camera.settings.model.runAsTarget
 import com.rawr.camera.settings.model.runsAsCompanion
 import com.rawr.camera.settings.model.runsAsCompanionForShot
@@ -430,7 +431,9 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         val gripDial: com.rawr.camera.settings.model.GripDial = com.rawr.camera.settings.model.GripDial.Ev,
         val gripDialReverse: Boolean = false,
         /** Pano: how the merge projects the set (the Projection tile in Pano). */
-        val panoProjection: com.rawr.camera.settings.model.PanoProjection = com.rawr.camera.settings.model.PanoProjection.Auto
+        val panoProjection: com.rawr.camera.settings.model.PanoProjection = com.rawr.camera.settings.model.PanoProjection.Auto,
+        /** Focus peaking sensitivity (the Peaking tile's row): "peaking.low" / "peaking.normal" / "peaking.high". */
+        val peakingSensitivityId: String = "peaking.normal"
     )
     val tools: StateFlow<ToolsState> = settingsEditor.state
         .map { v ->
@@ -448,7 +451,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 v.gripUsb,
                 v.gripDial,
                 v.gripDialReverse,
-                v.panoProjection
+                v.panoProjection,
+                v.peakingSensitivityId
             )
         }
         .distinctUntilChanged()
@@ -737,6 +741,11 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** X14U (Dec 2): the Peaking tile's row sets the sensitivity (same setting as Settings → Display). */
+    fun setPeakingSensitivity(id: String) {
+        settingsEditor.update { it.copy(peakingSensitivityId = id) }
+    }
+
     fun setStabilize(mode: com.rawr.camera.settings.model.VideoStabilize) {
         settingsEditor.update { it.copy(videoStabilize = mode) }
     }
@@ -968,12 +977,12 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         com.rawr.camera.settings.model.FaceSettings.init(application)
         com.rawr.camera.settings.model.StartupSettings.init(application)
         // X14U (Dec 2, aperture test): once, the 1x's aperture row gets every 1/3 stop on the live camera-0 route.
-        if (com.rawr.camera.settings.model.StartupSettings.once("aperture_test_stops")) {
+        // v2: every lens with a keyed aperture row (the 1x's video lens 1xV too: video matches the 1x's pick by label,
+        // so a stop 1xV lacked fell back to its own old pick; and the 2x). Choices already there are kept.
+        if (com.rawr.camera.settings.model.StartupSettings.once("aperture_test_stops_v2")) {
             viewModelScope.launch {
                 settingsEditor.update { s ->
-                    s.copy(lensProfiles = s.lensProfiles?.map { lens ->
-                        if (lens.name.trim().equals("1x", ignoreCase = true)) lens.withApertureTestStops() else lens
-                    })
+                    s.copy(lensProfiles = s.lensProfiles?.map { lens -> lens.withApertureTestStops() })
                 }
                 // Stop indexes moved: the per-mode aperture memory starts over (each mode keeps the lens's pick).
                 com.rawr.camera.settings.model.StartupSettings.keep("aperture", "")
@@ -1205,7 +1214,10 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     /** Rail edits go through settings; CaptureSettingsSync projects them onto the preview and stills. */
     fun onQuickEvent(event: CaptureQuickEvent) {
-        if (latestSettings.isVideo && videoSelectionLocked()) return
+        // X14U (Dec 2): while recording, only a live aperture change (camera-0 stop to stop, no new session) passes.
+        if (latestSettings.isVideo && videoSelectionLocked() && !(event is CaptureQuickEvent.SelectLensOption &&
+                latestSettings.lensProfiles?.firstOrNull { it.name == event.lensId }?.isLiveApertureChange(event.row, event.choice) == true)
+        ) return
         when (event) {
             is CaptureQuickEvent.SelectDcp, is CaptureQuickEvent.SelectLensOption -> {
                 settingsEditor.update { c -> c.withLensQuickEvent(event) }

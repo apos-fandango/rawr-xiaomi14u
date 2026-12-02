@@ -20,6 +20,8 @@ data class CaptureExtras(
     val onSetHorizonMode: (lock: Boolean, follow: Boolean) -> Unit = { _, _ -> },
     /** Video stabilisation (the Stabilise tile). */
     val onSetStabilize: (com.rawr.camera.settings.model.VideoStabilize) -> Unit = {},
+    /** Focus peaking sensitivity id (the Peaking tile's row). */
+    val onSetPeakingSensitivity: (String) -> Unit = {},
     val onSetLocationTagging: (Boolean) -> Unit = {},
     val onToggleLensMirror: (String) -> Unit = {},
     /** Show the one-time "Swipe up for Photo+" hint (until switched once, at most twice). */

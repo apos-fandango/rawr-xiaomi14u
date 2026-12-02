@@ -310,6 +310,8 @@ internal fun X14uCaptureLayout(
     // Video recording, or a 50 MP shot running (its camera switch must not meet a lens change).
     // A burst run too (a lens or mode change mid-run would mix cameras).
     val recordingLock = (isVideo && videoLocked) || LocalCaptureExtras.current.fullSizeBusy || state.burst.running
+    // X14U (Dec 2): recording video and nothing else busy: live aperture changes (camera-0 stops) stay allowed.
+    val apertureLive = isVideo && videoLocked && !LocalCaptureExtras.current.fullSizeBusy && !state.burst.running
     // The selected lens's 50 MP shot is on (1x "50 mp"): its aperture is held at f/2.
     val fiftyMp = LocalCaptureExtras.current.fullSizeShot
     // X14U video crop: the viewfinder takes the recording's shape (portrait: its height over its width).
@@ -973,7 +975,7 @@ internal fun X14uCaptureLayout(
                 else if (key == PHOTO_FOCUS_KEY) photoFocusEditor(state, dispatch, onMfTouch)
                 else if (key == "f" && fiftyMp && apertureRow(lensOptions).let { it >= 0 && it in lensOptions!!.locked })
                     X14uEditor.Message("f/2 while 50 MP is on")
-                else exposureEditor(key, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch)
+                else exposureEditor(key, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive)
             }
         }
         X14uPanel.Exposure -> {
@@ -1191,9 +1193,9 @@ internal fun X14uCaptureLayout(
             com.rawr.camera.settings.model.GripTarget.Zoom -> {
                 val k = if (key == "zoom") ZOOM_KEY else key
                 val editor = when {
-                    panoLocked || (recordingLock && k in setOf("f", ZOOM_KEY)) -> null
+                    panoLocked || (recordingLock && (k == ZOOM_KEY || (k == "f" && !apertureLive))) -> null
                     k == ZOOM_KEY -> if (zoomOn) zoomRuler(zoom, zoomChain, setZoom) else null
-                    else -> exposureEditor(k, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch)
+                    else -> exposureEditor(k, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive)
                 }
                 if (stepEditor(editor, steps)) {
                     panel = null
@@ -3027,7 +3029,9 @@ private fun exposureEditor(
     onQuickEvent: (CaptureQuickEvent) -> Unit,
     wbTint: Boolean = false,
     onToggleWbTint: () -> Unit = {},
-    onMfTouch: () -> Unit = {}
+    onMfTouch: () -> Unit = {},
+    /** Recording video: the aperture ruler stays live between camera-0 stops (no new session). */
+    apertureLive: Boolean = false
 ): X14uEditor = when (key) {
     "ev" -> exposureRuler(ExposureParameter.Ev, state, dispatch)
     "ss" -> exposureRuler(ExposureParameter.Shutter, state, dispatch)
@@ -3048,6 +3052,8 @@ private fun exposureEditor(
             if (labels.size > 6 && plain >= 0 && f20 >= 0) {
                 val stops = labels.indices.filter { it != plain }
                 val onPlain = pick == plain
+                // Recording: only stop to stop on camera 0 (CAM 2's f/2 is another camera: a switch would stop the take).
+                val liveOk = apertureLive && !onPlain
                 X14uEditor.Ruler(
                     count = stops.size,
                     index = stops.indexOf(if (onPlain) f20 else pick).coerceAtLeast(0),
@@ -3055,10 +3061,10 @@ private fun exposureEditor(
                     label = { i -> labels[stops[i]].removePrefix("f/") },
                     major = { true },
                     spacing = 28.dp,
-                    enabled = row !in options.locked && !recordingLock,
+                    enabled = row !in options.locked && (!recordingLock || liveOk),
                     trailing = "CAM 2",
                     trailingActive = onPlain,
-                    onTrailing = { select(if (onPlain) f20 else plain) },
+                    onTrailing = { if (!recordingLock) select(if (onPlain) f20 else plain) },
                     onIndex = { new, _ -> stops.getOrNull(new)?.let(select) }
                 )
             } else X14uEditor.Chips(

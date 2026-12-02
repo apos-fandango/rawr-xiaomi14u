@@ -106,6 +106,18 @@ fun LensProfile.withApertureTestStops(): LensProfile {
     return copy(options = options.mapIndexed { i, o -> if (i == row) o.copy(choices = ordered, selected = selected) else o })
 }
 
+/**
+ * X14U (Dec 2): true when [row] is the aperture row and both its current pick and [to] send the aperture key on the
+ * same route, so the change is live (no new session) and may happen while recording.
+ */
+fun LensProfile.isLiveApertureChange(row: Int, to: Int): Boolean {
+    val option = options.getOrNull(row) ?: return false
+    val from = option.choices.getOrNull(option.selected) ?: return false
+    val target = option.choices.getOrNull(to) ?: return false
+    if (from.apertureKeyValue() == null || target.apertureKeyValue() == null) return false
+    return from.patch == target.patch
+}
+
 /** Rows whose chosen choice locks [row], for [picks]. */
 fun List<LensOption>.lockersOf(row: Int, picks: List<Int>): Set<Int> {
     if (row !in indices) return emptySet()
