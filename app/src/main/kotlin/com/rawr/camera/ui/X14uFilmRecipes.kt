@@ -299,7 +299,7 @@ internal fun X14uFilmRecipeStrip(
                                     color = if (selected) accent else engraved.copy(alpha = .7f), modifier = Modifier.weight(1f))
                                 // ···: this card's details without applying it (as stock).
                                 Box(
-                                    Modifier.size(30.dp, 26.dp)
+                                    Modifier.size(30.dp, 22.dp)
                                         .clickable(enabled = enabled) { haptics.selection(); detailsNow(item) }
                                         .semantics { contentDescription = "${item.label} ${item.name} details" },
                                     contentAlignment = Alignment.Center
@@ -315,9 +315,10 @@ internal fun X14uFilmRecipeStrip(
                                 Text(filmFormatShort(item.format), fontFamily = FilmMono, fontSize = dpText(10.5f),
                                     color = engraved.copy(alpha = .55f), maxLines = 1)
                             }
-                            Spacer(Modifier.weight(1f))
-                            FilmSprockets(engraved.copy(alpha = .16f), Modifier.padding(start = 9.dp, bottom = 7.dp))
                         }
+                        // Pinned to the card's foot on its own (Dec 2: with the name on its own line the column ran
+                        // past a short card and clipped them).
+                        FilmSprockets(engraved.copy(alpha = .16f), Modifier.align(Alignment.BottomStart).padding(start = 9.dp, bottom = 6.dp))
                     }
                 }
             }
