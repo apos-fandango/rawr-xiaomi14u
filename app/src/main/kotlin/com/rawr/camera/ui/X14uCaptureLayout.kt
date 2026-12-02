@@ -488,6 +488,7 @@ internal fun X14uCaptureLayout(
     val burst = !isVideo && !pano && LocalCaptureExtras.current.burst
     val burstFps by com.rawr.camera.burst.BurstSettings.fps.collectAsState()
     val burstPre by com.rawr.camera.burst.BurstSettings.pre.collectAsState()
+    val burstFormat by com.rawr.camera.burst.BurstSettings.format.collectAsState()
     // Pre-capture ring: armed in Burst while the screen is on and no run is going (a run freezes it; it re-arms
     // after); off on leaving Burst or the screen.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -1765,11 +1766,8 @@ internal fun X14uCaptureLayout(
                     closeAll()
                     cropOpen = open
                 },
-                burstFps = if (burst) burstFps else null,
-                onBurstFps = com.rawr.camera.burst.BurstSettings::cycleFps,
-                burstPre = if (burst) burstPre else null,
-                burstPreFill = burstPreFill,
-                onBurstPre = com.rawr.camera.burst.BurstSettings::cyclePre
+                burstFormat = if (burst) burstFormat else null,
+                onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat
             )
             val buttonTestOn by com.rawr.camera.integration.ButtonTest.enabled.collectAsState()
             if (buttonTestOn) {
@@ -2016,6 +2014,7 @@ internal fun X14uCaptureLayout(
                 modifier = Modifier.fillMaxWidth().offset(y = shutterCenter - 46.dp).height(92.dp),
                 pano = if (!pano) null else PanoShutter(panoShoot, if (panoSet.frames > 0) panoUndo else null, panoLocked),
                 burst = burst,
+                burstPreFill = burstPreFill,
                 timed = if (timedReady || timedRun.running) TimedShutter(timedPress, timedRun.running) else null,
                 videoHold = if (videoLockSettings.enabled) VideoHold(videoLockSettings.holdMs, onVideoHoldLock) {} else null,
                 sideAlpha = recordingDim,
@@ -4113,7 +4112,9 @@ private fun X14uShutterRow(
     sideAlpha: Float = 1f,
     /** X14U (Nov 29): the frame-count button (opens its ruler); null keeps the FILM pill. */
     onFrames: (() -> Unit)? = null,
-    framesOpen: Boolean = false
+    framesOpen: Boolean = false,
+    /** Burst (Dec 2): how full the pre-capture buffer is (0…1), shown on the PRE button. */
+    burstPreFill: Float = 0f
 ) {
     val isVideo = state.captureMode == CaptureMode.Video
     val extras = LocalCaptureExtras.current
@@ -4236,7 +4237,7 @@ private fun X14uShutterRow(
                     )
                 }
             } else if (burst) {
-                X14uBurstToggles(enabled = !state.burst.running, pillModifier = turn)
+                X14uBurstToggles(enabled = !state.burst.running, pillModifier = turn, preFill = burstPreFill)
             } else {
                 // Locked during a pano set: every frame keeps frame 1's merge and look.
                 Box(Modifier.fillMaxWidth().alpha(if (pano?.locked == true) .45f else 1f)) {

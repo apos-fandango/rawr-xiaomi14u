@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import com.rawr.camera.ui.icons.Icons
 import com.rawr.camera.ui.icons.outlined.AspectRatio
-import com.rawr.camera.ui.icons.outlined.BurstMode
 import com.rawr.camera.ui.icons.outlined.Crop
 import com.rawr.camera.ui.icons.outlined.Hd
 import com.rawr.camera.ui.icons.outlined.HighQuality
@@ -67,13 +66,9 @@ internal fun CaptureTopBar(
     modifier: Modifier = Modifier,
     /** X14U video: over the picture, so only a light shade. */
     transparent: Boolean = false,
-    /** X14U Burst: the speed chip (fps) in the format button's place; null outside Burst. */
-    burstFps: Int? = null,
-    onBurstFps: () -> Unit = {},
-    /** X14U Burst: pre-capture seconds (0 = off) in the timer's place, and how full its buffer is (0…1). */
-    burstPre: Int? = null,
-    burstPreFill: Float = 0f,
-    onBurstPre: () -> Unit = {},
+    /** X14U Burst (Dec 2): its file format in the format button's place; null outside Burst. */
+    burstFormat: com.rawr.camera.burst.BurstFormat? = null,
+    onBurstFormat: () -> Unit = {},
     /** X14U video (Nov 19): the items step in by this much a side, clear of the picture's top corner marks. */
     sideInset: androidx.compose.ui.unit.Dp = 0.dp
 ) {
@@ -157,52 +152,39 @@ internal fun CaptureTopBar(
                     orientation = state.orientation
                 )
             }
-        } else if (burstFps != null) {
-            // Burst: its speed instead of the photo format (Burst keeps its own format, beside the shutter).
+        } else if (burstFormat != null) {
+            // X14U Burst (Dec 2): its file format in the photo format's place, styled the same; speed and PRE are
+            // buttons beside the shutter.
             TopBarSlot {
-                VideoTopBarChoice(
-                    icon = Icons.Outlined.BurstMode,
-                    label = "$burstFps",
-                    testTag = "capture_x14u_burst_fps",
-                    description = "Burst speed $burstFps frames a second. Tap to change.",
-                    enabled = true,
-                    orientation = state.orientation,
-                    rotateLabel = false,
-                    rotateIcon = false,
-                    rotateWhole = true,
+                TextButton(
                     onClick = {
                         haptics.selection()
-                        onBurstFps()
-                    }
-                )
-            }
-            TopBarSlot {
-                // Pre-capture: Off / 1 / 2 / 3 s; a line under it fills as the buffer does (no viewfinder overlay).
-                Box(contentAlignment = Alignment.BottomCenter) {
-                    VideoTopBarChoice(
-                        icon = X14uIcons.History,
-                        label = if ((burstPre ?: 0) > 0) "PRE ${burstPre}s" else "PRE OFF",
-                        testTag = "capture_x14u_burst_pre",
-                        description = if ((burstPre ?: 0) > 0) "Pre-capture $burstPre seconds before the press. Tap to change."
-                        else "Pre-capture off. Tap to keep frames from before the press.",
-                        enabled = true,
-                        orientation = state.orientation,
-                        rotateLabel = false,
-                        rotateIcon = false,
-                        rotateWhole = true,
-                        onClick = {
-                            haptics.selection()
-                            onBurstPre()
-                        }
+                        onBurstFormat()
+                    },
+                    modifier = Modifier.size(48.dp).testTag("capture_x14u_burst_format")
+                        .semantics {
+                            contentDescription = when (burstFormat) {
+                                com.rawr.camera.burst.BurstFormat.Jpeg -> "Burst saves JPEG (RAW kept privately for 7 days). Tap for JPEG and DNG."
+                                com.rawr.camera.burst.BurstFormat.JpegDng -> "Burst saves JPEG and DNG. Tap for RAW only."
+                                com.rawr.camera.burst.BurstFormat.Raw -> "Burst saves RAW only, developed later. Tap for JPEG."
+                            }
+                        },
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(
+                        when (burstFormat) {
+                            com.rawr.camera.burst.BurstFormat.Jpeg -> "JPEG"
+                            com.rawr.camera.burst.BurstFormat.JpegDng -> "DNG +\nJPEG"
+                            com.rawr.camera.burst.BurstFormat.Raw -> "RAW"
+                        },
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        lineHeight = 13.sp,
+                        color = CaptureColors.Accent,
+                        fontFamily = CaptureMono,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.uprightInLandscape(state.orientation)
                     )
-                    if ((burstPre ?: 0) > 0) Box(
-                        Modifier.padding(bottom = 1.dp).size(28.dp, 2.dp)
-                            .background(Color.White.copy(alpha = .25f), androidx.compose.foundation.shape.RoundedCornerShape(1.dp)),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(burstPreFill.coerceIn(0f, 1f))
-                            .background(CaptureColors.Accent, androidx.compose.foundation.shape.RoundedCornerShape(1.dp)))
-                    }
                 }
             }
         } else {

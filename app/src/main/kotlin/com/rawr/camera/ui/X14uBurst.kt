@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rawr.camera.model.BurstUiState
 import com.rawr.camera.model.Orientation
+import com.rawr.camera.ui.icons.outlined.BurstMode
 
 /**
  * X14U Burst shutter: hold to shoot, let go to stop. Ready: a dashed ring inside the outline marks it as a burst
@@ -133,36 +135,69 @@ internal fun X14uBurstShutter(
 }
 
 /**
- * Burst's two buttons right of the shutter (Photo's HDR+ and FILM places): focus following the subject (AF-C) or
- * held (AF-L), and the file format (JPEG, or JPEG + DNG).
+ * Burst's buttons right of the shutter (Dec 2: the file format moved to the top bar): the speed (10 / 20 / 30 fps)
+ * and pre-capture (off / 1 / 2 / 3 s). While pre-capture fills, Minimal shows a line under PRE; Classic / Bronze a
+ * ring around its knob.
  */
 @Composable
 internal fun X14uBurstToggles(
     enabled: Boolean,
-    pillModifier: Modifier
+    pillModifier: Modifier,
+    preFill: Float = 0f
 ) {
-    val format by com.rawr.camera.burst.BurstSettings.format.collectAsState()
+    val fps by com.rawr.camera.burst.BurstSettings.fps.collectAsState()
+    val pre by com.rawr.camera.burst.BurstSettings.pre.collectAsState()
+    val classic = isClassicStyle()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        // Focus is the Pro row's F cell in Burst (Nov 19); this keeps the file format.
-        // Always lit (each is a choice): one sheet = JPEG, two = JPEG + DNG, sensor pattern = RAW only.
         CompactSidePill(
-            icon = when (format) {
-                com.rawr.camera.burst.BurstFormat.Jpeg -> X14uIcons.SheetOne
-                com.rawr.camera.burst.BurstFormat.JpegDng -> X14uIcons.SheetTwo
-                com.rawr.camera.burst.BurstFormat.Raw -> X14uIcons.SheetRaw
-            },
-            label = format.label,
+            icon = com.rawr.camera.ui.icons.Icons.Outlined.BurstMode,
+            label = "$fps FPS",
             active = true,
-            testTag = "capture_x14u_burst_format",
-            contentDescription = when (format) {
-                com.rawr.camera.burst.BurstFormat.Jpeg -> "Burst saves JPEG (RAW kept privately for 7 days). Tap for JPEG and DNG."
-                com.rawr.camera.burst.BurstFormat.JpegDng -> "Burst saves JPEG and DNG. Tap for RAW only."
-                com.rawr.camera.burst.BurstFormat.Raw -> "Burst saves RAW only, developed later. Tap for JPEG."
-            },
-            onClick = { if (enabled) com.rawr.camera.burst.BurstSettings.cycleFormat() },
+            testTag = "capture_x14u_burst_fps",
+            contentDescription = "Burst speed $fps frames a second. Tap to change.",
+            onClick = { if (enabled) com.rawr.camera.burst.BurstSettings.cycleFps() },
             minWidth = SidePillWidth,
             modifier = pillModifier
         )
+        val fill = if (pre > 0) preFill.coerceIn(0f, 1f) else 0f
+        Box(contentAlignment = if (classic) Alignment.Center else Alignment.BottomCenter) {
+            CompactSidePill(
+                icon = X14uIcons.History,
+                label = if (pre > 0) "PRE ${pre}S" else "PRE OFF",
+                active = pre > 0,
+                testTag = "capture_x14u_burst_pre",
+                contentDescription = if (pre > 0) "Pre-capture $pre seconds before the press. Tap to change."
+                else "Pre-capture off. Tap to keep frames from before the press.",
+                onClick = { if (enabled) com.rawr.camera.burst.BurstSettings.cyclePre() },
+                minWidth = SidePillWidth,
+                modifier = pillModifier
+            )
+            if (pre > 0) {
+                if (classic) {
+                    // Classic / Bronze: a ring around the metal knob fills as the pre-capture buffer does.
+                    val accent = CaptureColors.Accent
+                    Canvas(Modifier.size(60.dp)) {
+                        val w = 2.5.dp.toPx()
+                        drawCircle(Color.White.copy(alpha = .18f), radius = size.minDimension / 2f - w / 2f, style = Stroke(w))
+                        drawArc(
+                            color = accent, startAngle = -90f, sweepAngle = 360f * fill, useCenter = false,
+                            topLeft = androidx.compose.ui.geometry.Offset(w / 2f, w / 2f),
+                            size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+                            style = Stroke(w, cap = StrokeCap.Round)
+                        )
+                    }
+                } else {
+                    Box(
+                        Modifier.padding(bottom = 1.dp).size(28.dp, 2.dp)
+                            .background(Color.White.copy(alpha = .25f), androidx.compose.foundation.shape.RoundedCornerShape(1.dp)),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(fill)
+                            .background(CaptureColors.Accent, androidx.compose.foundation.shape.RoundedCornerShape(1.dp)))
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class BurstFormat(val label: String) { Jpeg("JPEG"), JpegDng("JPEG+DNG"), Raw("RAW") }
 
 /**
- * X14U Burst mode settings (kept across launches): pre-capture length, speed, file format. The top-bar PRE and
- * speed chips and the format button right of the shutter change them.
+ * X14U Burst mode settings (kept across launches): pre-capture length, speed, file format. The speed and PRE buttons
+ * right of the shutter and the format button in the top bar change them (Dec 2; before, the other way round).
  */
 object BurstSettings {
     val SPEEDS = listOf(10, 20, 30)
