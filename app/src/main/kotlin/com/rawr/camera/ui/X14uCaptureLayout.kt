@@ -700,8 +700,11 @@ internal fun X14uCaptureLayout(
     }
     // Photo, Pro and Video each remember their own exposure mode (A·M·S·I) and white balance: switching mode saves
     // the one left and restores the one entered (a mode not visited yet keeps the current ones; Photo starts on A).
+    // With "Remember last settings" (Dec 2) the memory is also kept across restarts (StartupSettings).
     val uiMode = when { isVideo -> "video"; simplePhoto -> "photo"; else -> "pro" }
-    val modeMemory = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val modeMemory = androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(com.rawr.camera.settings.model.StartupSettings.restored("modes"))
+    }
     var lastMode by remember { mutableStateOf(uiMode) }
     val exposureMode = state.exposureControl.mode
     val wbNow = "${state.whiteBalanceMode.name},${state.whiteBalanceTemperatureK},${state.whiteBalanceTint}"
@@ -711,6 +714,7 @@ internal fun X14uCaptureLayout(
         if (lastMode == uiMode) {
             modeMemory.value = (memoryOf(modeMemory.value) + (uiMode to "${exposureMode.name}|$wbNow"))
                 .entries.joinToString(";") { "${it.key}=${it.value}" }
+            com.rawr.camera.settings.model.StartupSettings.keep("modes", modeMemory.value)
         }
     }
     LaunchedEffect(uiMode) {
@@ -737,17 +741,21 @@ internal fun X14uCaptureLayout(
             }
         }
     }
-    // Aperture, per mode and lens: each mode remembers its own f-number; a mode not visited yet this session (and
-    // every mode after a restart) starts at f/2, the main lens's sharpest stop and the camera's own aperture.
+    // Aperture, per mode and lens: each mode remembers its own f-number; a mode not visited yet starts at f/2, the
+    // main lens's sharpest stop and the camera's own aperture. "Remember last settings" on (Dec 2, default): the memory
+    // survives a restart and a mode with none keeps the lens's saved pick; off: every mode starts at f/2 after a restart.
     val apertureRowIndex = apertureRow(lensOptions)
     val apertureKey = "$uiMode:${lensOptions?.lensId}"
-    val apertureMemory = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val apertureMemory = androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(com.rawr.camera.settings.model.StartupSettings.restored("aperture"))
+    }
     var lastApertureKey by remember { mutableStateOf<String?>(null) }
     val apertureSelected = lensOptions?.options?.getOrNull(apertureRowIndex)?.selected
     androidx.compose.runtime.SideEffect {
         if (lastApertureKey == apertureKey && apertureSelected != null) {
             apertureMemory.value = (memoryOf(apertureMemory.value) + (apertureKey to apertureSelected.toString()))
                 .entries.joinToString(";") { "${it.key}=${it.value}" }
+            com.rawr.camera.settings.model.StartupSettings.keep("aperture", apertureMemory.value)
         }
     }
     LaunchedEffect(apertureKey, apertureRowIndex) {
@@ -756,7 +764,8 @@ internal fun X14uCaptureLayout(
         val options = lensOptions ?: return@LaunchedEffect
         val option = options.options.getOrNull(apertureRowIndex) ?: return@LaunchedEffect
         val target = memoryOf(apertureMemory.value)[apertureKey]?.toIntOrNull()
-            ?: option.choices.indexOfFirst { it.label.trim().equals("f/2", ignoreCase = true) }
+            ?: if (com.rawr.camera.settings.model.StartupSettings.values.value.remember) option.selected
+            else option.choices.indexOfFirst { it.label.trim().equals("f/2", ignoreCase = true) }
         // A row locked by another choice (50 MP holds f/2) or unused in this mode is left alone.
         val free = apertureRowIndex !in options.locked && apertureRowIndex !in options.unavailable
         if (free && target in option.choices.indices && target != option.selected && !recordingLock) {

@@ -97,6 +97,18 @@ internal fun CaptureSettings(state: SettingsUiState, dispatch: SettingsDispatch)
                     else if (faces.focus) "Then AF goes back to the face" else "Then AF goes back to the whole frame"
             ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(tapHoldMs = it)) }
             SettingDivider()
+            // X14U (Dec 2): aperture, exposure mode and WB per mode survive a restart.
+            com.rawr.camera.settings.model.StartupSettings.init(androidx.compose.ui.platform.LocalContext.current)
+            val startup by com.rawr.camera.settings.model.StartupSettings.values.collectAsState()
+            SettingsSwitchRow(
+                title = "Remember last settings",
+                checked = startup.remember,
+                supportingText = if (startup.remember)
+                    "After a restart, each mode comes back with the aperture, exposure mode and white balance you left"
+                else "After a restart, every mode starts at f/2, Photo on A",
+                testTag = SettingsTestTags.row("Capture", "remember_last")
+            ) { com.rawr.camera.settings.model.StartupSettings.update(startup.copy(remember = it)) }
+            SettingDivider()
             SettingsSwitchRow(
                 title = "Location Tagging",
                 checked = state.values.locationTagging && locationGranted,
