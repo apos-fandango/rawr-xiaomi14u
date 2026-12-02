@@ -313,6 +313,8 @@ internal fun X14uCaptureLayout(
     // X14U (Dec 2): aperture stays locked while recording (user test: a stop change mid-take shows AE catching up,
     // as the stock camera's Pro video avoids too); shutter and ISO stay live. Flip to re-enable live stops in a take.
     val apertureLive = false
+    // X14U (Dec 2): which camera the ruler's f/2 runs on (Settings → Capture); a change moves the 1x's pick across.
+    val f2OwnCamera = com.rawr.camera.settings.model.ApertureSettings.values.collectAsState().value.f2OwnCamera
     // The selected lens's 50 MP shot is on (1x "50 mp"): its aperture is held at f/2.
     val fiftyMp = LocalCaptureExtras.current.fullSizeShot
     // X14U video crop: the viewfinder takes the recording's shape (portrait: its height over its width).
@@ -762,6 +764,23 @@ internal fun X14uCaptureLayout(
             com.rawr.camera.settings.model.StartupSettings.keep("aperture", apertureMemory.value)
         }
     }
+    // X14U (Dec 2): the f/2 pick follows "f/2 on its own camera" (camera 2's "f/2" on, camera 0's "f/2.0" off); a row
+    // locked by another choice (50 MP holds camera 2's f/2) or a running take is left alone.
+    LaunchedEffect(f2OwnCamera, lensOptions?.lensId, apertureRowIndex, recordingLock) {
+        val options = lensOptions ?: return@LaunchedEffect
+        val option = options.options.getOrNull(apertureRowIndex) ?: return@LaunchedEffect
+        if (recordingLock || apertureRowIndex in options.locked || apertureRowIndex in options.unavailable) return@LaunchedEffect
+        val labels = option.choices.map { it.label.trim() }
+        val plain = labels.indexOf("f/2")
+        val f20 = labels.indexOf("f/2.0")
+        if (plain < 0 || f20 < 0) return@LaunchedEffect
+        val target = when (option.selected) {
+            f20 -> if (f2OwnCamera) plain else -1
+            plain -> if (!f2OwnCamera) f20 else -1
+            else -> -1
+        }
+        if (target >= 0) onQuickEvent(CaptureQuickEvent.SelectLensOption(options.lensId, apertureRowIndex, target))
+    }
     LaunchedEffect(apertureKey, apertureRowIndex) {
         if (lastApertureKey == apertureKey) return@LaunchedEffect
         lastApertureKey = apertureKey
@@ -978,7 +997,7 @@ internal fun X14uCaptureLayout(
                 else if (key == PHOTO_FOCUS_KEY) photoFocusEditor(state, dispatch, onMfTouch)
                 else if (key == "f" && fiftyMp && apertureRow(lensOptions).let { it >= 0 && it in lensOptions!!.locked })
                     X14uEditor.Message("f/2 while 50 MP is on")
-                else exposureEditor(key, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive)
+                else exposureEditor(key, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive, f2OwnCamera = f2OwnCamera)
             }
         }
         X14uPanel.Exposure -> {
@@ -1198,7 +1217,7 @@ internal fun X14uCaptureLayout(
                 val editor = when {
                     panoLocked || (recordingLock && (k == ZOOM_KEY || (k == "f" && !apertureLive))) -> null
                     k == ZOOM_KEY -> if (zoomOn) zoomRuler(zoom, zoomChain, setZoom) else null
-                    else -> exposureEditor(k, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive)
+                    else -> exposureEditor(k, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive, f2OwnCamera = f2OwnCamera)
                 }
                 if (stepEditor(editor, steps)) {
                     panel = null
@@ -3034,7 +3053,9 @@ private fun exposureEditor(
     onToggleWbTint: () -> Unit = {},
     onMfTouch: () -> Unit = {},
     /** Recording video: the aperture ruler stays live between camera-0 stops (no new session). */
-    apertureLive: Boolean = false
+    apertureLive: Boolean = false,
+    /** Settings: the ruler's f/2 is camera 2's (ApertureSettings). */
+    f2OwnCamera: Boolean = false
 ): X14uEditor = when (key) {
     "ev" -> exposureRuler(ExposureParameter.Ev, state, dispatch)
     "ss" -> exposureRuler(ExposureParameter.Shutter, state, dispatch)
@@ -3047,27 +3068,26 @@ private fun exposureEditor(
             val labels = option.choices.map { it.label.trim() }
             val pick = options.picks.getOrElse(row) { option.selected }
             val select = { i: Int -> if (i != option.selected) onQuickEvent(CaptureQuickEvent.SelectLensOption(options.lensId, row, i)) }
-            // X14U (Dec 2, aperture test): with the 1/3-stop row, the live camera-0 stops are a ruler (each tick
-            // applies at once, no restart); "CAM 2" switches to f/2 on its own camera for comparison, so a drag never
-            // crosses a camera switch.
+            // X14U (Dec 2): with the 1/3-stop row the stops are a ruler (camera-0 stops apply at once, no restart). Its f/2
+            // is camera 0's "f/2.0", or camera 2's "f/2" with Settings → Capture → "f/2 on its own camera" (moving to or
+            // from it then restarts the camera). The other f/2 is left off the ruler.
             val plain = labels.indexOf("f/2")
             val f20 = labels.indexOf("f/2.0")
             if (labels.size > 6 && plain >= 0 && f20 >= 0) {
-                val stops = labels.indices.filter { it != plain }
-                val onPlain = pick == plain
-                // Recording: only stop to stop on camera 0 (CAM 2's f/2 is another camera: a switch would stop the take).
-                val liveOk = apertureLive && !onPlain
+                val shown = if (f2OwnCamera) plain else f20
+                val hidden = if (f2OwnCamera) f20 else plain
+                val stops = labels.indices.filter { it != hidden }.sortedBy { if (it == shown) f20 else it }
+                val at = if (pick == hidden) shown else pick
+                // Recording: only stop to stop on camera 0 (camera 2's f/2 is another camera: a switch would stop the take).
+                val liveOk = apertureLive && pick != plain && !(f2OwnCamera)
                 X14uEditor.Ruler(
                     count = stops.size,
-                    index = stops.indexOf(if (onPlain) f20 else pick).coerceAtLeast(0),
-                    valueText = if (onPlain) "f/2 · CAM 2" else labels.getOrElse(pick) { "" },
-                    label = { i -> labels[stops[i]].removePrefix("f/") },
+                    index = stops.indexOf(at).coerceAtLeast(0),
+                    valueText = labels.getOrElse(at) { "" }.let { if (it == "f/2.0") "f/2" else it },
+                    label = { i -> labels[stops[i]].removePrefix("f/").let { if (it == "2.0") "2" else it } },
                     major = { true },
                     spacing = 28.dp,
                     enabled = row !in options.locked && (!recordingLock || liveOk),
-                    trailing = "CAM 2",
-                    trailingActive = onPlain,
-                    onTrailing = { if (!recordingLock) select(if (onPlain) f20 else plain) },
                     onIndex = { new, _ -> stops.getOrNull(new)?.let(select) }
                 )
             } else X14uEditor.Chips(

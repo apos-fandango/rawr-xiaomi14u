@@ -983,6 +983,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         com.rawr.camera.burst.TimedBurstSettings.init(application)
         com.rawr.camera.settings.model.FaceSettings.init(application)
         com.rawr.camera.settings.model.StartupSettings.init(application)
+        com.rawr.camera.settings.model.ApertureSettings.init(application)
         // X14U (Dec 2, aperture test): once, the 1x's aperture row gets every 1/3 stop on the live camera-0 route.
         // v2: every lens with a keyed aperture row (the 1x's video lens 1xV too: video matches the 1x's pick by label,
         // so a stop 1xV lacked fell back to its own old pick; and the 2x). Choices already there are kept.

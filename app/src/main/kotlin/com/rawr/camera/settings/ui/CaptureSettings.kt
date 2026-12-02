@@ -109,6 +109,18 @@ internal fun CaptureSettings(state: SettingsUiState, dispatch: SettingsDispatch)
                 testTag = SettingsTestTags.row("Capture", "remember_last")
             ) { com.rawr.camera.settings.model.StartupSettings.update(startup.copy(remember = it)) }
             SettingDivider()
+            // X14U (Dec 2): which camera the 1x's f/2 runs on.
+            com.rawr.camera.settings.model.ApertureSettings.init(androidx.compose.ui.platform.LocalContext.current)
+            val aperture by com.rawr.camera.settings.model.ApertureSettings.values.collectAsState()
+            SettingsSwitchRow(
+                title = "f/2 on its own camera",
+                checked = aperture.f2OwnCamera,
+                supportingText = if (aperture.f2OwnCamera)
+                    "The 1x's f/2 runs on camera 2, as before. Moving to or from f/2 restarts the camera"
+                else "The 1x's f/2 runs on the same camera as the other stops, so every stop changes without a restart",
+                testTag = SettingsTestTags.row("Capture", "f2_own_camera")
+            ) { com.rawr.camera.settings.model.ApertureSettings.update(aperture.copy(f2OwnCamera = it)) }
+            SettingDivider()
             SettingsSwitchRow(
                 title = "Location Tagging",
                 checked = state.values.locationTagging && locationGranted,
