@@ -307,6 +307,9 @@ internal fun X14uFilmRecipeStrip(
                                     Text("···", fontSize = dpText(13f), color = engraved.copy(alpha = .7f))
                                 }
                             }
+                            // The name and the ISO / format line centred between the title row and the sprocket row
+                            // (user, Dec 2: with no further line under the ISO one).
+                            Spacer(Modifier.weight(1f))
                             Text(item.name, fontFamily = X14uFont, fontSize = dpText(12.5f), color = engraved,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp, end = 6.dp))
                             Row(Modifier.fillMaxWidth().padding(start = 9.dp, end = 8.dp, top = 1.dp)) {
@@ -315,6 +318,9 @@ internal fun X14uFilmRecipeStrip(
                                 Text(filmFormatShort(item.format), fontFamily = FilmMono, fontSize = dpText(10.5f),
                                     color = engraved.copy(alpha = .55f), maxLines = 1)
                             }
+                            Spacer(Modifier.weight(1f))
+                            // The sprocket row's place (it is drawn pinned to the foot below).
+                            Spacer(Modifier.height(14.dp))
                         }
                         // Pinned to the card's foot on its own (Dec 2: with the name on its own line the column ran
                         // past a short card and clipped them).
