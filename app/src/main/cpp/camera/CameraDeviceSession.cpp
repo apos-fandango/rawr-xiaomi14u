@@ -529,6 +529,22 @@ bool CameraDeviceSession::addAuxJpegStream(const std::pair<uint32_t, uint32_t>& 
          " status=0 targeted=0");
     return true;
 }
+bool CameraDeviceSession::updateRequestKeys(const std::vector<CameraKeySetting>& keys, const std::string& cameraId,
+                                            const Diagnostic& diag) {
+    if (!request_ || !session_) return false;
+    const auto applied = applyCameraKeySettings(request_.get(), characteristics_, keys, cameraId.c_str(),
+                                                CameraKeySetting::Scope::Request, "lens_live", diag);
+    if (!applied.failures.empty()) return false;
+    if (captureWindow_) {  // a capture stream's stills carry the lens keys themselves
+        stillKeys_ = keys;
+        stillKeysCameraId_ = cameraId;
+    }
+    resultKeys_ = keys;
+    resultKeysCameraId_ = cameraId;
+    resultKeysPending_ = !resultKeys_.empty();
+    return true;
+}
+
 bool CameraDeviceSession::detachCompanionTarget(const Diagnostic& diag) {
     if (!companionDetachable_ || !companionTargeted_ || !request_ || !companionWindow_) return false;
     const RequestStatus s = request_->removeTarget(companionWindow_);

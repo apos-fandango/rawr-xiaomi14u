@@ -109,6 +109,10 @@ class CameraDeviceSession final {
     // Removes the companion target from the repeating request; the stream stays
     // configured. True when a target was removed (resubmit to apply).
     bool detachCompanionTarget(const Diagnostic&);
+    // X14U (Dec 2, aperture probe): applies a route's request-scope keys to the live repeating request and to the
+    // stills, without a new session (the lens's aperture key between camera-0 stops). True when every key was set;
+    // the caller resubmits the repeating request.
+    bool updateRequestKeys(const std::vector<CameraKeySetting>& keys, const std::string& cameraId, const Diagnostic&);
     // Integer value of a vendor result tag, looked up by name once per open
     // camera; nullopt when the camera or this result lacks it.
     std::optional<int64_t> vendorResultValue(const ACameraMetadata* result, const std::string& name);

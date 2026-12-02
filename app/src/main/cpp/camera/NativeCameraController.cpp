@@ -102,6 +102,18 @@ CameraProfile initialProfile(const ProfileMatch& match) {
 }
 
 std::string describeRoute(const LensRoute& route) { return serializeCameraProfile({"", {route}}); }
+// X14U (Dec 2): two routes that are the same once request-scope key values are ignored (same camera, streams,
+// session keys and recipe; only per-request vendor key values differ).
+bool sameExceptRequestKeys(const LensRoute& a, const LensRoute& b) {
+    auto strip = [](LensRoute r) {
+        for (auto& k : r.vendorKeys)
+            if (k.scope == CameraKeySetting::Scope::Request) {
+                k.values.clear();
+            }
+        return describeRoute(r);
+    };
+    return strip(a) == strip(b);
+}
 
 }  // namespace
 
@@ -311,6 +323,20 @@ struct NativeCameraController::Impl final : CameraEventSink {
         // the profile JSON from a diagnostics bundle or `adb logcat`.
         for (const auto& lens : profile.lenses) diag("CAMERA_PROFILE_LENS " + describeRoute(lens));
         if (!routeChanged || !active || !preferredCameraId.empty()) return true;
+        // X14U (Dec 2, aperture probe): routes that differ only in request-scope key values (the 1x's camera-0
+        // apertures: f/1.67 / f/2.8 / f/4 send com.xiaomi.lens.aperture per request) change in place: the new keys go
+        // on the repeating request, no new session. `adb shell setprop debug.rawr.aperture_live 0` restarts as before.
+        if (before && after && systemProperty("debug.rawr.aperture_live") != "0" && sameExceptRequestKeys(*before, *after) &&
+            deviceSession.hasSession() && deviceSession.request()) {
+            const auto started = std::chrono::steady_clock::now();
+            const bool updated = deviceSession.updateRequestKeys(after->vendorKeys, after->cameraId,
+                                                                 [this](const std::string& m) { diag(m); });
+            const bool sent = updated && submitRepeatingLocked();
+            diag(std::string("CAMERA_PROFILE_LIVE_KEYS applied=") + (sent ? "1" : "0") + " lensId=" + lensId +
+                 " ms=" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                             std::chrono::steady_clock::now() - started).count()));
+            if (sent) return true;
+        }
         active = false;
         if (!retireSessionLocked(lock, std::chrono::seconds(3), "CAMERA_PROFILE_SWITCH")) {
             diag("CAMERA_PROFILE_SWITCH_FORCED reason=session_close_timeout");
