@@ -373,7 +373,7 @@ StitchResult stitchDetailed(StitchInput& in) {
             return result;
         }
     const double area = double(full.area());
-    const int projection = resolveProjection(in.projection, in.spanDegrees, in.vertical);
+    int projection = resolveProjection(in.projection, in.spanDegrees, in.vertical);
     result.projection = projection;
 
     // 1. Features and matches.
@@ -383,13 +383,16 @@ StitchResult stitchDetailed(StitchInput& in) {
         // Dec 3: up to 10000 features, lower contrast threshold. With 4000, a frame full of texture (paving, branches)
         // spent them all away from its overlap with a plain sky / sea neighbour, so that pair didn't match (a 5-frame
         // outdoor set matched 3 of 5; with these, every neighbour pair matches with confidence 1.6-2.6).
-        auto sift = cv::SIFT::create(10000, 3, 0.02);
-        for (int i = 0; i < n; ++i) {
-            cv::Mat small;
-            cv::resize(in.frames[size_t(i)], small, cv::Size(), work, work, cv::INTER_AREA);
-            cv::detail::computeImageFeatures(sift, small, features[size_t(i)]);
-            features[size_t(i)].img_idx = i;
-        }
+        // Frames in parallel (9 frames took ~35 s one after another on the phone).
+        cv::parallel_for_(cv::Range(0, n), [&](const cv::Range& range) {
+            auto sift = cv::SIFT::create(10000, 3, 0.02);
+            for (int i = range.start; i < range.end; ++i) {
+                cv::Mat small;
+                cv::resize(in.frames[size_t(i)], small, cv::Size(), work, work, cv::INTER_AREA);
+                cv::detail::computeImageFeatures(sift, small, features[size_t(i)]);
+                features[size_t(i)].img_idx = i;
+            }
+        }, std::min(n, 4));
     }
     const bool gyro = int(in.orientations.size()) == n &&
                       std::all_of(in.orientations.begin(), in.orientations.end(),
@@ -415,6 +418,16 @@ StitchResult stitchDetailed(StitchInput& in) {
         cv::detail::BestOf2NearestMatcher matcher(false, 0.25f);
         matcher(features, pairwise, mask.getUMat(cv::ACCESS_READ));
         matcher.collectGarbage();
+        std::string pairs;
+        for (int i = 0; i < n; ++i)
+            for (int j = i + 1; j < n; ++j) {
+                const auto& m = pairwise[size_t(i * n + j)];
+                if (m.confidence <= 0.0) continue;
+                char text[48];
+                std::snprintf(text, sizeof text, " %d-%d:%.2f/%d", i + 1, j + 1, m.confidence, m.num_inliers);
+                pairs += text;
+            }
+        PANO_LOG("PANO_MATCHES%s", pairs.c_str());
     }
 
     // 2. Cameras.
@@ -448,7 +461,10 @@ StitchResult stitchDetailed(StitchInput& in) {
             } catch (const cv::Exception& e) {
                 PANO_LOG("PANO_BA threw %s", e.what());
             }
-            if (!ok) continue;
+            if (!ok) {
+                PANO_LOG("PANO_BA failed frames=%zu first=%d", group.size(), group[0] + 1);
+                continue;
+            }
             std::vector<cv::Matx33d> solved, target;
             for (size_t k = 0; k < group.size(); ++k) {
                 solved.push_back(toMatx(sub[k].R));
@@ -555,16 +571,31 @@ StitchResult stitchDetailed(StitchInput& in) {
         }
         return cv::detail::resultRoi(corners, sizes);
     };
-    cv::Rect canvas = plan(1.0);
-    double largestWarped = 0.0;
-    for (const auto& s : sizes) largestWarped = std::max(largestWarped, double(s.area()));
     const double framesArea = area * n;
-    PANO_LOG("PANO_CANVAS_NEW planned=%dx%d (%.1f MP) frames=%.1f MP projection=%d", canvas.width, canvas.height,
-             canvas.area() / 1e6, framesArea / 1e6, projection);
-    if (canvas.area() <= 0 || double(canvas.area()) > 3.0 * framesArea || largestWarped > 6.0 * area ||
-        canvas.width > 32000 || canvas.height > 32000) {
-        result.error = "the frames' places came out wrong";
-        return result;
+    cv::Rect canvas;
+    double largestWarped = 0.0;
+    auto planOk = [&] {
+        canvas = plan(1.0);
+        largestWarped = 0.0;
+        for (const auto& s : sizes) largestWarped = std::max(largestWarped, double(s.area()));
+        PANO_LOG("PANO_CANVAS_NEW planned=%dx%d (%.1f MP) frames=%.1f MP projection=%d", canvas.width, canvas.height,
+                 double(canvas.width) * canvas.height / 1e6, framesArea / 1e6, projection);
+        return canvas.width > 0 && canvas.height > 0 && canvas.width <= 32000 && canvas.height <= 32000 &&
+               double(canvas.width) * canvas.height <= 3.0 * framesArea && largestWarped <= 6.0 * area;
+    };
+    // Dec 3: a set too tall or wide for its projection (Rectilinear and Cylindrical stretch without limit toward
+    // 90° from the middle; a 3x3 on the 1x reaches about ±88° up and down) is made Spherical instead of failing.
+    if (!planOk()) {
+        if (projection == 4) {
+            result.error = "the frames' places came out wrong";
+            return result;
+        }
+        projection = 4;
+        result.projection = 4;
+        if (!planOk()) {
+            result.error = "the frames' places came out wrong";
+            return result;
+        }
     }
     {
         const double need = double(canvas.area()) * kBytesPerCanvasPixel + largestWarped * kBytesPerWarpedPixel;

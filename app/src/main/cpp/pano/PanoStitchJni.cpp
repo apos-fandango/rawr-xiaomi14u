@@ -221,7 +221,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
             // overflowed remap's 32767 px). Those sets use Rectilinear up to ~100°, else Spherical.
             // Dec 3: Auto keeps Rectilinear (straight lines) up to 120° across (was 100°).
             const bool upDown = vertical == JNI_TRUE;
-            const int p = rawrpano::resolveProjection(projection, spanDegrees, upDown);
+            int p = rawrpano::resolveProjection(projection, spanDegrees, upDown);
             __android_log_print(ANDROID_LOG_INFO, kTag, "PANO_PROJECTION chosen=%d asked=%d span=%.1f vertical=%d", p,
                                 int(projection), double(spanDegrees), int(upDown));
             // Dec 3: the detailed stitch first (gyro + SIFT, exposure / vignetting, Lanczos, two-band blend); the
@@ -244,6 +244,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                         detailedPano = r.pano;
                         detailedHow = r.how;
                         detailedFrames = size_t(r.framesUsed);
+                        // Spherical when the set was too tall / wide for the projection picked.
+                        if (r.projection != p)
+                            __android_log_print(ANDROID_LOG_INFO, kTag, "PANO_PROJECTION_CHANGED %d -> %d", p, r.projection);
+                        p = r.projection;
                     } else {
                         __android_log_print(ANDROID_LOG_WARN, kTag, "PANO_DETAILED_FAILED %s", r.error.c_str());
                     }
@@ -372,7 +376,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                     const bool replaced = projection != 0 && p != projection;
                     summary = std::string(kProjection[std::clamp(p, 1, 4)]) + (projection == 0 ? " (Auto)" : "") +
                               (replaced ? std::string(" (") + kProjection[std::clamp(int(projection), 1, 4)] +
-                                              " doesn't suit an up/down sweep)" : "") +
+                                              " doesn't suit this set)" : "") +
                               " projection, " + (upDown ? "up/down sweep, " : "") +
                               std::to_string(usedFrames) + " of " + std::to_string(fds.size()) + " frames stitched, " +
                               (detailedPano.empty() ? std::string(kMatch[usedAttempt]) : detailedHow) +
