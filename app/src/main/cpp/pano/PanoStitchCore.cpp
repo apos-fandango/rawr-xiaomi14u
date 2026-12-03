@@ -1153,6 +1153,13 @@ StitchResult stitchDetailed(StitchInput& in) {
             blend.copyTo(vis(r), own);
         }
         cv::imwrite(path, vis);
+        // Each frame alone on the small canvas.
+        for (int i = 0; i < n; ++i) {
+            cv::Mat one(sc.size(), CV_8UC3, cv::Scalar::all(0));
+            const cv::Rect r(smallCorners[size_t(i)] - sc.tl(), smallImages[size_t(i)].size());
+            smallImages[size_t(i)].copyTo(one(r), smallMasks[size_t(i)]);
+            cv::imwrite(std::string(path) + "_f" + std::to_string(i + 1) + ".png", one);
+        }
     }
 #endif
     // Low-band weights (small, normalised over all frames): each frame's seam area blurred by ~3% of a frame, which
