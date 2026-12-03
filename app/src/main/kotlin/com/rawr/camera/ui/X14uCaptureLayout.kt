@@ -683,8 +683,12 @@ internal fun X14uCaptureLayout(
             return@shoot
         }
         panoSet.start(panoState, dispatch, com.rawr.camera.settings.model.ZoomChain.factorOf(panoState.selectedLensId) ?: 1f)
+        // Dec 3: with merging on, frame 1 waits longer. The locks (exposure, focus, white balance) change the camera's
+        // request, and 400 ms after them the merge ring had no usable frames yet: frame 1 came out a single frame
+        // while the rest were merged, and the different processing showed as a seam in the sky.
+        val armMs = if (panoState.experimentalMultiframeEnabled) 1200L else 400L
         panoScope.launch {
-            kotlinx.coroutines.delay(400L)
+            kotlinx.coroutines.delay(armMs)
             if (panoSet.arming) panoShootNow()
         }
     }
