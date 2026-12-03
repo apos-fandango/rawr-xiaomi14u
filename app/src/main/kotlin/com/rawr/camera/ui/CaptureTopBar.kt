@@ -69,6 +69,8 @@ internal fun CaptureTopBar(
     /** X14U Burst (Dec 2): its file format in the format button's place; null outside Burst. */
     burstFormat: com.rawr.camera.burst.BurstFormat? = null,
     onBurstFormat: () -> Unit = {},
+    /** X14U Burst and Pano (Dec 3): the lens toggle (DCG) at the far right, empty slots before it. */
+    togglesFarRight: Boolean = false,
     /** X14U video (Nov 19): the items step in by this much a side, clear of the picture's top corner marks. */
     sideInset: androidx.compose.ui.unit.Dp = 0.dp
 ) {
@@ -312,8 +314,8 @@ internal fun CaptureTopBar(
             }
         }
         // X14U (Dec 2): in Burst the empty slots come first, so its toggle (DCG) sits at the far right, mirroring the
-        // format button at the far left.
-        if (stills && burstFormat != null) {
+        // format button at the far left. Dec 3: Pano too.
+        if (stills && (burstFormat != null || togglesFarRight)) {
             repeat((2 - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
             toggles()
         } else {

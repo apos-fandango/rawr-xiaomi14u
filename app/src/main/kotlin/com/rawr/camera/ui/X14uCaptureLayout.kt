@@ -1796,7 +1796,8 @@ internal fun X14uCaptureLayout(
                     cropOpen = open
                 },
                 burstFormat = if (burst) burstFormat else null,
-                onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat
+                onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat,
+                togglesFarRight = burst || pano
             )
             val buttonTestOn by com.rawr.camera.integration.ButtonTest.enabled.collectAsState()
             if (buttonTestOn) {
