@@ -444,48 +444,67 @@ StitchResult stitchDetailed(StitchInput& in) {
             c.R = toMat32(gyroR[size_t(i)]);
         }
         // Refine each group of frames that matched each other (Dec 3: every group, not only the biggest), each turned
-        // onto the gyro's level and heading; frames that matched nothing keep their gyro place.
-        int refined = 0;
-        for (const auto& group : matchGroups(pairwise, n, conf)) {
-            if (group.size() < 2) continue;
-            std::vector<cv::detail::ImageFeatures> feats;
-            std::vector<cv::detail::MatchesInfo> pw;
-            subsetOf(group, features, pairwise, n, feats, pw);
-            std::vector<CameraParams> sub;
-            for (int idx : group) sub.push_back(cameras[size_t(idx)]);
-            cv::detail::BundleAdjusterRay adjuster;
-            adjuster.setConfThresh(conf);
-            bool ok = false;
-            try {
-                ok = adjuster(feats, pw, sub);
-            } catch (const cv::Exception& e) {
-                PANO_LOG("PANO_BA threw %s", e.what());
-            }
-            if (!ok) {
-                PANO_LOG("PANO_BA failed frames=%zu first=%d", group.size(), group[0] + 1);
-                continue;
-            }
-            std::vector<cv::Matx33d> solved, target;
-            for (size_t k = 0; k < group.size(); ++k) {
-                solved.push_back(toMatx(sub[k].R));
-                target.push_back(gyroR[size_t(group[k])]);
-            }
-            const cv::Matx33d align = procrustes(target, solved);
-            double worstAngle = 0.0, worstFocal = 0.0;
-            for (size_t k = 0; k < group.size(); ++k) {
-                worstAngle = std::max(worstAngle, angleBetween(align * solved[k], target[k]));
-                worstFocal = std::max(worstFocal, std::abs(sub[k].focal / (knownFocal * work) - 1.0));
-            }
-            PANO_LOG("PANO_BA frames=%zu first=%d worstAngle=%.2f worstFocal=%.3f", group.size(), group[0] + 1, worstAngle,
-                     worstFocal);
-            // The gyro drifts a little; more than this means the matches went wrong.
-            if (worstAngle <= 6.0 && worstFocal <= 0.12) {
-                for (size_t k = 0; k < group.size(); ++k) {
-                    auto& c = cameras[size_t(group[k])];
-                    c = sub[k];
-                    c.R = toMat32(align * solved[k]);
+        // onto the gyro's level and heading; frames that matched nothing keep their gyro place. A weak, wrong match
+        // can make the bundle adjustment diverge (a 3x3 with a plain dark frame: 3 matches of 5-15 points), so a
+        // failed or implausible group is tried again with only the stronger matches (confidence 1.0, then 1.5);
+        // the try that refines the most frames wins.
+        auto refineAt = [&](float threshold, std::vector<CameraParams>& cams) {
+            int count = 0;
+            for (const auto& group : matchGroups(pairwise, n, threshold)) {
+                if (group.size() < 2) continue;
+                std::vector<cv::detail::ImageFeatures> feats;
+                std::vector<cv::detail::MatchesInfo> pw;
+                subsetOf(group, features, pairwise, n, feats, pw);
+                std::vector<CameraParams> sub;
+                for (int idx : group) sub.push_back(cams[size_t(idx)]);
+                cv::detail::BundleAdjusterRay adjuster;
+                adjuster.setConfThresh(threshold);
+                bool ok = false;
+                try {
+                    ok = adjuster(feats, pw, sub);
+                } catch (const cv::Exception& e) {
+                    PANO_LOG("PANO_BA threw %s", e.what());
                 }
-                refined += int(group.size());
+                if (!ok) {
+                    PANO_LOG("PANO_BA failed frames=%zu first=%d conf=%.1f", group.size(), group[0] + 1, threshold);
+                    continue;
+                }
+                std::vector<cv::Matx33d> solved, target;
+                for (size_t k = 0; k < group.size(); ++k) {
+                    solved.push_back(toMatx(sub[k].R));
+                    target.push_back(gyroR[size_t(group[k])]);
+                }
+                const cv::Matx33d align = procrustes(target, solved);
+                double worstAngle = 0.0, worstFocal = 0.0;
+                for (size_t k = 0; k < group.size(); ++k) {
+                    worstAngle = std::max(worstAngle, angleBetween(align * solved[k], target[k]));
+                    worstFocal = std::max(worstFocal, std::abs(sub[k].focal / (knownFocal * work) - 1.0));
+                }
+                PANO_LOG("PANO_BA frames=%zu first=%d conf=%.1f worstAngle=%.2f worstFocal=%.3f", group.size(),
+                         group[0] + 1, threshold, worstAngle, worstFocal);
+                // The gyro drifts a little; more than this means the matches went wrong.
+                if (worstAngle <= 6.0 && worstFocal <= 0.12) {
+                    for (size_t k = 0; k < group.size(); ++k) {
+                        auto& c = cams[size_t(group[k])];
+                        c = sub[k];
+                        c.R = toMat32(align * solved[k]);
+                    }
+                    count += int(group.size());
+                }
+            }
+            return count;
+        };
+        int refined = 0;
+        {
+            const std::vector<CameraParams> start = cameras;
+            for (float threshold : {0.6f, 1.0f, 1.5f}) {
+                std::vector<CameraParams> tried = start;
+                const int count = refineAt(threshold, tried);
+                if (count > refined) {
+                    refined = count;
+                    cameras = tried;
+                }
+                if (refined == n) break;
             }
         }
         method = refined >= 2 ? (refined == n ? "gyro + SIFT features" : "gyro + SIFT features (" + std::to_string(refined) +
@@ -526,9 +545,22 @@ StitchResult stitchDetailed(StitchInput& in) {
             c.R.convertTo(r, CV_32F);
             c.R = r;
         }
-        cv::detail::BundleAdjusterRay adjuster;
-        adjuster.setConfThresh(conf);
-        if (!adjuster(features, pairwise, cameras)) {
+        // As with the gyro: weak matches can make the adjustment diverge; try again with only the stronger ones.
+        const std::vector<CameraParams> start = cameras;
+        bool solvedOk = false;
+        for (float threshold : {0.6f, 1.0f, 1.5f}) {
+            cameras = start;
+            cv::detail::BundleAdjusterRay adjuster;
+            adjuster.setConfThresh(threshold);
+            try {
+                solvedOk = adjuster(features, pairwise, cameras);
+            } catch (const cv::Exception&) {
+                solvedOk = false;
+            }
+            PANO_LOG("PANO_BA all frames conf=%.1f ok=%d", threshold, int(solvedOk));
+            if (solvedOk) break;
+        }
+        if (!solvedOk) {
             result.error = "couldn't solve the camera turns";
             return result;
         }
@@ -578,23 +610,34 @@ StitchResult stitchDetailed(StitchInput& in) {
         canvas = plan(1.0);
         largestWarped = 0.0;
         for (const auto& s : sizes) largestWarped = std::max(largestWarped, double(s.area()));
-        PANO_LOG("PANO_CANVAS_NEW planned=%dx%d (%.1f MP) frames=%.1f MP projection=%d", canvas.width, canvas.height,
-                 double(canvas.width) * canvas.height / 1e6, framesArea / 1e6, projection);
+        PANO_LOG("PANO_CANVAS_NEW planned=%dx%d (%.1f MP) frames=%.1f MP largest=%.1f MP projection=%d", canvas.width,
+                 canvas.height, double(canvas.width) * canvas.height / 1e6, framesArea / 1e6, largestWarped / 1e6,
+                 projection);
         return canvas.width > 0 && canvas.height > 0 && canvas.width <= 32000 && canvas.height <= 32000 &&
-               double(canvas.width) * canvas.height <= 3.0 * framesArea && largestWarped <= 6.0 * area;
+               double(canvas.width) * canvas.height <= 3.0 * framesArea &&
+               (largestWarped <= 6.0 * area || (projection == 4 && largestWarped <= 12.0 * area));
     };
     // Dec 3: a set too tall or wide for its projection (Rectilinear and Cylindrical stretch without limit toward
     // 90° from the middle; a 3x3 on the 1x reaches about ±88° up and down) is made Spherical instead of failing.
+    // A set reaching nearly straight up or down (3x3 on the 1x: its top and bottom rows reach about ±89°, the corners
+    // past the pole) covers a pole of the sphere too: such a frame would stretch across the whole canvas. Then the
+    // sphere is laid on its side (the set's up / down runs along the sphere's equator) and the result turned upright
+    // at the end.
+    bool transverse = false;
     if (!planOk()) {
-        if (projection == 4) {
-            result.error = "the frames' places came out wrong";
-            return result;
+        if (projection != 4) {
+            projection = 4;
+            result.projection = 4;
         }
-        projection = 4;
-        result.projection = 4;
         if (!planOk()) {
-            result.error = "the frames' places came out wrong";
-            return result;
+            const cv::Matx33d side(0, -1, 0, 1, 0, 0, 0, 0, 1);  // up (-y) becomes +x
+            for (auto& c : cameras) c.R = toMat32(side * toMatx(c.R));
+            transverse = true;
+            PANO_LOG("PANO_TRANSVERSE sphere on its side");
+            if (!planOk()) {
+                result.error = "the frames' places came out wrong";
+                return result;
+            }
         }
     }
     {
@@ -834,6 +877,8 @@ StitchResult stitchDetailed(StitchInput& in) {
             }
         }
     });
+    // The sphere on its side: the set's up is on the right; turn it upright.
+    if (transverse) cv::rotate(pano, pano, cv::ROTATE_90_COUNTERCLOCKWISE);
     result.pano = pano;
     result.framesUsed = n;
     result.how = method + ", Lanczos warp, two-band blend" +
