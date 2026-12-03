@@ -20,9 +20,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <numeric>
 
+#include <opencv2/calib3d.hpp>
 #include <opencv2/features2d.hpp>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/stitching/detail/autocalib.hpp>
@@ -309,14 +311,261 @@ cv::Ptr<cv::detail::RotationWarper> makeWarper(int projection, float scale) {
     }
 }
 
-// Groups of frames joined by good matches (confidence above [conf]), each as frame indices.
-std::vector<std::vector<int>> matchGroups(const std::vector<cv::detail::MatchesInfo>& pairwise, int n, float conf) {
+// ---- Rotation averaging (Dec 3) ------------------------------------------------------------------------------
+// OpenCV 4.10's bundle adjuster (CvLevMarq) diverged to NaN on a 3x3 whose frames matched well (OpenCV 5's solver
+// handled the same matches). For a camera that only turns, every matched pair already gives the turn between its two
+// frames (K^-1 H^-1 K); the frames' turns are the rotations that agree best with all pairs at once. With the gyro,
+// pairs that disagree with it by more than a few degrees (false matches on repeating beams or tiles) are dropped.
+
+cv::Matx33d nearestRotation(const cv::Matx33d& a) {
+    cv::Mat w, u, vt;
+    cv::SVD::compute(cv::Mat(a), w, u, vt);
+    cv::Mat r = u * vt;
+    if (cv::determinant(r) < 0) {
+        cv::Mat d = cv::Mat::eye(3, 3, CV_64F);
+        d.at<double>(2, 2) = -1.0;
+        r = u * d * vt;
+    }
+    return toMatx(r);
+}
+
+struct PairTurn {
+    int i = 0, j = 0;
+    cv::Matx33d m;  // R_i^T R_j: frame j's turn seen from frame i
+    double w = 0.0;
+    double misfit = 0.0;  // how far the pair's homography is from a pure turn at this focal length
+};
+
+// OpenCV's matcher fits each pair's homography on points measured from the frame centre, so K has no offset here.
+std::vector<PairTurn> pairTurns(const std::vector<cv::detail::MatchesInfo>& pairwise, int n, double focal, double,
+                                double, float minConf) {
+    const cv::Matx33d k(focal, 0, 0, 0, focal, 0, 0, 0, 1);
+    const cv::Matx33d kInv = k.inv();
+    std::vector<PairTurn> out;
+    for (int i = 0; i < n; ++i)
+        for (int j = i + 1; j < n; ++j) {
+            const auto& m = pairwise[size_t(i * n + j)];
+            if (m.confidence <= minConf || m.num_inliers < 12 || m.H.empty()) continue;
+            const cv::Matx33d h = toMatx(m.H);
+            cv::Matx33d a = kInv * h.inv() * k;
+            const double det = cv::determinant(a);
+            if (!(det > 0.0)) continue;
+            a *= 1.0 / std::cbrt(det);
+            PairTurn t;
+            t.i = i;
+            t.j = j;
+            t.m = nearestRotation(a);
+            t.w = double(m.num_inliers);
+            t.misfit = cv::norm(a * a.t() - cv::Matx33d::eye());
+            out.push_back(t);
+        }
+    return out;
+}
+
+// Mean distance (work-scale pixels) between each pair's inlier points and where the frames' turns put them.
+double reprojectionError(const std::vector<cv::detail::ImageFeatures>& features,
+                         const std::vector<cv::detail::MatchesInfo>& pairwise, int n, const std::vector<PairTurn>& pairs,
+                         const std::vector<cv::Matx33d>& rotations, double focal, double ppx, double ppy) {
+    // Points from the frame centre ([ppx], [ppy]), as the pairs' homographies were fitted.
+    const cv::Matx33d k(focal, 0, 0, 0, focal, 0, 0, 0, 1);
+    const cv::Matx33d kInv = k.inv();
+    const cv::Point2f centre{float(ppx), float(ppy)};
+    double sum = 0.0;
+    long count = 0;
+    for (const auto& t : pairs) {
+        const auto& m = pairwise[size_t(t.i * n + t.j)];
+        const cv::Matx33d h = k * rotations[size_t(t.j)].t() * rotations[size_t(t.i)] * kInv;
+        for (size_t q = 0; q < m.matches.size(); ++q) {
+            if (q < m.inliers_mask.size() && !m.inliers_mask[q]) continue;
+            const cv::Point2f a = features[size_t(t.i)].keypoints[size_t(m.matches[q].queryIdx)].pt - centre;
+            const cv::Point2f b = features[size_t(t.j)].keypoints[size_t(m.matches[q].trainIdx)].pt - centre;
+            const cv::Vec3d p = h * cv::Vec3d(a.x, a.y, 1.0);
+            if (p[2] <= 1e-9) continue;
+            sum += std::hypot(p[0] / p[2] - b.x, p[1] / p[2] - b.y);
+            ++count;
+        }
+#ifndef __ANDROID__
+        if (std::getenv("PANO_DEBUG_PAIRS")) {
+            const cv::Matx33d hm = toMatx(m.H);
+            double s2 = 0.0;
+            int c2 = 0;
+            for (size_t q = 0; q < m.matches.size(); ++q) {
+                if (q < m.inliers_mask.size() && !m.inliers_mask[q]) continue;
+                const cv::Point2f a = features[size_t(t.i)].keypoints[size_t(m.matches[q].queryIdx)].pt - centre;
+                const cv::Point2f b = features[size_t(t.j)].keypoints[size_t(m.matches[q].trainIdx)].pt - centre;
+                const cv::Vec3d p = hm * cv::Vec3d(a.x, a.y, 1.0);
+                s2 += std::hypot(p[0] / p[2] - b.x, p[1] / p[2] - b.y);
+                ++c2;
+            }
+            std::fprintf(stderr, "pair %d-%d inl=%d ownH=%.2f\n", t.i + 1, t.j + 1, c2, c2 ? s2 / c2 : -1.0);
+        }
+#endif
+    }
+    return count > 0 ? sum / double(count) : 1e9;
+}
+
+// Frames' turns that agree best with the pairs (weighted by inliers), starting from [rotations]; only frames in
+// [members] move.
+void averageTurns(const std::vector<PairTurn>& pairs, const std::vector<int>& members, std::vector<cv::Matx33d>& rotations) {
+    std::vector<char> in(rotations.size(), 0);
+    for (int i : members) in[size_t(i)] = 1;
+    for (int iteration = 0; iteration < 200; ++iteration) {
+        double moved = 0.0;
+        for (int i : members) {
+            cv::Matx33d sum = cv::Matx33d::zeros();
+            double weight = 0.0;
+            for (const auto& t : pairs) {
+                if (t.i == i && in[size_t(t.j)]) {
+                    sum += t.w * (rotations[size_t(t.j)] * t.m.t());
+                    weight += t.w;
+                } else if (t.j == i && in[size_t(t.i)]) {
+                    sum += t.w * (rotations[size_t(t.i)] * t.m);
+                    weight += t.w;
+                }
+            }
+            if (weight <= 0.0) continue;
+            const cv::Matx33d next = nearestRotation(sum);
+            moved = std::max(moved, angleBetween(next, rotations[size_t(i)]));
+            rotations[size_t(i)] = next;
+        }
+        if (moved < 1e-4) break;
+    }
+}
+
+// The turns and focal length refined on the matched points themselves (Levenberg-Marquardt, ours: OpenCV 4.10's
+// diverged): each inlier point of frame i, turned into frame j, should land on its match. Huber weighting keeps
+// points off at another depth (parallax from a hand-held turn) from pulling everything. Frame [members][0] stays put.
+void refineByPoints(const std::vector<cv::detail::ImageFeatures>& features,
+                    const std::vector<cv::detail::MatchesInfo>& pairwise, int n, const std::vector<PairTurn>& pairs,
+                    const std::vector<int>& members, std::vector<cv::Matx33d>& rotations, double& focal, double ppx,
+                    double ppy) {
+    struct Obs {
+        int i, j;
+        cv::Point2d a, b;
+    };
+    std::vector<int> slot(static_cast<size_t>(n), -1);
+    for (size_t k = 1; k < members.size(); ++k) slot[size_t(members[k])] = int(k - 1);
+    std::vector<char> in(static_cast<size_t>(n), 0);
+    for (int i : members) in[size_t(i)] = 1;
+    std::vector<Obs> obs;
+    const cv::Point2d centre(ppx, ppy);
+    for (const auto& t : pairs) {
+        if (!in[size_t(t.i)] || !in[size_t(t.j)]) continue;
+        const auto& m = pairwise[size_t(t.i * n + t.j)];
+        std::vector<size_t> inl;
+        for (size_t q = 0; q < m.matches.size(); ++q)
+            if (q >= m.inliers_mask.size() || m.inliers_mask[q]) inl.push_back(q);
+        const size_t step = std::max<size_t>(1, inl.size() / 150);
+        for (size_t k = 0; k < inl.size(); k += step) {
+            const auto& mm = m.matches[inl[k]];
+            const cv::Point2f a = features[size_t(t.i)].keypoints[size_t(mm.queryIdx)].pt;
+            const cv::Point2f b = features[size_t(t.j)].keypoints[size_t(mm.trainIdx)].pt;
+            obs.push_back({t.i, t.j, cv::Point2d(a.x, a.y) - centre, cv::Point2d(b.x, b.y) - centre});
+        }
+    }
+    const int frames = int(members.size()) - 1;
+    const int params = 3 * frames + 1;
+    if (frames < 1 || obs.size() < size_t(params) * 2) return;
+    const std::vector<cv::Matx33d> base = rotations;
+    auto turned = [&](const std::vector<double>& x, int k) {
+        if (slot[size_t(k)] < 0) return base[size_t(k)];
+        const int s0 = 3 * slot[size_t(k)];
+        cv::Mat r;
+        cv::Rodrigues(cv::Vec3d(x[size_t(s0)], x[size_t(s0 + 1)], x[size_t(s0 + 2)]), r);
+        return toMatx(r) * base[size_t(k)];
+    };
+    auto residuals = [&](const std::vector<double>& x, std::vector<double>& out) {
+        const double f = focal * (1.0 + x[size_t(params - 1)]);
+        std::vector<cv::Matx33d> r(static_cast<size_t>(n));
+        for (int k : members) r[size_t(k)] = turned(x, k);
+        out.resize(obs.size() * 2);
+        for (size_t q = 0; q < obs.size(); ++q) {
+            const auto& o = obs[q];
+            const cv::Vec3d ray = r[size_t(o.j)].t() * (r[size_t(o.i)] * cv::Vec3d(o.a.x / f, o.a.y / f, 1.0));
+            const double z = ray[2] > 1e-6 ? ray[2] : 1e-6;
+            out[2 * q] = f * ray[0] / z - o.b.x;
+            out[2 * q + 1] = f * ray[1] / z - o.b.y;
+        }
+    };
+    std::vector<double> x(static_cast<size_t>(params), 0.0), r0, r1;
+    residuals(x, r0);
+    const double delta = 3.0 * focal / 1000.0;  // Huber: about 3 px at 1 MP
+    auto cost = [&](const std::vector<double>& r) {
+        double c = 0.0;
+        for (size_t q = 0; q < r.size(); q += 2) {
+            const double e = std::hypot(r[q], r[q + 1]);
+            c += e <= delta ? 0.5 * e * e : delta * (e - 0.5 * delta);
+        }
+        return c;
+    };
+    double current = cost(r0), lambda = 1e-3;
+    const double start = current;
+    for (int iteration = 0; iteration < 20; ++iteration) {
+        // Numeric Jacobian (few parameters, many points).
+        cv::Mat jtj = cv::Mat::zeros(params, params, CV_64F), jtr = cv::Mat::zeros(params, 1, CV_64F);
+        std::vector<std::vector<double>> cols(static_cast<size_t>(params));
+        for (int p = 0; p < params; ++p) {
+            std::vector<double> xp = x;
+            const double h = p == params - 1 ? 1e-5 : 1e-6;
+            xp[size_t(p)] += h;
+            residuals(xp, r1);
+            cols[size_t(p)].resize(r0.size());
+            for (size_t q = 0; q < r0.size(); ++q) cols[size_t(p)][q] = (r1[q] - r0[q]) / h;
+        }
+        std::vector<double> weight(r0.size());
+        for (size_t q = 0; q < r0.size(); q += 2) {
+            const double e = std::hypot(r0[q], r0[q + 1]);
+            weight[q] = weight[q + 1] = e <= delta ? 1.0 : delta / e;
+        }
+        for (int a = 0; a < params; ++a) {
+            for (int b = a; b < params; ++b) {
+                double v = 0.0;
+                for (size_t q = 0; q < r0.size(); ++q) v += weight[q] * cols[size_t(a)][q] * cols[size_t(b)][q];
+                jtj.at<double>(a, b) = jtj.at<double>(b, a) = v;
+            }
+            double v = 0.0;
+            for (size_t q = 0; q < r0.size(); ++q) v += weight[q] * cols[size_t(a)][q] * r0[q];
+            jtr.at<double>(a) = v;
+        }
+        bool stepped = false;
+        for (int tries = 0; tries < 8 && !stepped; ++tries) {
+            cv::Mat a = jtj.clone();
+            for (int d = 0; d < params; ++d) a.at<double>(d, d) *= 1.0 + lambda;
+            cv::Mat dx;
+            if (!cv::solve(a, -jtr, dx, cv::DECOMP_CHOLESKY)) cv::solve(a, -jtr, dx, cv::DECOMP_SVD);
+            std::vector<double> xn = x;
+            for (int p = 0; p < params; ++p) xn[size_t(p)] += dx.at<double>(p);
+            if (std::abs(xn[size_t(params - 1)]) > 0.15) {
+                lambda *= 10.0;
+                continue;
+            }
+            residuals(xn, r1);
+            const double c = cost(r1);
+            if (std::isfinite(c) && c < current) {
+                x = xn;
+                r0 = r1;
+                const double gain = (current - c) / std::max(current, 1e-12);
+                current = c;
+                lambda = std::max(1e-7, lambda * 0.3);
+                stepped = true;
+                if (gain < 1e-6) iteration = 1000;
+            } else {
+                lambda *= 10.0;
+            }
+        }
+        if (!stepped) break;
+    }
+    for (int k : members) rotations[size_t(k)] = turned(x, k);
+    focal *= 1.0 + x[size_t(params - 1)];
+    PANO_LOG("PANO_REFINE points=%zu frames=%zu cost %.1f -> %.1f focal=%.1f", obs.size(), members.size(), start, current,
+             focal);
+}
+
+std::vector<std::vector<int>> groupsOf(const std::vector<PairTurn>& pairs, int n) {
     std::vector<int> parent(static_cast<size_t>(n));
     std::iota(parent.begin(), parent.end(), 0);
     std::function<int(int)> root = [&](int i) { return parent[size_t(i)] == i ? i : parent[size_t(i)] = root(parent[size_t(i)]); };
-    for (int i = 0; i < n; ++i)
-        for (int j = i + 1; j < n; ++j)
-            if (pairwise[size_t(i * n + j)].confidence > conf) parent[size_t(root(i))] = root(j);
+    for (const auto& t : pairs) parent[size_t(root(t.i))] = root(t.j);
     std::vector<std::vector<int>> groups;
     std::vector<int> slot(static_cast<size_t>(n), -1);
     for (int i = 0; i < n; ++i) {
@@ -328,25 +577,6 @@ std::vector<std::vector<int>> matchGroups(const std::vector<cv::detail::MatchesI
         groups[size_t(slot[size_t(r)])].push_back(i);
     }
     return groups;
-}
-
-// The features and matches of [group] alone, renumbered 0..k-1 (as cv::detail::leaveBiggestComponent does).
-void subsetOf(const std::vector<int>& group, const std::vector<cv::detail::ImageFeatures>& features,
-              const std::vector<cv::detail::MatchesInfo>& pairwise, int n,
-              std::vector<cv::detail::ImageFeatures>& outFeatures, std::vector<cv::detail::MatchesInfo>& outPairwise) {
-    outFeatures.clear();
-    outPairwise.clear();
-    const int k = int(group.size());
-    for (int a = 0; a < k; ++a) {
-        outFeatures.push_back(features[size_t(group[size_t(a)])]);
-        outFeatures.back().img_idx = a;
-    }
-    for (int a = 0; a < k; ++a)
-        for (int b = 0; b < k; ++b) {
-            outPairwise.push_back(pairwise[size_t(group[size_t(a)] * n + group[size_t(b)])]);
-            outPairwise.back().src_img_idx = a;
-            outPairwise.back().dst_img_idx = b;
-        }
 }
 
 }  // namespace
@@ -428,6 +658,7 @@ StitchResult stitchDetailed(StitchInput& in) {
                 pairs += text;
             }
         PANO_LOG("PANO_MATCHES%s", pairs.c_str());
+
     }
 
     // 2. Cameras.
@@ -443,70 +674,95 @@ StitchResult stitchDetailed(StitchInput& in) {
             c.ppy = full.height * work * 0.5;
             c.R = toMat32(gyroR[size_t(i)]);
         }
-        // Refine each group of frames that matched each other (Dec 3: every group, not only the biggest), each turned
-        // onto the gyro's level and heading; frames that matched nothing keep their gyro place. A weak, wrong match
-        // can make the bundle adjustment diverge (a 3x3 with a plain dark frame: 3 matches of 5-15 points), so a
-        // failed or implausible group is tried again with only the stronger matches (confidence 1.0, then 1.5);
-        // the try that refines the most frames wins.
-        auto refineAt = [&](float threshold, std::vector<CameraParams>& cams) {
-            int count = 0;
-            for (const auto& group : matchGroups(pairwise, n, threshold)) {
-                if (group.size() < 2) continue;
-                std::vector<cv::detail::ImageFeatures> feats;
-                std::vector<cv::detail::MatchesInfo> pw;
-                subsetOf(group, features, pairwise, n, feats, pw);
-                std::vector<CameraParams> sub;
-                for (int idx : group) sub.push_back(cams[size_t(idx)]);
-                cv::detail::BundleAdjusterRay adjuster;
-                adjuster.setConfThresh(threshold);
-                bool ok = false;
-                try {
-                    ok = adjuster(feats, pw, sub);
-                } catch (const cv::Exception& e) {
-                    PANO_LOG("PANO_BA threw %s", e.what());
-                }
-                if (!ok) {
-                    PANO_LOG("PANO_BA failed frames=%zu first=%d conf=%.1f", group.size(), group[0] + 1, threshold);
+        // Refine from the matches (rotation averaging, see above), each group of matched frames turned back onto the
+        // gyro's level and heading; frames that matched nothing keep their gyro place.
+        const double ppxWork = full.width * work * 0.5, ppyWork = full.height * work * 0.5;
+        // The pairs at focal length [f], without those the gyro says are wrong (false matches on repeating beams or
+        // tiles), and the frames' turns from them.
+        auto pairsAt = [&](double f, int* dropped) {
+            std::vector<PairTurn> kept;
+            for (const auto& t : pairTurns(pairwise, n, f, ppxWork, ppyWork, conf)) {
+                const double off = angleBetween(t.m, gyroR[size_t(t.i)].t() * gyroR[size_t(t.j)]);
+                if (off > 5.0) {
+                    if (dropped) {
+                        ++*dropped;
+                        PANO_LOG("PANO_PAIR_DROPPED %d-%d off the gyro by %.1f deg", t.i + 1, t.j + 1, off);
+                    }
                     continue;
                 }
-                std::vector<cv::Matx33d> solved, target;
-                for (size_t k = 0; k < group.size(); ++k) {
-                    solved.push_back(toMatx(sub[k].R));
-                    target.push_back(gyroR[size_t(group[k])]);
-                }
-                const cv::Matx33d align = procrustes(target, solved);
-                double worstAngle = 0.0, worstFocal = 0.0;
-                for (size_t k = 0; k < group.size(); ++k) {
-                    worstAngle = std::max(worstAngle, angleBetween(align * solved[k], target[k]));
-                    worstFocal = std::max(worstFocal, std::abs(sub[k].focal / (knownFocal * work) - 1.0));
-                }
-                PANO_LOG("PANO_BA frames=%zu first=%d conf=%.1f worstAngle=%.2f worstFocal=%.3f", group.size(),
-                         group[0] + 1, threshold, worstAngle, worstFocal);
-                // The gyro drifts a little; more than this means the matches went wrong.
-                if (worstAngle <= 6.0 && worstFocal <= 0.12) {
-                    for (size_t k = 0; k < group.size(); ++k) {
-                        auto& c = cams[size_t(group[k])];
-                        c = sub[k];
-                        c.R = toMat32(align * solved[k]);
+                kept.push_back(t);
+            }
+            return kept;
+        };
+        auto turnsAt = [&](const std::vector<PairTurn>& kept) {
+            std::vector<cv::Matx33d> rotations = gyroR;
+            for (const auto& group : groupsOf(kept, n))
+                if (group.size() >= 2) averageTurns(kept, group, rotations);
+            return rotations;
+        };
+        // The focal length the matches agree on: the one where the turns put the matched points closest together,
+        // within 12% of the lens's (its field of view from the zoom factor is only approximate).
+        double focalWork = knownFocal * work;
+        {
+            auto errorAt = [&](double f) {
+                const auto kept = pairsAt(f, nullptr);
+                return reprojectionError(features, pairwise, n, kept, turnsAt(kept), f, ppxWork, ppyWork);
+            };
+            double bestError = errorAt(focalWork);
+            const double guess = focalWork;
+            for (double step : {0.02, 0.005, 0.001}) {
+                const double centre = focalWork;
+                for (int k = -4; k <= 4; ++k) {
+                    const double f = centre * (1.0 + k * step);
+                    if (k == 0 || f < guess * 0.88 || f > guess * 1.12) continue;
+                    const double e = errorAt(f);
+                    if (e < bestError) {
+                        bestError = e;
+                        focalWork = f;
                     }
-                    count += int(group.size());
                 }
             }
-            return count;
-        };
-        int refined = 0;
+            PANO_LOG("PANO_FOCAL_FIT error=%.2f px (work scale)", bestError);
+        }
+        int dropped = 0;
+        const std::vector<PairTurn> pairs = pairsAt(focalWork, &dropped);
+        std::vector<cv::Matx33d> averaged = turnsAt(pairs);
+        // Then on the points themselves (the biggest group sets the focal length).
         {
-            const std::vector<CameraParams> start = cameras;
-            for (float threshold : {0.6f, 1.0f, 1.5f}) {
-                std::vector<CameraParams> tried = start;
-                const int count = refineAt(threshold, tried);
-                if (count > refined) {
-                    refined = count;
-                    cameras = tried;
-                }
-                if (refined == n) break;
+            auto groups = groupsOf(pairs, n);
+            std::sort(groups.begin(), groups.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
+            for (size_t g = 0; g < groups.size(); ++g) {
+                if (groups[g].size() < 2) continue;
+                double f = focalWork;
+                refineByPoints(features, pairwise, n, pairs, groups[g], averaged, f, ppxWork, ppyWork);
+                if (g == 0 && std::abs(f / (knownFocal * work) - 1.0) <= 0.12) focalWork = f;
             }
         }
+        int refined = 0;
+        for (const auto& group : groupsOf(pairs, n)) {
+            if (group.size() < 2) continue;
+            std::vector<cv::Matx33d> solved, target;
+            for (int idx : group) {
+                solved.push_back(averaged[size_t(idx)]);
+                target.push_back(gyroR[size_t(idx)]);
+            }
+            const cv::Matx33d align = procrustes(target, solved);
+            double worstAngle = 0.0;
+            for (size_t k = 0; k < group.size(); ++k)
+                worstAngle = std::max(worstAngle, angleBetween(align * solved[k], target[k]));
+            PANO_LOG("PANO_TURNS frames=%zu first=%d worstAngle=%.2f", group.size(), group[0] + 1, worstAngle);
+            if (worstAngle > 6.0) continue;
+            for (size_t k = 0; k < group.size(); ++k) {
+                auto& c = cameras[size_t(group[k])];
+                c.R = toMat32(align * solved[k]);
+            }
+            refined += int(group.size());
+        }
+        // The focal length the matches agree on (within 15% of the lens's), for every frame.
+        if (refined >= 2)
+            for (auto& c : cameras) c.focal = focalWork;
+        PANO_LOG("PANO_FOCAL known=%.0f matched=%.0f pairs=%zu dropped=%d", knownFocal, focalWork / work, pairs.size(),
+                 dropped);
         method = refined >= 2 ? (refined == n ? "gyro + SIFT features" : "gyro + SIFT features (" + std::to_string(refined) +
                                                                             " of " + std::to_string(n) + " matched)")
                               : "gyro placement (frames didn't match)";
@@ -549,6 +805,9 @@ StitchResult stitchDetailed(StitchInput& in) {
         const std::vector<CameraParams> start = cameras;
         bool solvedOk = false;
         for (float threshold : {0.6f, 1.0f, 1.5f}) {
+#ifndef __ANDROID__
+            if (std::getenv("PANO_NO_BA")) break;  // desktop test: rotation averaging only
+#endif
             cameras = start;
             cv::detail::BundleAdjusterRay adjuster;
             adjuster.setConfThresh(threshold);
@@ -561,8 +820,46 @@ StitchResult stitchDetailed(StitchInput& in) {
             if (solvedOk) break;
         }
         if (!solvedOk) {
-            result.error = "couldn't solve the camera turns";
-            return result;
+            // Rotation averaging from the homography estimate (see above), at the focal length the matches agree on.
+            cameras = start;
+            const double ppxWork = full.width * work * 0.5, ppyWork = full.height * work * 0.5;
+            double guess = 0.0;
+            for (const auto& c : start) guess += c.focal / n;
+            std::vector<cv::Matx33d> initial;
+            for (const auto& c : cameras) initial.push_back(toMatx(c.R));
+            std::vector<int> all(static_cast<size_t>(n));
+            std::iota(all.begin(), all.end(), 0);
+            auto solveAt = [&](double f, std::vector<PairTurn>& pairs) {
+                pairs = pairTurns(pairwise, n, f, ppxWork, ppyWork, conf);
+                std::vector<cv::Matx33d> r = initial;
+                averageTurns(pairs, all, r);
+                return r;
+            };
+            double focalWork = guess, bestError = 1e18;
+            for (double step : {0.02, 0.005, 0.001}) {
+                const double centre = focalWork;
+                for (int k = -6; k <= 6; ++k) {
+                    const double f = centre * (1.0 + k * step);
+                    std::vector<PairTurn> pairs;
+                    const auto r = solveAt(f, pairs);
+                    const double e = reprojectionError(features, pairwise, n, pairs, r, f, ppxWork, ppyWork);
+                    if (e < bestError) {
+                        bestError = e;
+                        focalWork = f;
+                    }
+                }
+            }
+            std::vector<PairTurn> pairs;
+            std::vector<cv::Matx33d> rotations = solveAt(focalWork, pairs);
+            refineByPoints(features, pairwise, n, pairs, all, rotations, focalWork, ppxWork, ppyWork);
+            for (int i = 0; i < n; ++i) {
+                cameras[size_t(i)].R = toMat32(rotations[size_t(i)]);
+                cameras[size_t(i)].focal = focalWork;
+                cameras[size_t(i)].ppx = ppxWork;
+                cameras[size_t(i)].ppy = ppyWork;
+                cameras[size_t(i)].aspect = 1.0;
+            }
+            PANO_LOG("PANO_TURNS all frames (bundle adjustment failed) focal=%.0f", focalWork / work);
         }
         if (!in.vertical) {
             std::vector<cv::Mat> rs;
@@ -573,6 +870,20 @@ StitchResult stitchDetailed(StitchInput& in) {
         method = "SIFT features";
         PANO_LOG("PANO_CAMERAS gyro=0");
     }
+#ifndef __ANDROID__
+    // Desktop test: the solved turns as fake gyro readings (device-to-world, quarter 0) for a later run.
+    if (const char* path = std::getenv("PANO_DUMP_R")) {
+        if (FILE* f = std::fopen(path, "w")) {
+            const cv::Matx33d world(1, 0, 0, 0, 0, -1, 0, 1, 0), axes(1, 0, 0, 0, -1, 0, 0, 0, -1);
+            for (const auto& c : cameras) {
+                const cv::Matx33d dev = world.t() * toMatx(c.R) * axes.t();
+                for (int k = 0; k < 9; ++k) std::fprintf(f, "%.9f ", dev.val[k]);
+                std::fprintf(f, "\n");
+            }
+            std::fclose(f);
+        }
+    }
+#endif
     // Back to full size.
     for (auto& c : cameras) {
         c.focal /= work;
@@ -623,17 +934,37 @@ StitchResult stitchDetailed(StitchInput& in) {
     // past the pole) covers a pole of the sphere too: such a frame would stretch across the whole canvas. Then the
     // sphere is laid on its side (the set's up / down runs along the sphere's equator) and the result turned upright
     // at the end.
+    // A set taller than wide (3x3 on the 1x: 141° across, 177° up and down) goes on its side straight away: upright, its
+    // top and bottom rows would spread across the whole width of the sphere near the poles.
     bool transverse = false;
+    auto layOnSide = [&] {
+        const cv::Matx33d side(0, -1, 0, 1, 0, 0, 0, 0, 1);  // up (-y) becomes +x
+        for (auto& c : cameras) c.R = toMat32(side * toMatx(c.R));
+        transverse = true;
+        PANO_LOG("PANO_TRANSVERSE sphere on its side");
+    };
     if (!planOk()) {
         if (projection != 4) {
             projection = 4;
             result.projection = 4;
         }
+        double minYaw = 1e9, maxYaw = -1e9, minPitch = 1e9, maxPitch = -1e9;
+        for (const auto& c : cameras) {
+            const cv::Matx33d r = toMatx(c.R);
+            const double yaw = std::atan2(r(0, 2), r(2, 2)), pitch = std::atan2(-r(1, 2), std::hypot(r(0, 2), r(2, 2)));
+            minYaw = std::min(minYaw, yaw);
+            maxYaw = std::max(maxYaw, yaw);
+            minPitch = std::min(minPitch, pitch);
+            maxPitch = std::max(maxPitch, pitch);
+        }
+        const bool tall = maxPitch - minPitch > maxYaw - minYaw;
+        if (tall) layOnSide();
         if (!planOk()) {
-            const cv::Matx33d side(0, -1, 0, 1, 0, 0, 0, 0, 1);  // up (-y) becomes +x
-            for (auto& c : cameras) c.R = toMat32(side * toMatx(c.R));
-            transverse = true;
-            PANO_LOG("PANO_TRANSVERSE sphere on its side");
+            if (transverse) {
+                result.error = "the frames' places came out wrong";
+                return result;
+            }
+            layOnSide();
             if (!planOk()) {
                 result.error = "the frames' places came out wrong";
                 return result;
