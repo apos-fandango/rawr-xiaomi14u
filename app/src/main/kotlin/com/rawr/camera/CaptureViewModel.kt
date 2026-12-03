@@ -213,11 +213,25 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     private val panoMerger by lazy { com.rawr.camera.pano.PanoMerger(getApplication()) }
     private var panoStatusClear: kotlinx.coroutines.Job? = null
 
-    fun mergePano(tag: String, frames: Int, startedAtMillis: Long, spanDegrees: Float, vertical: Boolean) {
+    /** Dec 3: a Pano set keeps frame 1's tone curve (adaptive tone) for all its frames, like its exposure lock. */
+    fun setPanoToneHold(held: Boolean) = previewCoordinator.setAutoKeyHold(held)
+
+    fun mergePano(
+        tag: String,
+        frames: Int,
+        startedAtMillis: Long,
+        spanDegrees: Float,
+        vertical: Boolean,
+        orientations: List<FloatArray?>,
+        fovShortDeg: Float
+    ) {
         val settings = latestSettings
         if (!settings.panoMerge || frames < 2 || tag.isEmpty()) return
         viewModelScope.launch {
-            panoMerger.merge(tag, frames, startedAtMillis, spanDegrees, settings.panoProjection, settings.panoKeepFrames, vertical) { message ->
+            panoMerger.merge(
+                tag, frames, startedAtMillis, spanDegrees, settings.panoProjection, settings.panoKeepFrames, vertical,
+                orientations, fovShortDeg
+            ) { message ->
                 panoStatusClear?.cancel()
                 panoStatusFlow.value = message
                 // The thumbnail follows the new panorama (and leaves frames that "keep frames" off deletes).

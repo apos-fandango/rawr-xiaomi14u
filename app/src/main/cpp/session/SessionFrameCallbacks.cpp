@@ -245,6 +245,8 @@ std::optional<rawrcam::pipeline::FrameDiagnosticsPort::SceneKeyFeedback> Session
         engine_->autoKeyCurve_ = {};
         return std::nullopt;
     }
+    // X14U Pano: a set holds frame 1's curve.
+    if (engine_->autoKeyHeld_.load(std::memory_order_relaxed)) return std::nullopt;
     // One-shot bracket/probe exposures must not move the repeating-scene curve.
     if (!stats || (metadata.optimizedStillRequestId && *metadata.optimizedStillRequestId != 0)) return std::nullopt;
     const auto keyEv = rawrcam::color::sceneKeyEv(stats->weightedBins);

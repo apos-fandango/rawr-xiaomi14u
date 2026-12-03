@@ -655,11 +655,16 @@ internal fun X14uCaptureLayout(
     val panoDone: () -> Unit = {
         // A finished set (stop or complete) is merged on the phone when that's on (Settings → JPEG).
         if (panoSet.frames >= 2) {
-            panoExtras.onPanoMerge(panoSet.tag, panoSet.frames, panoSet.startedAtMillis, panoSet.spanDegrees, panoSet.heldVertical)
+            panoExtras.onPanoMerge(
+                panoSet.tag, panoSet.frames, panoSet.startedAtMillis, panoSet.spanDegrees, panoSet.heldVertical,
+                panoSet.orientations.toList(), panoSet.fovX
+            )
         }
         panoDropSingle()
         panoSet.end(panoState, dispatch)
     }
+    // Dec 3: the tone curve stays as frame 1 had it for the whole set (frames that differ show as seams).
+    LaunchedEffect(panoSet.inSet) { panoExtras.onPanoToneHold(panoSet.inSet) }
     // Each frame keeps a small copy of the viewfinder for the strip under it.
     val panoShootNow: () -> Unit = {
         panoSet.shoot(panoMotion(), dispatch)

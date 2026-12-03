@@ -61,6 +61,8 @@ void setDistortionCorrectionEnabled(EngineHandle handle, bool enabled) noexcept;
 void setMaxAePostGain(EngineHandle handle, float gain) noexcept;
 void setPostGainKneeWidthEv(EngineHandle handle, float widthEv) noexcept;
 void setAutoKeyMode(EngineHandle handle, int mode) noexcept;
+// X14U Pano: keep the adaptive tone curve as it is while held.
+void setAutoKeyHold(EngineHandle handle, bool held) noexcept;
 // HDR+ Bracketed local tone mapping (strength 0..1, detail 0.8..1.3).
 void setLocalTone(EngineHandle handle, float shadowsEv, float highlightsEv, float sigma, unsigned coarsestMip, bool boostLocalContrast,
                   float shadowDetail) noexcept;

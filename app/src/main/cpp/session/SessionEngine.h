@@ -159,6 +159,9 @@ class SessionEngine {
         return postGainKneeWidthEv_.load(std::memory_order_relaxed);
     }
     void setAutoKeyMode(int mode);
+    // X14U Pano (Dec 3): while held, the scene-key meter leaves the adaptive tone curve as it is, so every frame of a
+    // set gets frame 1's tone (frames that differ show as seams).
+    void setAutoKeyHold(bool held) noexcept { autoKeyHeld_.store(held, std::memory_order_relaxed); }
     [[nodiscard]] rawrcam::color::AutoKeyMode autoKeyMode() const noexcept {
         return rawrcam::color::autoKeyModeFromId(autoKeyMode_.load(std::memory_order_relaxed));
     }
@@ -418,6 +421,7 @@ class SessionEngine {
     // Kotlin sync; the smoothed lift by SessionFrameCallbacks at slot retire;
     // curve snapshots are protected separately from the session mutex.
     std::atomic<int> autoKeyMode_{0};
+    std::atomic<bool> autoKeyHeld_{false};
     mutable std::mutex autoKeyMutex_;
     tonemap::AdaptiveToneParams autoKeyCurve_{};
     // Image > Shadow Lift: photo local tone mapping shadows EV (0 = adaptive curve).

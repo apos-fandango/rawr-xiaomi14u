@@ -588,6 +588,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
                                                                                                       jlong h, jint v) {
     rawrcam::session::setAutoKeyMode(handle(h), v);
 }
+// X14U Pano (Dec 3): hold the adaptive tone curve as it is (a set's frames all get frame 1's).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setAutoKeyHold(JNIEnv*, jobject,
+                                                                                                      jlong h, jboolean v) {
+    rawrcam::session::setAutoKeyHold(handle(h), v == JNI_TRUE);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLocalTone(
     JNIEnv*, jobject, jlong h, jfloat shadowsEv, jfloat highlightsEv, jfloat sigma, jint coarsestMip, jboolean boostLocalContrast,
     jfloat shadowDetail) {

@@ -27,7 +27,11 @@ internal object PanoStitcherNative {
         crop: Boolean,
         projection: Int,
         spanDegrees: Float,
-        vertical: Boolean
+        vertical: Boolean,
+        /** Dec 3: the phone's orientation at each frame (9 floats each, device to world; NaN where unknown). */
+        orientations: FloatArray,
+        /** Field of view across a frame's short side (degrees), 0 if unknown. */
+        fovShortDeg: Float
     ): String
 }
 
@@ -50,6 +54,10 @@ internal class PanoMerger(private val context: Context) {
         keepFrames: Boolean,
         /** The sweep went up or down (as the frames are saved): levelled and projected for that. */
         vertical: Boolean,
+        /** Dec 3: the phone's orientation at frame 1, 2, … (null where the sensor gave none). */
+        orientations: List<FloatArray?>,
+        /** Field of view across the frames' short side (degrees). */
+        fovShortDeg: Float,
         status: (String?) -> Unit
     ) {
         // Sets merge one at a time; a set taken while another merges says so (Nov 19: the last set showed
@@ -69,7 +77,7 @@ internal class PanoMerger(private val context: Context) {
                 }
                 status("Merging pano (${found.size} frames)…")
                 val started = System.currentTimeMillis()
-                val error = runCatching { stitch(found, projection.ordinal, spanDegrees, vertical) }
+                val error = runCatching { stitch(found, projection.ordinal, spanDegrees, vertical, orientations, fovShortDeg) }
                     .getOrElse { it.message ?: "stitch failed" }
                 if (error.isEmpty()) {
                     status("Pano saved (${(System.currentTimeMillis() - started) / 1000} s)")
@@ -156,7 +164,14 @@ internal class PanoMerger(private val context: Context) {
     }
 
     /** "" on success. */
-    private fun stitch(frames: List<Frame>, projection: Int, spanDegrees: Float, vertical: Boolean): String {
+    private fun stitch(
+        frames: List<Frame>,
+        projection: Int,
+        spanDegrees: Float,
+        vertical: Boolean,
+        orientations: List<FloatArray?>,
+        fovShortDeg: Float
+    ): String {
         val resolver = context.contentResolver
         val rotations = frames.map { frame ->
             resolver.openFileDescriptor(frame.uri, "r")?.use { pfd ->
@@ -199,7 +214,13 @@ internal class PanoMerger(private val context: Context) {
                 crop = true,
                 projection = projection,
                 spanDegrees = spanDegrees,
-                vertical = vertical
+                vertical = vertical,
+                // Each readable frame's orientation by its number ("…_PANO2231_03" is frame 3).
+                orientations = FloatArray(readable.size * 9) { k ->
+                    orientations.getOrNull(frameNumber(frames[readable[k / 9]].name) - 1)
+                        ?.takeIf { it.size == 9 }?.get(k % 9) ?: Float.NaN
+                },
+                fovShortDeg = fovShortDeg
             )
             readable.forEach { fds[it] = -1 } // closed natively
             if (!result.startsWith("OK|")) {

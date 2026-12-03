@@ -323,6 +323,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         postNative { native.setPostGainKneeWidthEv(nativeHandle, widthEv) }
 
     fun setAutoKeyMode(mode: Int) = postNative { native.setAutoKeyMode(nativeHandle, mode) }
+    /** X14U Pano: hold the adaptive tone curve as it is (a set's frames all get frame 1's). */
+    fun setAutoKeyHold(held: Boolean) = postNative { native.setAutoKeyHold(nativeHandle, held) }
     /** Photo local tone mapping shadows EV; 0 = adaptive curve (always 0 in video). */
     fun setLocalTone(shadowsEv: Float, tuning: com.rawr.camera.settings.model.LocalToneTuning) = postNative {
         native.setLocalTone(nativeHandle, shadowsEv, tuning.highlightsEv, tuning.sigma, tuning.coarsestMip, tuning.boostLocalContrast, tuning.shadowDetail)

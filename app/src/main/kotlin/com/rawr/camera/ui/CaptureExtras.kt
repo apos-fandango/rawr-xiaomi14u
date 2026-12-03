@@ -40,9 +40,21 @@ data class CaptureExtras(
     val precaptureHeld: () -> Int = { 0 },
     /** Delete the files of a Pano frame by its name tag. */
     val onPanoUndo: (String) -> Unit = {},
-    /** A Pano set ended: merge its frames (tag, frame count, start time) when the setting is on. */
-    val onPanoMerge: (tag: String, frames: Int, startedAtMillis: Long, spanDegrees: Float, vertical: Boolean) -> Unit =
-        { _, _, _, _, _ -> },
+    /**
+     * A Pano set ended: merge its frames (tag, frame count, start time, span, up / down, the phone's orientation at
+     * each frame, field of view across the frames' short side) when the setting is on.
+     */
+    val onPanoMerge: (
+        tag: String,
+        frames: Int,
+        startedAtMillis: Long,
+        spanDegrees: Float,
+        vertical: Boolean,
+        orientations: List<FloatArray?>,
+        fovShortDeg: Float
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    /** Dec 3: a Pano set is running: hold the tone curve (adaptive tone) as frame 1 had it. */
+    val onPanoToneHold: (Boolean) -> Unit = {},
     /** Pano merge progress / result for the viewfinder (null = nothing to show). */
     val panoStatus: String? = null,
     /** The lens's 50 mp choice is on: the shutter takes the shot on the run-as lens (12 MP viewfinder keeps AF). */

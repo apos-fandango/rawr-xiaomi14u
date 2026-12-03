@@ -293,6 +293,7 @@ class MainActivity : ComponentActivity() {
                     precaptureHeld = captureViewModel::precaptureHeld,
                     onPanoUndo = captureViewModel::deletePanoFrame,
                     onPanoMerge = captureViewModel::mergePano,
+                    onPanoToneHold = captureViewModel::setPanoToneHold,
                     panoStatus = panoStatus,
                     fullSizeShot = fullSizeShot,
                     fullSizeBusy = fullSizeBusy,

@@ -21,6 +21,9 @@
 #include <opencv2/stitching.hpp>
 #include <opencv2/stitching/detail/util.hpp>
 #include <opencv2/stitching/warpers.hpp>
+#include <sys/system_properties.h>
+
+#include "pano/PanoStitchCore.h"
 
 namespace {
 
@@ -156,30 +159,58 @@ std::string statusText(cv::Stitcher::Status status) {
 // to outFd (closed here). Returns "" on success, otherwise why it failed.
 extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNative_stitch(
     JNIEnv* env, jobject, jintArray fdsArray, jintArray rotationsArray, jfloat composeMegapixels, jint outFd,
-    jint quality, jboolean crop, jint projection, jfloat spanDegrees, jboolean vertical) {
+    jint quality, jboolean crop, jint projection, jfloat spanDegrees, jboolean vertical, jfloatArray orientationsArray,
+    jfloat fovShortDeg) {
     std::vector<jint> fds(static_cast<size_t>(env->GetArrayLength(fdsArray)));
     std::vector<jint> rotations(static_cast<size_t>(env->GetArrayLength(rotationsArray)), 0);
     env->GetIntArrayRegion(fdsArray, 0, jsize(fds.size()), fds.data());
     if (!rotations.empty()) env->GetIntArrayRegion(rotationsArray, 0, jsize(rotations.size()), rotations.data());
+    // Dec 3: the phone's orientation at each frame (9 floats each, NaN where unknown).
+    std::vector<jfloat> orientations;
+    if (orientationsArray != nullptr) {
+        orientations.resize(static_cast<size_t>(env->GetArrayLength(orientationsArray)));
+        if (!orientations.empty())
+            env->GetFloatArrayRegion(orientationsArray, 0, jsize(orientations.size()), orientations.data());
+    }
+    char stitchProp[PROP_VALUE_MAX] = {};
+    __system_property_get("debug.rawr.pano_stitch", stitchProp);
+    const bool classicOnly = std::strcmp(stitchProp, "classic") == 0;
     std::string error;
     std::string summary;
     try {
-        std::vector<cv::Mat> frames;
-        frames.reserve(fds.size());
+        // The JPEGs stay in memory (encoded) so the classic stitch can decode them again if the new one fails.
+        std::vector<std::vector<uchar>> encoded;
+        std::vector<int> frameRotations;
+        std::vector<std::vector<float>> frameOrientations;
         for (size_t i = 0; i < fds.size(); ++i) {
             std::vector<uchar> bytes;
             const bool ok = readAll(fds[i], bytes);
             close(fds[i]);
             fds[i] = -1;
             if (!ok) continue;
-            cv::Mat image = cv::imdecode(bytes, cv::IMREAD_COLOR | cv::IMREAD_IGNORE_ORIENTATION);
-            if (image.empty()) continue;
-            const int rotation = i < rotations.size() ? rotations[i] : 0;
-            if (rotation == 90) cv::rotate(image, image, cv::ROTATE_90_CLOCKWISE);
-            else if (rotation == 180) cv::rotate(image, image, cv::ROTATE_180);
-            else if (rotation == 270) cv::rotate(image, image, cv::ROTATE_90_COUNTERCLOCKWISE);
-            frames.push_back(std::move(image));
+            encoded.push_back(std::move(bytes));
+            frameRotations.push_back(i < rotations.size() ? rotations[i] : 0);
+            std::vector<float> m;
+            if (orientations.size() >= (i + 1) * 9) {
+                m.assign(orientations.begin() + long(i * 9), orientations.begin() + long(i * 9 + 9));
+                if (std::any_of(m.begin(), m.end(), [](float v) { return !std::isfinite(v); })) m.clear();
+            }
+            frameOrientations.push_back(std::move(m));
         }
+        auto decodeAll = [&] {
+            std::vector<cv::Mat> out;
+            for (size_t i = 0; i < encoded.size(); ++i) {
+                cv::Mat image = cv::imdecode(encoded[i], cv::IMREAD_COLOR | cv::IMREAD_IGNORE_ORIENTATION);
+                if (image.empty()) continue;
+                const int rotation = frameRotations[i];
+                if (rotation == 90) cv::rotate(image, image, cv::ROTATE_90_CLOCKWISE);
+                else if (rotation == 180) cv::rotate(image, image, cv::ROTATE_180);
+                else if (rotation == 270) cv::rotate(image, image, cv::ROTATE_90_COUNTERCLOCKWISE);
+                out.push_back(std::move(image));
+            }
+            return out;
+        };
+        std::vector<cv::Mat> frames = decodeAll();
         if (frames.size() < 2) {
             error = "fewer than two frames could be read";
         } else {
@@ -188,13 +219,43 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
             // Up / down sweeps (Nov 19): OpenCV's cylinder stands upright and Panini squeezes across, so along an
             // up / down sweep both stretch without limit (a 2-frame vertical set came out 2962x19809, another
             // overflowed remap's 32767 px). Those sets use Rectilinear up to ~100°, else Spherical.
+            // Dec 3: Auto keeps Rectilinear (straight lines) up to 120° across (was 100°).
             const bool upDown = vertical == JNI_TRUE;
-            int p = projection;
-            if (p == 0) p = (spanDegrees > 0.0f && spanDegrees <= 100.0f) ? 1 : (upDown ? 4 : 2);
-            else if (upDown && (p == 2 || p == 3)) p = (spanDegrees > 0.0f && spanDegrees <= 100.0f) ? 1 : 4;
+            const int p = rawrpano::resolveProjection(projection, spanDegrees, upDown);
             __android_log_print(ANDROID_LOG_INFO, kTag, "PANO_PROJECTION chosen=%d asked=%d span=%.1f vertical=%d", p,
                                 int(projection), double(spanDegrees), int(upDown));
-            const double frameMp = double(frames[0].total()) / 1e6;
+            // Dec 3: the detailed stitch first (gyro + SIFT, exposure / vignetting, Lanczos, two-band blend); the
+            // classic OpenCV stitcher only if it fails (or with setprop debug.rawr.pano_stitch classic).
+            std::string detailedHow;
+            cv::Mat detailedPano;
+            size_t detailedFrames = 0;
+            if (!classicOnly && frames.size() == encoded.size()) {
+                rawrpano::StitchInput input;
+                input.frames = std::move(frames);
+                input.orientations = frameOrientations;
+                input.fovShortDeg = fovShortDeg;
+                input.projection = projection;
+                input.spanDegrees = spanDegrees;
+                input.vertical = upDown;
+                input.availableBytes = availableBytes();
+                try {
+                    auto r = rawrpano::stitchDetailed(input);
+                    if (r.error.empty() && !r.pano.empty()) {
+                        detailedPano = r.pano;
+                        detailedHow = r.how;
+                        detailedFrames = size_t(r.framesUsed);
+                    } else {
+                        __android_log_print(ANDROID_LOG_WARN, kTag, "PANO_DETAILED_FAILED %s", r.error.c_str());
+                    }
+                } catch (const cv::Exception& e) {
+                    __android_log_print(ANDROID_LOG_WARN, kTag, "PANO_DETAILED_FAILED threw %s", e.what());
+                } catch (const std::bad_alloc&) {
+                    __android_log_print(ANDROID_LOG_WARN, kTag, "PANO_DETAILED_FAILED out of memory");
+                }
+                input.frames.clear();
+                if (detailedPano.empty()) frames = decodeAll();
+            }
+            const double frameMp = frames.empty() ? 0.0 : double(frames[0].total()) / 1e6;
             double framesArea = 0.0;
             for (const auto& f : frames) framesArea += double(f.total());
             // Tries: ORB at 0.6 MP (OpenCV's default), SIFT at 1 MP with a looser match, looser still. Two-frame and
@@ -208,7 +269,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
             cv::Stitcher::Status status = cv::Stitcher::ERR_NEED_MORE_IMGS;
             int usedAttempt = 0;
             size_t usedFrames = 0;
+            if (!detailedPano.empty()) {
+                pano = detailedPano;
+                status = cv::Stitcher::OK;
+                usedFrames = detailedFrames;
+            }
             for (int attempt : order) {
+                if (!detailedPano.empty()) break;
                 pano.release();
                 try {
                     auto stitcher = cv::Stitcher::create(cv::Stitcher::PANORAMA);
@@ -308,7 +375,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                                               " doesn't suit an up/down sweep)" : "") +
                               " projection, " + (upDown ? "up/down sweep, " : "") +
                               std::to_string(usedFrames) + " of " + std::to_string(fds.size()) + " frames stitched, " +
-                              kMatch[usedAttempt] +
+                              (detailedPano.empty() ? std::string(kMatch[usedAttempt]) : detailedHow) +
                               (pano.cols != fullW || pano.rows != fullH ? ", cropped" : "") + ", OpenCV " + CV_VERSION;
                 }
             }

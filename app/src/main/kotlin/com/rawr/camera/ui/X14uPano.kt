@@ -120,6 +120,8 @@ internal class PanoSet {
     /** When the set started (for finding its frames to merge). */
     var startedAtMillis = 0L
         private set
+    /** Dec 3: the phone's orientation at each frame taken (null where the sensor gave none), for the merge. */
+    val orientations = mutableListOf<FloatArray?>()
     /** Phone orientation at frame 1; every target is an angle from it. */
     var reference: FloatArray? = null
         private set
@@ -246,7 +248,11 @@ internal class PanoSet {
 
     /** Takes the next frame; frame 1 also fixes the reference orientation. */
     fun shoot(orientation: FloatArray?, dispatch: CaptureDispatch) {
-        if (frames == 0) reference = orientation
+        if (frames == 0) {
+            reference = orientation
+            orientations.clear()
+        }
+        orientations.add(orientation?.copyOf())
         android.util.Log.i("RawrPano", "PANO_SHOOT frame=${frames + 1} motion=${orientation != null} reference=${reference != null}")
         arming = false
         frames += 1
@@ -260,6 +266,7 @@ internal class PanoSet {
         if (frames == 0) return null
         val dropped = frameTag()
         frames -= 1
+        while (orientations.size > frames) orientations.removeAt(orientations.lastIndex)
         while (thumbs.size > frames) thumbs.removeAt(thumbs.lastIndex)
         lastShotAt = System.currentTimeMillis()
         if (frames == 0) end(state, dispatch)
@@ -281,6 +288,7 @@ internal class PanoSet {
         arming = false
         frames = 0
         reference = null
+        orientations.clear()
         thumbs.clear()
         live = null
         directionChosen = false

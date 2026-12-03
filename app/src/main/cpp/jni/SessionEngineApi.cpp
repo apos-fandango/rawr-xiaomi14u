@@ -165,6 +165,9 @@ void setExpectedMergeFrames(EngineHandle h, uint32_t frames) noexcept {
 void setAutoKeyMode(EngineHandle h, int mode) noexcept {
     if (h) engine(h)->setAutoKeyMode(mode);
 }
+void setAutoKeyHold(EngineHandle h, bool held) noexcept {
+    if (h) engine(h)->setAutoKeyHold(held);
+}
 void setAutoMinFps(EngineHandle h, int fps) noexcept {
     if (h) engine(h)->cameraControls().setAutoMinFps(fps);
 }
