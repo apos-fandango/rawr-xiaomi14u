@@ -1087,34 +1087,70 @@ StitchResult stitchDetailed(StitchInput& in) {
         seamImages.clear();
     }
 
-    // Wide low-band weights (small, normalised over all frames): each frame's seam area blurred by ~3% of a frame.
+    // Low-band weights (small, normalised over all frames): each frame's seam area blurred by ~3% of a frame, which
+    // hides exposure and tone differences. Dec 3: where the overlapping frames disagree in structure (parallax from a
+    // hand-held turn, a moving lamp or person) a wide blend would mix both versions (a roof edge smeared over a white
+    // wall, a doubled glow around a light), so there the low band follows the seam as closely as the fine detail does.
     std::vector<cv::Mat> wideWeights(static_cast<size_t>(n));
     {
         const double sigma = std::max(2.0, 0.035 * std::sqrt(double(smallSize.area())));
+        const double narrowSigma = std::max(1.0, sigma / 12.0);
         std::vector<cv::Size> s;
         for (const auto& m : smallImages) s.push_back(m.size());
         const cv::Rect smallCanvas = cv::detail::resultRoi(smallCorners, s);
+        auto at = [&](int i) { return cv::Rect(smallCorners[size_t(i)] - smallCanvas.tl(), smallImages[size_t(i)].size()); };
+        // Structure of each frame (grey minus its wide blur: smooth tone differences don't count), and where frames
+        // disagree on it.
+        std::vector<cv::Mat> structure(static_cast<size_t>(n)), validF(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) {
+            cv::Mat grey, smooth;
+            cv::cvtColor(smallImages[size_t(i)], grey, cv::COLOR_BGR2GRAY);
+            grey.convertTo(grey, CV_32F, 1.0 / 255.0);
+            cv::GaussianBlur(grey, smooth, cv::Size(), sigma);
+            structure[size_t(i)] = grey - smooth;
+            smallMasks[size_t(i)].convertTo(validF[size_t(i)], CV_32F, 1.0 / 255.0);
+        }
+        cv::Mat conflict = cv::Mat::zeros(smallCanvas.size(), CV_32F);
+        for (int i = 0; i < n; ++i)
+            for (int j = i + 1; j < n; ++j) {
+                const cv::Rect both = at(i) & at(j);
+                if (both.area() <= 0) continue;
+                const cv::Rect ri(both.tl() - at(i).tl(), both.size()), rj(both.tl() - at(j).tl(), both.size());
+                cv::Mat d = cv::abs(structure[size_t(i)](ri) - structure[size_t(j)](rj));
+                d = d.mul(validF[size_t(i)](ri)).mul(validF[size_t(j)](rj));
+                cv::Mat c = conflict(both);
+                cv::max(c, d, c);
+            }
+        cv::GaussianBlur(conflict, conflict, cv::Size(), narrowSigma * 2.0);
+        // 0 below 3% of full scale (noise, small misfits), 1 from 8%.
+        conflict = cv::min(cv::max((conflict - 0.03f) / 0.05f, 0.0f), 1.0f);
+        cv::GaussianBlur(conflict, conflict, cv::Size(), narrowSigma * 4.0);
+        structure.clear();
+
         cv::Mat sum = cv::Mat::zeros(smallCanvas.size(), CV_32F);
         for (int i = 0; i < n; ++i) {
             cv::Mat seam;
             seamMasks[size_t(i)].getMat(cv::ACCESS_READ).convertTo(seam, CV_32F, 1.0 / 255.0);
             // Blur on the whole small canvas, so the weight reaches past this frame's own seam into the overlap.
-            cv::Mat placed = cv::Mat::zeros(smallCanvas.size(), CV_32F);
-            const cv::Rect r(smallCorners[size_t(i)] - smallCanvas.tl(), seam.size());
+            cv::Mat placed = cv::Mat::zeros(smallCanvas.size(), CV_32F), narrow;
+            const cv::Rect r = at(i);
             seam.copyTo(placed(r));
+            cv::GaussianBlur(placed, narrow, cv::Size(), narrowSigma);
             cv::GaussianBlur(placed, placed, cv::Size(), sigma);
-            cv::Mat valid;
-            smallMasks[size_t(i)].convertTo(valid, CV_32F, 1.0 / 255.0);
-            cv::Mat w = placed(r).mul(valid) + valid * 1e-4f;
+            const cv::Mat c = conflict(r);
+            cv::Mat mixed = placed(r).mul(1.0f - c) + narrow(r).mul(c);
+            cv::Mat w = mixed.mul(validF[size_t(i)]) + validF[size_t(i)] * 1e-4f;
             cv::Mat sumRoi = sum(r);
             sumRoi += w;
             wideWeights[size_t(i)] = w;
         }
         for (int i = 0; i < n; ++i) {
-            const cv::Rect r(smallCorners[size_t(i)] - smallCanvas.tl(), wideWeights[size_t(i)].size());
+            const cv::Rect r = at(i);
             cv::Mat denom = cv::max(sum(r), 1e-6);
             cv::divide(wideWeights[size_t(i)], denom, wideWeights[size_t(i)]);
         }
+        PANO_LOG("PANO_BLEND conflict=%.1f%% of the canvas", 100.0 * cv::countNonZero(conflict > 0.5f) /
+                                                                   std::max(1, conflict.rows * conflict.cols));
     }
     smallImages.clear();
     smallTrim.clear();
