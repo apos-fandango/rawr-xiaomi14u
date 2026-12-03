@@ -27,6 +27,9 @@
 #include <opencv2/calib3d.hpp>
 #include <opencv2/features2d.hpp>
 #include <opencv2/imgproc.hpp>
+#ifndef __ANDROID__
+#include <opencv2/imgcodecs.hpp>
+#endif
 #include <opencv2/stitching/detail/autocalib.hpp>
 #include <opencv2/stitching/detail/camera.hpp>
 #include <opencv2/stitching/detail/matchers.hpp>
@@ -1044,6 +1047,48 @@ StitchResult stitchDetailed(StitchInput& in) {
         if (fit.samples >= 2000) method += ", exposure matched";
     }
 
+    // Where overlapping frames disagree in structure (parallax from a hand-held turn, a moving light or person), on the
+    // small copies: grey minus its wide blur, so smooth tone differences don't count. 0 = agree, 1 = clearly differ.
+    const double sigma = std::max(2.0, 0.035 * std::sqrt(double(smallSize.area())));
+    const double narrowSigma = std::max(1.0, sigma / 12.0);
+    cv::Rect conflictCanvas;
+    cv::Mat conflict;
+    std::vector<cv::Mat> validF(static_cast<size_t>(n));
+    {
+        std::vector<cv::Size> s;
+        for (const auto& m : smallImages) s.push_back(m.size());
+        const cv::Rect smallCanvas = cv::detail::resultRoi(smallCorners, s);
+        conflictCanvas = smallCanvas;
+        auto at = [&](int i) { return cv::Rect(smallCorners[size_t(i)] - smallCanvas.tl(), smallImages[size_t(i)].size()); };
+        // Structure of each frame (grey minus its wide blur: smooth tone differences don't count), and where frames
+        // disagree on it.
+        std::vector<cv::Mat> structure(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) {
+            cv::Mat grey, smooth;
+            cv::cvtColor(smallImages[size_t(i)], grey, cv::COLOR_BGR2GRAY);
+            grey.convertTo(grey, CV_32F, 1.0 / 255.0);
+            cv::GaussianBlur(grey, smooth, cv::Size(), sigma);
+            structure[size_t(i)] = grey - smooth;
+            smallMasks[size_t(i)].convertTo(validF[size_t(i)], CV_32F, 1.0 / 255.0);
+        }
+        conflict = cv::Mat::zeros(smallCanvas.size(), CV_32F);
+        for (int i = 0; i < n; ++i)
+            for (int j = i + 1; j < n; ++j) {
+                const cv::Rect both = at(i) & at(j);
+                if (both.area() <= 0) continue;
+                const cv::Rect ri(both.tl() - at(i).tl(), both.size()), rj(both.tl() - at(j).tl(), both.size());
+                cv::Mat d = cv::abs(structure[size_t(i)](ri) - structure[size_t(j)](rj));
+                d = d.mul(validF[size_t(i)](ri)).mul(validF[size_t(j)](rj));
+                cv::Mat c = conflict(both);
+                cv::max(c, d, c);
+            }
+        cv::GaussianBlur(conflict, conflict, cv::Size(), narrowSigma * 2.0);
+        // 0 below 3% of full scale (noise, small misfits), 1 from 8%.
+        conflict = cv::min(cv::max((conflict - 0.03f) / 0.05f, 0.0f), 1.0f);
+        cv::GaussianBlur(conflict, conflict, cv::Size(), narrowSigma * 4.0);
+        structure.clear();
+    }
+
     // 3. Seams. Each frame's outer 10% goes to a neighbour wherever one's inner part covers it.
     std::vector<cv::UMat> seamMasks(static_cast<size_t>(n)), seamImages(static_cast<size_t>(n));
     {
@@ -1067,7 +1112,10 @@ StitchResult stitchDetailed(StitchInput& in) {
             cv::Mat others = innerCount(at(i)).clone();
             cv::subtract(others, cv::Scalar(1), others, inner);
             cv::Mat outerOnly = smallMasks[size_t(i)] & ~inner;
-            cv::Mat give = outerOnly & (others > 0);
+            // Dec 3: only where the frames agree. Where they differ (parallax) the graph cut decides, so the seam can
+            // go round the difference instead of being pushed through it (a roof edge over a wall).
+            cv::Mat agree = conflict(at(i)) < 0.3f;
+            cv::Mat give = outerOnly & (others > 0) & agree;
             cv::Mat mask = smallMasks[size_t(i)] & ~give;
             mask.copyTo(seamMasks[size_t(i)]);
             cv::Mat f;
@@ -1087,45 +1135,34 @@ StitchResult stitchDetailed(StitchInput& in) {
         seamImages.clear();
     }
 
+#ifndef __ANDROID__
+    // Desktop test: who owns each pixel after the seams (colour per frame), over the small images.
+    if (const char* path = std::getenv("PANO_DUMP_SEAMS")) {
+        std::vector<cv::Size> sz;
+        for (const auto& m : smallImages) sz.push_back(m.size());
+        const cv::Rect sc = cv::detail::resultRoi(smallCorners, sz);
+        cv::Mat vis(sc.size(), CV_8UC3, cv::Scalar::all(0));
+        const cv::Scalar colours[] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0}, {255, 0, 255},
+                                      {0, 255, 255}, {255, 128, 0}, {128, 0, 255}, {0, 128, 255}};
+        for (int i = 0; i < n; ++i) {
+            const cv::Rect r(smallCorners[size_t(i)] - sc.tl(), smallImages[size_t(i)].size());
+            cv::Mat own = seamMasks[size_t(i)].getMat(cv::ACCESS_READ);
+            cv::Mat tint(r.size(), CV_8UC3, colours[i % 9]);
+            cv::Mat blend;
+            cv::addWeighted(smallImages[size_t(i)], 0.6, tint, 0.4, 0.0, blend);
+            blend.copyTo(vis(r), own);
+        }
+        cv::imwrite(path, vis);
+    }
+#endif
     // Low-band weights (small, normalised over all frames): each frame's seam area blurred by ~3% of a frame, which
     // hides exposure and tone differences. Dec 3: where the overlapping frames disagree in structure (parallax from a
     // hand-held turn, a moving lamp or person) a wide blend would mix both versions (a roof edge smeared over a white
     // wall, a doubled glow around a light), so there the low band follows the seam as closely as the fine detail does.
     std::vector<cv::Mat> wideWeights(static_cast<size_t>(n));
     {
-        const double sigma = std::max(2.0, 0.035 * std::sqrt(double(smallSize.area())));
-        const double narrowSigma = std::max(1.0, sigma / 12.0);
-        std::vector<cv::Size> s;
-        for (const auto& m : smallImages) s.push_back(m.size());
-        const cv::Rect smallCanvas = cv::detail::resultRoi(smallCorners, s);
+        const cv::Rect& smallCanvas = conflictCanvas;
         auto at = [&](int i) { return cv::Rect(smallCorners[size_t(i)] - smallCanvas.tl(), smallImages[size_t(i)].size()); };
-        // Structure of each frame (grey minus its wide blur: smooth tone differences don't count), and where frames
-        // disagree on it.
-        std::vector<cv::Mat> structure(static_cast<size_t>(n)), validF(static_cast<size_t>(n));
-        for (int i = 0; i < n; ++i) {
-            cv::Mat grey, smooth;
-            cv::cvtColor(smallImages[size_t(i)], grey, cv::COLOR_BGR2GRAY);
-            grey.convertTo(grey, CV_32F, 1.0 / 255.0);
-            cv::GaussianBlur(grey, smooth, cv::Size(), sigma);
-            structure[size_t(i)] = grey - smooth;
-            smallMasks[size_t(i)].convertTo(validF[size_t(i)], CV_32F, 1.0 / 255.0);
-        }
-        cv::Mat conflict = cv::Mat::zeros(smallCanvas.size(), CV_32F);
-        for (int i = 0; i < n; ++i)
-            for (int j = i + 1; j < n; ++j) {
-                const cv::Rect both = at(i) & at(j);
-                if (both.area() <= 0) continue;
-                const cv::Rect ri(both.tl() - at(i).tl(), both.size()), rj(both.tl() - at(j).tl(), both.size());
-                cv::Mat d = cv::abs(structure[size_t(i)](ri) - structure[size_t(j)](rj));
-                d = d.mul(validF[size_t(i)](ri)).mul(validF[size_t(j)](rj));
-                cv::Mat c = conflict(both);
-                cv::max(c, d, c);
-            }
-        cv::GaussianBlur(conflict, conflict, cv::Size(), narrowSigma * 2.0);
-        // 0 below 3% of full scale (noise, small misfits), 1 from 8%.
-        conflict = cv::min(cv::max((conflict - 0.03f) / 0.05f, 0.0f), 1.0f);
-        cv::GaussianBlur(conflict, conflict, cv::Size(), narrowSigma * 4.0);
-        structure.clear();
 
         cv::Mat sum = cv::Mat::zeros(smallCanvas.size(), CV_32F);
         for (int i = 0; i < n; ++i) {
