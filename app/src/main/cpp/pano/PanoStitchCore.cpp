@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <numeric>
 
 #include <opencv2/features2d.hpp>
@@ -308,6 +309,46 @@ cv::Ptr<cv::detail::RotationWarper> makeWarper(int projection, float scale) {
     }
 }
 
+// Groups of frames joined by good matches (confidence above [conf]), each as frame indices.
+std::vector<std::vector<int>> matchGroups(const std::vector<cv::detail::MatchesInfo>& pairwise, int n, float conf) {
+    std::vector<int> parent(static_cast<size_t>(n));
+    std::iota(parent.begin(), parent.end(), 0);
+    std::function<int(int)> root = [&](int i) { return parent[size_t(i)] == i ? i : parent[size_t(i)] = root(parent[size_t(i)]); };
+    for (int i = 0; i < n; ++i)
+        for (int j = i + 1; j < n; ++j)
+            if (pairwise[size_t(i * n + j)].confidence > conf) parent[size_t(root(i))] = root(j);
+    std::vector<std::vector<int>> groups;
+    std::vector<int> slot(static_cast<size_t>(n), -1);
+    for (int i = 0; i < n; ++i) {
+        const int r = root(i);
+        if (slot[size_t(r)] < 0) {
+            slot[size_t(r)] = int(groups.size());
+            groups.emplace_back();
+        }
+        groups[size_t(slot[size_t(r)])].push_back(i);
+    }
+    return groups;
+}
+
+// The features and matches of [group] alone, renumbered 0..k-1 (as cv::detail::leaveBiggestComponent does).
+void subsetOf(const std::vector<int>& group, const std::vector<cv::detail::ImageFeatures>& features,
+              const std::vector<cv::detail::MatchesInfo>& pairwise, int n,
+              std::vector<cv::detail::ImageFeatures>& outFeatures, std::vector<cv::detail::MatchesInfo>& outPairwise) {
+    outFeatures.clear();
+    outPairwise.clear();
+    const int k = int(group.size());
+    for (int a = 0; a < k; ++a) {
+        outFeatures.push_back(features[size_t(group[size_t(a)])]);
+        outFeatures.back().img_idx = a;
+    }
+    for (int a = 0; a < k; ++a)
+        for (int b = 0; b < k; ++b) {
+            outPairwise.push_back(pairwise[size_t(group[size_t(a)] * n + group[size_t(b)])]);
+            outPairwise.back().src_img_idx = a;
+            outPairwise.back().dst_img_idx = b;
+        }
+}
+
 }  // namespace
 
 int resolveProjection(int asked, double span, bool vertical) {
@@ -339,7 +380,10 @@ StitchResult stitchDetailed(StitchInput& in) {
     const double work = std::min(1.0, std::sqrt(kWorkMegapixels * 1e6 / area));
     std::vector<cv::detail::ImageFeatures> features(static_cast<size_t>(n));
     {
-        auto sift = cv::SIFT::create(4000);
+        // Dec 3: up to 10000 features, lower contrast threshold. With 4000, a frame full of texture (paving, branches)
+        // spent them all away from its overlap with a plain sky / sea neighbour, so that pair didn't match (a 5-frame
+        // outdoor set matched 3 of 5; with these, every neighbour pair matches with confidence 1.6-2.6).
+        auto sift = cv::SIFT::create(10000, 3, 0.02);
         for (int i = 0; i < n; ++i) {
             cv::Mat small;
             cv::resize(in.frames[size_t(i)], small, cv::Size(), work, work, cv::INTER_AREA);
@@ -347,28 +391,38 @@ StitchResult stitchDetailed(StitchInput& in) {
             features[size_t(i)].img_idx = i;
         }
     }
-    std::vector<cv::detail::MatchesInfo> pairwise;
-    {
-        cv::detail::BestOf2NearestMatcher matcher(false, 0.25f);
-        matcher(features, pairwise);
-        matcher.collectGarbage();
-    }
-
-    // 2. Cameras.
     const bool gyro = int(in.orientations.size()) == n &&
                       std::all_of(in.orientations.begin(), in.orientations.end(),
                                   [](const std::vector<float>& m) { return m.size() == 9; }) &&
                       in.fovShortDeg > 1.0;
     const double knownFocal =
         in.fovShortDeg > 1.0 ? (std::min(full.width, full.height) * 0.5) / std::tan(in.fovShortDeg * kPi / 360.0) : 0.0;
+    const int quarter = gyro ? frameQuarter(in.orientations[0], full) : 0;
+    std::vector<cv::Matx33d> gyroR(static_cast<size_t>(n));
+    if (gyro)
+        for (int i = 0; i < n; ++i) gyroR[size_t(i)] = gyroCamera(in.orientations[size_t(i)], quarter);
+    std::vector<cv::detail::MatchesInfo> pairwise;
+    {
+        // With the gyro, only frames whose views can overlap are matched (big sets: far fewer pairs).
+        cv::Mat mask(n, n, CV_8U, cv::Scalar(1));
+        if (gyro) {
+            const double longSide = std::max(full.width, full.height) * 0.5;
+            const double reach = 2.0 * std::atan(longSide * std::sqrt(2.0) / knownFocal) * 180.0 / kPi;
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < n; ++j)
+                    if (i != j && angleBetween(gyroR[size_t(i)], gyroR[size_t(j)]) > reach) mask.at<uchar>(i, j) = 0;
+        }
+        cv::detail::BestOf2NearestMatcher matcher(false, 0.25f);
+        matcher(features, pairwise, mask.getUMat(cv::ACCESS_READ));
+        matcher.collectGarbage();
+    }
+
+    // 2. Cameras.
     std::vector<CameraParams> cameras(static_cast<size_t>(n));
     std::string method;
     const float conf = 0.6f;
     if (gyro) {
-        const int quarter = frameQuarter(in.orientations[0], full);
-        std::vector<cv::Matx33d> gyroR(static_cast<size_t>(n));
         for (int i = 0; i < n; ++i) {
-            gyroR[size_t(i)] = gyroCamera(in.orientations[size_t(i)], quarter);
             auto& c = cameras[size_t(i)];
             c.focal = knownFocal * work;
             c.aspect = 1.0;
@@ -376,14 +430,16 @@ StitchResult stitchDetailed(StitchInput& in) {
             c.ppy = full.height * work * 0.5;
             c.R = toMat32(gyroR[size_t(i)]);
         }
-        // Refine the frames that matched each other; keep the gyro's level and heading.
-        auto feats = features;
-        auto pw = pairwise;
-        const std::vector<int> component = cv::detail::leaveBiggestComponent(feats, pw, conf);
+        // Refine each group of frames that matched each other (Dec 3: every group, not only the biggest), each turned
+        // onto the gyro's level and heading; frames that matched nothing keep their gyro place.
         int refined = 0;
-        if (component.size() >= 2) {
+        for (const auto& group : matchGroups(pairwise, n, conf)) {
+            if (group.size() < 2) continue;
+            std::vector<cv::detail::ImageFeatures> feats;
+            std::vector<cv::detail::MatchesInfo> pw;
+            subsetOf(group, features, pairwise, n, feats, pw);
             std::vector<CameraParams> sub;
-            for (int idx : component) sub.push_back(cameras[size_t(idx)]);
+            for (int idx : group) sub.push_back(cameras[size_t(idx)]);
             cv::detail::BundleAdjusterRay adjuster;
             adjuster.setConfThresh(conf);
             bool ok = false;
@@ -392,28 +448,28 @@ StitchResult stitchDetailed(StitchInput& in) {
             } catch (const cv::Exception& e) {
                 PANO_LOG("PANO_BA threw %s", e.what());
             }
-            if (ok) {
-                std::vector<cv::Matx33d> solved, target;
-                for (size_t k = 0; k < component.size(); ++k) {
-                    solved.push_back(toMatx(sub[k].R));
-                    target.push_back(gyroR[size_t(component[k])]);
+            if (!ok) continue;
+            std::vector<cv::Matx33d> solved, target;
+            for (size_t k = 0; k < group.size(); ++k) {
+                solved.push_back(toMatx(sub[k].R));
+                target.push_back(gyroR[size_t(group[k])]);
+            }
+            const cv::Matx33d align = procrustes(target, solved);
+            double worstAngle = 0.0, worstFocal = 0.0;
+            for (size_t k = 0; k < group.size(); ++k) {
+                worstAngle = std::max(worstAngle, angleBetween(align * solved[k], target[k]));
+                worstFocal = std::max(worstFocal, std::abs(sub[k].focal / (knownFocal * work) - 1.0));
+            }
+            PANO_LOG("PANO_BA frames=%zu first=%d worstAngle=%.2f worstFocal=%.3f", group.size(), group[0] + 1, worstAngle,
+                     worstFocal);
+            // The gyro drifts a little; more than this means the matches went wrong.
+            if (worstAngle <= 6.0 && worstFocal <= 0.12) {
+                for (size_t k = 0; k < group.size(); ++k) {
+                    auto& c = cameras[size_t(group[k])];
+                    c = sub[k];
+                    c.R = toMat32(align * solved[k]);
                 }
-                const cv::Matx33d align = procrustes(target, solved);
-                double worstAngle = 0.0, worstFocal = 0.0;
-                for (size_t k = 0; k < component.size(); ++k) {
-                    worstAngle = std::max(worstAngle, angleBetween(align * solved[k], target[k]));
-                    worstFocal = std::max(worstFocal, std::abs(sub[k].focal / (knownFocal * work) - 1.0));
-                }
-                PANO_LOG("PANO_BA frames=%zu worstAngle=%.2f worstFocal=%.3f", component.size(), worstAngle, worstFocal);
-                // The gyro drifts a little; more than this means the matches went wrong.
-                if (worstAngle <= 6.0 && worstFocal <= 0.12) {
-                    for (size_t k = 0; k < component.size(); ++k) {
-                        auto& c = cameras[size_t(component[k])];
-                        c = sub[k];
-                        c.R = toMat32(align * solved[k]);
-                    }
-                    refined = int(component.size());
-                }
+                refined += int(group.size());
             }
         }
         method = refined >= 2 ? (refined == n ? "gyro + SIFT features" : "gyro + SIFT features (" + std::to_string(refined) +
