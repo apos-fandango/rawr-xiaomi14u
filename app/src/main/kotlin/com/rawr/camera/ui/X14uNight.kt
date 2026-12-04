@@ -86,17 +86,17 @@ internal fun X14uNightStrip(
         modifier.background(androidx.compose.ui.graphics.Color.Black),
         contentAlignment = Alignment.Center
     ) {
+        // Landscape: each value turns in its own place (as the exposure row does); the bar stays across.
         androidx.compose.foundation.layout.Column(
-            Modifier.uprightLayoutInLandscape(orientation),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 NightCell(if (run.stopping) "…" else "${left / 60}:${(left % 60).toString().padStart(2, '0')}",
-                    if (run.stopping) "STOPPING" else "LEFT")
-                NightCell("$done / ${shot.frames}", "FRAMES")
-                NightCell(com.rawr.camera.night.NightPlanner.shutterLabel(shot.frameShutterS), "S")
-                NightCell("${shot.iso}", "ISO")
+                    if (run.stopping) "STOPPING" else "LEFT", orientation)
+                NightCell("$done / ${shot.frames}", "FRAMES", orientation)
+                NightCell(com.rawr.camera.night.NightPlanner.shutterLabel(shot.frameShutterS), "S", orientation)
+                NightCell("${shot.iso}", "ISO", orientation)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 repeat(shot.frames) { i ->
@@ -112,8 +112,9 @@ internal fun X14uNightStrip(
 }
 
 @Composable
-private fun NightCell(value: String, label: String) {
-    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun NightCell(value: String, label: String, orientation: com.rawr.camera.model.Orientation) {
+    androidx.compose.foundation.layout.Column(Modifier.uprightLayoutInLandscape(orientation),
+        horizontalAlignment = Alignment.CenterHorizontally) {
         androidx.compose.material3.Text(value, color = NightRed, fontFamily = X14uFont, fontSize = dpText(18f), maxLines = 1)
         androidx.compose.material3.Text(label, color = NightRed.copy(alpha = .8f), fontFamily = X14uFont, fontSize = dpText(10.5f), maxLines = 1)
     }

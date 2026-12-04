@@ -2176,7 +2176,8 @@ internal fun X14uCaptureLayout(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     X14uPresetPlate(
-                        label = activePreset.label + if (presetChanged) "*" else "",
+                        label = activePreset.label,
+                        changed = presetChanged,
                         name = activePreset.name,
                         accent = !activePreset.isBaseline,
                         enabled = !recordingLock && !panoLocked,
@@ -2192,7 +2193,8 @@ internal fun X14uCaptureLayout(
                     // first), double tap film on / off, long press film settings; dim but live with film off.
                     val activeRecipe = filmRecipes.active.takeIf { film }
                     X14uPresetPlate(
-                        label = activeRecipe?.label?.plus(if (filmRecipes.modified) "*" else "") ?: "F",
+                        label = activeRecipe?.label ?: "F",
+                        changed = activeRecipe != null && filmRecipes.modified,
                         name = when {
                             !film -> "Film off"
                             activeRecipe != null -> activeRecipe.name

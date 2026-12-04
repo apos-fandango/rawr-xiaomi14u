@@ -265,7 +265,9 @@ internal fun CaptureViewfinder(
             }
             // One status pill for every capture wait, in one place: moving it
             // while it fades out left an empty pill behind.
-            CaptureStatusNotice(
+            // X14U Night run: its strip shows the time left; no countdown pill here.
+            val nightRunning = com.rawr.camera.night.NightRun.run.collectAsState().value != null
+            if (!nightRunning) CaptureStatusNotice(
                 longExposure = state.longExposure,
                 holdActive = state.bracketHoldActive,
                 restoringPreview = state.restoringPreview,

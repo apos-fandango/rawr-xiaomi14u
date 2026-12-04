@@ -102,11 +102,11 @@ internal fun X14uPresetBadge(
 }
 
 /**
- * The active preset (or film recipe) under the shutter row: Nov 29 "dumbbell" plate (user's sketch, variant B in the
- * plate's existing size): a round 26 dp end with the number, an accent ring when a preset / recipe is in use,
- * and a filled bar with the name (fitted to it, ends in …). [mirrored]: the round end on the right (the FILM plate).
- * Classic / Bronze fill the bar and the end with brushed metal. In landscape only the round end, turned with the
- * phone. Tap = the strip; [onDoubleTap] / [onLongPress] where given.
+ * The active preset (or film recipe) under the shutter row. Dec 4 (user): one pill: the label (P1, F3) bold and a
+ * little larger, a thin vertical line, then the name centred in the rest; "*" (changed since applied) at the end of the
+ * name. Accent outline and label when a preset other than P0 / a recipe is in use. In landscape the pill shrinks to
+ * the label alone (with its "*"), upright: a turned name would run into the other controls. Classic / Bronze: brushed
+ * metal. Tap = the strip; [onDoubleTap] / [onLongPress] where given. [mirrored] is kept for callers (same look).
  */
 @Composable
 internal fun X14uPresetPlate(
@@ -124,18 +124,34 @@ internal fun X14uPresetPlate(
     onLongPress: (() -> Unit)? = null,
     /** Dim (film off) yet still tappable. */
     dim: Boolean = false,
-    mirrored: Boolean = false
+    @Suppress("UNUSED_PARAMETER") mirrored: Boolean = false,
+    /** Changed since applied: "*" after the name (after the label in landscape). */
+    changed: Boolean = false
 ) {
     val classic = isClassicStyle()
     val engraved = if (classic) ClassicColors.Engraved else Color.White
     val landscape = orientation == Orientation.Landscape
     val fill = Color(0xFF2A2622)
-    val end = 26.dp
+    val shape = RoundedCornerShape(13.dp)
     val showName = !landscape && name.isNotBlank()
-    Box(
+    val star = if (changed) "*" else ""
+    val trimmed = androidx.compose.ui.text.TextStyle(
+        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+            androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+            androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+        )
+    )
+    Row(
         modifier
-            .height(end)
-            .widthIn(min = end, max = 180.dp)
+            .height(26.dp)
+            .widthIn(min = 26.dp, max = 190.dp)
+            .clip(shape)
+            .then(
+                if (classic) Modifier.drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
+                else Modifier.background(fill)
+            )
+            .border(if (accent) 1.5.dp else 1.dp, if (accent) CaptureColors.Accent else Color.White.copy(alpha = .2f), shape)
             .then(
                 if (onDoubleTap == null && onLongPress == null) Modifier.clickable(enabled = enabled, onClick = onTap)
                 else Modifier.pointerInput(enabled, onDoubleTap, onLongPress) {
@@ -149,64 +165,35 @@ internal fun X14uPresetPlate(
             )
             .alpha(if (dim) .5f else 1f)
             .testTag(tag)
-            .semantics { contentDescription = "$description $label $name. Tap for the strip." },
-        contentAlignment = if (mirrored) Alignment.CenterEnd else Alignment.CenterStart
+            .semantics { contentDescription = "$description $label $name$star. Tap for the strip." }
+            .padding(horizontal = if (landscape) 4.dp else 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (showName) Arrangement.Start else Arrangement.Center
     ) {
+        Text(
+            if (showName) label else label + star,
+            fontFamily = PresetMono,
+            style = trimmed,
+            // Landscape: turned upright in the 26 dp pill, so a little smaller.
+            fontSize = dpText(if (landscape) 11.5f else 14f),
+            fontWeight = FontWeight.Bold,
+            color = if (accent) CaptureColors.Accent else engraved.copy(alpha = .92f),
+            maxLines = 1,
+            modifier = Modifier.uprightLayoutInLandscape(orientation)
+        )
         if (showName) {
-            val barShape = RoundedCornerShape(10.dp)
-            Box(
-                Modifier
-                    .padding(start = if (mirrored) 0.dp else end - 6.dp, end = if (mirrored) end - 6.dp else 0.dp)
-                    .height(20.dp)
-                    .clip(barShape)
-                    .then(
-                        if (classic) Modifier.drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
-                        else Modifier.background(fill)
-                    )
-                    .padding(start = if (mirrored) 10.dp else 12.dp, end = if (mirrored) 12.dp else 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    name,
-                    fontFamily = X14uFont,
-                    fontSize = dpText(12.5f),
-                    // Centred in the bar: no font padding, the line box trimmed to the glyphs.
-                    style = androidx.compose.ui.text.TextStyle(
-                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-                        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                            androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-                            androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
-                        )
-                    ),
-                    lineHeight = dpText(14f),
-                    color = engraved.copy(alpha = .92f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Box(
-            Modifier
-                .size(end)
-                .clip(CircleShape)
-                .then(
-                    if (classic) Modifier.drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
-                    else Modifier.background(fill)
-                )
-                .border(if (accent) 2.dp else 1.5.dp, if (accent) CaptureColors.Accent else Color.White.copy(alpha = .4f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
+            Box(Modifier.padding(horizontal = 9.dp).size(1.dp, 15.dp).background(engraved.copy(alpha = .35f)))
             Text(
-                label,
-                fontFamily = PresetMono,
-                style = androidx.compose.ui.text.TextStyle(
-                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
-                ),
-                fontSize = dpText(if (label.length > 3) 10f else 11.5f),
-                fontWeight = FontWeight.Medium,
-                color = if (accent) CaptureColors.Accent else engraved.copy(alpha = .9f),
+                name + star,
+                fontFamily = X14uFont,
+                fontSize = dpText(12.5f),
+                style = trimmed,
+                lineHeight = dpText(14f),
+                color = engraved.copy(alpha = .92f),
                 maxLines = 1,
-                modifier = Modifier.uprightLayoutInLandscape(orientation)
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false).widthIn(min = 48.dp)
             )
         }
     }
