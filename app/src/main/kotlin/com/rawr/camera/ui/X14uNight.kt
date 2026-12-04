@@ -1,6 +1,10 @@
 package com.rawr.camera.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -46,3 +50,113 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier) {
         )
     }
 }
+
+/** Night run colour (mockup v2: everything dim red while a run goes). */
+internal val NightRed = androidx.compose.ui.graphics.Color(0xFFB8352B)
+
+/**
+ * Night run (Dec 4, mockup v2): takes the readout row and the mode strip, as a pano set does: time left, frames,
+ * frame shutter and ISO, and a bar of the frames. Progress comes from the native long-exposure ring (its start and
+ * predicted total), so the count is the frames expected done by now.
+ */
+@Composable
+internal fun X14uNightStrip(
+    run: com.rawr.camera.night.NightRun.Run,
+    longExposure: com.rawr.camera.model.LongExposureUiState,
+    orientation: com.rawr.camera.model.Orientation,
+    modifier: Modifier
+) {
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            now = android.os.SystemClock.uptimeMillis()
+            kotlinx.coroutines.delay(250L)
+        }
+    }
+    val shot = run.shot
+    val totalMs = (shot.totalS * 1000).toLong()
+    val leftMs = longExposure.remainingMs(now) ?: (totalMs - (now - run.startedAtMs)).coerceIn(0L, totalMs)
+    val done = when {
+        run.acquired -> shot.frames
+        longExposure.active -> (longExposure.progressAt(now) * shot.frames).toInt().coerceIn(0, shot.frames)
+        else -> 0
+    }
+    val left = ((leftMs + 999) / 1000).toInt()
+    androidx.compose.foundation.layout.Box(
+        modifier.background(androidx.compose.ui.graphics.Color.Black),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.uprightLayoutInLandscape(orientation),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                NightCell(if (run.stopping) "…" else "${left / 60}:${(left % 60).toString().padStart(2, '0')}",
+                    if (run.stopping) "STOPPING" else "LEFT")
+                NightCell("$done / ${shot.frames}", "FRAMES")
+                NightCell(com.rawr.camera.night.NightPlanner.shutterLabel(shot.frameShutterS), "S")
+                NightCell("${shot.iso}", "ISO")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(shot.frames) { i ->
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.size(if (shot.frames > 20) 9.dp else 14.dp, 5.dp)
+                            .background(if (i < done) NightRed else NightRed.copy(alpha = .25f),
+                                androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NightCell(value: String, label: String) {
+    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.material3.Text(value, color = NightRed, fontFamily = X14uFont, fontSize = dpText(18f), maxLines = 1)
+        androidx.compose.material3.Text(label, color = NightRed.copy(alpha = .8f), fontFamily = X14uFont, fontSize = dpText(10.5f), maxLines = 1)
+    }
+}
+
+/**
+ * Night: the phone is still (gyro under ~0.9 °/s for 1.5 s): the STEADY tag, and the press waits for it (up to 2 s).
+ * Without a gyro it is always steady.
+ */
+@Composable
+internal fun rememberNightSteady(enabled: Boolean): androidx.compose.runtime.State<Boolean> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val steady = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(enabled) {
+        val manager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+        val gyro = manager?.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE)
+        if (!enabled || manager == null || gyro == null) {
+            steady.value = enabled
+            return@DisposableEffect onDispose { }
+        }
+        var stillSinceNs = 0L
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
+                val rate = kotlin.math.sqrt(x * x + y * y + z * z)
+                if (rate > NIGHT_STEADY_RAD_S) {
+                    stillSinceNs = 0L
+                    steady.value = false
+                } else {
+                    if (stillSinceNs == 0L) stillSinceNs = event.timestamp
+                    if (event.timestamp - stillSinceNs >= NIGHT_STEADY_HOLD_NS) steady.value = true
+                }
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+        }
+        manager.registerListener(listener, gyro, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        onDispose {
+            manager.unregisterListener(listener)
+            steady.value = false
+        }
+    }
+    return steady
+}
+
+private const val NIGHT_STEADY_RAD_S = 0.015f   // ~0.9 °/s
+private const val NIGHT_STEADY_HOLD_NS = 1_500_000_000L

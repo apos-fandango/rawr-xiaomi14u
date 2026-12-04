@@ -571,7 +571,10 @@ class MainActivity : ComponentActivity() {
             toggleVideoRecording()
         } else if (captureViewModel.night.value) {
             // Night (Dec 4): a shutter key takes the planned Night shot, as the screen's shutter does.
-            if (com.rawr.camera.night.NightRun.run.value == null) captureViewModel.controller.dispatch(
+            // A run going: the key stops it (the frames in are merged).
+            if (com.rawr.camera.night.NightRun.run.value != null)
+                captureViewModel.controller.dispatch(com.rawr.camera.architecture.StopNight)
+            else captureViewModel.controller.dispatch(
                 com.rawr.camera.architecture.StartNight(com.rawr.camera.night.NightSettings.plan.value,
                     com.rawr.camera.night.NightSettings.timeS.value))
         } else if (captureViewModel.tryShootFullSize()) {

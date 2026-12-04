@@ -55,6 +55,8 @@ object NightSettings {
  */
 object NightRun {
     data class Run(val shot: NightShot, val startedAtMs: Long, val acquired: Boolean = false,
+                   /** Stop pressed: the frames in are merged. */
+                   val stopping: Boolean = false,
                    /** Keep the Night exposure this long after [acquired] (a single-frame fallback still to take). */
                    val holdMs: Long = 0L)
 
@@ -75,6 +77,10 @@ object NightRun {
         runFlow.value = runFlow.value?.let { r ->
             r.copy(acquired = true, holdMs = if (single) (r.shot.frameShutterS * 1000).toLong() + 2_000L else 0L)
         }
+    }
+
+    fun stopping() {
+        runFlow.value = runFlow.value?.copy(stopping = true)
     }
 
     fun clear() {

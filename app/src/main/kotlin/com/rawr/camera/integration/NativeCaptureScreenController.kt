@@ -291,6 +291,7 @@ class NativeCaptureScreenController(
 
             is StartBurst -> startBurst(action)
             is StartNight -> startNight(action)
+            StopNight -> stopNight()
             StopBurst -> stopBurst()
             is SyncBurstLastCount -> {
                 if (!state.value.burst.running) update { it.copy(burst = it.burst.copy(lastCount = action.count)) }
@@ -518,6 +519,16 @@ class NativeCaptureScreenController(
     // through the long-exposure burst (prepareLongExposureBurst), so the frames are taken after the press. When
     // the frames are in, the exposure goes back to auto.
     private var nightJob: Job? = null
+
+    private fun stopNight() {
+        val run = com.rawr.camera.night.NightRun.run.value ?: return
+        if (run.acquired || run.stopping) return
+        com.rawr.camera.night.NightRun.stopping()
+        scope.launch(Dispatchers.IO) {
+            val stopped = coordinator.stopLongExposureBurst()
+            android.util.Log.i("RawrNight", "NIGHT_STOP stopped=$stopped")
+        }
+    }
 
     private fun startNight(action: StartNight) {
         if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return

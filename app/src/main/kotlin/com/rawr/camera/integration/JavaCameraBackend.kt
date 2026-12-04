@@ -316,6 +316,13 @@ class JavaCameraSession internal constructor(
         0
     }
 
+    /** X14U Night (Dec 4): stop early drops the long frames still queued. */
+    @Keep
+    fun abortCaptures(): Int = submit { s ->
+        s.abortCaptures()
+        0
+    }
+
     @Keep
     fun close() {
         session?.close()

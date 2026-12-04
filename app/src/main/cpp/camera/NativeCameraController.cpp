@@ -718,6 +718,21 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (submitted) *submitted = *pair;
         return true;
     }
+    // X14U Night (Dec 4): stop early. Drops the long frames still exposing / queued and restarts the viewfinder.
+    bool abortLongExposure() {
+        std::lock_guard<std::mutex> lock(mutex);
+        const uint64_t tag = longExposureTag.load(std::memory_order_relaxed);
+        if (tag == 0 || !deviceSession.session()) return false;
+        const int status = deviceSession.session()->abortCaptures();
+        longExposureTag.store(0, std::memory_order_relaxed);
+        longExposureFramesLeft.store(0, std::memory_order_relaxed);
+        longExposureStartMs.store(-1, std::memory_order_relaxed);
+        longExposureSubmitMs.store(-1, std::memory_order_relaxed);
+        const bool resumed = submitRepeatingLocked();
+        diag("CAMERA_LONG_EXPOSURE_ABORT tag=" + std::to_string(tag) + " status=" + std::to_string(status) +
+             " repeating=" + std::to_string(resumed ? 1 : 0));
+        return status == 0;
+    }
     std::optional<double> longFrameRoomEv() const {
         std::lock_guard<std::mutex> lock(mutex);
         if (!control.appliedExposureTimeNs || !control.appliedSensitivity) return std::nullopt;
@@ -2274,6 +2289,7 @@ bool NativeCameraController::fullSizeBurstSequential() const {
 bool NativeCameraController::captureLongExposure(uint64_t requestId, LongExposure* submitted, uint32_t count) {
     return impl_->captureLongExposure(requestId, submitted, count);
 }
+bool NativeCameraController::abortLongExposure() { return impl_->abortLongExposure(); }
 int NativeCameraController::videoRotationDegrees(int deviceRotationDegrees) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->deviceSession.cameraContext() || impl_->deviceSession.cameraContext()->lensFacing < 0) return -1;
