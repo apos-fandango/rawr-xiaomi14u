@@ -5,6 +5,7 @@ import com.rawr.camera.model.*
 import com.rawr.camera.model.TonemapControlContract
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -45,6 +46,12 @@ class NativeCaptureScreenController(
     override val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    private companion object NightConstants {
+        /** The 1x at its widest (camera 0, f/1.63 in EXIF). */
+        const val NIGHT_F_NUMBER = 1.63
+        const val NIGHT_SETTLE_MS = 600L
+    }
     private val captureQueue = StillCaptureDispatchQueue(scope, onCaptureQueued, ::captureStill,
         onRejected = { format, error ->
             if (error != null) android.util.Log.e("RawrCamCapture", "Could not start photo processing", error)
@@ -283,6 +290,7 @@ class NativeCaptureScreenController(
             }
 
             is StartBurst -> startBurst(action)
+            is StartNight -> startNight(action)
             StopBurst -> stopBurst()
             is SyncBurstLastCount -> {
                 if (!state.value.burst.running) update { it.copy(burst = it.burst.copy(lastCount = action.count)) }
@@ -502,6 +510,52 @@ class NativeCaptureScreenController(
             return
         }
         capturePresentation.accepted(nativeRequestId, format)
+    }
+
+    // ---- X14U Night (Dec 4) ----------------------------------------------------------------------------------
+    // The press plans the shot from the viewfinder's own exposure (NightPlanner), sets that shutter and ISO
+    // manually, and takes one merged still of the planned frame count: a shutter past the viewfinder cap goes
+    // through the long-exposure burst (prepareLongExposureBurst), so the frames are taken after the press. When
+    // the frames are in, the exposure goes back to auto.
+    private var nightJob: Job? = null
+
+    private fun startNight(action: StartNight) {
+        if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
+        val token = foregroundToken() ?: return
+        val current = state.value
+        val p = snapshotPresentation.exposureProjectionFor(current) ?: return
+        val shutterNs = current.exposureApplied.shutter?.sourceCandidateId?.let { p.shutterValuesNs[it] }
+        val iso = current.exposureApplied.iso?.sourceCandidateId?.let { p.isoValues[it] }
+        if (shutterNs == null || iso == null) {
+            android.util.Log.w("RawrNight", "NIGHT_NO_METER shutter=${current.exposureApplied.shutter} iso=${current.exposureApplied.iso}")
+            capturePresentation.rejected(current.jpegEnabled)
+            return
+        }
+        val shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso)
+        android.util.Log.i("RawrNight", "NIGHT_PLAN asked=${action.plan} time=${action.timeS} meter=${shutterNs / 1e9}s/iso$iso " +
+            "-> ${shot.plan} ${shot.frames} x ${shot.frameShutterS}s iso${shot.iso}")
+        val priorMode = current.exposureControl.mode
+        nightJob = scope.launch {
+            com.rawr.camera.night.NightRun.arm(shot, android.os.SystemClock.uptimeMillis())
+            try {
+                coordinator.setExposureMode(ExposureMode.Manual.ordinal)
+                coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
+                coordinator.setManualSensitivity(shot.iso)
+                // Let the camera take the new exposure before the press (a frame at the old one is still in flight).
+                delay(NIGHT_SETTLE_MS)
+                enqueueStillCapture(token)
+                // The frames are in (or the shot failed): back to the viewfinder's exposure.
+                val limitMs = (shot.totalS * 1000).toLong() + shot.frames * 1000L + 30_000L
+                withTimeoutOrNull(limitMs) {
+                    com.rawr.camera.night.NightRun.run.first { it == null || it.acquired }
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    coordinator.setExposureMode(priorMode.ordinal)
+                    com.rawr.camera.night.NightRun.clear()
+                }
+            }
+        }
     }
 
     // ---- X14U Burst ------------------------------------------------------------------------------------------

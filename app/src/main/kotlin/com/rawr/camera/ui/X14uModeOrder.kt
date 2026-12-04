@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
  * cards). Kept across launches; read as Compose state, so the strip follows at once.
  */
 internal object X14uModeOrder {
-    val DEFAULT = listOf(X14uMode.Photo, X14uMode.Pro, X14uMode.Video, X14uMode.Burst, X14uMode.Pano)
+    val DEFAULT = listOf(X14uMode.Night, X14uMode.Photo, X14uMode.Pro, X14uMode.Video, X14uMode.Burst, X14uMode.Pano)
 
     private var prefs: SharedPreferences? = null
 

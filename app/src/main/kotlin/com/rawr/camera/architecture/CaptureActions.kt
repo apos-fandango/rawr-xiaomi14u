@@ -188,6 +188,9 @@ data class StartBurst(
     val burstFormat: String = "Jpeg"
 ) : ApplicationCaptureAction
 
+/** X14U Night (Dec 4): the shutter in Night: plan the shot from the viewfinder's exposure and take it. */
+data class StartNight(val plan: com.rawr.camera.night.NightPlan, val timeS: Int) : ApplicationCaptureAction
+
 /** X14U Burst: the shutter is let go. */
 data object StopBurst : ApplicationCaptureAction
 

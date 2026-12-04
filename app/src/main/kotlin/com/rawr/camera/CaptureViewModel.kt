@@ -143,6 +143,13 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         if (!on) com.rawr.camera.storage.CaptureFileNames.setNextStillSuffix("")
     }
 
+    /** X14U Night mode (Dec 4; stills run as Photo with the Night plan). Not kept across restarts, like Pano. */
+    private val nightFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val night: StateFlow<Boolean> = nightFlow
+    fun setNight(on: Boolean) {
+        nightFlow.value = on
+    }
+
     /** X14U Burst mode (stills run as Photo, one frame each, no merge). Not kept across restarts, like Pano. */
     private val burstFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
     val burst: StateFlow<Boolean> = burstFlow

@@ -165,8 +165,15 @@ class StillCaptureCoordinator(
         val workerStartedNs = if (BuildConfig.DEBUG) android.os.SystemClock.elapsedRealtimeNanos() else 0L
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=worker_start token=${input.requestedAtNs} " +
             "clickElapsedMs=${(workerStartedNs - input.requestedAtNs) / 1e6} monoMs=${System.nanoTime() / 1e6}")
+        // X14U Night (Dec 4): an armed Night run takes its planned frame count, merged whatever the merge setting.
+        val nightFrames = com.rawr.camera.night.NightRun.takeFrames()
         val current = try { CaptureRecipe.freezeAssets(application, input.settings) }
             finally { input.releaseAssets() }
+            .let { v ->
+                if (nightFrames == null) v
+                else v.copy(experimentalMultiframeEnabled = true,
+                    multiframeTuning = v.multiframeTuning.copy(maxFrames = nightFrames.coerceIn(2, 30)))
+            }
         val tFrozen = android.os.SystemClock.elapsedRealtimeNanos()
         input.frozenAssetId = current.selectedUserLutProfileId
         val filmDescription =
@@ -176,7 +183,7 @@ class StillCaptureCoordinator(
             "workerElapsedMs=${(android.os.SystemClock.elapsedRealtimeNanos() - workerStartedNs) / 1e6}")
         val acquireStartedNs = if (BuildConfig.DEBUG) android.os.SystemClock.elapsedRealtimeNanos() else 0L
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=begin token=${input.requestedAtNs} monoMs=${System.nanoTime() / 1e6}")
-        val multiframeFrames =
+        val multiframeFrames = try {
             if (current.experimentalMultiframeEnabled) {
                 preview.prepareExperimentalMultiframe(current.multiframeTuning.maxFrames).also { frames ->
                     check(frames >= 0) { "Full-resolution acquisition failed; no replacement capture was submitted" }
@@ -184,6 +191,10 @@ class StillCaptureCoordinator(
             } else {
                 0
             }
+        } finally {
+            // Night: the frames are in (or failed); the exposure can go back.
+            if (nightFrames != null) com.rawr.camera.night.NightRun.acquired()
+        }
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=end token=${input.requestedAtNs} frames=$multiframeFrames " +
             "wallMs=${(android.os.SystemClock.elapsedRealtimeNanos() - acquireStartedNs) / 1e6}")
         val multiframe = multiframeFrames >= 2

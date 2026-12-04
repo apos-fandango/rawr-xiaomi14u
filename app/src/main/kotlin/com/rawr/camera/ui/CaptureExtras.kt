@@ -32,6 +32,9 @@ data class CaptureExtras(
     /** Pano mode (after Video): stills run as Photo with the Pano guide. */
     val pano: Boolean = false,
     val onSetPano: (Boolean) -> Unit = {},
+    /** Dec 4: Night mode (tripod Low light / Astro; stills run as Photo with the Night plan). */
+    val night: Boolean = false,
+    val onSetNight: (Boolean) -> Unit = {},
     /** Burst mode (between Video and Pano): hold the shutter to shoot; stills run as Photo, one frame each. */
     val burst: Boolean = false,
     val onSetBurst: (Boolean) -> Unit = {},

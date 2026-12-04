@@ -205,6 +205,7 @@ class MainActivity : ComponentActivity() {
             val proUi by captureViewModel.proUi.collectAsStateWithLifecycle()
             val pano by captureViewModel.pano.collectAsStateWithLifecycle()
             val burst by captureViewModel.burst.collectAsStateWithLifecycle()
+            val night by captureViewModel.night.collectAsStateWithLifecycle()
             val captureModeNow by androidx.compose.runtime.remember { captureViewModel.controller.state.map { it.captureMode } }
                 .collectAsStateWithLifecycle(CaptureMode.Photo)
             val timedThumb = timedSettings.enabled && captureModeNow != CaptureMode.Video && !pano && !burst
@@ -285,6 +286,8 @@ class MainActivity : ComponentActivity() {
                     onStillsHintShown = captureViewModel::stillsHintShown,
                     onDigitalZoom = captureViewModel::setDigitalZoom,
                     onSetProUi = captureViewModel::setProUi,
+                    night = night,
+                    onSetNight = captureViewModel::setNight,
                     pano = pano,
                     onSetPano = captureViewModel::setPano,
                     burst = burst,
