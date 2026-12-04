@@ -535,6 +535,9 @@ class NativeCaptureScreenController(
         android.util.Log.i("RawrNight", "NIGHT_PLAN asked=${action.plan} time=${action.timeS} meter=${shutterNs / 1e9}s/iso$iso " +
             "-> ${shot.plan} ${shot.frames} x ${shot.frameShutterS}s iso${shot.iso}")
         val priorMode = current.exposureControl.mode
+        // What Pro / Photo had set (M / S / I), put back after the shot.
+        val priorShutterNs = p.shutterValuesNs[current.exposureControl.requestedShutterId]
+        val priorIso = p.isoValues[current.exposureControl.requestedIsoId]
         nightJob = scope.launch {
             com.rawr.camera.night.NightRun.arm(shot, android.os.SystemClock.uptimeMillis())
             try {
@@ -554,6 +557,10 @@ class NativeCaptureScreenController(
             } finally {
                 withContext(NonCancellable) {
                     coordinator.setExposureMode(priorMode.ordinal)
+                    if (priorMode != ExposureMode.Auto) {
+                        priorShutterNs?.let(coordinator::setManualExposureTimeNs)
+                        priorIso?.let(coordinator::setManualSensitivity)
+                    }
                     com.rawr.camera.night.NightRun.clear()
                 }
             }

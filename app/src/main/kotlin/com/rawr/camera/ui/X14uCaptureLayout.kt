@@ -1023,6 +1023,10 @@ internal fun X14uCaptureLayout(
                     }
                 }
                 owners.mapNotNull { k -> all.firstOrNull { it.key == k } } + all.filter { it.key == "f" }
+            } else if (night) {
+                // Night (Dec 4, user): auto exposure; the plan sets shutter and ISO (shown in the viewfinder), so the
+                // row keeps only EV, aperture, white balance and focus.
+                all.filter { it.key == "ev" || it.key == "f" || it.key == "wb" || it.key == "af" }
             } else all
             cells = photoCells
             editorFor = { key ->
@@ -1630,7 +1634,7 @@ internal fun X14uCaptureLayout(
                             if (stabBadge) "STAB" else null
                         ).joinToString(" · ") else null,
                         nightShot?.let { shot ->
-                            "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · " +
+                            "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
                                 com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
                         },
                         if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
@@ -1659,6 +1663,7 @@ internal fun X14uCaptureLayout(
                             lines.forEach { line ->
                                 Text(
                                     line, fontFamily = CaptureMono, fontSize = dpText(10.5f), color = CaptureColors.Accent,
+                                    maxLines = 1, softWrap = false,
                                     modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
                                         .padding(horizontal = 6.dp, vertical = 3.dp)
                                 )
@@ -1830,7 +1835,7 @@ internal fun X14uCaptureLayout(
                 },
                 burstFormat = if (burst) burstFormat else null,
                 onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat,
-                togglesFarRight = burst || pano
+                togglesFarRight = burst || pano || night
             )
             val buttonTestOn by com.rawr.camera.integration.ButtonTest.enabled.collectAsState()
             if (buttonTestOn) {
