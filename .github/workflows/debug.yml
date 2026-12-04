@@ -78,8 +78,8 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk rawr-x14u.apk
           gh release delete debug --cleanup-tag --yes || true
           gh release create debug rawr-x14u.apk --prerelease --target "$GITHUB_SHA" \
-            --title "Rawr X14U" \
-            --notes "Rawr X14U build of ${GITHUB_SHA::8}. Installs alongside Rawr and Rawr Debug."
+            --title "Rawr X14U test build" \
+            --notes "Test build of ${GITHUB_SHA::8}, may be broken. Posted builds: Releases → Latest. Installs alongside Rawr and Rawr Debug."
 
       - uses: actions/upload-artifact@v7
         if: failure()
