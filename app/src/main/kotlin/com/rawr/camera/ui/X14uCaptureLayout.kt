@@ -1823,13 +1823,13 @@ internal fun X14uCaptureLayout(
                         orientation = orientation,
                         onClose = { loupeOpen = false },
                         onMoveCenter = { loupeAt = it },
-                        // Astro (Dec 4): clear of the status line (top left as held) and the lens row: portrait the top
-                        // right; landscape the bottom corner as held away from the lens row (the screen's top left
-                        // or top right, by the side the phone is turned to).
+                        // Astro (Dec 4, user): clear of the status line (top left as held). Portrait: the top right.
+                        // Landscape: the bottom left as held (the screen's top left turned one way, bottom right
+                        // the other). It moves freely from there.
                         startCorner = if (!astroLock) 0 else when {
                             orientation != Orientation.Landscape -> 1
                             DeviceLandscapeSide.turnDegrees > 0f -> 0
-                            else -> 1
+                            else -> 3
                         },
                         onFineFocus = if (!astroLock) null else { dir ->
                             if (state.focus.mode != FocusMode.Mf) dispatch(SetFocusMode(FocusMode.Mf))

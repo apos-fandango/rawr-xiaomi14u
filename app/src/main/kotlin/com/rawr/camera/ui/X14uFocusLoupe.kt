@@ -45,7 +45,8 @@ import com.rawr.camera.settings.model.FocusLoupeSettings
  * X14U focus loupe: the live view around [center] (viewfinder fractions) magnified into a small rounded window in
  * a corner of the viewfinder, drawn natively (with peaking when it's on); a dashed box marks the spot. The focus
  * meter under it rises toward best focus, with a tick at the highest level since the loupe opened.
- * Drag the window to move it; it settles in the nearest corner. Drag the dashed box to move the magnified spot.
+ * Drag the window to move it anywhere in the frame (Dec 4, user: it stays where it is let go; it opens in
+ * [startCorner]). Drag the dashed box to move the magnified spot.
  * It never affects the photo.
  */
 @Composable
@@ -67,8 +68,9 @@ internal fun X14uFocusLoupe(
 ) {
     val haptics = LocalCaptureHaptics.current
     // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right.
-    var corner by remember { mutableIntStateOf(startCorner) }
-    var drag by remember { mutableStateOf(Offset.Zero) }
+    val corner = startCorner
+    // Where it was moved to (top-left, dp in the frame); null: the start corner. A turn of the phone starts over.
+    var moved by remember(orientation) { mutableStateOf<Pair<Dp, Dp>?>(null) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val fw = maxWidth
         val fh = maxHeight
@@ -96,8 +98,10 @@ internal fun X14uFocusLoupe(
             if (overlaps) corner xor 1 else corner
         }
         val (ox, oy) = cornerOrigin(chosen)
-        val x = ox + with(androidx.compose.ui.platform.LocalDensity.current) { drag.x.toDp() }
-        val y = oy + with(androidx.compose.ui.platform.LocalDensity.current) { drag.y.toDp() }
+        val x = (moved?.first ?: ox).coerceIn(margin, (fw - w - margin).coerceAtLeast(margin))
+        val y = (moved?.second ?: oy).coerceIn(margin, (fh - h - margin).coerceAtLeast(margin))
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val currentPos by rememberUpdatedState(x to y)
         val values = floatArrayOf(
             x / fw, y / fh, w / fw, h / fh,
             window[0], window[1], window[2], window[3],
@@ -159,20 +163,21 @@ internal fun X14uFocusLoupe(
                 .offset(x, y)
                 .size(w, h)
                 .border(2.dp, Color.White.copy(alpha = .85f), RoundedCornerShape(12.dp))
-                .pointerInput(chosen, w, h) {
+                .pointerInput(w, h, fw, fh) {
+                    var px = 0f
+                    var py = 0f
                     detectDragGestures(
-                        onDragEnd = {
-                            // Settle in the corner nearest to where it was let go.
-                            val px = ox.toPx() + drag.x + w.toPx() / 2f
-                            val py = oy.toPx() + drag.y + h.toPx() / 2f
-                            corner = (if (px < fw.toPx() / 2f) 0 else 1) + (if (py < fh.toPx() / 2f) 0 else 2)
-                            drag = Offset.Zero
-                            haptics.selection()
+                        onDragStart = {
+                            px = currentPos.first.toPx()
+                            py = currentPos.second.toPx()
                         },
-                        onDragCancel = { drag = Offset.Zero }
+                        onDragEnd = { haptics.selection() }
                     ) { change, delta ->
                         change.consume()
-                        drag += delta
+                        // Free: kept inside the frame, left where it is let go.
+                        px = (px + delta.x).coerceIn(margin.toPx(), (fw - w - margin).toPx().coerceAtLeast(margin.toPx()))
+                        py = (py + delta.y).coerceIn(margin.toPx(), (fh - h - margin).toPx().coerceAtLeast(margin.toPx()))
+                        moved = with(density) { px.toDp() to py.toDp() }
                     }
                 }
                 .testTag("x14u_focus_loupe")
