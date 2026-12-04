@@ -3,6 +3,8 @@ package com.rawr.camera.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Row
@@ -28,6 +30,8 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
     val time by NightSettings.timeS.collectAsState()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         val timeLabel = NightSettings.timeLabel(time)
+        // Fixed slots (Dec 4, user): LOW LIGHT is wider than the other labels and pushed TIME aside.
+        androidx.compose.foundation.layout.Box(Modifier.width(NightSlotWidth), contentAlignment = Alignment.Center) {
         CompactSidePill(
             icon = Icons.Outlined.Timer,
             label = timeLabel,
@@ -36,8 +40,10 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
             contentDescription = "Night time ${timeLabel.lowercase()}. Tap to change.",
             onClick = { if (enabled) NightSettings.cycleTime() },
             minWidth = SidePillWidth,
-            modifier = pillModifier
+            modifier = pillModifier.wrapContentWidth(unbounded = true)
         )
+        }
+        androidx.compose.foundation.layout.Box(Modifier.width(NightSlotWidth), contentAlignment = Alignment.Center) {
         CompactSidePill(
             icon = X14uIcons.Moon,
             label = plan.label,
@@ -46,10 +52,14 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
             contentDescription = "Night plan ${plan.label.lowercase()}. Tap to change.",
             onClick = { if (enabled) NightSettings.cyclePlan() },
             minWidth = SidePillWidth,
-            modifier = pillModifier
+            modifier = pillModifier.wrapContentWidth(unbounded = true)
         )
+        }
     }
 }
+
+/** Night's side buttons: one width for every label (AUTO … LOW LIGHT), so neither moves. */
+private val NightSlotWidth = 64.dp
 
 /** Night run colour (mockup v2: everything dim red while a run goes). */
 internal val NightRed = androidx.compose.ui.graphics.Color(0xFFB8352B)
