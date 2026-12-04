@@ -582,6 +582,232 @@ std::vector<std::vector<int>> groupsOf(const std::vector<PairTurn>& pairs, int n
     return groups;
 }
 
+// ---- Local alignment (Dec 4) -----------------------------------------------------------------------------------
+// One turn per frame can't line up near and far things at once when the phone also moved between frames (hand-held:
+// it turns around the hand, not the lens). Seen in an outdoor set with paving 1-3 m away and a shore road far off: with
+// the ground lined up, the road was ~9 px apart where the seam crossed it. After the turns are solved, each pair's
+// matched points still apart pull both frames toward their midpoint, by half the gap each, smoothly: a displacement
+// field per frame on the work-scale canvas, fading to nothing away from the matched points.
+
+/** Per frame, on the work-scale canvas: [corner] of the frame's area there, and how far to move its content (px). */
+struct LocalShift {
+    cv::Point corner;
+    cv::Mat dx, dy;  // CV_32F, empty when there is nothing to move
+};
+
+/**
+ * Warps [src] like warper->warp (same corner, same pixels when [shift] is empty), with the content moved by [shift]
+ * (work-scale canvas, [ratio] = work scale / this warp's scale). [valid] (optional, CV_8U) marks the pixels inside the
+ * frame, as warping a frame of 255s with nearest-neighbour would.
+ */
+cv::Point warpShifted(cv::detail::RotationWarper& warper, const cv::Mat& src, const cv::Mat& k, const cv::Mat& r,
+                      const LocalShift& shift, double ratio, int interpolation, int border, cv::Mat& dst,
+                      cv::Mat* valid) {
+    cv::Mat xmap, ymap;
+    // The maps (and warper.warp's output) are one pixel larger than the returned rect.
+    const cv::Point tl = warper.buildMaps(src.size(), k, r, xmap, ymap).tl();
+    const cv::Rect roi(tl, xmap.size());
+    dst.create(roi.size(), src.type());
+    if (valid) valid->create(roi.size(), CV_8U);
+    const float maxX = float(src.cols) - 0.5f, maxY = float(src.rows) - 0.5f;
+    const bool moved = !shift.dx.empty();
+    const int strip = 256;
+    for (int y0 = 0; y0 < roi.height; y0 += strip) {
+        const int rows = std::min(strip, roi.height - y0);
+        cv::Mat xs, ys;
+        if (moved) {
+            // The shift at these pixels (this warp's scale): work canvas = (corner + pixel) * ratio.
+            const cv::Matx23d m(ratio, 0.0, (roi.x) * ratio - shift.corner.x, 0.0, ratio,
+                                (roi.y + y0) * ratio - shift.corner.y);
+            cv::Mat dx, dy;
+            cv::warpAffine(shift.dx, dx, m, cv::Size(roi.width, rows), cv::INTER_LINEAR | cv::WARP_INVERSE_MAP,
+                           cv::BORDER_CONSTANT, cv::Scalar(0));
+            cv::warpAffine(shift.dy, dy, m, cv::Size(roi.width, rows), cv::INTER_LINEAR | cv::WARP_INVERSE_MAP,
+                           cv::BORDER_CONSTANT, cv::Scalar(0));
+            // Where to read the frame's maps: this pixel minus the shift (content at p - D shows at p).
+            cv::Mat sx(rows, roi.width, CV_32F), sy(rows, roi.width, CV_32F);
+            const float inv = float(1.0 / ratio);
+            for (int y = 0; y < rows; ++y) {
+                const float* px = dx.ptr<float>(y);
+                const float* py = dy.ptr<float>(y);
+                float* ox = sx.ptr<float>(y);
+                float* oy = sy.ptr<float>(y);
+                for (int x = 0; x < roi.width; ++x) {
+                    ox[x] = float(x) - px[x] * inv;
+                    oy[x] = float(y0 + y) - py[x] * inv;
+                }
+            }
+            cv::remap(xmap, xs, sx, sy, cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(-1e6));
+            cv::remap(ymap, ys, sx, sy, cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(-1e6));
+        } else {
+            xs = xmap.rowRange(y0, y0 + rows);
+            ys = ymap.rowRange(y0, y0 + rows);
+        }
+        cv::Mat out = dst.rowRange(y0, y0 + rows);
+        cv::remap(src, out, xs, ys, interpolation, border);
+        if (valid) {
+            cv::Mat v = valid->rowRange(y0, y0 + rows);
+            for (int y = 0; y < rows; ++y) {
+                const float* px = xs.ptr<float>(y);
+                const float* py = ys.ptr<float>(y);
+                uchar* o = v.ptr<uchar>(y);
+                for (int x = 0; x < roi.width; ++x)
+                    o[x] = (px[x] >= -0.5f && px[x] < maxX && py[x] >= -0.5f && py[x] < maxY) ? 255 : 0;
+            }
+            if (border == cv::BORDER_CONSTANT) out.setTo(cv::Scalar::all(0), ~v);
+        }
+    }
+    return roi.tl();
+}
+
+/**
+ * The local shifts: [cameras] at full size, [work] the features' scale, [warpScale] the projection's scale at full size.
+ * Returns empty shifts (and logs why) when there's too little to go on.
+ */
+std::vector<LocalShift> localShifts(const std::vector<cv::detail::ImageFeatures>& features,
+                                    const std::vector<cv::detail::MatchesInfo>& pairwise,
+                                    const std::vector<cv::detail::CameraParams>& cameras, int projection, double work,
+                                    double warpScale, const cv::Size& full, float minConf) {
+    const int n = int(cameras.size());
+    std::vector<LocalShift> shifts(static_cast<size_t>(n));
+    auto warper = makeWarper(projection, float(warpScale * work));
+    const cv::Size workSize(cvRound(full.width * work), cvRound(full.height * work));
+    std::vector<cv::Mat> ks(static_cast<size_t>(n)), rs(static_cast<size_t>(n));
+    std::vector<cv::Rect> rois(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        cv::detail::CameraParams c = cameras[size_t(i)];
+        c.focal *= work;
+        c.ppx *= work;
+        c.ppy *= work;
+        c.K().convertTo(ks[size_t(i)], CV_32F);
+        c.R.convertTo(rs[size_t(i)], CV_32F);
+        rois[size_t(i)] = warper->warpRoi(workSize, ks[size_t(i)], rs[size_t(i)]);
+        shifts[size_t(i)].corner = rois[size_t(i)].tl();
+    }
+    const double shortSide = std::min(workSize.width, workSize.height);
+    // ~35 px at full size on a 12 MP frame: close enough that a far road and the near ground a little below it get their
+    // own shifts (at 0.02 the road kept half its step), wide enough to stay smooth.
+    const double sigma = std::max(4.0, 0.012 * shortSide);
+    const double broad = sigma * 4.0;
+    const double maxGap = 0.012 * shortSide;  // larger gaps are wrong matches, not parallax
+    struct Point {
+        int frame;
+        cv::Point2f at;  // on the frame's own area (work canvas minus its corner)
+        cv::Point2f move;
+    };
+    std::vector<Point> points;
+    std::vector<double> gaps;
+    int pairsUsed = 0;
+    for (int i = 0; i < n; ++i)
+        for (int j = i + 1; j < n; ++j) {
+            const auto& m = pairwise[size_t(i * n + j)];
+            if (m.confidence <= minConf || m.matches.empty()) continue;
+            int used = 0;
+            // All of the pair's matches, not only the homography's inliers: points a different distance away don't fit
+            // one homography, and those are the ones this is for. Wrong matches are far off and dropped by the gap.
+            for (const auto& d : m.matches) {
+                const cv::Point2f a = features[size_t(i)].keypoints[size_t(d.queryIdx)].pt;
+                const cv::Point2f b = features[size_t(j)].keypoints[size_t(d.trainIdx)].pt;
+                const cv::Point2f ca = warper->warpPoint(a, ks[size_t(i)], rs[size_t(i)]);
+                const cv::Point2f cb = warper->warpPoint(b, ks[size_t(j)], rs[size_t(j)]);
+                const cv::Point2f gap = cb - ca;
+                const double g = std::hypot(gap.x, gap.y);
+                if (!(g <= maxGap)) continue;
+                const cv::Point2f mid = (ca + cb) * 0.5f;
+                points.push_back({i, mid - cv::Point2f(rois[size_t(i)].tl()), gap * 0.5f});
+                points.push_back({j, mid - cv::Point2f(rois[size_t(j)].tl()), -gap * 0.5f});
+                gaps.push_back(g);
+                ++used;
+            }
+            if (used > 0) ++pairsUsed;
+        }
+    if (gaps.size() < 30) {
+        PANO_LOG("PANO_LOCAL skipped points=%zu", gaps.size());
+        return shifts;
+    }
+    // Splat, blur (normalised convolution), at a close and a wide reach. Close where there are points enough, else the
+    // wide one, fading out where there are none (outside the overlaps).
+    const double peakClose = 1.0 / (2.0 * kPi * sigma * sigma), peakBroad = 1.0 / (2.0 * kPi * broad * broad);
+    auto build = [&](const std::vector<char>& keep) {
+        for (int i = 0; i < n; ++i) {
+            const cv::Size s = rois[size_t(i)].size();
+            cv::Mat nx = cv::Mat::zeros(s, CV_32F), ny = cv::Mat::zeros(s, CV_32F), w = cv::Mat::zeros(s, CV_32F);
+            int count = 0;
+            for (size_t p = 0; p < points.size(); ++p) {
+                const auto& q = points[p];
+                if (q.frame != i || !keep[p]) continue;
+                const int x = cvRound(q.at.x), y = cvRound(q.at.y);
+                if (x < 0 || y < 0 || x >= s.width || y >= s.height) continue;
+                nx.at<float>(y, x) += q.move.x;
+                ny.at<float>(y, x) += q.move.y;
+                w.at<float>(y, x) += 1.0f;
+                ++count;
+            }
+            if (count == 0) {
+                shifts[size_t(i)].dx.release();
+                shifts[size_t(i)].dy.release();
+                continue;
+            }
+            cv::Mat cx, cy, cw, bx, by, bw;
+            cv::GaussianBlur(nx, cx, cv::Size(), sigma, sigma, cv::BORDER_CONSTANT);
+            cv::GaussianBlur(ny, cy, cv::Size(), sigma, sigma, cv::BORDER_CONSTANT);
+            cv::GaussianBlur(w, cw, cv::Size(), sigma, sigma, cv::BORDER_CONSTANT);
+            cv::GaussianBlur(nx, bx, cv::Size(), broad, broad, cv::BORDER_CONSTANT);
+            cv::GaussianBlur(ny, by, cv::Size(), broad, broad, cv::BORDER_CONSTANT);
+            cv::GaussianBlur(w, bw, cv::Size(), broad, broad, cv::BORDER_CONSTANT);
+            cv::Mat dx(s, CV_32F), dy(s, CV_32F);
+            const float kc = float(2.0 * peakClose), kb = float(3.0 * peakBroad);
+            for (int y = 0; y < s.height; ++y)
+                for (int x = 0; x < s.width; ++x) {
+                    const float wc = cw.at<float>(y, x), wb = bw.at<float>(y, x);
+                    const float alpha = wc / (wc + kc);
+                    const float lx = wc > 1e-12f ? cx.at<float>(y, x) / wc : 0.0f;
+                    const float ly = wc > 1e-12f ? cy.at<float>(y, x) / wc : 0.0f;
+                    const float gx = bx.at<float>(y, x) / (wb + kb), gy = by.at<float>(y, x) / (wb + kb);
+                    dx.at<float>(y, x) = alpha * lx + (1.0f - alpha) * gx;
+                    dy.at<float>(y, x) = alpha * ly + (1.0f - alpha) * gy;
+                }
+            shifts[size_t(i)].dx = dx;
+            shifts[size_t(i)].dy = dy;
+        }
+    };
+    std::vector<char> keep(points.size(), 1);
+    build(keep);
+    // Second pass without the points that disagree with their surroundings (wrong matches that happened to be close).
+    int dropped = 0;
+    const float tolerance = float(std::max(1.0, 0.003 * shortSide));
+    for (size_t p = 0; p < points.size(); p += 2) {
+        bool bad = false;
+        for (size_t h = p; h < p + 2; ++h) {
+            const auto& q = points[h];
+            const auto& s = shifts[size_t(q.frame)];
+            if (s.dx.empty()) continue;
+            const int x = std::clamp(cvRound(q.at.x), 0, s.dx.cols - 1), y = std::clamp(cvRound(q.at.y), 0, s.dx.rows - 1);
+            if (std::hypot(s.dx.at<float>(y, x) - q.move.x, s.dy.at<float>(y, x) - q.move.y) > tolerance) bad = true;
+        }
+        if (bad) {
+            keep[p] = keep[p + 1] = 0;
+            ++dropped;
+        }
+    }
+    build(keep);
+    std::vector<double> sorted = gaps;
+    std::sort(sorted.begin(), sorted.end());
+    double largest = 0.0;
+    for (const auto& s : shifts) {
+        if (s.dx.empty()) continue;
+        cv::Mat mag;
+        cv::magnitude(s.dx, s.dy, mag);
+        double mx = 0.0;
+        cv::minMaxLoc(mag, nullptr, &mx);
+        largest = std::max(largest, mx);
+    }
+    PANO_LOG("PANO_LOCAL pairs=%d points=%zu dropped=%d gap median=%.1f p90=%.1f largestMove=%.1f px (full size)",
+             pairsUsed, gaps.size(), dropped, sorted[sorted.size() / 2] / work,
+             sorted[sorted.size() * 9 / 10] / work, largest / work);
+    return shifts;
+}
+
 }  // namespace
 
 int resolveProjection(int asked, double span, bool vertical) {
@@ -991,6 +1217,18 @@ StitchResult stitchDetailed(StitchInput& in) {
         }
     }
 
+    // 2a. Local alignment (see localShifts).
+    std::vector<LocalShift> shifts(static_cast<size_t>(n));
+    {
+        bool local = true;
+#ifndef __ANDROID__
+        if (std::getenv("PANO_NO_LOCAL")) local = false;  // desktop test: before / after
+#endif
+        if (local) shifts = localShifts(features, pairwise, cameras, projection, work, warpScale, full, conf);
+        if (std::any_of(shifts.begin(), shifts.end(), [](const LocalShift& s) { return !s.dx.empty(); }))
+            method += ", local alignment";
+    }
+
     // 2b. Small warped copies: photometric fit and seams.
     const double seamScale = std::min(1.0, std::sqrt(kSeamMegapixels * 1e6 / area));
     auto smallWarper = makeWarper(projection, float(warpScale * seamScale));
@@ -1006,7 +1244,7 @@ StitchResult stitchDetailed(StitchInput& in) {
     std::vector<cv::Point> smallCorners(static_cast<size_t>(n));
     std::vector<cv::Mat> smallImages(static_cast<size_t>(n)), smallMasks(static_cast<size_t>(n)), smallTrim(static_cast<size_t>(n));
     {
-        const cv::Mat ones(smallSize, CV_8U, cv::Scalar(255));
+        const double smallRatio = work / seamScale;
         cv::Mat trim = cv::Mat::zeros(smallSize, CV_8U);
         const int tx = smallSize.width / 10, ty = smallSize.height / 10;
         trim(cv::Rect(tx, ty, smallSize.width - 2 * tx, smallSize.height - 2 * ty)).setTo(255);
@@ -1015,14 +1253,15 @@ StitchResult stitchDetailed(StitchInput& in) {
         for (int i = 0; i < n; ++i) {
             cv::Mat small;
             cv::resize(in.frames[size_t(i)], small, smallSize, 0, 0, cv::INTER_AREA);
-            smallCorners[size_t(i)] = smallWarper->warp(small, smallK[size_t(i)], cameras[size_t(i)].R, cv::INTER_LINEAR,
-                                                         cv::BORDER_REFLECT, smallImages[size_t(i)]);
-            smallWarper->warp(ones, smallK[size_t(i)], cameras[size_t(i)].R, cv::INTER_NEAREST, cv::BORDER_CONSTANT,
-                              smallMasks[size_t(i)]);
-            smallWarper->warp(trim, smallK[size_t(i)], cameras[size_t(i)].R, cv::INTER_NEAREST, cv::BORDER_CONSTANT,
-                              smallTrim[size_t(i)]);
-            smallWarper->warp(radius, smallK[size_t(i)], cameras[size_t(i)].R, cv::INTER_LINEAR, cv::BORDER_CONSTANT,
-                              radii[size_t(i)]);
+            const auto& shift = shifts[size_t(i)];
+            const cv::Mat& r = cameras[size_t(i)].R;
+            smallCorners[size_t(i)] = warpShifted(*smallWarper, small, smallK[size_t(i)], r, shift, smallRatio,
+                                                  cv::INTER_LINEAR, cv::BORDER_REFLECT, smallImages[size_t(i)],
+                                                  &smallMasks[size_t(i)]);
+            warpShifted(*smallWarper, trim, smallK[size_t(i)], r, shift, smallRatio, cv::INTER_NEAREST,
+                        cv::BORDER_CONSTANT, smallTrim[size_t(i)], nullptr);
+            warpShifted(*smallWarper, radius, smallK[size_t(i)], r, shift, smallRatio, cv::INTER_LINEAR,
+                        cv::BORDER_CONSTANT, radii[size_t(i)], nullptr);
         }
         // Photometric fit on the inner part of the overlaps (masks eroded a little).
         std::vector<cv::Mat> eroded(static_cast<size_t>(n));
@@ -1035,8 +1274,8 @@ StitchResult stitchDetailed(StitchInput& in) {
                 applyPhotometric(in.frames[size_t(i)], fit.gain[size_t(i)], fit.a, fit.b);
                 cv::Mat small;
                 cv::resize(in.frames[size_t(i)], small, smallSize, 0, 0, cv::INTER_AREA);
-                smallWarper->warp(small, smallK[size_t(i)], cameras[size_t(i)].R, cv::INTER_LINEAR, cv::BORDER_REFLECT,
-                                  smallImages[size_t(i)]);
+                warpShifted(*smallWarper, small, smallK[size_t(i)], cameras[size_t(i)].R, shifts[size_t(i)], smallRatio,
+                            cv::INTER_LINEAR, cv::BORDER_REFLECT, smallImages[size_t(i)], nullptr);
             }
         }
         if (fit.vignette) {
@@ -1216,11 +1455,9 @@ StitchResult stitchDetailed(StitchInput& in) {
         cv::Mat src = in.frames[size_t(i)];
         if (compose < 1.0) cv::resize(src, src, composeSize, 0, 0, cv::INTER_AREA);
         cv::Mat warped, valid;
-        const cv::Point corner = warper->warp(src, k, c.R, cv::INTER_LANCZOS4, cv::BORDER_REFLECT, warped);
-        {
-            const cv::Mat ones(src.size(), CV_8U, cv::Scalar(255));
-            warper->warp(ones, k, c.R, cv::INTER_NEAREST, cv::BORDER_CONSTANT, valid);
-        }
+        const cv::Point corner = warpShifted(*warper, src, k, c.R, shifts[size_t(i)], work / compose,
+                                             cv::INTER_LANCZOS4, cv::BORDER_REFLECT, warped, &valid);
+        shifts[size_t(i)] = LocalShift();
         src.release();
         in.frames[size_t(i)].release();
         // The seam (who owns the fine detail) and the wide weight, up to this size.
