@@ -1444,6 +1444,8 @@ StitchResult stitchDetailed(StitchInput& in) {
     cv::Mat accW(canvas.size(), CV_32F, cv::Scalar(0));
     cv::Mat accHigh(canvas.size(), CV_16SC3, cv::Scalar::all(0));
     const double lowSigma = std::max(1.5, 6.0 * std::sqrt(area / 12.6e6) * compose);
+    // Fine detail crossover at seams: ~15 px at full size on a 12 MP frame (0.25% still showed a faint line).
+    const double featherSigma = std::max(1.0, 0.005 * std::min(full.width, full.height) * compose);
     const cv::Size composeSize(cvRound(full.width * compose), cvRound(full.height * compose));
     for (int i = 0; i < n; ++i) {
         CameraParams c = cameras[size_t(i)];
@@ -1470,7 +1472,15 @@ StitchResult stitchDetailed(StitchInput& in) {
         cv::Mat validF;
         valid.convertTo(validF, CV_32F, 1.0 / 255.0);
         weight = weight.mul(validF);
+        // Dec 4: the fine detail crosses over in a few pixels instead of switching at once. With the frames lined up
+        // (local alignment) the seam often runs straight along a frame's trimmed edge, and a hard switch there showed
+        // as a line (one frame's texture a touch softer or brighter than the other's).
+        cv::Mat ownerW;
+        owner.convertTo(ownerW, CV_32F, 1.0 / 255.0);
+        cv::GaussianBlur(ownerW, ownerW, cv::Size(), featherSigma);
+        ownerW = ownerW.mul(validF);
         validF.release();
+        owner.release();
         // Strips with a margin for the low-pass blur.
         const int margin = int(std::ceil(lowSigma * 3.0)) + 2;
         const int strip = 512;
@@ -1482,14 +1492,14 @@ StitchResult stitchDetailed(StitchInput& in) {
             cv::GaussianBlur(f, low, cv::Size(), lowSigma, lowSigma, cv::BORDER_REFLECT);
             const cv::Rect inner(0, y0 - a0, warped.cols, y1 - y0);
             const cv::Mat fIn = f(inner), lowIn = low(inner);
-            const cv::Mat w = weight.rowRange(y0, y1), own = owner.rowRange(y0, y1);
+            const cv::Mat w = weight.rowRange(y0, y1), own = ownerW.rowRange(y0, y1);
             const cv::Rect dst(corner.x - canvas.x, corner.y - canvas.y + y0, warped.cols, y1 - y0);
             cv::Mat accL = accLow(dst), accWW = accW(dst), accH = accHigh(dst);
             for (int y = 0; y < inner.height; ++y) {
                 const auto* pf = fIn.ptr<cv::Vec3f>(y);
                 const auto* pl = lowIn.ptr<cv::Vec3f>(y);
                 const float* pw = w.ptr<float>(y);
-                const uchar* po = own.ptr<uchar>(y);
+                const float* po = own.ptr<float>(y);
                 auto* al = accL.ptr<cv::Vec3f>(y);
                 float* aw = accWW.ptr<float>(y);
                 auto* ah = accH.ptr<cv::Vec3s>(y);
@@ -1498,10 +1508,11 @@ StitchResult stitchDetailed(StitchInput& in) {
                         al[x] += pl[x] * pw[x];
                         aw[x] += pw[x];
                     }
-                    if (po[x]) {
-                        const cv::Vec3f h = pf[x] - pl[x];
-                        ah[x] = cv::Vec3s(cv::saturate_cast<short>(h[0]), cv::saturate_cast<short>(h[1]),
-                                          cv::saturate_cast<short>(h[2]));
+                    if (po[x] > 0.002f) {
+                        const cv::Vec3f h = (pf[x] - pl[x]) * po[x];
+                        ah[x] = cv::Vec3s(cv::saturate_cast<short>(ah[x][0] + h[0]),
+                                          cv::saturate_cast<short>(ah[x][1] + h[1]),
+                                          cv::saturate_cast<short>(ah[x][2] + h[2]));
                     }
                 }
             }
