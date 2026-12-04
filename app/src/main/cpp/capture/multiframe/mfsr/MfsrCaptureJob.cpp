@@ -1090,9 +1090,9 @@ void MfsrCaptureJob::runStages(Published& published) {
                 renderedContext.ultraHdrEnabled = mergedJpeg.output.ultraHdr.enabled;
                 const auto& uh = mergedJpeg.output.ultraHdr;
                 renderedContext.gainmapParams = uh.toGainmapParams();
-                const auto& crop = job->referenceMetadata.cameraContext;
                 // Fit the same pixels the JPEG writer will encode. Diagnostics sample the original wide map.
-                const bool cropEdges = crop && (crop->cropLeft || crop->cropRight || crop->cropTop || crop->cropBottom);
+                // X14U fork: upstream's raw edge crop (#150) isn't in this fork, so there are no cropped edges.
+                const bool cropEdges = false;
                 const uint64_t pixels = uint64_t(renderedContext.width) * renderedContext.height;
                 if (tuning.mergeAlgorithm == kMergeAlgorithmRexture && uh.enabled && uh.fullResMap &&
                     uh.gamma == 1.f && uh.gainMapMinLog2 == 0.f && uh.gainMapMaxLog2 > 0.f &&
