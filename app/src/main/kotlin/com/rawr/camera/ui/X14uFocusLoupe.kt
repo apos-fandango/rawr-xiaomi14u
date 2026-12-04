@@ -59,11 +59,15 @@ internal fun X14uFocusLoupe(
     onMoveCenter: (Offset) -> Unit,
     /** The dashed box was let go at this spot (viewfinder fractions). */
     onMoveEnd: (Offset) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The corner it opens in (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right, on screen). */
+    startCorner: Int = 0,
+    /** X14U Night Astro (Dec 4): − / + fine focus steps (-1 / +1) at the window's sides; null: none. */
+    onFineFocus: ((Int) -> Unit)? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right.
-    var corner by remember { mutableIntStateOf(0) }
+    var corner by remember { mutableIntStateOf(startCorner) }
     var drag by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val fw = maxWidth
@@ -212,6 +216,27 @@ internal fun X14uFocusLoupe(
                 )
             }
             if (settings.meter) X14uFocusMeter(preview, distanceLabel, Modifier.align(Alignment.BottomCenter))
+            // Astro: fine focus at the sides (toward the lens's far end on +).
+            onFineFocus?.let { step ->
+                listOf(-1 to Alignment.CenterStart, 1 to Alignment.CenterEnd).forEach { (dir, align) ->
+                    Box(
+                        Modifier
+                            .align(align)
+                            .padding(6.dp)
+                            .size(34.dp)
+                            .background(Color.Black.copy(alpha = .6f), CircleShape)
+                            .border(1.dp, CaptureColors.Accent, CircleShape)
+                            .captureClickable(shape = CircleShape) {
+                                haptics.selection()
+                                step(dir)
+                            }
+                            .semantics { contentDescription = if (dir < 0) "Focus nearer" else "Focus farther" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (dir < 0) "−" else "+", fontFamily = X14uFont, fontSize = dpText(18f), color = CaptureColors.Accent)
+                    }
+                }
+            }
           }
         }
     }

@@ -1770,30 +1770,6 @@ internal fun X14uCaptureLayout(
                                     )
                                 }
                             }
-                            // Astro star focus (mockup v4): fine steps toward / away from infinity, with the lens distance.
-                            if (astroLock && !nightRunning && loupeOpen) Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val step = { d: Float ->
-                                    if (state.focus.mode != FocusMode.Mf) dispatch(SetFocusMode(FocusMode.Mf))
-                                    dispatch(SetManualFocus((state.focus.mfNormalized + d).coerceIn(0f, 1f)))
-                                }
-                                listOf("−" to -ASTRO_FOCUS_STEP, "+" to ASTRO_FOCUS_STEP).forEachIndexed { i, (sign, d) ->
-                                    if (i == 1) Text(
-                                        "★ " + (state.focus.appliedFocusDiopters?.let { "%.2f D".format(java.util.Locale.ROOT, it) } ?: "∞"),
-                                        fontFamily = CaptureMono, fontSize = dpText(10.5f), color = CaptureColors.Accent,
-                                        modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                                    )
-                                    Box(
-                                        Modifier.size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = .6f))
-                                            .border(1.dp, CaptureColors.Accent, CircleShape)
-                                            .clickable { step(d) },
-                                        contentAlignment = Alignment.Center
-                                    ) { Text(sign, color = CaptureColors.Accent, fontSize = dpText(15f)) }
-                                }
-                            }
                             lines.forEach { line ->
                                 Text(
                                     line, fontFamily = CaptureMono, fontSize = dpText(10.5f), color = CaptureColors.Accent,
@@ -1838,10 +1814,27 @@ internal fun X14uCaptureLayout(
                         center = loupeAt ?: androidx.compose.ui.geometry.Offset(target.x, target.y),
                         settings = loupeSettings,
                         preview = preview,
-                        distanceLabel = if (state.focus.mode == FocusMode.Mf) state.focusDistanceLabel() else null,
+                        distanceLabel = when {
+                            // Astro: the lens position in dioptres (∞ = 0 D), what − / + move.
+                            astroLock -> "★ " + (state.focus.appliedFocusDiopters?.let { "%.2f D".format(java.util.Locale.ROOT, it) } ?: "∞")
+                            state.focus.mode == FocusMode.Mf -> state.focusDistanceLabel()
+                            else -> null
+                        },
                         orientation = orientation,
                         onClose = { loupeOpen = false },
                         onMoveCenter = { loupeAt = it },
+                        // Astro (Dec 4): clear of the status line (top left as held) and the lens row: portrait the top
+                        // right; landscape the bottom corner as held away from the lens row (the screen's top left
+                        // or top right, by the side the phone is turned to).
+                        startCorner = if (!astroLock) 0 else when {
+                            orientation != Orientation.Landscape -> 1
+                            DeviceLandscapeSide.turnDegrees > 0f -> 0
+                            else -> 1
+                        },
+                        onFineFocus = if (!astroLock) null else { dir ->
+                            if (state.focus.mode != FocusMode.Mf) dispatch(SetFocusMode(FocusMode.Mf))
+                            dispatch(SetManualFocus((state.focus.mfNormalized + dir * ASTRO_FOCUS_STEP).coerceIn(0f, 1f)))
+                        },
                         // Let go: focus there (AF / AF-L; MF keeps its distance, peaking shows in the loupe). Not
                         // during a pano set, whose focus is locked.
                         onMoveEnd = { spot ->
