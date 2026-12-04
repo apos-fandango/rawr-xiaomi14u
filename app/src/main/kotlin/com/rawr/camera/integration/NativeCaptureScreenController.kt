@@ -546,9 +546,11 @@ class NativeCaptureScreenController(
                 enqueueStillCapture(token)
                 // The frames are in (or the shot failed): back to the viewfinder's exposure.
                 val limitMs = (shot.totalS * 1000).toLong() + shot.frames * 1000L + 30_000L
-                withTimeoutOrNull(limitMs) {
+                val done = withTimeoutOrNull(limitMs) {
                     com.rawr.camera.night.NightRun.run.first { it == null || it.acquired }
                 }
+                android.util.Log.i("RawrNight", "NIGHT_ACQUIRED hold=${done?.holdMs ?: -1}")
+                done?.holdMs?.takeIf { it > 0 }?.let { delay(it) }
             } finally {
                 withContext(NonCancellable) {
                     coordinator.setExposureMode(priorMode.ordinal)

@@ -147,6 +147,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     private val nightFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
     val night: StateFlow<Boolean> = nightFlow
     fun setNight(on: Boolean) {
+        com.rawr.camera.night.NightRun.setMode(on)
         nightFlow.value = on
     }
 

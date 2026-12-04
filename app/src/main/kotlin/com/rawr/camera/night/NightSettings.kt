@@ -54,7 +54,14 @@ object NightSettings {
  * when the frames are in, and the controller then puts the exposure back.
  */
 object NightRun {
-    data class Run(val shot: NightShot, val startedAtMs: Long, val acquired: Boolean = false)
+    data class Run(val shot: NightShot, val startedAtMs: Long, val acquired: Boolean = false,
+                   /** Keep the Night exposure this long after [acquired] (a single-frame fallback still to take). */
+                   val holdMs: Long = 0L)
+
+    private val modeFlow = MutableStateFlow(false)
+    /** Night is the mode on screen: its merge ring runs whatever the merge setting (CaptureSettingsSync). */
+    val modeOn: StateFlow<Boolean> = modeFlow.asStateFlow()
+    fun setMode(on: Boolean) { modeFlow.value = on }
 
     private val runFlow = MutableStateFlow<Run?>(null)
     val run: StateFlow<Run?> = runFlow.asStateFlow()
@@ -68,8 +75,11 @@ object NightRun {
     /** The frame count for the next still, once; null when no Night run is armed. */
     fun takeFrames(): Int? = pendingFrames.also { pendingFrames = null }
 
-    fun acquired() {
-        runFlow.value = runFlow.value?.copy(acquired = true)
+    /** The frames are in; [single]: none came, so the press falls back to one frame at the Night exposure. */
+    fun acquired(single: Boolean = false) {
+        runFlow.value = runFlow.value?.let { r ->
+            r.copy(acquired = true, holdMs = if (single) (r.shot.frameShutterS * 1000).toLong() + 2_000L else 0L)
+        }
     }
 
     fun clear() {

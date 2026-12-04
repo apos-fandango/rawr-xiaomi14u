@@ -183,17 +183,18 @@ class StillCaptureCoordinator(
             "workerElapsedMs=${(android.os.SystemClock.elapsedRealtimeNanos() - workerStartedNs) / 1e6}")
         val acquireStartedNs = if (BuildConfig.DEBUG) android.os.SystemClock.elapsedRealtimeNanos() else 0L
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=begin token=${input.requestedAtNs} monoMs=${System.nanoTime() / 1e6}")
+        var nightFrameCount = -1
         val multiframeFrames = try {
-            if (current.experimentalMultiframeEnabled) {
+            (if (current.experimentalMultiframeEnabled) {
                 preview.prepareExperimentalMultiframe(current.multiframeTuning.maxFrames).also { frames ->
                     check(frames >= 0) { "Full-resolution acquisition failed; no replacement capture was submitted" }
                 }.coerceAtMost(30)
             } else {
                 0
-            }
+            }).also { nightFrameCount = it }
         } finally {
-            // Night: the frames are in (or failed); the exposure can go back.
-            if (nightFrames != null) com.rawr.camera.night.NightRun.acquired()
+            // Night: the frames are in (or failed); the exposure can go back (after the single frame, without them).
+            if (nightFrames != null) com.rawr.camera.night.NightRun.acquired(single = nightFrameCount < 2)
         }
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=end token=${input.requestedAtNs} frames=$multiframeFrames " +
             "wallMs=${(android.os.SystemClock.elapsedRealtimeNanos() - acquireStartedNs) / 1e6}")
