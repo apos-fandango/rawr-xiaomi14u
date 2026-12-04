@@ -149,7 +149,7 @@ class SessionEngine {
     void setPersistZslRingEnabled(bool enabled);
     void setExperimentalMultiframeEnabled(bool enabled);
     void setPersistentEngineEnabled(bool enabled);
-    uint32_t prepareExperimentalMultiframe(uint32_t maxFrames);
+    uint32_t prepareExperimentalMultiframe(uint32_t maxFrames, bool rextureLongFrame);
     // X14U Night (Dec 4): ends a long-exposure burst now; the frames already in are merged.
     bool stopLongExposureBurst();
     // X14U flash (Dec 5): 0 off, 1 auto, 2 on, 3 torch.

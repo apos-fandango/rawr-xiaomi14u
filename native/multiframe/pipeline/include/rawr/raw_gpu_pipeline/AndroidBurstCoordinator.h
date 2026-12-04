@@ -9,6 +9,7 @@
 #include <functional>
 #include <utility>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace rawr::raw_gpu_pipeline {
@@ -150,6 +151,11 @@ class AndroidBurstCoordinator final {
     void setRextureMovingRestore(bool on) noexcept { rextureMovingRestore_ = on; }
     // X14U: Rexture grain evening (raw_merge_rexture_gpu::Config::grainEven) for the next run(): 1 on, 0 off.
     void setRextureGrainEven(int mode) noexcept { rextureGrainEven_ = mode; }
+    // Captures provide the start of their tagged suffix. Replay can opt in for every brighter companion.
+    void setRextureShadowWeighting(bool on, std::optional<std::uint32_t> firstLongFrame = {}) noexcept {
+        rextureShadowWeighting_ = on;
+        rextureFirstLongFrame_ = firstLongFrame;
+    }
     // Frees the large per-geometry image/buffer arena after the merged output
     // has been projected, while retaining pipelines and command infrastructure.
     void releaseScratch() noexcept;
@@ -202,6 +208,8 @@ class AndroidBurstCoordinator final {
     bool rextureDetailRestore_ = false;
     bool rextureMovingRestore_ = true;
     int rextureGrainEven_ = 1;
+    bool rextureShadowWeighting_ = false;
+    std::optional<std::uint32_t> rextureFirstLongFrame_;
     bool arenaRextureDetail_ = false;
     BurstRunResult runRexture(const std::vector<BurstFrame>& frames, std::uint32_t referenceIndex,
                               const FrameConsumed& frameConsumed, const FrameLoad& frameLoad, bool livePreview);

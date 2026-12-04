@@ -4,6 +4,7 @@
 #include "camera/FaceOptions.h"
 #include "camera/JavaCameraDriver.h"
 #include "capture/BurstLimits.h"
+#include "capture/multiframe/MergeExposure.h"
 
 #include <android/log.h>
 #include <camera/NdkCameraMetadata.h>
@@ -839,6 +840,38 @@ struct NativeCameraController::Impl final : CameraEventSink {
         diag("CAMERA_LONG_EXPOSURE_ABORT tag=" + std::to_string(tag) + " status=" + std::to_string(status) +
              " repeating=" + std::to_string(resumed ? 1 : 0));
         return status == 0;
+    }
+    bool captureRextureLongFrames(uint64_t requestId, const metadata::FrameMetadataSnapshot& base, uint32_t count) {
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto& context = deviceSession.cameraContext();
+        const auto& caps = control.capabilities;
+        if (!requestId || count == 0u || count > capture::multiframe::kMaxRextureLongFrames ||
+            !active || control.videoMode || !deviceSession.session() || !deviceSession.request() ||
+            deviceSession.hasCaptureStream() || !caps.manualExposureSupported || !context || !base.cameraContext ||
+            context->cameraContextGeneration != base.cameraContext->cameraContextGeneration ||
+            base.exposureTimeNs <= 0 || base.sensitivity <= 0)
+            return false;
+        const auto ceiling = std::min(kLongFrameMaxNs, caps.exposureTimeMaxNs);
+        const double target = std::min(double(ceiling), 4.0 * double(base.exposureTimeNs));
+        if (target < double(caps.exposureTimeMinNs) ||
+            target < capture::multiframe::kRextureLongFrameMinRatio * double(base.exposureTimeNs))
+            return false;
+
+        auto requestIso = base.aeMode == ACAMERA_CONTROL_AE_MODE_OFF ? base.requestedSensitivity : std::nullopt;
+        if (!requestIso) {
+            const auto ratio = results.sensitivityReportedPerRequest();
+            if (!ratio && deviceSession.sensorModeOverridden()) return false;
+            const double iso = double(base.sensitivity) / ratio.value_or(1.0);
+            if (!std::isfinite(iso) || iso < 1.0 || iso > double(caps.sensitivityMax) + 0.5) return false;
+            requestIso = static_cast<int32_t>(std::lround(iso));
+        }
+        if (*requestIso < caps.sensitivityMin || *requestIso > caps.sensitivityMax) return false;
+        const int64_t shutter = static_cast<int64_t>(target);
+        const std::vector<CameraRequestPipeline::BracketExposure> exposures(count, {shutter, *requestIso});
+        const bool sent = requests.captureBracket(deviceSession.session(), deviceSession.request(), control, exposures, requestId);
+        diag("CAMERA_REXTURE_LONG_FRAME sent=" + std::to_string(sent ? 1 : 0) + " tag=" + std::to_string(requestId) +
+             " count=" + std::to_string(count) + " exposureNs=" + std::to_string(shutter) + " iso=" + std::to_string(*requestIso));
+        return sent;
     }
     std::optional<double> longFrameRoomEv() const {
         std::lock_guard<std::mutex> lock(mutex);
@@ -2440,6 +2473,9 @@ bool NativeCameraController::abortLongExposure() { return impl_->abortLongExposu
 void NativeCameraController::setFlashMode(int mode) { impl_->setFlashMode(mode); }
 bool NativeCameraController::flashStillArmed() const { return impl_->flashStillArmed(); }
 bool NativeCameraController::captureFlash(uint64_t requestId) { return impl_->captureFlash(requestId); }
+bool NativeCameraController::captureRextureLongFrames(uint64_t requestId, const metadata::FrameMetadataSnapshot& base, uint32_t count) {
+    return impl_->captureRextureLongFrames(requestId, base, count);
+}
 int NativeCameraController::videoRotationDegrees(int deviceRotationDegrees) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->deviceSession.cameraContext() || impl_->deviceSession.cameraContext()->lensFacing < 0) return -1;

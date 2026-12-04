@@ -29,6 +29,8 @@ struct Config {
     bool movingRestore = true;
     // X14U: grain evening (rx_even.comp) 1 = on (default), 0 = skipped.
     int grainEven = 1;
+    // Experimental same-ISO shadow companions. The caller keeps the base at normal exposure.
+    bool shadowWeighting = false;
 };
 
 [[nodiscard]] inline bool valid(const Config& c) noexcept {

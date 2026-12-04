@@ -185,7 +185,7 @@ class NativePreviewEngine {
 
 
 
-    external fun prepareExperimentalMultiframe(handle: Long, maxFrames: Int): Int
+    external fun prepareExperimentalMultiframe(handle: Long, maxFrames: Int, rextureLongFrame: Boolean): Int
 
     /** X14U Night (Dec 4): ends a long-exposure burst now (the frames in are merged). */
     external fun stopLongExposureBurst(handle: Long): Boolean

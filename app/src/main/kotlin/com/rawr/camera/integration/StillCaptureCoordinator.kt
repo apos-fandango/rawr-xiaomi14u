@@ -9,6 +9,7 @@ import android.util.Log
 import com.rawr.camera.BuildConfig
 import androidx.core.content.ContextCompat
 import com.rawr.camera.model.CaptureOutputFormat
+import com.rawr.camera.settings.model.MultiframeMergeAlgorithm
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.StillPath
 import com.rawr.camera.settings.model.describeFilm
@@ -198,7 +199,10 @@ class StillCaptureCoordinator(
         var nightCancelled = false
         val multiframeFrames = try {
             (if (current.experimentalMultiframeEnabled) {
-                preview.prepareExperimentalMultiframe(current.multiframeTuning.maxFrames).also { frames ->
+                preview.prepareExperimentalMultiframe(
+                    current.multiframeTuning.maxFrames,
+                    current.multiframeRextureLongFrame && current.multiframeTuning.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture
+                ).also { frames ->
                     check(frames >= 0) { "Full-resolution acquisition failed; no replacement capture was submitted" }
                 }.coerceAtMost(30)
             } else {

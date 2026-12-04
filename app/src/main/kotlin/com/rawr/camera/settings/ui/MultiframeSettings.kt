@@ -83,6 +83,14 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
                     enabled = enabled,
                     testTag = SettingsTestTags.row("Multiframe", "rexturation")
                 ) { dispatch.invoke(SetMultiframeRextureDetailRestore(it)) }
+                SettingDivider()
+                SettingsSwitchRow(
+                    title = "Long Frames",
+                    checked = state.values.multiframeRextureLongFrame,
+                    supportingText = "Experimental. Takes up to two longer exposures after the shutter for cleaner shadows on lenses that merge viewfinder frames. Maximum Frames includes the long frames.",
+                    enabled = enabled && tuning.maxFrames >= 3,
+                    testTag = SettingsTestTags.row("Multiframe", "long_frame")
+                ) { dispatch.invoke(SetMultiframeRextureLongFrame(it)) }
             }
             SettingDivider()
             MultiframeSlider(spec(MultiframeNumericParameter.MaxFrames), tuning, enabled, dispatch)

@@ -30,6 +30,20 @@ inline constexpr bool isStackerMerge(std::uint32_t a) noexcept {
     return a == kMergeAlgorithmAstro || a == kMergeAlgorithmMotionAverage || a == kMergeAlgorithmMotionLighten;
 }
 
+inline constexpr double kRextureLongFrameMinRatio = 1.4142135623730951;  // +0.5 EV
+inline constexpr std::uint32_t kMaxRextureLongFrames = 2u;
+
+inline constexpr std::uint32_t rextureLongFrameBudget(std::uint32_t maxFrames, std::uint32_t freeSlots) noexcept {
+    // Keep room in the final burst for at least two normal frames.
+    return maxFrames > 2u ? std::min({kMaxRextureLongFrames, maxFrames - 2u, freeSlots}) : 0u;
+}
+
+inline bool usableRextureLongFrame(const metadata::FrameMetadataSnapshot& base,
+                                  const metadata::FrameMetadataSnapshot& longer) noexcept {
+    return base.sensitivity > 0 && base.sensitivity == longer.sensitivity && base.exposureTimeNs > 0 &&
+           double(longer.exposureTimeNs) >= kRextureLongFrameMinRatio * double(base.exposureTimeNs);
+}
+
 // Linear RAW exposure of one delivered frame: exposure time x sensor gain
 // (the post-RAW boost is applied after RAW, so it is not part of the signal).
 // Reported (CaptureResult) values, falling back to the request copy; 0 when
