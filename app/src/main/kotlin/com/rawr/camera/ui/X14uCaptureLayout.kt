@@ -1690,13 +1690,17 @@ internal fun X14uCaptureLayout(
                             if (tools.horizonFollow) "LEVEL FOLLOW" else if (tools.horizonLock) "LEVEL LOCK" else null,
                             if (stabBadge) "STAB" else null
                         ).joinToString(" · ") else null,
+                        if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
+                        else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null
+                    )
+                    // Night (Dec 4, user): one line at the top left as held: STEADY first when still, the plan to its
+                    // right (the plan alone at the top left otherwise).
+                    val nightLine = listOfNotNull(
                         if (night && !nightRunning && nightSteady) "● STEADY" else null,
                         nightShot?.takeIf { !nightRunning }?.let { shot ->
                             "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
                                 com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
-                        },
-                        if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
-                        else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null
+                        }
                     )
                     val chips = when {
                         isVideo && videoControls.recording && videoLock.active -> videoLock.chips
@@ -1705,10 +1709,17 @@ internal fun X14uCaptureLayout(
                     }
                     // 3x 50 MP: the viewfinder is the camera's own processing; the look applies to the photo.
                     val cameraPreview = state.companionViewfinder && !isVideo
-                    if (lines.isNotEmpty() || chips.isNotEmpty() || cameraPreview) {
+                    if (lines.isNotEmpty() || chips.isNotEmpty() || cameraPreview || nightLine.isNotEmpty()) {
                         Column(
-                            (if (orientation == Orientation.Landscape) Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 64.dp)
-                                else Modifier.align(Alignment.TopStart).padding(8.dp))
+                            (if (orientation == Orientation.Landscape) {
+                                // Night: the top left as held (the screen's top right with the phone turned one way,
+                                // bottom left the other); the rest the top right as held, above the lens row.
+                                if (night) {
+                                    if (DeviceLandscapeSide.turnDegrees > 0f) Modifier.align(Alignment.TopEnd).padding(8.dp)
+                                    // Turned the other way the lens row is on the left as held: clear its round button.
+                                    else Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 64.dp)
+                                } else Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 64.dp)
+                            } else Modifier.align(Alignment.TopStart).padding(8.dp))
                                 .uprightLayoutInLandscape(orientation),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -1718,10 +1729,20 @@ internal fun X14uCaptureLayout(
                                 modifier = Modifier.background(Color.Black.copy(alpha = .45f), RoundedCornerShape(8.dp))
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             )
+                            if (nightLine.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                nightLine.forEach { line ->
+                                    Text(
+                                        line, fontFamily = CaptureMono, fontSize = dpText(10.5f),
+                                        color = if (line == "● STEADY") Color(0xFF5BD16A) else CaptureColors.Accent,
+                                        maxLines = 1, softWrap = false,
+                                        modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
                             lines.forEach { line ->
                                 Text(
-                                    line, fontFamily = CaptureMono, fontSize = dpText(10.5f),
-                                    color = if (line == "● STEADY") Color(0xFF5BD16A) else CaptureColors.Accent,
+                                    line, fontFamily = CaptureMono, fontSize = dpText(10.5f), color = CaptureColors.Accent,
                                     maxLines = 1, softWrap = false,
                                     modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
                                         .padding(horizontal = 6.dp, vertical = 3.dp)
