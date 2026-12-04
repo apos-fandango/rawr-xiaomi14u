@@ -286,7 +286,9 @@ internal fun CaptureStatusNotice(
     orientation: Orientation,
     modifier: Modifier = Modifier,
     fullSizeBinnedStills: Long = 0L,
-    fullSizeBurstsToSingle: Long = 0L
+    fullSizeBurstsToSingle: Long = 0L,
+    /** X14U Night Handheld: "Hold still · n / N" ahead of everything else. */
+    override: String? = null
 ) {
     var seenStills by remember { mutableLongStateOf(fullSizeBinnedStills) }
     var seenBursts by remember { mutableLongStateOf(fullSizeBurstsToSingle) }
@@ -313,6 +315,7 @@ internal fun CaptureStatusNotice(
         }
     }
     val text = when {
+        override != null -> override
         // A timed hold (a long exposure or stacked burst) counts down; a short
         // wait (a full-size still waiting for the sensor switch) holds still.
         longExposure.active -> {
@@ -342,7 +345,9 @@ internal fun CaptureStatusNotice(
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
             style = ViewfinderTextStyle,
+            // X14U (Dec 4): turns with the phone in landscape (it read sideways there).
             modifier = Modifier
+                .uprightLayoutInLandscape(orientation)
                 .background(Color.Black.copy(alpha = .45f), RoundedCornerShape(12.dp))
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .testTag(CaptureTestTags.BRACKET_HOLD_NOTICE)

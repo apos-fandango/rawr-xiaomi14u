@@ -6,7 +6,7 @@ import kotlin.math.log2
 import kotlin.math.roundToInt
 
 /** X14U Night mode plans (Dec 4): Auto picks Low light or Astro from the scene. */
-enum class NightPlan(val label: String) { Auto("AUTO"), LowLight("LOW LIGHT"), Astro("ASTRO") }
+enum class NightPlan(val label: String) { Auto("AUTO"), Handheld("HANDHELD"), LowLight("LOW LIGHT"), Astro("ASTRO") }
 
 /** What a Night shot will take: [frames] equal frames of [frameShutterS] at [iso]. */
 data class NightShot(
@@ -34,7 +34,8 @@ object NightPlanner {
     /** Frame shutters offered (seconds). */
     val SHUTTERS = listOf(0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 13.0, 15.0, 20.0, 25.0, 30.0)
     /** ISO steps (1/3 stop). */
-    val ISOS = listOf(50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200)
+    val ISOS = listOf(50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200,
+        4000, 5000, 6400)
     /** TIME choices (seconds); 0 = Auto. */
     val TIMES = listOf(0, 30, 60, 120, 240, 360)
     const val ASTRO_AUTO_TIME_S = 240
@@ -45,6 +46,27 @@ object NightPlanner {
     const val LOW_LIGHT_MAX_FRAME_S = 8.0
     /** Darker than this (EV at ISO 100) is a sky for stars. */
     const val ASTRO_BELOW_EV100 = -1.0
+
+    /**
+     * Handheld (Dec 4): the frame shutter keeps hand blur under [HANDHELD_BLUR_PX] pixels at the measured shake, with
+     * the 1x's OIS taking [HANDHELD_OIS] times more; 1/15 - 1/3 s. Pixel angle of the 1x 12 MP: ~76 deg over 4096 px.
+     */
+    const val HANDHELD_BLUR_PX = 1.5
+    const val HANDHELD_OIS = 4.0
+    const val PIXEL_RAD = 1.33 / 4096.0
+    const val HANDHELD_MIN_S = 1.0 / 15.0
+    const val HANDHELD_MAX_S = 1.0 / 3.0
+    /** Shake when the gyro gives none (rad/s). */
+    const val HANDHELD_DEFAULT_SHAKE = 0.015
+    const val HANDHELD_MAX_TOTAL_S = 4.0
+    const val HANDHELD_MIN_FRAMES = 6
+    const val HANDHELD_MAX_FRAMES = 15
+
+    /** Longest handheld frame for a shake (rad/s). */
+    fun handheldShutterS(shakeRadS: Double?): Double {
+        val shake = (shakeRadS ?: HANDHELD_DEFAULT_SHAKE).coerceAtLeast(1e-4)
+        return (HANDHELD_BLUR_PX * PIXEL_RAD * HANDHELD_OIS / shake).coerceIn(HANDHELD_MIN_S, HANDHELD_MAX_S)
+    }
 
     /** NPF rule (seconds) for a lens: aperture N, pixel pitch in µm, real focal length in mm. */
     fun npfSeconds(fNumber: Double, pitchUm: Double, focalMm: Double): Double = (35.0 * fNumber + 30.0 * pitchUm) / focalMm
@@ -62,14 +84,34 @@ object NightPlanner {
         fNumber: Double,
         meteredShutterS: Double,
         meteredIso: Int,
+        /** The phone is still (gyro): Auto picks a tripod plan; else Handheld. */
+        steady: Boolean = true,
+        /** Hand shake (rad/s, gyro) for Handheld's shutter; null = a typical hand. */
+        shakeRadS: Double? = null,
     ): NightShot {
         val exposure = meteredShutterS * meteredIso  // shutter x ISO the scene needs
         val plan = when (asked) {
-            NightPlan.Auto -> if (ev100(fNumber, meteredShutterS, meteredIso) < ASTRO_BELOW_EV100) NightPlan.Astro
-                else NightPlan.LowLight
+            NightPlan.Auto -> when {
+                !steady -> NightPlan.Handheld
+                ev100(fNumber, meteredShutterS, meteredIso) < ASTRO_BELOW_EV100 -> NightPlan.Astro
+                else -> NightPlan.LowLight
+            }
             else -> asked
         }
         return when (plan) {
+            NightPlan.Handheld -> {
+                // As long as the hands allow, but no longer than ISO 100 needs (never under 1/60).
+                val shutter = minOf(handheldShutterS(shakeRadS), maxOf(exposure / 100.0, 1.0 / 60.0))
+                val iso = nearestIso(exposure / shutter, 50, 6400)
+                // Darker (higher ISO): more frames; all within about 4 s.
+                val want = when {
+                    iso <= 400 -> HANDHELD_MIN_FRAMES
+                    iso <= 1600 -> 10
+                    else -> HANDHELD_MAX_FRAMES
+                }
+                val fit = (HANDHELD_MAX_TOTAL_S / shutter).toInt()
+                NightShot(plan, shutter, iso, minOf(want, fit).coerceIn(HANDHELD_MIN_FRAMES, HANDHELD_MAX_FRAMES))
+            }
             NightPlan.Astro -> {
                 val shutter = SHUTTERS.last { it <= ASTRO_NPF_S }
                 val iso = nearestIso(exposure / shutter, 800, 3200)
@@ -117,6 +159,7 @@ object NightPlanner {
 
     /** "4:00" */
     fun durationLabel(s: Double): String {
+        if (s < 10.0) return "%.1f s".format(java.util.Locale.ROOT, s)
         val t = s.roundToInt()
         return "${t / 60}:${(t % 60).toString().padStart(2, '0')}"
     }

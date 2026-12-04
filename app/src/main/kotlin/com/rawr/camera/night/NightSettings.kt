@@ -88,3 +88,15 @@ object NightRun {
         runFlow.value = null
     }
 }
+
+/**
+ * X14U Night (Dec 4): the gyro as the Night screen last read it: [steady] (STEADY tag; Auto's tripod / handheld
+ * choice) and [shakeRadS] (smoothed rotation rate, Handheld's shutter). The press and the plan line read it.
+ */
+object NightMotion {
+    data class Reading(val steady: Boolean = false, val shakeRadS: Double? = null)
+
+    private val flow = MutableStateFlow(Reading())
+    val reading: StateFlow<Reading> = flow.asStateFlow()
+    fun update(r: Reading) { flow.value = r }
+}

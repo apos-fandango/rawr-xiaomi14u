@@ -43,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
 import com.rawr.camera.architecture.TriggerCapture
 import androidx.compose.runtime.setValue
@@ -156,6 +158,8 @@ internal val X14uFont = FontFamily.Default
 
 /** X14U Night: Astro runs on the 1x lens only (its largest sensor, f/1.63). */
 private const val ASTRO_LENS = "1x"
+/** Astro fine focus: one − / + tap (normalized lens travel; 1 = the far end). */
+private const val ASTRO_FOCUS_STEP = .003f
 
 /** Readout values: the system's condensed face (narrow digits, like stock), so turned values fit the row in landscape. */
 private val X14uReadoutFont: FontFamily = FontFamily(
@@ -513,24 +517,29 @@ internal fun X14uCaptureLayout(
     val nightPlanAsked by com.rawr.camera.night.NightSettings.plan.collectAsState()
     val nightTimeAsked by com.rawr.camera.night.NightSettings.timeS.collectAsState()
     // What the press will take, from the viewfinder's exposure now (shown in the viewfinder; Dec 4 user: info only).
+    val nightMotion by com.rawr.camera.night.NightMotion.reading.collectAsState()
     val nightShot = if (!night) null else {
         val meterS = com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel)
         val meterIso = state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() }?.toIntOrNull()
         if (meterS != null && meterIso != null && meterIso > 0)
-            com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso) else null
+            com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso,
+                steady = nightMotion.steady, shakeRadS = nightMotion.shakeRadS) else null
     }
     val nightRun by com.rawr.camera.night.NightRun.run.collectAsState()
     val nightRunning = night && nightRun != null
+    // A tripod run (Low light / Astro): the run strip, red-dim, the stop square. Handheld is a few seconds of
+    // "Hold still" with the normal screen.
+    val nightLongRun = nightRunning && nightRun?.shot?.plan != com.rawr.camera.night.NightPlan.Handheld
     // Night run: the screen at its lowest brightness until the frames are in.
-    androidx.compose.runtime.DisposableEffect(nightRunning) {
+    androidx.compose.runtime.DisposableEffect(nightLongRun) {
         var context = hostView.context
         while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
         val window = (context as? android.app.Activity)?.window
-        if (nightRunning && window != null) {
+        if (nightLongRun && window != null) {
             window.attributes = window.attributes.apply { screenBrightness = 0.01f }
         }
         onDispose {
-            if (nightRunning && window != null) window.attributes = window.attributes.apply {
+            if (nightLongRun && window != null) window.attributes = window.attributes.apply {
                 screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
         }
@@ -540,13 +549,17 @@ internal fun X14uCaptureLayout(
     val nightSteady by rememberNightSteady(night && !nightRunning)
     val nightPressScope = androidx.compose.runtime.rememberCoroutineScope()
     val nightSteadyNow = androidx.compose.runtime.rememberUpdatedState(nightSteady)
-    // The press: stop while a run goes; else wait (up to 2 s) for the phone to be still, then plan and take it.
+    // The press: stop while a run goes; else plan and take it. Low light / Astro wait (up to 2 s) for the phone to be
+    // still first; Handheld and Auto go at once (Auto picks Handheld when it isn't still).
     val onNightPress: () -> Unit = {
         val run = com.rawr.camera.night.NightRun.run.value
         if (run != null) dispatch(com.rawr.camera.architecture.StopNight)
         else nightPressScope.launch {
+            val tripod = com.rawr.camera.night.NightSettings.plan.value.let {
+                it == com.rawr.camera.night.NightPlan.LowLight || it == com.rawr.camera.night.NightPlan.Astro
+            }
             val until = android.os.SystemClock.uptimeMillis() + 2_000L
-            while (!nightSteadyNow.value && android.os.SystemClock.uptimeMillis() < until) kotlinx.coroutines.delay(50L)
+            while (tripod && !nightSteadyNow.value && android.os.SystemClock.uptimeMillis() < until) kotlinx.coroutines.delay(50L)
             if (com.rawr.camera.night.NightRun.run.value == null) dispatch(com.rawr.camera.architecture.StartNight(
                 com.rawr.camera.night.NightSettings.plan.value, com.rawr.camera.night.NightSettings.timeS.value))
         }
@@ -618,6 +631,17 @@ internal fun X14uCaptureLayout(
         } else if (astroSetFocus[0]) {
             astroSetFocus[0] = false
             dispatch(SetFocusMode(FocusMode.Af))
+        }
+    }
+    // Astro (mockup v4): the focus loupe opens for star focus (drag its box onto a star), and closes for the run and
+    // when Astro goes (if Astro opened it).
+    val astroLoupe = remember { booleanArrayOf(false) }
+    LaunchedEffect(astroLock, nightRunning) {
+        if (astroLock && !nightRunning && !isVideo) {
+            if (!loupeOpen) { loupeOpen = true; astroLoupe[0] = true }
+        } else if (astroLoupe[0]) {
+            astroLoupe[0] = false
+            loupeOpen = false
         }
     }
     val memoryKey = if (isVideo) "video" else "photo"
@@ -1578,7 +1602,7 @@ internal fun X14uCaptureLayout(
         val filmStripOpen = filmOpen && filmAvailable && !filmEditing
         val presetsShown = (presetsOpen || filmStripOpen) && !recordingLock && !panoLocked
         // Pano set (Nov 19): the panorama forming takes the readout row and the slot.
-        val panoStripShown = (pano && panoSet.frames > 0) || nightRunning
+        val panoStripShown = (pano && panoSet.frames > 0) || nightLongRun
         // The preset nameplate goes under the shutter row when there's room (Nov 19), else above the Look button.
         val plateCenter = minOf(shutterCenter + 58.dp, fullHeight - 24.dp)
         val plateBelow = plateCenter - 13.dp >= shutterCenter + 40.dp
@@ -1696,6 +1720,12 @@ internal fun X14uCaptureLayout(
                     // Night (Dec 4, user): one line at the top left as held: STEADY first when still, the plan to its
                     // right (the plan alone at the top left otherwise).
                     val nightLine = listOfNotNull(
+                        // A tripod run: the viewfinder shows each finished long frame as it comes in.
+                        nightRun?.takeIf { nightLongRun }?.let { run ->
+                            val done = if (run.acquired) run.shot.frames
+                                else (state.longExposure.progressAt(android.os.SystemClock.uptimeMillis()) * run.shot.frames).toInt()
+                            "frame ${done.coerceIn(0, run.shot.frames)} of ${run.shot.frames}"
+                        },
                         if (night && !nightRunning && nightSteady) "● STEADY" else null,
                         nightShot?.takeIf { !nightRunning }?.let { shot ->
                             "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
@@ -1733,11 +1763,39 @@ internal fun X14uCaptureLayout(
                                 nightLine.forEach { line ->
                                     Text(
                                         line, fontFamily = CaptureMono, fontSize = dpText(10.5f),
-                                        color = if (line == "● STEADY") Color(0xFF5BD16A) else CaptureColors.Accent,
+                                        color = when {
+                                            line == "● STEADY" -> Color(0xFF5BD16A)
+                                            line.startsWith("frame ") -> NightRed
+                                            else -> CaptureColors.Accent
+                                        },
                                         maxLines = 1, softWrap = false,
                                         modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
                                             .padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
+                                }
+                            }
+                            // Astro star focus (mockup v4): fine steps toward / away from infinity, with the lens distance.
+                            if (astroLock && !nightRunning && loupeOpen) Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val step = { d: Float ->
+                                    if (state.focus.mode != FocusMode.Mf) dispatch(SetFocusMode(FocusMode.Mf))
+                                    dispatch(SetManualFocus((state.focus.mfNormalized + d).coerceIn(0f, 1f)))
+                                }
+                                listOf("−" to -ASTRO_FOCUS_STEP, "+" to ASTRO_FOCUS_STEP).forEachIndexed { i, (sign, d) ->
+                                    if (i == 1) Text(
+                                        "★ " + (state.focus.appliedFocusDiopters?.let { "%.2f D".format(java.util.Locale.ROOT, it) } ?: "∞"),
+                                        fontFamily = CaptureMono, fontSize = dpText(10.5f), color = CaptureColors.Accent,
+                                        modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                    Box(
+                                        Modifier.size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = .6f))
+                                            .border(1.dp, CaptureColors.Accent, CircleShape)
+                                            .clickable { step(d) },
+                                        contentAlignment = Alignment.Center
+                                    ) { Text(sign, color = CaptureColors.Accent, fontSize = dpText(15f)) }
                                 }
                             }
                             lines.forEach { line ->
@@ -1898,7 +1956,7 @@ internal fun X14uCaptureLayout(
             CaptureTopBar(
                 state, dispatch, onOpenSettings, videoLocked = recordingLock, showLog = false,
                 // Night run: the top bar goes (mockup v2).
-                modifier = Modifier.padding(top = cutoutTop).alpha(if (nightRunning) 0f else recordingDim),
+                modifier = Modifier.padding(top = cutoutTop).alpha(if (nightLongRun) 0f else recordingDim),
                 transparent = isVideo,
                 // A tall video shape (2.39, XPan) starts under the bar: its top corner marks would sit on the crop chip
                 // and DCG, so the bar's items step in past them (22 dp marks + a little), as the slot does at the foot.
@@ -2126,7 +2184,7 @@ internal fun X14uCaptureLayout(
                 // Pano set: the panorama forming takes the readout row and the modes (both locked meanwhile).
                 val stripModifier = Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)
                 val run = nightRun
-                if (nightRunning && run != null) X14uNightStrip(run, state.longExposure, orientation, stripModifier)
+                if (nightLongRun && run != null) X14uNightStrip(run, state.longExposure, orientation, stripModifier)
                 else X14uPanoStrip(panoSet, orientation, stripModifier)
             } else if (panel == null && simplePhoto) {
                 // Shutter and ISO the camera picks (both in A, ISO in S, shutter in I) show dim in their places; tapping
@@ -2177,7 +2235,7 @@ internal fun X14uCaptureLayout(
                 burstPreFill = burstPreFill,
                 night = night,
                 onNightPress = onNightPress,
-                nightRunning = nightRunning,
+                nightRunning = nightLongRun,
                 timed = if (!night && (timedReady || timedRun.running)) TimedShutter(timedPress, timedRun.running) else null,
                 videoHold = if (videoLockSettings.enabled) VideoHold(videoLockSettings.holdMs, onVideoHoldLock) {} else null,
                 sideAlpha = recordingDim,
@@ -2276,7 +2334,7 @@ internal fun X14uCaptureLayout(
                 }
             }
             // Night run (mockup v2): everything dim red over the screen at its lowest brightness (night vision).
-            if (nightRunning) {
+            if (nightLongRun) {
                 Box(Modifier.fillMaxSize().zIndex(40f).background(Color(0xFF3A0000).copy(alpha = .55f)))
             }
         }
@@ -4451,7 +4509,7 @@ private fun X14uShutterRow(
                     )
                 }
             } else if (night) {
-                X14uNightToggles(enabled = enabled && !nightRunning, pillModifier = turn)
+                X14uNightToggles(enabled = enabled && !nightRunning, pillModifier = turn, running = nightRunning)
             } else if (burst) {
                 X14uBurstToggles(enabled = !state.burst.running, pillModifier = turn, preFill = burstPreFill)
             } else {

@@ -265,17 +265,28 @@ internal fun CaptureViewfinder(
             }
             // One status pill for every capture wait, in one place: moving it
             // while it fades out left an empty pill behind.
-            // X14U Night run: its strip shows the time left; no countdown pill here.
-            val nightRunning = com.rawr.camera.night.NightRun.run.collectAsState().value != null
-            if (!nightRunning) CaptureStatusNotice(
+            // X14U Night: a tripod run's strip shows the time left (no countdown pill); a Handheld run's pill says
+            // "Hold still · n / N".
+            val nightRun = com.rawr.camera.night.NightRun.run.collectAsState().value
+            val nightHold = nightHoldText(state.longExposure)
+            val landscape = state.orientation == Orientation.Landscape
+            // Landscape (Dec 4): the pill turns with the phone and sits at the top centre as held, 56 dp in, clear of
+            // the status line (top left as held) and the lens row.
+            val noticeModifier = when {
+                !landscape -> Modifier.align(Alignment.TopCenter).padding(top = 56.dp)
+                DeviceLandscapeSide.turnDegrees > 0f -> Modifier.align(Alignment.CenterEnd).padding(end = 56.dp)
+                else -> Modifier.align(Alignment.CenterStart).padding(start = 56.dp)
+            }
+            if (nightRun == null || nightHold != null) CaptureStatusNotice(
                 longExposure = state.longExposure,
                 holdActive = state.bracketHoldActive,
                 restoringPreview = state.restoringPreview,
                 stacked = state.experimentalMultiframeEnabled && state.captureMode == CaptureMode.Photo,
                 orientation = state.orientation,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
+                modifier = noticeModifier,
                 fullSizeBinnedStills = state.fullSizeBinnedStills,
-                fullSizeBurstsToSingle = state.fullSizeBurstsToSingle
+                fullSizeBurstsToSingle = state.fullSizeBurstsToSingle,
+                override = nightHold
             )
         }
         state.selfTimerRemainingMs?.let { remaining ->

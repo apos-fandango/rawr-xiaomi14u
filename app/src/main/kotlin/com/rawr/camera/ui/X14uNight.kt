@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import com.rawr.camera.night.NightPlan
 import com.rawr.camera.night.NightSettings
 import com.rawr.camera.ui.icons.Icons
@@ -23,7 +24,7 @@ import com.rawr.camera.ui.icons.outlined.Timer
  * Photo; the camera switch stays left). What the plan will take shows in the viewfinder. Inert while a run goes.
  */
 @Composable
-internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier) {
+internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppress("UNUSED_PARAMETER") running: Boolean = false) {
     val plan by NightSettings.plan.collectAsState()
     val time by NightSettings.timeS.collectAsState()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -34,12 +35,13 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier) {
             active = time > 0,
             testTag = "capture_x14u_night_time",
             contentDescription = "Night time ${timeLabel.lowercase()}. Tap to change.",
-            onClick = { if (enabled) NightSettings.cycleTime() },
+            onClick = { if (enabled && plan != NightPlan.Handheld) NightSettings.cycleTime() },
             minWidth = SidePillWidth,
-            modifier = pillModifier
+            // Handheld: the time follows the hands (a few seconds), so TIME is dimmed.
+            modifier = pillModifier.then(if (plan == NightPlan.Handheld) Modifier.alpha(.35f) else Modifier)
         )
         CompactSidePill(
-            icon = X14uIcons.Moon,
+            icon = if (plan == NightPlan.Handheld) X14uIcons.Hand else X14uIcons.Moon,
             label = plan.label,
             active = plan != NightPlan.Auto,
             testTag = "capture_x14u_night_plan",
@@ -82,6 +84,7 @@ internal fun X14uNightStrip(
         else -> 0
     }
     val left = ((leftMs + 999) / 1000).toInt()
+    val temp by rememberPhoneTemperature()
     androidx.compose.foundation.layout.Box(
         modifier.background(androidx.compose.ui.graphics.Color.Black),
         contentAlignment = Alignment.Center
@@ -97,6 +100,14 @@ internal fun X14uNightStrip(
                 NightCell("$done / ${shot.frames}", "FRAMES", orientation)
                 NightCell(com.rawr.camera.night.NightPlanner.shutterLabel(shot.frameShutterS), "S", orientation)
                 NightCell("${shot.iso}", "ISO", orientation)
+                temp?.let { t ->
+                    // Amber from 40 °C, red from 45 °C (the rest is the run's dim red).
+                    NightCell("${t.toInt()}°", "PHONE", orientation, color = when {
+                        t >= 45f -> androidx.compose.ui.graphics.Color(0xFFE5483B)
+                        t >= 40f -> androidx.compose.ui.graphics.Color(0xFFE08A3C)
+                        else -> NightRed
+                    })
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 repeat(shot.frames) { i ->
@@ -112,17 +123,19 @@ internal fun X14uNightStrip(
 }
 
 @Composable
-private fun NightCell(value: String, label: String, orientation: com.rawr.camera.model.Orientation) {
+private fun NightCell(value: String, label: String, orientation: com.rawr.camera.model.Orientation,
+                      color: androidx.compose.ui.graphics.Color = NightRed) {
     androidx.compose.foundation.layout.Column(Modifier.uprightLayoutInLandscape(orientation),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        androidx.compose.material3.Text(value, color = NightRed, fontFamily = X14uFont, fontSize = dpText(18f), maxLines = 1)
-        androidx.compose.material3.Text(label, color = NightRed.copy(alpha = .8f), fontFamily = X14uFont, fontSize = dpText(10.5f), maxLines = 1)
+        androidx.compose.material3.Text(value, color = color, fontFamily = X14uFont, fontSize = dpText(18f), maxLines = 1)
+        androidx.compose.material3.Text(label, color = color.copy(alpha = .8f), fontFamily = X14uFont, fontSize = dpText(10.5f), maxLines = 1)
     }
 }
 
 /**
- * Night: the phone is still (gyro under ~0.9 °/s for 1.5 s): the STEADY tag, and the press waits for it (up to 2 s).
- * Without a gyro it is always steady.
+ * Night: the phone is still (gyro under ~0.9 deg/s for 1.5 s): the STEADY tag; Auto's tripod / handheld choice; the
+ * press waits for it (tripod plans, up to 2 s). Also the hand shake (smoothed rate) for Handheld's shutter. Both go
+ * to [com.rawr.camera.night.NightMotion] for the press. Without a gyro: steady, shake unknown.
  */
 @Composable
 internal fun rememberNightSteady(enabled: Boolean): androidx.compose.runtime.State<Boolean> {
@@ -133,19 +146,31 @@ internal fun rememberNightSteady(enabled: Boolean): androidx.compose.runtime.Sta
         val gyro = manager?.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE)
         if (!enabled || manager == null || gyro == null) {
             steady.value = enabled
+            com.rawr.camera.night.NightMotion.update(com.rawr.camera.night.NightMotion.Reading(enabled, null))
             return@DisposableEffect onDispose { }
         }
         var stillSinceNs = 0L
+        var shake = -1.0
+        var lastNs = 0L
+        var lastPublishNs = 0L
         val listener = object : android.hardware.SensorEventListener {
             override fun onSensorChanged(event: android.hardware.SensorEvent) {
                 val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
                 val rate = kotlin.math.sqrt(x * x + y * y + z * z)
+                // Shake: the rate smoothed over about half a second.
+                val dt = if (lastNs == 0L) 0.0 else (event.timestamp - lastNs) / 1e9
+                lastNs = event.timestamp
+                shake = if (shake < 0) rate.toDouble() else shake + (rate - shake) * (dt / 0.5).coerceIn(0.0, 1.0)
                 if (rate > NIGHT_STEADY_RAD_S) {
                     stillSinceNs = 0L
                     steady.value = false
                 } else {
                     if (stillSinceNs == 0L) stillSinceNs = event.timestamp
                     if (event.timestamp - stillSinceNs >= NIGHT_STEADY_HOLD_NS) steady.value = true
+                }
+                if (event.timestamp - lastPublishNs >= 200_000_000L) {
+                    lastPublishNs = event.timestamp
+                    com.rawr.camera.night.NightMotion.update(com.rawr.camera.night.NightMotion.Reading(steady.value, shake))
                 }
             }
             override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
@@ -161,3 +186,45 @@ internal fun rememberNightSteady(enabled: Boolean): androidx.compose.runtime.Sta
 
 private const val NIGHT_STEADY_RAD_S = 0.015f   // ~0.9 °/s
 private const val NIGHT_STEADY_HOLD_NS = 1_500_000_000L
+
+/**
+ * Night Handheld run (mockup v4): the capture status pill's text, "Hold still · 6 / 10": the frames the planned
+ * exposure has run for since the press (after the settle), or the long-exposure ring's progress for frames past the
+ * viewfinder's 1/5 s. Null without a Handheld run.
+ */
+@Composable
+internal fun nightHoldText(longExposure: com.rawr.camera.model.LongExposureUiState): String? {
+    val run by com.rawr.camera.night.NightRun.run.collectAsState()
+    val r = run ?: return null
+    if (r.shot.plan != NightPlan.Handheld) return null
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(r.startedAtMs) {
+        while (true) {
+            now = android.os.SystemClock.uptimeMillis()
+            kotlinx.coroutines.delay(100L)
+        }
+    }
+    val frames = r.shot.frames
+    val done = when {
+        r.acquired -> frames
+        longExposure.active -> (longExposure.progressAt(now) * frames).toInt()
+        else -> ((now - r.startedAtMs - 600L) / (r.shot.frameShutterS * 1000.0)).toInt()
+    }.coerceIn(0, frames)
+    return "Hold still · $done / $frames"
+}
+
+/** Night Astro run (mockup v4): the phone's temperature (°C, battery); Android gives apps no camera-sensor one. */
+@Composable
+internal fun rememberPhoneTemperature(): androidx.compose.runtime.State<Float?> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val temp = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Float?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            val intent = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            temp.value = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                ?.takeIf { it != Int.MIN_VALUE }?.let { it / 10f }
+            kotlinx.coroutines.delay(5_000L)
+        }
+    }
+    return temp
+}

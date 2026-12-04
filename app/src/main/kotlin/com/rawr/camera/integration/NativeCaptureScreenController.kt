@@ -51,6 +51,8 @@ class NativeCaptureScreenController(
         /** The 1x at its widest (camera 0, f/1.63 in EXIF). */
         const val NIGHT_F_NUMBER = 1.63
         const val NIGHT_SETTLE_MS = 600L
+        /** Shutters up to the viewfinder cap run in the viewfinder (no deferred long-exposure burst). */
+        const val NIGHT_VIEWFINDER_MAX_S = 0.2
     }
     private val captureQueue = StillCaptureDispatchQueue(scope, onCaptureQueued, ::captureStill,
         onRejected = { format, error ->
@@ -542,9 +544,11 @@ class NativeCaptureScreenController(
             capturePresentation.rejected(current.jpegEnabled)
             return
         }
-        val shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso)
+        val motion = com.rawr.camera.night.NightMotion.reading.value
+        val shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso,
+            steady = motion.steady, shakeRadS = motion.shakeRadS)
         android.util.Log.i("RawrNight", "NIGHT_PLAN asked=${action.plan} time=${action.timeS} meter=${shutterNs / 1e9}s/iso$iso " +
-            "-> ${shot.plan} ${shot.frames} x ${shot.frameShutterS}s iso${shot.iso}")
+            "-> ${shot.plan} ${shot.frames} x ${shot.frameShutterS}s iso${shot.iso} steady=${motion.steady} shake=${motion.shakeRadS}")
         val priorMode = current.exposureControl.mode
         // What Pro / Photo had set (M / S / I), put back after the shot.
         val priorShutterNs = p.shutterValuesNs[current.exposureControl.requestedShutterId]
@@ -556,7 +560,10 @@ class NativeCaptureScreenController(
                 coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
                 coordinator.setManualSensitivity(shot.iso)
                 // Let the camera take the new exposure before the press (a frame at the old one is still in flight).
-                delay(NIGHT_SETTLE_MS)
+                // Handheld frames up to the viewfinder's 1/5 s are the viewfinder's own: wait until the ring holds the
+                // planned count at the new exposure (the press takes the newest ones), the "Hold still" time.
+                val viewfinderFrames = shot.frameShutterS <= NIGHT_VIEWFINDER_MAX_S
+                delay(NIGHT_SETTLE_MS + if (viewfinderFrames) (shot.totalS * 1000).toLong() + 150L else 0L)
                 enqueueStillCapture(token)
                 // The frames are in (or the shot failed): back to the viewfinder's exposure.
                 val limitMs = (shot.totalS * 1000).toLong() + shot.frames * 1000L + 30_000L

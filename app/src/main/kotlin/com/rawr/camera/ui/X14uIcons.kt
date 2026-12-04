@@ -138,6 +138,23 @@ internal object X14uIcons {
         }
     }
 
+    /** Night Handheld (Dec 4): an open hand. */
+    val Hand: ImageVector by lazy {
+        icon("X14u.Hand") {
+            stroke(1.6f) {
+                moveTo(8f, 13f); lineTo(8f, 5.5f)
+                arcToRelative(1.5f, 1.5f, 0f, false, true, 3f, 0f); lineTo(11f, 12f)
+                moveTo(11f, 11f); lineTo(11f, 4.5f)
+                arcToRelative(1.5f, 1.5f, 0f, false, true, 3f, 0f); lineTo(14f, 12f)
+                moveTo(14f, 11f); lineTo(14f, 6.5f)
+                arcToRelative(1.5f, 1.5f, 0f, false, true, 3f, 0f); lineTo(17f, 15f)
+                arcToRelative(6f, 6f, 0f, false, true, -6f, 6f); lineTo(10f, 21f)
+                arcToRelative(6f, 6f, 0f, false, true, -5f, -2.7f); lineTo(3f, 14.5f)
+                arcToRelative(1.5f, 1.5f, 0f, false, true, 2.4f, -1.8f); lineTo(8f, 15f)
+            }
+        }
+    }
+
     /** Tools panel: location pin. */
     val Pin: ImageVector by lazy {
         icon("X14u.Pin") {
