@@ -44,6 +44,7 @@ enum class ShaderId : std::uint32_t {
     RxBlockMatchR1,
     RxBlockMatchR4,
     RxLk,
+    RxLkFine,
     RxFill,
     RxRobust,
     RxAccumulate,
@@ -64,6 +65,7 @@ enum class ShaderId : std::uint32_t {
     // X14U: sensor defects hidden in each burst frame before a merge (rx_defect_patch.comp).
     RxDefectPatch,
     RxMergedCfa,
+    RxAccumulateFitUniformBlack,
     Count
 };
 struct ImageBinding {
