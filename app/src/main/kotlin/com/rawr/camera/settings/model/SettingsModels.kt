@@ -514,9 +514,10 @@ enum class VideoStabilize(val label: String, val short: String, val crop: Float,
     Strong("Strong", "strong", 1.3f, 1f)
 }
 
-/** X14U Pano merge projection (OpenCV warper); Auto = Rectilinear under ~100°, else Cylindrical. */
+/** X14U Pano merge projection (OpenCV warper); Auto = Rectilinear up to ~120°, else Cylindrical; tall sets (3x3)
+ *  Mercator (Dec 4). */
 enum class PanoProjection(val label: String, val note: String) {
-    Auto("Auto", "Rectilinear up to about 100°, Cylindrical beyond"),
+    Auto("Auto", "Rectilinear up to about 120°, Cylindrical beyond; 3x3 sets Mercator (wide, natural shapes)"),
     Rectilinear("Rectilinear", "All straight lines straight; wide sets stretch at the edges"),
     Cylindrical("Cylindrical", "Verticals straight; wide horizontal sweeps"),
     Panini("Panini", "Verticals and lines through the centre straight; architecture"),

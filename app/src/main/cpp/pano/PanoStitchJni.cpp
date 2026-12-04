@@ -337,6 +337,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                 input.spanDegrees = spanDegrees;
                 input.vertical = upDown;
                 input.availableBytes = availableBytes();
+                input.fillEdges = crop == 2;
                 try {
                     auto r = rawrpano::stitchDetailed(input);
                     if (r.error.empty() && !r.pano.empty()) {
@@ -475,10 +476,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                     __android_log_print(ANDROID_LOG_INFO, kTag, "PANO_STITCHED frames=%zu size=%dx%d bytes=%zu",
                                         fds.size(), pano.cols, pano.rows, jpeg.size());
                     // How it was made, for the panorama's EXIF (Kotlin adds how the frames were taken).
-                    static const char* kProjection[] = {"Auto", "Rectilinear", "Cylindrical", "Panini", "Spherical"};
+                    static const char* kProjection[] = {"Auto", "Rectilinear", "Cylindrical", "Panini", "Spherical", "Mercator"};
                     static const char* kMatch[] = {"ORB features", "SIFT features", "SIFT features, loose match"};
                     const bool replaced = projection != 0 && p != projection;
-                    summary = std::string(kProjection[std::clamp(p, 1, 4)]) + (projection == 0 ? " (Auto)" : "") +
+                    summary = std::string(kProjection[std::clamp(p, 1, 5)]) + (projection == 0 ? " (Auto)" : "") +
                               (replaced ? std::string(" (") + kProjection[std::clamp(int(projection), 1, 4)] +
                                               " doesn't suit this set)" : "") +
                               " projection, " + (upDown ? "up/down sweep, " : "") +

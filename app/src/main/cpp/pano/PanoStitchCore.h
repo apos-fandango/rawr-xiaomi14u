@@ -28,6 +28,8 @@ struct StitchInput {
     bool vertical = false;
     /** Free memory (bytes), 0 if unknown. */
     double availableBytes = 0.0;
+    /** Dec 4: the result will have its edge gaps filled (a Mercator crop may then leave a few % of gaps). */
+    bool fillEdges = false;
 };
 
 struct StitchResult {
@@ -36,12 +38,13 @@ struct StitchResult {
     std::string how;
     /** Why it failed ("" on success). */
     std::string error;
-    /** The projection used (1..4). */
+    /** The projection used (1..4, 5 = Mercator for tall sets in Auto). */
     int projection = 0;
     int framesUsed = 0;
 };
 
-/** Projection for [asked] (0 = Auto): Rectilinear up to 120° across, else Cylindrical (Spherical for up / down). */
+/** Projection for [asked] (0 = Auto): Rectilinear up to 120° across, else Cylindrical (Spherical for up / down).
+ *  Tall sets (3x3) in Auto end as Mercator (stitched on a sideways sphere, then re-projected). */
 int resolveProjection(int asked, double spanDegrees, bool vertical);
 
 /** The detailed stitch. Frames are corrected in place (exposure / vignetting) and may be released. */

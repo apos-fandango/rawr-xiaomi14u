@@ -310,7 +310,9 @@ cv::Ptr<cv::detail::RotationWarper> makeWarper(int projection, float scale) {
         case 1: return cv::makePtr<cv::PlaneWarper>()->create(scale);
         case 2: return cv::makePtr<cv::CylindricalWarper>()->create(scale);
         case 3: return cv::makePtr<cv::PaniniWarper>(1.5f, 1.0f)->create(scale);
-        default: return cv::makePtr<cv::SphericalWarper>()->create(scale);
+        default: {
+            return cv::makePtr<cv::SphericalWarper>()->create(scale);
+        }
     }
 }
 
@@ -808,6 +810,157 @@ std::vector<LocalShift> localShifts(const std::vector<cv::detail::ImageFeatures>
     return shifts;
 }
 
+
+// ---- Mercator for tall sets (Dec 4) ---------------------------------------------------------------------------
+// A 3x3 is stitched on a sphere laid on its side (Spherical: equal angles, so toward the top and bottom of the set the
+// picture is squeezed, and the largest clean rectangle is tall and narrow). A desktop stitcher (StopBath) gave the
+// same frames as a transverse Mercator on that sideways sphere (it lined up with ours to ~2 px): conformal, so shapes
+// stay natural, and the clean crop around the horizon is wider (a pot at the right edge was in). The finished
+// spherical canvas is re-projected with one remap, computed only for the crop.
+
+/** The largest box in [valid] (0 / 255) with width <= maxWide x height and height <= maxTall x width, at most [gap]
+ *  of it outside the picture, centred on [target] if it can be: the largest box is often far off to one side (a 3x3's
+ *  ground stretches wide in Mercator), so a box up to 25% smaller that sits on the set's middle wins. Empty if none. */
+cv::Rect largestBox(const cv::Mat& valid, double maxWide, double maxTall, double gap, cv::Point2d target) {
+    cv::Mat ones = valid / 255, sum;
+    cv::integral(ones, sum, CV_32S);
+    const int W = valid.cols, H = valid.rows;
+    auto fits = [&](int w, int h, cv::Rect* at) {
+        const int need = int(std::ceil(double(w) * h * (1.0 - gap) - 1e-9));
+        for (int y = 0; y + h <= H; ++y) {
+            const int* top = sum.ptr<int>(y);
+            const int* bottom = sum.ptr<int>(y + h);
+            for (int x = 0; x + w <= W; ++x) {
+                if (bottom[x + w] - top[x + w] - bottom[x] + top[x] >= need) {
+                    if (at) *at = cv::Rect(x, y, w, h);
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    cv::Rect best;
+    double bestArea = 0.0;
+    for (int h = H; h >= 4; --h) {
+        const int wMax = std::min(W, int(maxWide * h));
+        if (double(wMax) * h <= bestArea) break;  // smaller heights can't do better
+        const int wMin = std::max(4, int(std::ceil(h / maxTall)));
+        if (wMax < wMin || !fits(wMin, h, nullptr)) continue;
+        int lo = wMin, hi = wMax;  // lo fits
+        while (lo < hi) {
+            const int mid = (lo + hi + 1) / 2;
+            if (fits(mid, h, nullptr)) lo = mid;
+            else hi = mid - 1;
+        }
+        if (double(lo) * h > bestArea) {
+            bestArea = double(lo) * h;
+            fits(lo, h, &best);
+        }
+    }
+    if (best.empty()) return best;
+    // The same shape, as large as it can be with the set's middle near its centre.
+    for (double k = 1.0; k >= 0.865; k -= 0.01) {  // area down to 75%
+        const int w = std::max(4, int(best.width * k)), h = std::max(4, int(best.height * k));
+        const int need = int(std::ceil(double(w) * h * (1.0 - gap) - 1e-9));
+        const double near = 0.1 * std::min(w, h);
+        cv::Rect pick;
+        double pickDist = 1e18;
+        for (int y = 0; y + h <= H; ++y) {
+            const int* top = sum.ptr<int>(y);
+            const int* bottom = sum.ptr<int>(y + h);
+            for (int x = 0; x + w <= W; ++x) {
+                const double d = std::hypot(x + w / 2.0 - target.x, y + h / 2.0 - target.y);
+                if (d >= pickDist || d > near) continue;
+                if (bottom[x + w] - top[x + w] - bottom[x] + top[x] >= need) {
+                    pick = cv::Rect(x, y, w, h);
+                    pickDist = d;
+                }
+            }
+        }
+        if (!pick.empty()) return pick;
+    }
+    return best;
+}
+
+/** [sphere]: the composed spherical canvas, on its side ([origin] its top-left in warp pixels, [scale] the warper's
+ *  scale). Returns the crop of its transverse Mercator re-projection (still on its side), or empty if unsuitable. */
+cv::Mat mercatorCrop(const cv::Mat& sphere, cv::Point origin, double scale, double gap) {
+    // Where the picture is, small.
+    const double f = std::min(1.0, 500.0 / std::max(sphere.cols, sphere.rows));
+    cv::Mat grey, small;
+    cv::cvtColor(sphere, grey, cv::COLOR_BGR2GRAY);
+    cv::resize(grey, small, cv::Size(), f, f, cv::INTER_AREA);
+    grey.release();
+    cv::Mat have = small > 2;
+    cv::erode(have, have, cv::Mat(), cv::Point(-1, -1), 1);
+    // The set's middle: the centre of the picture on the sphere.
+    const cv::Moments mo = cv::moments(have, true);
+    if (mo.m00 <= 0.0) return {};
+    const double midLon = (mo.m10 / mo.m00 / f + origin.x) / scale;
+    const double midLat = (mo.m01 / mo.m00 / f + origin.y) / scale - kPi / 2.0;
+    // The picture's extent in Mercator units (X = u / scale, Y = v / scale).
+    double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (int y = 0; y < have.rows; ++y)
+        for (int x = 0; x < have.cols; ++x) {
+            if (!have.at<uchar>(y, x)) continue;
+            const double lon = ((x + 0.5) / f + origin.x) / scale;
+            const double lat = ((y + 0.5) / f + origin.y) / scale - kPi / 2.0;
+            const double b = std::clamp(std::cos(lat) * std::sin(lon), -0.9999, 0.9999);
+            const double X = std::atanh(b), Y = std::atan2(std::tan(lat), std::cos(lon));
+            x0 = std::min(x0, X);
+            x1 = std::max(x1, X);
+            y0 = std::min(y0, Y);
+            y1 = std::max(y1, Y);
+        }
+    if (x1 <= x0 || y1 <= y0) return {};
+    // Mercator stretches without end toward its sides: keep within ±2.5 (about 80° from the middle).
+    x0 = std::max(x0, -2.5);
+    x1 = std::min(x1, 2.5);
+    // From Mercator (X, Y) to the sphere canvas (pixels).
+    auto toSphere = [&](double X, double Y, float& sx, float& sy) {
+        const double lat = std::asin(std::clamp(std::sin(Y) / std::cosh(X), -1.0, 1.0));
+        const double lon = std::atan2(std::sinh(X), std::cos(Y));
+        sx = float(lon * scale - origin.x);
+        sy = float((lat + kPi / 2.0) * scale - origin.y);
+    };
+    // Small Mercator copy of the picture mask, the same pixel size as the small sphere.
+    const double unit = scale * f;  // small pixels per Mercator unit
+    const cv::Size ms(std::max(8, int((x1 - x0) * unit)), std::max(8, int((y1 - y0) * unit)));
+    if (double(ms.area()) > 4e6) return {};
+    cv::Mat mx(ms, CV_32F), my(ms, CV_32F);
+    for (int y = 0; y < ms.height; ++y)
+        for (int x = 0; x < ms.width; ++x) {
+            float sx, sy;
+            toSphere(x0 + (x + 0.5) / unit, y0 + (y + 0.5) / unit, sx, sy);
+            mx.at<float>(y, x) = sx * float(f) - 0.5f;
+            my.at<float>(y, x) = sy * float(f) - 0.5f;
+        }
+    cv::Mat valid;
+    cv::remap(have, valid, mx, my, cv::INTER_NEAREST, cv::BORDER_CONSTANT, cv::Scalar(0));
+    // On its side, this width is the upright height: upright at most 5:4 tall (StopBath's was 3321 x 4136) and at
+    // most 3:1 wide.
+    const double midX = std::atanh(std::clamp(std::cos(midLat) * std::sin(midLon), -0.9999, 0.9999));
+    const double midY = std::atan2(std::tan(midLat), std::cos(midLon));
+    const cv::Rect box = largestBox(valid, 1.25, 3.0, gap, cv::Point2d((midX - x0) * unit, (midY - y0) * unit));
+    if (box.width < 8 || box.height < 8) return {};
+    // The same box at full size.
+    const double up = 1.0 / f;  // full pixels per small pixel
+    const cv::Size out(int(box.width * up), int(box.height * up));
+    cv::Mat fx(out, CV_32F), fy(out, CV_32F);
+    cv::parallel_for_(cv::Range(0, out.height), [&](const cv::Range& range) {
+        for (int y = range.start; y < range.end; ++y) {
+            float* px = fx.ptr<float>(y);
+            float* py = fy.ptr<float>(y);
+            const double Y = y0 + (box.y + (y + 0.5) / up) / unit;
+            for (int x = 0; x < out.width; ++x) toSphere(x0 + (box.x + (x + 0.5) / up) / unit, Y, px[x], py[x]);
+        }
+    });
+    cv::Mat result;
+    cv::remap(sphere, result, fx, fy, cv::INTER_LANCZOS4, cv::BORDER_CONSTANT, cv::Scalar::all(0));
+    PANO_LOG("PANO_MERCATOR box=%dx%d of %dx%d small, out=%dx%d, gaps allowed %.0f%%", box.width, box.height,
+             ms.width, ms.height, out.width, out.height, gap * 100.0);
+    return result;
+}
 }  // namespace
 
 int resolveProjection(int asked, double span, bool vertical) {
@@ -1536,6 +1689,19 @@ StitchResult stitchDetailed(StitchInput& in) {
             }
         }
     });
+    // Dec 4: tall sets in Auto become Mercator (see mercatorCrop); the crop is done here.
+    if (transverse && in.projection == 0) {
+        bool mercator = true;
+#ifndef __ANDROID__
+        if (std::getenv("PANO_NO_MERCATOR")) mercator = false;  // desktop test
+#endif
+        cv::Mat m = mercator ? mercatorCrop(pano, canvas.tl(), warpScale * compose, in.fillEdges ? 0.04 : 0.0)
+                             : cv::Mat();
+        if (!m.empty()) {
+            pano = m;
+            result.projection = 5;
+        }
+    }
     // The sphere on its side: the set's up is on the right; turn it upright.
     if (transverse) cv::rotate(pano, pano, cv::ROTATE_90_COUNTERCLOCKWISE);
     result.pano = pano;
