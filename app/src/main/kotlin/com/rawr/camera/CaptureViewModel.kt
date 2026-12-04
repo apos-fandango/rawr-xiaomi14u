@@ -147,7 +147,6 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     private val nightFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
     val night: StateFlow<Boolean> = nightFlow
     fun setNight(on: Boolean) {
-        com.rawr.camera.night.NightRun.setMode(on)
         nightFlow.value = on
     }
 
@@ -304,7 +303,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
      */
     fun tryShootFullSize(): Boolean {
         val state = controller.state.value
-        if (state.captureMode == com.rawr.camera.model.CaptureMode.Video || panoFlow.value || burstFlow.value) return false
+        if (state.captureMode == com.rawr.camera.model.CaptureMode.Video || panoFlow.value || burstFlow.value || nightFlow.value) return false
         val lens = latestSettings.effectiveLensProfiles(DeviceLensDefaults.lenses)
             .firstOrNull { it.name.trim().equals(state.selectedLensId.trim(), ignoreCase = true) } ?: return false
         if (lens.runAsTarget() == null) return false
@@ -853,10 +852,10 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             f?.let { lens.name to it }
         }.toMap()
 
-    val viewfinderQuick: StateFlow<ViewfinderQuickState> = kotlinx.coroutines.flow.combine(settingsEditor.state, panoFlow, burstFlow) { s, pano, burst ->
-        // Pano / Burst: the lens options as those modes run them ("50 mp" off, so the aperture is free).
-        val values = if (pano || burst) s.copy(lensProfiles = s.lensProfiles?.withRunAsRowsOff()) else s
-        values.withLensOverrides(runAs = !pano && !burst).toViewfinderQuickState(DeviceLensDefaults.lenses).copy(nativeApertures = nativeApertures(s))
+    val viewfinderQuick: StateFlow<ViewfinderQuickState> = kotlinx.coroutines.flow.combine(settingsEditor.state, panoFlow, burstFlow, nightFlow) { s, pano, burst, night ->
+        // Pano / Burst / Night: the lens options as those modes run them ("50 mp" off, so the aperture is free).
+        val values = if (pano || burst || night) s.copy(lensProfiles = s.lensProfiles?.withRunAsRowsOff()) else s
+        values.withLensOverrides(runAs = !pano && !burst && !night).toViewfinderQuickState(DeviceLensDefaults.lenses).copy(nativeApertures = nativeApertures(s))
     }
         .distinctUntilChanged()
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly,
@@ -945,10 +944,12 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope,
             // Burst runs single frames: no multiframe ring, merge-count noise limit or HDR+ Bracketed headroom
             // (that one darkens the viewfinder the burst frames come from) carried over from Photo.
-            kotlinx.coroutines.flow.combine(effectiveValues, burstFlow, panoFlow) { values, burst, pano ->
-                val shots = if (burst) values.copy(experimentalMultiframeEnabled = false) else values
-                // Pano and Burst shoot 12 MP frames: a "50 mp" pick from Photo is off there (its aperture lock too).
-                if (burst || pano) shots.copy(lensProfiles = shots.lensProfiles?.withRunAsRowsOff()) else shots
+            kotlinx.coroutines.flow.combine(effectiveValues, burstFlow, panoFlow, nightFlow) { values, burst, pano, night ->
+                // Night (Dec 4) always merges: its frame ring runs whatever the merge setting.
+                val shots = if (burst) values.copy(experimentalMultiframeEnabled = false)
+                    else if (night) values.copy(experimentalMultiframeEnabled = true) else values
+                // Pano, Burst and Night shoot 12 MP frames: a "50 mp" pick from Photo is off there (its aperture lock too).
+                if (burst || pano || night) shots.copy(lensProfiles = shots.lensProfiles?.withRunAsRowsOff()) else shots
             },
             { latestSettings }, previewCoordinator, controller
         )

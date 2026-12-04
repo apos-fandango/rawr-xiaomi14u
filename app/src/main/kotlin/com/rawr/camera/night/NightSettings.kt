@@ -58,11 +58,6 @@ object NightRun {
                    /** Keep the Night exposure this long after [acquired] (a single-frame fallback still to take). */
                    val holdMs: Long = 0L)
 
-    private val modeFlow = MutableStateFlow(false)
-    /** Night is the mode on screen: its merge ring runs whatever the merge setting (CaptureSettingsSync). */
-    val modeOn: StateFlow<Boolean> = modeFlow.asStateFlow()
-    fun setMode(on: Boolean) { modeFlow.value = on }
-
     private val runFlow = MutableStateFlow<Run?>(null)
     val run: StateFlow<Run?> = runFlow.asStateFlow()
     @Volatile private var pendingFrames: Int? = null

@@ -8,43 +8,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.rawr.camera.architecture.ToggleFilmSim
-import com.rawr.camera.model.CaptureUiState
 import com.rawr.camera.night.NightPlan
 import com.rawr.camera.night.NightSettings
-import com.rawr.camera.architecture.CaptureDispatch
 import com.rawr.camera.ui.icons.Icons
-import com.rawr.camera.ui.icons.outlined.MovieFilter
 import com.rawr.camera.ui.icons.outlined.Timer
 
 /**
- * X14U Night (Dec 4, mockup v2): the plan button left of the shutter, in the camera switch's place (Night is the
- * back 1x): AUTO / LOW LIGHT / ASTRO. Inert while a run is going.
+ * X14U Night (Dec 4): the buttons right of the shutter, like Burst's FPS / PRE: the TIME (AUTO, 30 S … 6 MIN), then
+ * the plan (moon; AUTO / LOW LIGHT / ASTRO) in the FILM button's place (user, Dec 4: film stays on its plate as in
+ * Photo; the camera switch stays left). What the plan will take shows in the viewfinder. Inert while a run goes.
  */
 @Composable
-internal fun X14uNightPlanPill(enabled: Boolean, pillModifier: Modifier) {
+internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier) {
     val plan by NightSettings.plan.collectAsState()
-    CompactSidePill(
-        icon = X14uIcons.Moon,
-        label = plan.label,
-        active = plan != NightPlan.Auto,
-        testTag = "capture_x14u_night_plan",
-        contentDescription = "Night plan ${plan.label.lowercase()}. Tap to change.",
-        onClick = { if (enabled) NightSettings.cyclePlan() },
-        minWidth = SidePillWidth,
-        modifier = pillModifier
-    )
-}
-
-/** Night: right of the shutter, the TIME (AUTO, 30 S … 6 MIN) and FILM, as Burst's FPS / PRE sit there. */
-@Composable
-internal fun X14uNightToggles(
-    state: CaptureUiState,
-    dispatch: CaptureDispatch,
-    onOpenFilmSimSettings: () -> Unit,
-    enabled: Boolean,
-    pillModifier: Modifier
-) {
     val time by NightSettings.timeS.collectAsState()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         val timeLabel = NightSettings.timeLabel(time)
@@ -59,15 +35,12 @@ internal fun X14uNightToggles(
             modifier = pillModifier
         )
         CompactSidePill(
-            icon = Icons.Outlined.MovieFilter,
-            label = "FILM",
-            active = state.filmSimEnabled,
-            testTag = "capture_x14u_night_film",
-            contentDescription = if (state.filmSimEnabled) "Film simulation on. Tap to turn off. Long press for settings."
-            else "Film simulation off. Tap to turn on. Long press for settings.",
-            onClick = { if (enabled) dispatch(ToggleFilmSim) },
-            onLongClick = onOpenFilmSimSettings,
-            onLongClickLabel = "Film simulation settings",
+            icon = X14uIcons.Moon,
+            label = plan.label,
+            active = plan != NightPlan.Auto,
+            testTag = "capture_x14u_night_plan",
+            contentDescription = "Night plan ${plan.label.lowercase()}. Tap to change.",
+            onClick = { if (enabled) NightSettings.cyclePlan() },
             minWidth = SidePillWidth,
             modifier = pillModifier
         )

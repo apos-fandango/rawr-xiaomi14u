@@ -98,11 +98,7 @@ internal class CaptureSettingsSync(
         syncSetting({ it.experimentalZeroCopyEnabled }) { previewCoordinator.setExperimentalZeroCopy(it) }
         // X14U (Nov 20): `adb shell setprop debug.rawr.video_mf_off 1` stops the HDR+ frame ring in Video (it copies
         // every RAW frame for a burst video never takes); read on each settings change, so switch modes after setting it.
-        // X14U Night (Dec 4): Night merges whatever the merge setting, so its frame ring runs while Night is on.
-        syncStream(kotlinx.coroutines.flow.combine(
-            values.map { it.experimentalMultiframeEnabled && !(it.isVideo && DebugProps.int("debug.rawr.video_mf_off") == 1) },
-            com.rawr.camera.night.NightRun.modeOn
-        ) { merge, night -> merge || night }.distinctUntilChanged()) {
+        syncSetting({ it.experimentalMultiframeEnabled && !(it.isVideo && DebugProps.int("debug.rawr.video_mf_off") == 1) }) {
             previewCoordinator.setExperimentalMultiframeEnabled(it)
         }
         syncSetting({ it.persistentEngineEnabled }) { previewCoordinator.setPersistentEngineEnabled(it) }

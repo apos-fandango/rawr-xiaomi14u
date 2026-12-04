@@ -507,6 +507,15 @@ internal fun X14uCaptureLayout(
     // Night (Dec 4): Pro's row; the shutter plans and takes a long merged shot (NightPlanner).
     val night = !isVideo && !pano && !burst && LocalCaptureExtras.current.night
     remember(LocalContext.current) { com.rawr.camera.night.NightSettings.init(hostView.context) }
+    val nightPlanAsked by com.rawr.camera.night.NightSettings.plan.collectAsState()
+    val nightTimeAsked by com.rawr.camera.night.NightSettings.timeS.collectAsState()
+    // What the press will take, from the viewfinder's exposure now (shown in the viewfinder; Dec 4 user: info only).
+    val nightShot = if (!night) null else {
+        val meterS = com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel)
+        val meterIso = state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() }?.toIntOrNull()
+        if (meterS != null && meterIso != null && meterIso > 0)
+            com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso) else null
+    }
     val burstFps by com.rawr.camera.burst.BurstSettings.fps.collectAsState()
     val burstPre by com.rawr.camera.burst.BurstSettings.pre.collectAsState()
     val burstFormat by com.rawr.camera.burst.BurstSettings.format.collectAsState()
@@ -1620,6 +1629,10 @@ internal fun X14uCaptureLayout(
                             if (tools.horizonFollow) "LEVEL FOLLOW" else if (tools.horizonLock) "LEVEL LOCK" else null,
                             if (stabBadge) "STAB" else null
                         ).joinToString(" · ") else null,
+                        nightShot?.let { shot ->
+                            "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · " +
+                                com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
+                        },
                         if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
                         else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null
                     )
@@ -1805,9 +1818,9 @@ internal fun X14uCaptureLayout(
                 // and DCG, so the bar's items step in past them (22 dp marks + a little), as the slot does at the foot.
                 sideInset = if (isVideo && videoTop < cutoutTop + CaptureDimens.TopBarHeight)
                     ((layoutWidth - videoRect.width) / 2 + 22.dp + 4.dp).coerceAtLeast(0.dp) else 0.dp,
-                toggles = { X14uOptionToggles(quick, lensOptions, isVideo, enabled = !recordingLock, orientation, onQuickEvent, burst || pano,
+                toggles = { X14uOptionToggles(quick, lensOptions, isVideo, enabled = !recordingLock, orientation, onQuickEvent, burst || pano || night,
                     jpeg = state.jpegEnabled && !state.capabilities.dngOnly) },
-                toggleCount = x14uOptionToggleCount(quick, lensOptions, isVideo, burst || pano),
+                toggleCount = x14uOptionToggleCount(quick, lensOptions, isVideo, burst || pano || night),
                 toolsOpen = toolsOpen,
                 onToggleTools = { openTools(!toolsOpen) },
                 onVideoCrop = {
@@ -2105,28 +2118,6 @@ internal fun X14uCaptureLayout(
                         },
                         modifier = Modifier.widthIn(max = plateMax).alpha(recordingDim)
                     )
-                    // Night (Dec 4): the plan plate in the FILM plate's place: what the press will take (frames x
-                    // frame shutter, total time), from the viewfinder's exposure now. Tap: the plan button's cycle.
-                    if (night) {
-                        val nightPlan by com.rawr.camera.night.NightSettings.plan.collectAsState()
-                        val nightTime by com.rawr.camera.night.NightSettings.timeS.collectAsState()
-                        val meterS = com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel)
-                        val meterIso = state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() }?.toIntOrNull()
-                        val shot = if (meterS != null && meterIso != null && meterIso > 0)
-                            com.rawr.camera.night.NightPlanner.plan(nightPlan, nightTime, 1.63, meterS, meterIso) else null
-                        X14uPresetPlate(
-                            label = shot?.let { com.rawr.camera.night.NightPlanner.shotLabel(it) } ?: "—",
-                            name = shot?.let { com.rawr.camera.night.NightPlanner.durationLabel(it.totalS) } ?: "Night",
-                            accent = shot?.plan == com.rawr.camera.night.NightPlan.Astro,
-                            enabled = !recordingLock,
-                            orientation = orientation,
-                            onTap = com.rawr.camera.night.NightSettings::cyclePlan,
-                            modifier = Modifier.widthIn(max = plateMax).alpha(recordingDim),
-                            tag = "x14u_night_plan_plate",
-                            description = "Night plan",
-                            mirrored = true
-                        )
-                    } else {
                     // FILM plate (Nov 26): the active recipe. Nov 29: the only film control: tap for the strip (OFF
                     // first), double tap film on / off, long press film settings; dim but live with film off.
                     val activeRecipe = filmRecipes.active.takeIf { film }
@@ -2153,7 +2144,6 @@ internal fun X14uCaptureLayout(
                         onLongPress = onOpenFilmSimSettings,
                         dim = !film
                     )
-                    }
                 }
             }
             // Tools panel, stock size and place: full width less 10 dp a side, its bottom 67 dp above the shutter's
@@ -4272,10 +4262,6 @@ private fun X14uShutterRow(
                     )
                 }
             }
-            // Night: the plan button in the camera switch's place (Night runs the back 1x).
-            if (night) {
-                X14uNightPlanPill(enabled = enabled && nightRun == null, pillModifier = turn)
-            } else
             // Pano: undo the last frame (during a set) instead of the front camera.
             if (pano != null) {
                 X14uRoundButton(
@@ -4370,7 +4356,7 @@ private fun X14uShutterRow(
                     )
                 }
             } else if (night) {
-                X14uNightToggles(state, dispatch, onOpenFilmSimSettings, enabled = enabled && nightRun == null, pillModifier = turn)
+                X14uNightToggles(enabled = enabled && nightRun == null, pillModifier = turn)
             } else if (burst) {
                 X14uBurstToggles(enabled = !state.burst.running, pillModifier = turn, preFill = burstPreFill)
             } else {
