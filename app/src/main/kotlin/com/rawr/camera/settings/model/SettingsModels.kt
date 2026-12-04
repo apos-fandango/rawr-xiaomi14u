@@ -801,6 +801,9 @@ data class SettingsValues(
     val panoMerge: Boolean = true,
     /** X14U Pano merge: keep the set's frames next to the panorama (off deletes them after a good merge). */
     val panoKeepFrames: Boolean = true,
+    /** X14U Pano merge (Dec 4): a wider crop with the gaps at the edges filled (mirrored), instead of the largest
+     *  rectangle that is all picture. */
+    val panoFillEdges: Boolean = false,
     /** X14U Pano merge projection. */
     val panoProjection: PanoProjection = PanoProjection.Auto,
     /** X14U lens pill: label style and the per-mode lens sets with digital focal lengths. */

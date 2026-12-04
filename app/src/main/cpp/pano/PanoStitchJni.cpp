@@ -87,6 +87,105 @@ cv::Rect innerRect(const cv::Mat& pano) {
     return full;
 }
 
+// Dec 4, "Fill edges": a wider rectangle than innerRect's (at most kFillGap of it outside the picture, taken from the
+// worst side first, as innerRect), the gaps filled with the picture mirrored across its nearest edge. A desktop
+// stitcher (StopBath) showed ~40% more across on a 3x3 this way; mirrored texture reads better there than a stretch or
+// a blur. [filled] gets the filled share of the result.
+constexpr double kFillGap = 0.04;
+
+cv::Mat fillEdges(const cv::Mat& pano, double& filled) {
+    filled = 0.0;
+    cv::Mat gray;
+    cv::cvtColor(pano, gray, cv::COLOR_BGR2GRAY);
+    const double scale = std::min(1.0, 1200.0 / std::max(gray.cols, gray.rows));
+    cv::Mat small;
+    cv::resize(gray, small, cv::Size(), scale, scale, cv::INTER_AREA);
+    cv::Mat mask = small > 2;
+    cv::erode(mask, mask, cv::Mat(), cv::Point(-1, -1), 2);
+    cv::Rect r = cv::boundingRect(mask);
+    if (r.width < 8 || r.height < 8) return pano(innerRect(pano)).clone();
+    cv::Mat sum;
+    cv::integral(mask / 255, sum, CV_32S);
+    auto missing = [&](const cv::Rect& q) {
+        const int in = sum.at<int>(q.y + q.height, q.x + q.width) - sum.at<int>(q.y, q.x + q.width) -
+                       sum.at<int>(q.y + q.height, q.x) + sum.at<int>(q.y, q.x);
+        return 1.0 - double(in) / q.area();
+    };
+    for (int guard = 0; guard < 4000 && r.width > 8 && r.height > 8 && missing(r) > kFillGap; ++guard) {
+        const double ft = 1.0 - cv::countNonZero(mask(cv::Rect(r.x, r.y, r.width, 1))) / double(r.width);
+        const double fb = 1.0 - cv::countNonZero(mask(cv::Rect(r.x, r.y + r.height - 1, r.width, 1))) / double(r.width);
+        const double fl = 1.0 - cv::countNonZero(mask(cv::Rect(r.x, r.y, 1, r.height))) / double(r.height);
+        const double fr = 1.0 - cv::countNonZero(mask(cv::Rect(r.x + r.width - 1, r.y, 1, r.height))) / double(r.height);
+        const double worst = std::max({ft, fb, fl, fr});
+        if (worst == ft) { r.y += 1; r.height -= 1; }
+        else if (worst == fb) { r.height -= 1; }
+        else if (worst == fl) { r.x += 1; r.width -= 1; }
+        else { r.width -= 1; }
+    }
+    small.release();
+    mask.release();
+    const double inv = 1.0 / scale;
+    cv::Rect full(int(std::ceil(r.x * inv)), int(std::ceil(r.y * inv)), int(std::floor(r.width * inv)),
+                  int(std::floor(r.height * inv)));
+    full &= cv::Rect(0, 0, pano.cols, pano.rows);
+    if (full.width < pano.cols / 4 || full.height < pano.rows / 4) return pano(innerRect(pano)).clone();
+    cv::Mat out = pano(full).clone();
+    cv::Mat valid = gray(full) > 2;
+    gray.release();
+    cv::erode(valid, valid, cv::Mat(), cv::Point(-1, -1), 3);
+    const int gaps = int(valid.total()) - cv::countNonZero(valid);
+    if (gaps == 0) return out;
+    filled = double(gaps) / double(valid.total());
+    // Nearest picture pixel for every gap pixel, worked out on a small copy (labels for the full size would cost
+    // ~4 bytes a pixel twice over).
+    const double fs = std::min(1.0, 1500.0 / std::max(out.cols, out.rows));
+    cv::Mat validSmall;
+    cv::resize(valid, validSmall, cv::Size(), fs, fs, cv::INTER_AREA);
+    cv::Mat gapSmall = validSmall < 255;  // any gap in it
+    cv::Mat dist, labels;
+    cv::distanceTransform(gapSmall, dist, labels, cv::DIST_L2, cv::DIST_MASK_5, cv::DIST_LABEL_PIXEL);
+    dist.release();
+    double maxLabel = 0.0;
+    cv::minMaxLoc(labels, nullptr, &maxLabel);
+    std::vector<cv::Point2f> nearest(static_cast<size_t>(maxLabel) + 1, cv::Point2f(-1.0f, -1.0f));
+    for (int y = 0; y < gapSmall.rows; ++y) {
+        const uchar* g = gapSmall.ptr<uchar>(y);
+        const int* l = labels.ptr<int>(y);
+        for (int x = 0; x < gapSmall.cols; ++x)
+            if (!g[x]) nearest[size_t(l[x])] = cv::Point2f(float((x + 0.5) / fs - 0.5), float((y + 0.5) / fs - 0.5));
+    }
+    const float maxX = float(out.cols - 1), maxY = float(out.rows - 1);
+    auto sample = [&](float x, float y) {
+        const int x0 = std::clamp(int(x), 0, out.cols - 2), y0 = std::clamp(int(y), 0, out.rows - 2);
+        const float ax = std::clamp(x - x0, 0.0f, 1.0f), ay = std::clamp(y - y0, 0.0f, 1.0f);
+        const cv::Vec3b a = out.at<cv::Vec3b>(y0, x0), b = out.at<cv::Vec3b>(y0, x0 + 1);
+        const cv::Vec3b c = out.at<cv::Vec3b>(y0 + 1, x0), d = out.at<cv::Vec3b>(y0 + 1, x0 + 1);
+        cv::Vec3b o;
+        for (int k = 0; k < 3; ++k)
+            o[k] = cv::saturate_cast<uchar>((a[k] * (1 - ax) + b[k] * ax) * (1 - ay) + (c[k] * (1 - ax) + d[k] * ax) * ay);
+        return o;
+    };
+    // Mirrored samples are read from the picture only (the gaps are written as we go), so a copy of the gap mask
+    // decides what counts as picture.
+    for (int y = 0; y < out.rows; ++y) {
+        const uchar* v = valid.ptr<uchar>(y);
+        const int ys = std::min(int(y * fs), labels.rows - 1);
+        for (int x = 0; x < out.cols; ++x) {
+            if (v[x]) continue;
+            const int xs = std::min(int(x * fs), labels.cols - 1);
+            const cv::Point2f q = nearest[size_t(labels.at<int>(ys, xs))];
+            if (q.x < 0.0f) continue;
+            float mx = std::clamp(2.0f * q.x - float(x), 0.0f, maxX), my = std::clamp(2.0f * q.y - float(y), 0.0f, maxY);
+            if (!valid.at<uchar>(int(my + 0.5f), int(mx + 0.5f))) {  // the mirror falls in a gap: the edge pixel itself
+                mx = std::clamp(q.x, 0.0f, maxX);
+                my = std::clamp(q.y, 0.0f, maxY);
+            }
+            out.at<cv::Vec3b>(y, x) = sample(mx, my);
+        }
+    }
+    return out;
+}
+
 // The canvas composePanorama() will allocate, from the stitcher's own estimate (same steps as OpenCV's
 // Stitcher::composePanorama: compose scale from the first frame, median focal as the warp scale, each frame's
 // warped ROI at compose scale). Width x height in pixels; 0 x 0 if it can't be worked out.
@@ -159,7 +258,7 @@ std::string statusText(cv::Stitcher::Status status) {
 // to outFd (closed here). Returns "" on success, otherwise why it failed.
 extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNative_stitch(
     JNIEnv* env, jobject, jintArray fdsArray, jintArray rotationsArray, jfloat composeMegapixels, jint outFd,
-    jint quality, jboolean crop, jint projection, jfloat spanDegrees, jboolean vertical, jfloatArray orientationsArray,
+    jint quality, jint crop, jint projection, jfloat spanDegrees, jboolean vertical, jfloatArray orientationsArray,
     jfloat fovShortDeg) {
     std::vector<jint> fds(static_cast<size_t>(env->GetArrayLength(fdsArray)));
     std::vector<jint> rotations(static_cast<size_t>(env->GetArrayLength(rotationsArray)), 0);
@@ -362,7 +461,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                 error = statusText(status);
             } else {
                 const int fullW = pano.cols, fullH = pano.rows;
-                if (crop == JNI_TRUE) pano = pano(innerRect(pano)).clone();
+                // crop: 0 none, 1 the largest rectangle that is all picture, 2 wider with the edges filled.
+                double filled = 0.0;
+                if (crop == 1) pano = pano(innerRect(pano)).clone();
+                else if (crop == 2) pano = fillEdges(pano, filled);
+                char filledText[48] = "";
+                if (filled > 0.0) std::snprintf(filledText, sizeof filledText, ", edges filled (%.1f%%)", filled * 100.0);
                 std::vector<uchar> jpeg;
                 if (!cv::imencode(".jpg", pano, jpeg, {cv::IMWRITE_JPEG_QUALITY, std::clamp(int(quality), 50, 100)}) ||
                     !writeAll(outFd, jpeg)) {
@@ -380,7 +484,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                               " projection, " + (upDown ? "up/down sweep, " : "") +
                               std::to_string(usedFrames) + " of " + std::to_string(fds.size()) + " frames stitched, " +
                               (detailedPano.empty() ? std::string(kMatch[usedAttempt]) : detailedHow) +
-                              (pano.cols != fullW || pano.rows != fullH ? ", cropped" : "") + ", OpenCV " + CV_VERSION;
+                              (pano.cols != fullW || pano.rows != fullH ? ", cropped" : "") + filledText +
+                              ", OpenCV " + CV_VERSION;
                 }
             }
         }

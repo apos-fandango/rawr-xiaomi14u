@@ -106,6 +106,9 @@ internal fun reduceCaptureSettings(
         state.withValues(state.values.copy(panoMerge = action.value))
     }
 
+    is SetPanoFillEdges -> {
+        state.withValues(state.values.copy(panoFillEdges = action.value))
+    }
     is SetPanoKeepFrames -> {
         state.withValues(state.values.copy(panoKeepFrames = action.value))
     }

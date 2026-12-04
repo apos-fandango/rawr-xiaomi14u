@@ -327,6 +327,15 @@ internal fun JpegSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
                     onCheckedChange = { dispatch.invoke(com.rawr.camera.settings.architecture.SetPanoKeepFrames(it)) }
                 )
                 SettingDivider()
+                SettingsSwitchRow(
+                    title = "Fill the pano's edges",
+                    checked = state.values.panoFillEdges,
+                    supportingText = if (state.values.panoFillEdges) "A wider crop: the small gaps at the edges are " +
+                        "filled with the picture mirrored (a few % of it)"
+                    else "Cropped to the largest rectangle that is all picture",
+                    onCheckedChange = { dispatch.invoke(com.rawr.camera.settings.architecture.SetPanoFillEdges(it)) }
+                )
+                SettingDivider()
                 DropdownChoiceRow(
                     title = "Pano projection",
                     selected = state.values.panoProjection,

@@ -525,6 +525,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             videoShutterAngle = p[Keys.videoShutterAngle] ?: d.videoShutterAngle,
             panoMerge = p[Keys.panoMerge] ?: d.panoMerge,
             panoKeepFrames = p[Keys.panoKeepFrames] ?: d.panoKeepFrames,
+            panoFillEdges = p[Keys.panoFillEdges] ?: d.panoFillEdges,
             panoProjection = enumOrDefault(p[Keys.panoProjection], d.panoProjection),
             lensButtons = p[Keys.lensButtons]?.let { com.rawr.camera.settings.model.LensButtons.decode(it) } ?: d.lensButtons,
             videoAudioMeter = p[Keys.videoAudioMeter] ?: d.videoAudioMeter,
@@ -774,6 +775,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.videoShutterAngle] = v.videoShutterAngle
         p[Keys.panoMerge] = v.panoMerge
         p[Keys.panoKeepFrames] = v.panoKeepFrames
+        p[Keys.panoFillEdges] = v.panoFillEdges
         p[Keys.panoProjection] = v.panoProjection.name
         p[Keys.lensButtons] = v.lensButtons.encode()
         p[Keys.videoAudioMeter] = v.videoAudioMeter
@@ -1090,6 +1092,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val videoShutterAngle = booleanPreferencesKey("x14u_video_shutter_angle")
         val panoMerge = booleanPreferencesKey("x14u_pano_merge")
         val panoKeepFrames = booleanPreferencesKey("x14u_pano_keep_frames")
+        val panoFillEdges = booleanPreferencesKey("x14u_pano_fill_edges")
         val panoProjection = stringPreferencesKey("x14u_pano_projection")
         val lensButtons = stringPreferencesKey("x14u_lens_buttons")
         val videoAudioMeter = booleanPreferencesKey("x14u_video_audio_meter")

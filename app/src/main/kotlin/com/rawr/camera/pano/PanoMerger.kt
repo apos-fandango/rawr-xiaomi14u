@@ -24,7 +24,8 @@ internal object PanoStitcherNative {
         composeMegapixels: Float,
         outFd: Int,
         quality: Int,
-        crop: Boolean,
+        /** 0 none, 1 the largest rectangle that is all picture, 2 wider with the edges filled. */
+        crop: Int,
         projection: Int,
         spanDegrees: Float,
         vertical: Boolean,
@@ -52,6 +53,8 @@ internal class PanoMerger(private val context: Context) {
         spanDegrees: Float,
         projection: com.rawr.camera.settings.model.PanoProjection,
         keepFrames: Boolean,
+        /** Dec 4: a wider crop with the edge gaps filled. */
+        fillEdges: Boolean,
         /** The sweep went up or down (as the frames are saved): levelled and projected for that. */
         vertical: Boolean,
         /** Dec 3: the phone's orientation at frame 1, 2, … (null where the sensor gave none). */
@@ -77,7 +80,7 @@ internal class PanoMerger(private val context: Context) {
                 }
                 status("Merging pano (${found.size} frames)…")
                 val started = System.currentTimeMillis()
-                val error = runCatching { stitch(found, projection.ordinal, spanDegrees, vertical, orientations, fovShortDeg) }
+                val error = runCatching { stitch(found, projection.ordinal, spanDegrees, vertical, orientations, fovShortDeg, fillEdges) }
                     .getOrElse { it.message ?: "stitch failed" }
                 if (error.isEmpty()) {
                     status("Pano saved (${(System.currentTimeMillis() - started) / 1000} s)")
@@ -170,7 +173,8 @@ internal class PanoMerger(private val context: Context) {
         spanDegrees: Float,
         vertical: Boolean,
         orientations: List<FloatArray?>,
-        fovShortDeg: Float
+        fovShortDeg: Float,
+        fillEdges: Boolean
     ): String {
         val resolver = context.contentResolver
         val rotations = frames.map { frame ->
@@ -211,7 +215,7 @@ internal class PanoMerger(private val context: Context) {
                 composeMp,
                 outFd,
                 quality = 92,
-                crop = true,
+                crop = if (fillEdges) 2 else 1,
                 projection = projection,
                 spanDegrees = spanDegrees,
                 vertical = vertical,

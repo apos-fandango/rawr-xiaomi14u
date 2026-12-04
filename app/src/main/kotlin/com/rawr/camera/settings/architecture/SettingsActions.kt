@@ -82,6 +82,7 @@ data object ResetVideoProfiles : SettingsApplicationAction
 data class SetVideoShutterAngle(val value: Boolean) : SettingsApplicationAction
 data class SetPanoMerge(val value: Boolean) : SettingsApplicationAction
 data class SetPanoKeepFrames(val value: Boolean) : SettingsApplicationAction
+data class SetPanoFillEdges(val value: Boolean) : SettingsApplicationAction
 data class SetPanoProjection(val value: com.rawr.camera.settings.model.PanoProjection) : SettingsApplicationAction
 data class SetLensButtons(val value: com.rawr.camera.settings.model.LensButtons) : SettingsApplicationAction
 data class SetVideoAudioMeter(val value: Boolean) : SettingsApplicationAction

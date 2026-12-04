@@ -229,7 +229,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         if (!settings.panoMerge || frames < 2 || tag.isEmpty()) return
         viewModelScope.launch {
             panoMerger.merge(
-                tag, frames, startedAtMillis, spanDegrees, settings.panoProjection, settings.panoKeepFrames, vertical,
+                tag, frames, startedAtMillis, spanDegrees, settings.panoProjection, settings.panoKeepFrames, settings.panoFillEdges, vertical,
                 orientations, fovShortDeg
             ) { message ->
                 panoStatusClear?.cancel()
