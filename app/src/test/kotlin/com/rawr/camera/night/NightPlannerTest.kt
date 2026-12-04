@@ -48,20 +48,6 @@ class NightPlannerTest {
         assertEquals(null, NightPlanner.parseShutterLabel("180°"))
     }
 
-    @Test fun autoGoesHandheldWhenNotStill() {
-        val shot = NightPlanner.plan(NightPlan.Auto, 0, 1.63, 0.0625, 3200, steady = false, shakeRadS = 0.015)
-        assertEquals(NightPlan.Handheld, shot.plan)
-        assertTrue(shot.frameShutterS in NightPlanner.HANDHELD_MIN_S..NightPlanner.HANDHELD_MAX_S)
-        assertTrue(shot.frames in NightPlanner.HANDHELD_MIN_FRAMES..NightPlanner.HANDHELD_MAX_FRAMES)
-        assertTrue(shot.totalS <= NightPlanner.HANDHELD_MAX_TOTAL_S + 1e-9)
-    }
-
-    @Test fun steadierHandsGetLongerFrames() {
-        assertTrue(NightPlanner.handheldShutterS(0.005) > NightPlanner.handheldShutterS(0.03))
-        assertEquals(NightPlanner.HANDHELD_MAX_S, NightPlanner.handheldShutterS(0.0001), 1e-9)
-        assertEquals(NightPlanner.HANDHELD_MIN_S, NightPlanner.handheldShutterS(1.0), 1e-9)
-    }
-
     @Test fun shortTotalsReadInSeconds() {
         assertEquals("1.7 s", NightPlanner.durationLabel(1.7))
     }

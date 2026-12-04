@@ -12,7 +12,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import com.rawr.camera.night.NightPlan
 import com.rawr.camera.night.NightSettings
 import com.rawr.camera.ui.icons.Icons
@@ -35,13 +34,12 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
             active = time > 0,
             testTag = "capture_x14u_night_time",
             contentDescription = "Night time ${timeLabel.lowercase()}. Tap to change.",
-            onClick = { if (enabled && plan != NightPlan.Handheld) NightSettings.cycleTime() },
+            onClick = { if (enabled) NightSettings.cycleTime() },
             minWidth = SidePillWidth,
-            // Handheld: the time follows the hands (a few seconds), so TIME is dimmed.
-            modifier = pillModifier.then(if (plan == NightPlan.Handheld) Modifier.alpha(.35f) else Modifier)
+            modifier = pillModifier
         )
         CompactSidePill(
-            icon = if (plan == NightPlan.Handheld) X14uIcons.Hand else X14uIcons.Moon,
+            icon = X14uIcons.Moon,
             label = plan.label,
             active = plan != NightPlan.Auto,
             testTag = "capture_x14u_night_plan",
@@ -133,9 +131,8 @@ private fun NightCell(value: String, label: String, orientation: com.rawr.camera
 }
 
 /**
- * Night: the phone is still (gyro under ~0.9 deg/s for 1.5 s): the STEADY tag; Auto's tripod / handheld choice; the
- * press waits for it (tripod plans, up to 2 s). Also the hand shake (smoothed rate) for Handheld's shutter. Both go
- * to [com.rawr.camera.night.NightMotion] for the press. Without a gyro: steady, shake unknown.
+ * Night: the phone is still (gyro under ~0.9 deg/s for 1.5 s): the STEADY tag ("TRIPOD NEEDED" otherwise); the press
+ * waits for it (up to 2 s). The smoothed rate goes to [com.rawr.camera.night.NightMotion] too. Without a gyro: steady.
  */
 @Composable
 internal fun rememberNightSteady(enabled: Boolean): androidx.compose.runtime.State<Boolean> {
@@ -186,32 +183,6 @@ internal fun rememberNightSteady(enabled: Boolean): androidx.compose.runtime.Sta
 
 private const val NIGHT_STEADY_RAD_S = 0.015f   // ~0.9 °/s
 private const val NIGHT_STEADY_HOLD_NS = 1_500_000_000L
-
-/**
- * Night Handheld run (mockup v4): the capture status pill's text, "Hold still · 6 / 10": the frames the planned
- * exposure has run for since the press (after the settle), or the long-exposure ring's progress for frames past the
- * viewfinder's 1/5 s. Null without a Handheld run.
- */
-@Composable
-internal fun nightHoldText(longExposure: com.rawr.camera.model.LongExposureUiState): String? {
-    val run by com.rawr.camera.night.NightRun.run.collectAsState()
-    val r = run ?: return null
-    if (r.shot.plan != NightPlan.Handheld) return null
-    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
-    androidx.compose.runtime.LaunchedEffect(r.startedAtMs) {
-        while (true) {
-            now = android.os.SystemClock.uptimeMillis()
-            kotlinx.coroutines.delay(100L)
-        }
-    }
-    val frames = r.shot.frames
-    val done = when {
-        r.acquired -> frames
-        longExposure.active -> (longExposure.progressAt(now) * frames).toInt()
-        else -> ((now - r.startedAtMs - 600L) / (r.shot.frameShutterS * 1000.0)).toInt()
-    }.coerceIn(0, frames)
-    return "Hold still · $done / $frames"
-}
 
 /** Night Astro run (mockup v4): the phone's temperature (°C, battery); Android gives apps no camera-sensor one. */
 @Composable

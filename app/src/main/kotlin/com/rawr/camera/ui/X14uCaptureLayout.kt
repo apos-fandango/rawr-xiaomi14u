@@ -517,19 +517,16 @@ internal fun X14uCaptureLayout(
     val nightPlanAsked by com.rawr.camera.night.NightSettings.plan.collectAsState()
     val nightTimeAsked by com.rawr.camera.night.NightSettings.timeS.collectAsState()
     // What the press will take, from the viewfinder's exposure now (shown in the viewfinder; Dec 4 user: info only).
-    val nightMotion by com.rawr.camera.night.NightMotion.reading.collectAsState()
     val nightShot = if (!night) null else {
         val meterS = com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel)
         val meterIso = state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() }?.toIntOrNull()
         if (meterS != null && meterIso != null && meterIso > 0)
-            com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso,
-                steady = nightMotion.steady, shakeRadS = nightMotion.shakeRadS) else null
+            com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso) else null
     }
     val nightRun by com.rawr.camera.night.NightRun.run.collectAsState()
     val nightRunning = night && nightRun != null
-    // A tripod run (Low light / Astro): the run strip, red-dim, the stop square. Handheld is a few seconds of
-    // "Hold still" with the normal screen.
-    val nightLongRun = nightRunning && nightRun?.shot?.plan != com.rawr.camera.night.NightPlan.Handheld
+    // A run: the run strip, red-dim, the stop square (every Night plan is a tripod one).
+    val nightLongRun = nightRunning
     // Night run: the screen at its lowest brightness until the frames are in.
     androidx.compose.runtime.DisposableEffect(nightLongRun) {
         var context = hostView.context
@@ -549,15 +546,12 @@ internal fun X14uCaptureLayout(
     val nightSteady by rememberNightSteady(night && !nightRunning)
     val nightPressScope = androidx.compose.runtime.rememberCoroutineScope()
     val nightSteadyNow = androidx.compose.runtime.rememberUpdatedState(nightSteady)
-    // The press: stop while a run goes; else plan and take it. Low light / Astro wait (up to 2 s) for the phone to be
-    // still first; Handheld and Auto go at once (Auto picks Handheld when it isn't still).
+    // The press: stop while a run goes; else wait (up to 2 s) for the phone to be still, then plan and take it.
     val onNightPress: () -> Unit = {
         val run = com.rawr.camera.night.NightRun.run.value
         if (run != null) dispatch(com.rawr.camera.architecture.StopNight)
         else nightPressScope.launch {
-            val tripod = com.rawr.camera.night.NightSettings.plan.value.let {
-                it == com.rawr.camera.night.NightPlan.LowLight || it == com.rawr.camera.night.NightPlan.Astro
-            }
+            val tripod = true
             val until = android.os.SystemClock.uptimeMillis() + 2_000L
             while (tripod && !nightSteadyNow.value && android.os.SystemClock.uptimeMillis() < until) kotlinx.coroutines.delay(50L)
             if (com.rawr.camera.night.NightRun.run.value == null) dispatch(com.rawr.camera.architecture.StartNight(
@@ -1726,7 +1720,8 @@ internal fun X14uCaptureLayout(
                                 else (state.longExposure.progressAt(android.os.SystemClock.uptimeMillis()) * run.shot.frames).toInt()
                             "frame ${done.coerceIn(0, run.shot.frames)} of ${run.shot.frames}"
                         },
-                        if (night && !nightRunning && nightSteady) "● STEADY" else null,
+                        // Night is for a tripod (Dec 4, user): STEADY when still, else a reminder.
+                        if (night && !nightRunning) (if (nightSteady) "● STEADY" else "TRIPOD NEEDED") else null,
                         nightShot?.takeIf { !nightRunning }?.let { shot ->
                             "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
                                 com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
@@ -1765,6 +1760,7 @@ internal fun X14uCaptureLayout(
                                         line, fontFamily = CaptureMono, fontSize = dpText(10.5f),
                                         color = when {
                                             line == "● STEADY" -> Color(0xFF5BD16A)
+                                            line == "TRIPOD NEEDED" -> Color(0xFFE08A3C)
                                             line.startsWith("frame ") -> NightRed
                                             else -> CaptureColors.Accent
                                         },

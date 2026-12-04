@@ -545,8 +545,7 @@ class NativeCaptureScreenController(
             return
         }
         val motion = com.rawr.camera.night.NightMotion.reading.value
-        val shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso,
-            steady = motion.steady, shakeRadS = motion.shakeRadS)
+        val shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso)
         android.util.Log.i("RawrNight", "NIGHT_PLAN asked=${action.plan} time=${action.timeS} meter=${shutterNs / 1e9}s/iso$iso " +
             "-> ${shot.plan} ${shot.frames} x ${shot.frameShutterS}s iso${shot.iso} steady=${motion.steady} shake=${motion.shakeRadS}")
         val priorMode = current.exposureControl.mode
@@ -560,8 +559,8 @@ class NativeCaptureScreenController(
                 coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
                 coordinator.setManualSensitivity(shot.iso)
                 // Let the camera take the new exposure before the press (a frame at the old one is still in flight).
-                // Handheld frames up to the viewfinder's 1/5 s are the viewfinder's own: wait until the ring holds the
-                // planned count at the new exposure (the press takes the newest ones), the "Hold still" time.
+                // Frames up to the viewfinder's 1/5 s (none in the plans now) would be the viewfinder's own: wait
+                // until the ring holds the planned count at the new exposure.
                 val viewfinderFrames = shot.frameShutterS <= NIGHT_VIEWFINDER_MAX_S
                 delay(NIGHT_SETTLE_MS + if (viewfinderFrames) (shot.totalS * 1000).toLong() + 150L else 0L)
                 enqueueStillCapture(token)

@@ -90,8 +90,8 @@ object NightRun {
 }
 
 /**
- * X14U Night (Dec 4): the gyro as the Night screen last read it: [steady] (STEADY tag; Auto's tripod / handheld
- * choice) and [shakeRadS] (smoothed rotation rate, Handheld's shutter). The press and the plan line read it.
+ * X14U Night (Dec 4): the gyro as the Night screen last read it: [steady] (the STEADY tag, or "TRIPOD NEEDED") and
+ * [shakeRadS] (smoothed rotation rate, logged with the plan).
  */
 object NightMotion {
     data class Reading(val steady: Boolean = false, val shakeRadS: Double? = null)

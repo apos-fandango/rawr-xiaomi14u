@@ -265,10 +265,8 @@ internal fun CaptureViewfinder(
             }
             // One status pill for every capture wait, in one place: moving it
             // while it fades out left an empty pill behind.
-            // X14U Night: a tripod run's strip shows the time left (no countdown pill); a Handheld run's pill says
-            // "Hold still · n / N".
+            // X14U Night: a run's strip shows the time left (no countdown pill).
             val nightRun = com.rawr.camera.night.NightRun.run.collectAsState().value
-            val nightHold = nightHoldText(state.longExposure)
             val landscape = state.orientation == Orientation.Landscape
             // Landscape (Dec 4): the pill turns with the phone and sits at the top centre as held, 56 dp in, clear of
             // the status line (top left as held) and the lens row.
@@ -277,7 +275,7 @@ internal fun CaptureViewfinder(
                 DeviceLandscapeSide.turnDegrees > 0f -> Modifier.align(Alignment.CenterEnd).padding(end = 56.dp)
                 else -> Modifier.align(Alignment.CenterStart).padding(start = 56.dp)
             }
-            if (nightRun == null || nightHold != null) CaptureStatusNotice(
+            if (nightRun == null) CaptureStatusNotice(
                 longExposure = state.longExposure,
                 holdActive = state.bracketHoldActive,
                 restoringPreview = state.restoringPreview,
@@ -285,8 +283,7 @@ internal fun CaptureViewfinder(
                 orientation = state.orientation,
                 modifier = noticeModifier,
                 fullSizeBinnedStills = state.fullSizeBinnedStills,
-                fullSizeBurstsToSingle = state.fullSizeBurstsToSingle,
-                override = nightHold
+                fullSizeBurstsToSingle = state.fullSizeBurstsToSingle
             )
         }
         state.selfTimerRemainingMs?.let { remaining ->
