@@ -104,7 +104,9 @@ internal fun X14uFocusLoupe(
             (12.dp / minOf(w, h))
         )
         val latestOnLoupe by rememberUpdatedState(preview.onLoupe)
-        LaunchedEffect(values.toList(), settings.meter) { latestOnLoupe(values, settings.meter) }
+        // Astro has no meter: none measured.
+        val meterOn = settings.meter && onFineFocus == null
+        LaunchedEffect(values.toList(), meterOn) { latestOnLoupe(values, meterOn) }
         DisposableEffect(Unit) { onDispose { latestOnLoupe(null, false) } }
 
         // The magnified spot on the main view.
@@ -204,6 +206,44 @@ internal fun X14uFocusLoupe(
             ) {
                 Text("✕", fontFamily = X14uFont, fontSize = dpText(13f), color = Color.White)
             }
+            if (onFineFocus != null) {
+                // Astro (Dec 4, user): no sharpness bar (dark sky and noise swamp it); one row instead:
+                // [ − ]  ★ 0.08 D  [ + ], the preview above it left clear.
+                androidx.compose.foundation.layout.Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .background(Color.Black.copy(alpha = .5f), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                ) {
+                    listOf(-1, 1).forEach { dir ->
+                        if (dir > 0) Text(
+                            distanceLabel ?: "",
+                            fontFamily = X14uFont,
+                            fontSize = dpText(12f),
+                            color = CaptureColors.Accent,
+                            maxLines = 1
+                        )
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .background(Color.Black.copy(alpha = .6f), CircleShape)
+                                .border(1.dp, CaptureColors.Accent, CircleShape)
+                                .captureClickable(shape = CircleShape) {
+                                    haptics.selection()
+                                    onFineFocus(dir)
+                                }
+                                .semantics { contentDescription = if (dir < 0) "Focus nearer" else "Focus farther" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(if (dir < 0) "−" else "+", fontFamily = X14uFont, fontSize = dpText(17f), color = CaptureColors.Accent)
+                        }
+                    }
+                }
+            } else {
             if (distanceLabel != null && !settings.meter) {
                 Text(
                     distanceLabel,
@@ -216,26 +256,6 @@ internal fun X14uFocusLoupe(
                 )
             }
             if (settings.meter) X14uFocusMeter(preview, distanceLabel, Modifier.align(Alignment.BottomCenter))
-            // Astro: fine focus at the sides (toward the lens's far end on +).
-            onFineFocus?.let { step ->
-                listOf(-1 to Alignment.CenterStart, 1 to Alignment.CenterEnd).forEach { (dir, align) ->
-                    Box(
-                        Modifier
-                            .align(align)
-                            .padding(6.dp)
-                            .size(34.dp)
-                            .background(Color.Black.copy(alpha = .6f), CircleShape)
-                            .border(1.dp, CaptureColors.Accent, CircleShape)
-                            .captureClickable(shape = CircleShape) {
-                                haptics.selection()
-                                step(dir)
-                            }
-                            .semantics { contentDescription = if (dir < 0) "Focus nearer" else "Focus farther" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(if (dir < 0) "−" else "+", fontFamily = X14uFont, fontSize = dpText(18f), color = CaptureColors.Accent)
-                    }
-                }
             }
           }
         }
