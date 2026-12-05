@@ -158,11 +158,13 @@ internal fun CaptureTopBar(
                 // X14U (Dec 5, user): laid out as Photo's bar: timer and torch where Photo's timer and flash sit
                 // (left of the centred chevron), resolution and frame rate right of it, the lens toggle (DCG) where
                 // Photo's DCG sits.
+                // Dec 5 (user, second pass): spread across the left half, the timer where Photo's format sits and the
+                // torch midway to the chevron, not bunched by the chevron.
                 BoxWithConstraints(Modifier.weight(2f).fillMaxHeight()) {
-                    Box(placedAt(maxWidth, if (flash != null) 7f / 12f else .75f)) {
+                    Box(placedAt(maxWidth, if (flash != null) .25f else .75f)) {
                         SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
                     }
-                    if (flash != null) Box(placedAt(maxWidth, 11f / 12f)) { TopBarFlashButton(flash, state.orientation) }
+                    if (flash != null) Box(placedAt(maxWidth, .75f)) { TopBarFlashButton(flash, state.orientation) }
                 }
             } else {
                 videoSettings()
@@ -348,14 +350,16 @@ internal fun CaptureTopBar(
                 )
             }
           }
-            // Video: resolution and fps mirror Photo's format / timer / flash spacing from the chevron; the toggle
-            // (DCG) sits at 3/4 of the right half, where Photo's DCG is.
+            // Video (Dec 5, user): resolution, frame rate and the lens toggles (DCG) spread evenly across the right
+            // half, each in an equal share of it, as the timer and torch are on the left.
             if (state.captureMode == CaptureMode.Video) BoxWithConstraints(Modifier.weight(2f).fillMaxHeight()) {
                 val regionW = maxWidth
-                Box(placedAt(regionW, 1f / 12f)) { videoRes() }
-                Box(placedAt(regionW, 5f / 12f)) { videoFpsButton() }
-                if (toggleCount > 0) Box(placedAt(regionW, .75f)) {
-                    Row(Modifier.width(regionW / 2).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) { toggles() }
+                val n = 2 + toggleCount
+                fun share(i: Int) = (2f * i + 1f) / (2f * n)
+                Box(placedAt(regionW, share(0))) { videoRes() }
+                Box(placedAt(regionW, share(1))) { videoFpsButton() }
+                if (toggleCount > 0) Box(placedAt(regionW, (2f + toggleCount / 2f) / n)) {
+                    Row(Modifier.width(regionW * toggleCount / n).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) { toggles() }
                 }
             }
         } else TopBarSlot {
