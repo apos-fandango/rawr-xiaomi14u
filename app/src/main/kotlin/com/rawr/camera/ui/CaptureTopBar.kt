@@ -93,8 +93,7 @@ internal fun CaptureTopBar(
         // Dec 5 (user): left the timer (and the torch), right resolution, fps (LOG) and the toggles.
         val videoLeftSlots = 1 + (if (flash != null) 1 else 0)
         val videoRightSlots = 2 + (if (showLog) 1 else 0) + toggleCount
-        val videoSettings: @Composable RowScope.() -> Unit = {
-            TopBarSlot {
+        val videoRes: @Composable () -> Unit = {
                 VideoTopBarChoice(
                     icon = if (onVideoCrop != null) Icons.Outlined.Crop else state.videoCrop.bitrateClass().topBarIcon(),
                     label = if (onVideoCrop != null) state.videoCrop.chipLabel else state.videoCrop.bitrateClass().topBarLabel(),
@@ -111,8 +110,8 @@ internal fun CaptureTopBar(
                         if (onVideoCrop != null) onVideoCrop() else dispatch(CycleVideoResolution)
                     }
                 )
-            }
-            TopBarSlot {
+        }
+        val videoFpsButton: @Composable () -> Unit = {
                 VideoTopBarChoice(
                     icon = Icons.Outlined.SlowMotionVideo,
                     label = "${state.videoFps}",
@@ -128,7 +127,10 @@ internal fun CaptureTopBar(
                         dispatch(CycleVideoFps)
                     }
                 )
-            }
+        }
+        val videoSettings: @Composable RowScope.() -> Unit = {
+            TopBarSlot { videoRes() }
+            TopBarSlot { videoFpsButton() }
             if (showLog) TopBarSlot {
                 TextButton(
                     onClick = { haptics.selection(); dispatch(com.rawr.camera.architecture.ToggleVideoLog) },
@@ -153,11 +155,15 @@ internal fun CaptureTopBar(
         if (stills) repeat((toggleCount - 2).coerceAtLeast(0)) { TopBarSlot {} }
         if (state.captureMode == CaptureMode.Video) {
             if (toolsOpen != null) {
-                // X14U (Dec 5, user): left of the centred chevron the timer and the torch, right of it resolution,
-                // frame rate (LOG) and the lens toggles; empty slots fill the shorter side.
-                repeat((videoRightSlots - videoLeftSlots).coerceAtLeast(0)) { TopBarSlot {} }
-                TopBarSlot { SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation) }
-                if (flash != null) TopBarSlot { TopBarFlashButton(flash, state.orientation) }
+                // X14U (Dec 5, user): laid out as Photo's bar: timer and torch where Photo's timer and flash sit
+                // (left of the centred chevron), resolution and frame rate right of it, the lens toggle (DCG) where
+                // Photo's DCG sits.
+                BoxWithConstraints(Modifier.weight(2f).fillMaxHeight()) {
+                    Box(placedAt(maxWidth, if (flash != null) 7f / 12f else .75f)) {
+                        SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
+                    }
+                    if (flash != null) Box(placedAt(maxWidth, 11f / 12f)) { TopBarFlashButton(flash, state.orientation) }
+                }
             } else {
                 videoSettings()
                 TopBarSlot {
@@ -212,12 +218,7 @@ internal fun CaptureTopBar(
                 // Centres at 1/4 of the region (the format), then evenly to the chevron's centre (1/4 slot past it).
                 // Each item is centred on its point whatever its width.
                 val regionW = maxWidth
-                fun at(f: Float) = Modifier.align(Alignment.CenterStart).layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                    layout(constraints.maxWidth, placeable.height) {
-                        placeable.place((regionW.toPx() * f - placeable.width / 2f).toInt(), 0)
-                    }
-                }
+                fun at(f: Float) = placedAt(regionW, f)
                 Box(at(.25f)) {
                     // A DNG-only (200 MP) lens pins the button to DNG; the saved choice returns on other lenses.
                     val dngOnly = state.capabilities.dngOnly
@@ -347,8 +348,15 @@ internal fun CaptureTopBar(
                 )
             }
           }
-            // Video: resolution, fps (LOG) right of the chevron; the toggles and the filler slots follow below.
-            if (state.captureMode == CaptureMode.Video) videoSettings()
+            // Video: resolution and fps mirror Photo's format / timer / flash spacing from the chevron; the toggle
+            // (DCG) sits at 3/4 of the right half, where Photo's DCG is.
+            if (state.captureMode == CaptureMode.Video) BoxWithConstraints(Modifier.weight(2f).fillMaxHeight()) {
+                Box(placedAt(maxWidth, 1f / 12f)) { videoRes() }
+                Box(placedAt(maxWidth, 5f / 12f)) { videoFpsButton() }
+                if (toggleCount > 0) Box(placedAt(maxWidth, .75f)) {
+                    Row(Modifier.width(maxWidth / 2).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) { toggles() }
+                }
+            }
         } else TopBarSlot {
             IconToggleButton(
                 checked = state.monitorPanelOpen || state.armedOverlays.isNotEmpty() ||
@@ -377,11 +385,9 @@ internal fun CaptureTopBar(
         if (stills && (burstFormat != null || togglesFarRight)) {
             repeat((2 - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
             toggles()
-        } else {
+        } else if (!(state.captureMode == CaptureMode.Video && toolsOpen != null)) {
             toggles()
             if (stills) repeat((2 - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
-            if (state.captureMode == CaptureMode.Video && toolsOpen != null)
-                repeat((videoLeftSlots - videoRightSlots).coerceAtLeast(0)) { TopBarSlot {} }
         }
         if (toolsOpen == null) TopBarSlot {
             IconButton(
@@ -568,6 +574,15 @@ private fun TopBarFlashButton(flash: TopBarFlash, orientation: com.rawr.camera.m
         }
     }
 }
+
+/** X14U top bar (Dec 5): centred on the point [f] of the region's width, whatever the item's width. */
+private fun BoxScope.placedAt(regionW: androidx.compose.ui.unit.Dp, f: Float): Modifier =
+    Modifier.align(Alignment.CenterStart).layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        layout(constraints.maxWidth, placeable.height) {
+            placeable.place((regionW.toPx() * f - placeable.width / 2f).toInt(), 0)
+        }
+    }
 
 @Composable
 internal fun RowScope.TopBarSlot(content: @Composable () -> Unit) {    Box(
