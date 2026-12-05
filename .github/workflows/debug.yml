@@ -55,9 +55,28 @@ jobs:
           key: x14u-native
           max-size: 600M
 
-      # Robolectric fetches its Android jars on first use; a network blip there gets one retry.
+      # Robolectric fetches its Android jars (from Maven) on first use. Dec 5: that fetch failed in most runs (83
+      # tests), so the jars are kept in the Actions cache and fetched only when the test dependencies change.
+      - name: Restore Robolectric jars
+        id: robolectric-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: x14u-robolectric-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: x14u-robolectric-
+
+      # A network blip on the first fetch gets one retry.
       - name: Unit tests
+        id: unit-tests
         run: ./gradlew :app:testDebugUnitTest || ./gradlew :app:testDebugUnitTest
+
+      # Saved once, after tests that passed (so a half-fetched set is never kept).
+      - name: Save Robolectric jars
+        if: steps.unit-tests.outcome == 'success' && steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: x14u-robolectric-${{ hashFiles('app/build.gradle.kts') }}
 
       - name: Assemble debug APK
         run: ./gradlew :app:assembleDebug
