@@ -773,6 +773,9 @@ struct NativeCameraController::Impl final : CameraEventSink {
                      std::to_string(requestId) + " shutterNs=" + std::to_string(shutter) + " iso=" + std::to_string(iso));
                 return sent;
             }
+            // The camera's flash AE on the repeating request for this press only (restored after the still).
+            control.flashSequence = true;
+            submitRepeatingLocked();
             lastAeState.store(-2, std::memory_order_relaxed);
             const bool trig = requests.captureOneShot(deviceSession.session(), deviceSession.request(), control, 0,
                 [](CameraRequest* r) {
@@ -797,12 +800,18 @@ struct NativeCameraController::Impl final : CameraEventSink {
         }
         const auto waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         std::lock_guard<std::mutex> lock(mutex);
-        if (!deviceSession.session() || !deviceSession.request()) return false;
+        if (!deviceSession.session() || !deviceSession.request()) {
+            control.flashSequence = false;
+            return false;
+        }
         const bool sent = requests.captureOneShot(deviceSession.session(), deviceSession.request(), control, requestId,
             [](CameraRequest* r) {
                 const uint8_t intent = ACAMERA_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
                 return r->setU8(ACAMERA_CONTROL_CAPTURE_INTENT, 1, &intent) == ACAMERA_OK;
             }, "flash_still");
+        // Back to plain AE for the viewfinder once the still is queued (it carries its own flash AE mode).
+        control.flashSequence = false;
+        submitRepeatingLocked();
         if (sent) armFlashFrameLocked(requestId, 0);
         diag("CAMERA_FLASH_STILL manual=0 sent=" + std::to_string(sent ? 1 : 0) + " tag=" + std::to_string(requestId) +
              " mode=" + std::to_string(int(control.flashMode)) + " aeState=" + std::to_string(state) +

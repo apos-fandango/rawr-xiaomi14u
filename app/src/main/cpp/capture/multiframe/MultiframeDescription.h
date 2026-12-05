@@ -70,7 +70,8 @@ struct MultiframeStageTimings {
 }
 
 // "Captured with Rawr v<version>\nMultiframe GPU merge\n" header.
-std::string buildExifHeader();
+// X14U (Dec 5): torch: the frames were lit by the LED torch ("Multiframe GPU merge, torch on").
+std::string buildExifHeader(bool torch = false);
 
 // Header + PARAMETERS (three subgroups) + Tonemap/Film section. Shared by
 // merged DNG and JPEG; timings are appended separately per file horizon.

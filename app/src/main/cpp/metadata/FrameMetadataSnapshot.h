@@ -105,6 +105,8 @@ struct FrameMetadataSnapshot {
     std::optional<float> focusDistanceDiopters;
     // Capture-result flash state (ACAMERA_FLASH_STATE). -1 = unknown.
     int32_t flashState = -1;
+    // X14U (Dec 5): capture-result FLASH_MODE (2 = torch); -1 unknown. Tells a torch-lit frame from a flash.
+    int32_t flashMode = -1;
     // Hot-pixel map from STATISTICS_HOT_PIXEL_MAP as flat [x0,y0,x1,y1,...]
     // in active-array pixels. Empty = unknown / not requested. Capped at read.
     std::vector<int32_t> hotPixelMap;
