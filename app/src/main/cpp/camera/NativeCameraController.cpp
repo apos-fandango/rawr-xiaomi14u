@@ -720,6 +720,15 @@ struct NativeCameraController::Impl final : CameraEventSink {
     }
     // ---- X14U flash (Dec 5) ----
     uint8_t flashModeWanted = 0;
+    // The photo is the frame the flash lit (Dec 5 test: the tagged frame was often not the lit one). From the still's
+    // submit until [flashFrameDeadline], the first result with FLASH_STATE fired / partial takes the photo's tag, and
+    // the tagged frame itself, if unlit, loses it; past the deadline the tagged frame stands.
+    std::atomic<uint64_t> flashFrameTag{0};
+    std::chrono::steady_clock::time_point flashFrameDeadline{};
+    void armFlashFrameLocked(uint64_t tag, int64_t exposureNs) {
+        flashFrameDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1200 + exposureNs / 1'000'000);
+        flashFrameTag.store(tag, std::memory_order_relaxed);
+    }
     std::atomic<int32_t> lastAeState{-1};
     void setFlashMode(int mode) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -759,6 +768,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
                         (void)r->setU8(ACAMERA_CONTROL_CAPTURE_INTENT, 1, &intent);
                         return r->setU8(ACAMERA_FLASH_MODE, 1, &single) == ACAMERA_OK;
                     });
+                if (sent) armFlashFrameLocked(requestId, shutter);
                 diag("CAMERA_FLASH_STILL manual=1 sent=" + std::to_string(sent ? 1 : 0) + " tag=" +
                      std::to_string(requestId) + " shutterNs=" + std::to_string(shutter) + " iso=" + std::to_string(iso));
                 return sent;
@@ -793,6 +803,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
                 const uint8_t intent = ACAMERA_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
                 return r->setU8(ACAMERA_CONTROL_CAPTURE_INTENT, 1, &intent) == ACAMERA_OK;
             }, "flash_still");
+        if (sent) armFlashFrameLocked(requestId, 0);
         diag("CAMERA_FLASH_STILL manual=0 sent=" + std::to_string(sent ? 1 : 0) + " tag=" + std::to_string(requestId) +
              " mode=" + std::to_string(int(control.flashMode)) + " aeState=" + std::to_string(state) +
              " sawPrecapture=" + std::to_string(sawPrecapture ? 1 : 0) + " waitedMs=" + std::to_string(waitedMs));
@@ -1616,6 +1627,28 @@ struct NativeCameraController::Impl final : CameraEventSink {
             carrySubmitted = carrying;
             diag(std::string("SHOT50_REPEATING_REFRESH carry=") + (carrying ? "1" : "0") +
                  " sent=" + (submitRepeatingLocked() ? "1" : "0"));
+        }
+        if (const uint64_t ftag = flashFrameTag.load(std::memory_order_relaxed); ftag != 0) {
+            const int32_t fs = actions.frame->flashState;
+            const bool lit = fs == ACAMERA_FLASH_STATE_FIRED || fs == ACAMERA_FLASH_STATE_PARTIAL;
+            const bool tagged = actions.frame->optimizedStillRequestId == ftag;
+            if (lit) {
+                actions.frame->optimizedStillRequestId = ftag;
+                flashFrameTag.store(0, std::memory_order_relaxed);
+                diag("CAMERA_FLASH_FRAME tag=" + std::to_string(ftag) + " lit=1 wasTagged=" + std::to_string(tagged ? 1 : 0) +
+                     " flashState=" + std::to_string(fs) + " timestampNs=" + std::to_string(actions.frame->timestampNs));
+            } else if (tagged) {
+                if (std::chrono::steady_clock::now() < flashFrameDeadline) {
+                    actions.frame->optimizedStillRequestId.reset();
+                    diag("CAMERA_FLASH_FRAME tag=" + std::to_string(ftag) + " lit=0 skip=1 flashState=" + std::to_string(fs));
+                } else {
+                    flashFrameTag.store(0, std::memory_order_relaxed);
+                    diag("CAMERA_FLASH_FRAME tag=" + std::to_string(ftag) + " lit=0 keep=1 flashState=" + std::to_string(fs));
+                }
+            } else if (std::chrono::steady_clock::now() >= flashFrameDeadline + std::chrono::milliseconds(1500)) {
+                flashFrameTag.store(0, std::memory_order_relaxed);
+                diag("CAMERA_FLASH_FRAME tag=" + std::to_string(ftag) + " expired=1");
+            }
         }
         const uint64_t longTag = longExposureTag.load(std::memory_order_relaxed);
         // Freeze the viewfinder on the press until a single long frame is in,

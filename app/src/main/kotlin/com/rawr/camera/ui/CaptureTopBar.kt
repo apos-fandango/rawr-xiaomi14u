@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
@@ -89,14 +90,10 @@ internal fun CaptureTopBar(
     ) {
         // X14U video: the chevron is centred, so both sides get the same number of slots (empty ones fill the
         // shorter side): left resolution, fps (and LOG), right the timer and the lens toggles.
-        val videoLeftSlots = 2 + (if (showLog) 1 else 0)
-        val videoRightSlots = 1 + toggleCount
-        // Photo, Burst and Pano (Nov 19): two slots left of the chevron, the lens toggles right of it; empty slots
-        // fill the shorter side (Burst / Pano hide 50 MP, some lenses have no toggles), so the chevron stays centred.
-        val stills = state.captureMode != CaptureMode.Video && toolsOpen != null
-        if (stills) repeat((toggleCount - 2).coerceAtLeast(0)) { TopBarSlot {} }
-        if (state.captureMode == CaptureMode.Video) {
-            if (toolsOpen != null) repeat((videoRightSlots - videoLeftSlots).coerceAtLeast(0)) { TopBarSlot {} }
+        // Dec 5 (user): left the timer (and the torch), right resolution, fps (LOG) and the toggles.
+        val videoLeftSlots = 1 + (if (flash != null) 1 else 0)
+        val videoRightSlots = 2 + (if (showLog) 1 else 0) + toggleCount
+        val videoSettings: @Composable RowScope.() -> Unit = {
             TopBarSlot {
                 VideoTopBarChoice(
                     icon = if (onVideoCrop != null) Icons.Outlined.Crop else state.videoCrop.bitrateClass().topBarIcon(),
@@ -149,13 +146,27 @@ internal fun CaptureTopBar(
                         modifier = Modifier.uprightInLandscape(state.orientation))
                 }
             }
-            // X14U: the timer sits right of the centred tools chevron (below).
-            if (toolsOpen == null) TopBarSlot {
-                SelfTimerTopBarChoice(
-                    state = state,
-                    dispatch = dispatch,
-                    orientation = state.orientation
-                )
+        }
+        // Photo, Burst and Pano (Nov 19): two slots left of the chevron, the lens toggles right of it; empty slots
+        // fill the shorter side (Burst / Pano hide 50 MP, some lenses have no toggles), so the chevron stays centred.
+        val stills = state.captureMode != CaptureMode.Video && toolsOpen != null
+        if (stills) repeat((toggleCount - 2).coerceAtLeast(0)) { TopBarSlot {} }
+        if (state.captureMode == CaptureMode.Video) {
+            if (toolsOpen != null) {
+                // X14U (Dec 5, user): left of the centred chevron the timer and the torch, right of it resolution,
+                // frame rate (LOG) and the lens toggles; empty slots fill the shorter side.
+                repeat((videoRightSlots - videoLeftSlots).coerceAtLeast(0)) { TopBarSlot {} }
+                TopBarSlot { SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation) }
+                if (flash != null) TopBarSlot { TopBarFlashButton(flash, state.orientation) }
+            } else {
+                videoSettings()
+                TopBarSlot {
+                    SelfTimerTopBarChoice(
+                        state = state,
+                        dispatch = dispatch,
+                        orientation = state.orientation
+                    )
+                }
             }
         } else if (burstFormat != null) {
             // X14U Burst (Dec 2): its file format in the photo format's place, styled the same; speed and PRE are
@@ -194,6 +205,64 @@ internal fun CaptureTopBar(
             }
             // The timer's place stays (empty: Burst is hold-to-shoot), so the chevron and toggles sit where they do in Photo.
             TopBarSlot {}
+        } else if (toolsOpen != null) {
+            // X14U (Dec 5, user): the format and the timer (and the flash) share the two slots left of the centred
+            // chevron, spaced evenly from the format to the chevron; without a flash the timer sits midway as before.
+            BoxWithConstraints(Modifier.weight(2f).fillMaxHeight()) {
+                // Centres at 1/4 of the region (the format), then evenly to the chevron's centre (1/4 slot past it).
+                // Each item is centred on its point whatever its width.
+                val regionW = maxWidth
+                fun at(f: Float) = Modifier.align(Alignment.CenterStart).layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                    layout(constraints.maxWidth, placeable.height) {
+                        placeable.place((regionW.toPx() * f - placeable.width / 2f).toInt(), 0)
+                    }
+                }
+                Box(at(.25f)) {
+                    // A DNG-only (200 MP) lens pins the button to DNG; the saved choice returns on other lenses.
+                    val dngOnly = state.capabilities.dngOnly
+                    val format = com.rawr.camera.model.CaptureOutputFormat.from(state.dngEnabled, state.jpegEnabled, dngOnly)
+                    TextButton(
+                        onClick = {
+                            haptics.selection()
+                            dispatch(CycleOutputFormat)
+                        },
+                        enabled = !dngOnly,
+                        modifier = Modifier.size(48.dp).testTag(CaptureTestTags.TOPBAR_JPEG)
+                            .semantics {
+                                contentDescription = if (dngOnly) "Output format: DNG only on this lens"
+                                else "Output format: ${format.label}. Tap to cycle formats"
+                            },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text(
+                            when (format) {
+                                com.rawr.camera.model.CaptureOutputFormat.Dng -> "DNG"
+                                com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
+                                com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
+                            },
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            lineHeight = 13.sp,
+                            color = CaptureColors.Accent,
+                            fontFamily = CaptureMono,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.uprightInLandscape(state.orientation)
+                        )
+                    }
+
+                }
+                if (flash == null) {
+                    Box(at(.75f)) {
+                        SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
+                    }
+                } else {
+                    Box(at(7f / 12f)) {
+                        SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
+                    }
+                    Box(at(11f / 12f)) { TopBarFlashButton(flash, state.orientation) }
+                }
+            }
         } else {
             TopBarSlot {
                 // A DNG-only (200 MP) lens pins the button to DNG; the saved choice returns on other lenses.
@@ -229,7 +298,7 @@ internal fun CaptureTopBar(
                 }
             }
             TopBarSlot {
-                TimerWithFlash(state, dispatch, flash)
+                SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
             }
         }
         if (toolsOpen == null) TopBarSlot {
@@ -278,13 +347,8 @@ internal fun CaptureTopBar(
                 )
             }
           }
-            // Video: timer, then empty slots so the chevron stays centred (as many slots right as left).
-            if (state.captureMode == CaptureMode.Video) {
-                TopBarSlot {
-                    TimerWithFlash(state, dispatch, flash)
-                }
-                repeat((videoLeftSlots - videoRightSlots).coerceAtLeast(0)) { TopBarSlot {} }
-            }
+            // Video: resolution, fps (LOG) right of the chevron; the toggles and the filler slots follow below.
+            if (state.captureMode == CaptureMode.Video) videoSettings()
         } else TopBarSlot {
             IconToggleButton(
                 checked = state.monitorPanelOpen || state.armedOverlays.isNotEmpty() ||
@@ -316,6 +380,8 @@ internal fun CaptureTopBar(
         } else {
             toggles()
             if (stills) repeat((2 - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
+            if (state.captureMode == CaptureMode.Video && toolsOpen != null)
+                repeat((videoLeftSlots - videoRightSlots).coerceAtLeast(0)) { TopBarSlot {} }
         }
         if (toolsOpen == null) TopBarSlot {
             IconButton(
@@ -465,53 +531,39 @@ internal data class TopBarFlash(
     val onClick: () -> Unit
 )
 
-/**
- * The timer, with the flash beside it (Dec 5, user: in the room between the timer and the chevron; an icon in every
- * style). The timer steps a little left; the slot count stays, so the chevron stays centred.
- */
+/** The top-bar flash / torch button (Dec 5, user: an icon in every style). */
 @Composable
-private fun TimerWithFlash(state: CaptureUiState, dispatch: CaptureDispatch, flash: TopBarFlash?) {
-    if (flash == null) {
-        SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
-        return
-    }
+private fun TopBarFlashButton(flash: TopBarFlash, orientation: com.rawr.camera.model.Orientation) {
     val haptics = LocalCaptureHaptics.current
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.align(Alignment.Center).offset(x = (-12).dp)) {
-            SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
-        }
-        Box(
-            Modifier
-                .align(Alignment.CenterEnd)
-                .offset(x = 14.dp)
-                .size(36.dp, 48.dp)
-                .captureClickable(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), enabled = flash.enabled) {
-                    haptics.selection()
-                    flash.onClick()
-                }
-                .testTag("capture_topbar_flash")
-                .semantics { contentDescription = flash.description },
-            contentAlignment = Alignment.Center
-        ) {
-            Box(Modifier.uprightInLandscape(state.orientation), contentAlignment = Alignment.Center) {
-                Icon(
-                    flash.icon,
-                    contentDescription = null,
-                    tint = if (flash.active) CaptureColors.Accent else topBarMuted,
-                    modifier = Modifier.size(22.dp).alpha(if (flash.enabled) 1f else .4f)
+    Box(
+        Modifier
+            .size(44.dp, 48.dp)
+            .captureClickable(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), enabled = flash.enabled) {
+                haptics.selection()
+                flash.onClick()
+            }
+            .testTag("capture_topbar_flash")
+            .semantics { contentDescription = flash.description },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.uprightInLandscape(orientation), contentAlignment = Alignment.Center) {
+            Icon(
+                flash.icon,
+                contentDescription = null,
+                tint = if (flash.active) CaptureColors.Accent else topBarMuted,
+                modifier = Modifier.size(22.dp).alpha(if (flash.enabled) 1f else .4f)
+            )
+            flash.badge?.let {
+                Text(
+                    it,
+                    color = if (flash.active) CaptureColors.Accent else topBarMuted,
+                    fontSize = 7.sp,
+                    lineHeight = 7.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = CaptureMono,
+                    maxLines = 1,
+                    modifier = Modifier.offset(x = 9.dp, y = 9.dp)
                 )
-                flash.badge?.let {
-                    Text(
-                        it,
-                        color = if (flash.active) CaptureColors.Accent else topBarMuted,
-                        fontSize = 7.sp,
-                        lineHeight = 7.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = CaptureMono,
-                        maxLines = 1,
-                        modifier = Modifier.offset(y = 15.dp)
-                    )
-                }
             }
         }
     }

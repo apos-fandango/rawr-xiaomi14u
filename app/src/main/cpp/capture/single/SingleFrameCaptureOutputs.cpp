@@ -48,6 +48,15 @@ void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, co
             filmEnabled, jpeg_->output.filmDescription, strength, a, b);
         jpeg_->output.imageDescription = description;
     }
+    // X14U flash (Dec 5, user): a line when the flash fired on this frame.
+    if (captured.metadata.flashState == 3 /* FIRED */ || captured.metadata.flashState == 4 /* PARTIAL */) {
+        const std::string mode = "\nSingle frame\n";
+        if (const auto at = description.find(mode); at != std::string::npos)
+            description.replace(at, mode.size(), "\nSingle frame · flash fired\n");
+        else
+            description += "\nFlash fired";
+        if (jpeg_) jpeg_->output.imageDescription = description;
+    }
     if (dng_) {
         dng_->imageDescription = description;
         dng_->baselineExposureEV = static_cast<float>(std::log2(std::max(1.0e-6f, gain)));

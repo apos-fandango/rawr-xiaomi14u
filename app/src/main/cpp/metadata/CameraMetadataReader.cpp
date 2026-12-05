@@ -266,6 +266,7 @@ std::optional<FrameMetadataSnapshot> readFrameMetadataSnapshot(const ACameraMeta
     out.awbMode = firstU8(result, ACAMERA_CONTROL_AWB_MODE, -1);
     out.aeMode = firstU8(result, ACAMERA_CONTROL_AE_MODE, -1);
     out.aeState = firstU8(result, ACAMERA_CONTROL_AE_STATE, -1);
+    out.flashState = firstU8(result, ACAMERA_FLASH_STATE, -1);
     out.awbState = firstU8(result, ACAMERA_CONTROL_AWB_STATE, -1);
     if (const auto boost = entry(result, ACAMERA_CONTROL_POST_RAW_SENSITIVITY_BOOST);
         boost && boost->data.i32 && boost->count >= 1) {

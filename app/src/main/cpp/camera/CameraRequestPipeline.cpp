@@ -219,6 +219,16 @@ bool CameraRequestPipeline::captureAfTrigger(CameraSessionDriver* session, const
     const uint8_t value = trigger == CameraFocusTrigger::Start ? ACAMERA_CONTROL_AF_TRIGGER_START
                                                                : ACAMERA_CONTROL_AF_TRIGGER_CANCEL;
     if (request->setU8(ACAMERA_CONTROL_AF_TRIGGER, 1, &value) != ACAMERA_OK) return false;
+    // X14U flash (Dec 5 test): under an AE flash mode the camera lit the LED for a tap's AF scan (AF assist). Tap AF
+    // runs with plain AE; the flash is for the still.
+    if (control.flashMode == 1 || control.flashMode == 2) {
+        RequestEntry aeMode{};
+        if (request->get(ACAMERA_CONTROL_AE_MODE, &aeMode) == ACAMERA_OK && aeMode.count == 1 &&
+            aeMode.data.u8 && aeMode.data.u8[0] != ACAMERA_CONTROL_AE_MODE_OFF) {
+            const uint8_t on = ACAMERA_CONTROL_AE_MODE_ON;
+            (void)request->setU8(ACAMERA_CONTROL_AE_MODE, 1, &on);
+        }
+    }
     // vivo's camera sequence: the cancel returns to continuous AF without
     // regions; the start carries the tap region for AE as well as AF. A cancel
     // into MF keeps the repeating request's AF off and lens distance: a
