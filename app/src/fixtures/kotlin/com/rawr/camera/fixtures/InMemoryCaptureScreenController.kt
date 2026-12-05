@@ -233,7 +233,7 @@ class InMemoryCaptureScreenController(
                 triggerCaptureOrSelfTimer()
             }
 
-            is StartBurst, is com.rawr.camera.architecture.StartNight, com.rawr.camera.architecture.StopNight, StopBurst, EndBurstMode, is SyncBurstLastCount, com.rawr.camera.architecture.TriggerCaptureNow -> Unit
+            is StartBurst, is com.rawr.camera.architecture.StartNight, com.rawr.camera.architecture.StopNight, is com.rawr.camera.architecture.SetFlashMode, StopBurst, EndBurstMode, is SyncBurstLastCount, com.rawr.camera.architecture.TriggerCaptureNow -> Unit
         }
     }
 

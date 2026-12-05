@@ -184,6 +184,9 @@ class NativePreviewEngine {
     /** X14U Night (Dec 4): ends a long-exposure burst now (the frames in are merged). */
     external fun stopLongExposureBurst(handle: Long): Boolean
 
+    /** X14U flash (Dec 5): 0 off, 1 auto, 2 on, 3 torch. */
+    external fun setFlashMode(handle: Long, mode: Int)
+
     external fun startPreparedMultiframeCapture(
         handle: Long,
         baseDngOutputFd: Int,

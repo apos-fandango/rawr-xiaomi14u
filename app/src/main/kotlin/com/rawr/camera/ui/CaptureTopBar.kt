@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
@@ -72,7 +73,9 @@ internal fun CaptureTopBar(
     /** X14U Burst and Pano (Dec 3): the lens toggle (DCG) at the far right, empty slots before it. */
     togglesFarRight: Boolean = false,
     /** X14U video (Nov 19): the items step in by this much a side, clear of the picture's top corner marks. */
-    sideInset: androidx.compose.ui.unit.Dp = 0.dp
+    sideInset: androidx.compose.ui.unit.Dp = 0.dp,
+    /** X14U flash (Dec 5): the flash (stills) or torch (video) button beside the timer; null: none (Night, Burst, Pano). */
+    flash: TopBarFlash? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     Row(
@@ -226,11 +229,7 @@ internal fun CaptureTopBar(
                 }
             }
             TopBarSlot {
-                SelfTimerTopBarChoice(
-                    state = state,
-                    dispatch = dispatch,
-                    orientation = state.orientation
-                )
+                TimerWithFlash(state, dispatch, flash)
             }
         }
         if (toolsOpen == null) TopBarSlot {
@@ -282,11 +281,7 @@ internal fun CaptureTopBar(
             // Video: timer, then empty slots so the chevron stays centred (as many slots right as left).
             if (state.captureMode == CaptureMode.Video) {
                 TopBarSlot {
-                    SelfTimerTopBarChoice(
-                        state = state,
-                        dispatch = dispatch,
-                        orientation = state.orientation
-                    )
+                    TimerWithFlash(state, dispatch, flash)
                 }
                 repeat((videoLeftSlots - videoRightSlots).coerceAtLeast(0)) { TopBarSlot {} }
             }
@@ -455,6 +450,68 @@ private fun SelfTimerTopBarChoice(
                     maxLines = 1,
                     modifier = Modifier.align(Alignment.Center).offset(x = 12.dp, y = 10.dp)
                 )
+            }
+        }
+    }
+}
+
+/** X14U flash (Dec 5): the top-bar flash / torch button. */
+internal data class TopBarFlash(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val badge: String?,
+    val active: Boolean,
+    val description: String,
+    val enabled: Boolean,
+    val onClick: () -> Unit
+)
+
+/**
+ * The timer, with the flash beside it (Dec 5, user: in the room between the timer and the chevron; an icon in every
+ * style). The timer steps a little left; the slot count stays, so the chevron stays centred.
+ */
+@Composable
+private fun TimerWithFlash(state: CaptureUiState, dispatch: CaptureDispatch, flash: TopBarFlash?) {
+    if (flash == null) {
+        SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
+        return
+    }
+    val haptics = LocalCaptureHaptics.current
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.align(Alignment.Center).offset(x = (-12).dp)) {
+            SelfTimerTopBarChoice(state = state, dispatch = dispatch, orientation = state.orientation)
+        }
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .offset(x = 14.dp)
+                .size(36.dp, 48.dp)
+                .captureClickable(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), enabled = flash.enabled) {
+                    haptics.selection()
+                    flash.onClick()
+                }
+                .testTag("capture_topbar_flash")
+                .semantics { contentDescription = flash.description },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(Modifier.uprightInLandscape(state.orientation), contentAlignment = Alignment.Center) {
+                Icon(
+                    flash.icon,
+                    contentDescription = null,
+                    tint = if (flash.active) CaptureColors.Accent else topBarMuted,
+                    modifier = Modifier.size(22.dp).alpha(if (flash.enabled) 1f else .4f)
+                )
+                flash.badge?.let {
+                    Text(
+                        it,
+                        color = if (flash.active) CaptureColors.Accent else topBarMuted,
+                        fontSize = 7.sp,
+                        lineHeight = 7.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = CaptureMono,
+                        maxLines = 1,
+                        modifier = Modifier.offset(y = 15.dp)
+                    )
+                }
             }
         }
     }

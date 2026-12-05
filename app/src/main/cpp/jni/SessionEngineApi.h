@@ -46,6 +46,7 @@ void setPersistentDiagnosticsEnabled(EngineHandle handle, bool enabled) noexcept
 void setPersistZslRingEnabled(EngineHandle handle, bool enabled) noexcept;
 uint32_t prepareExperimentalMultiframe(EngineHandle handle, uint32_t maxFrames) noexcept;
 bool stopLongExposureBurst(EngineHandle handle) noexcept;
+void setFlashMode(EngineHandle handle, int mode) noexcept;
 uint64_t startPreparedMultiframeCapture(EngineHandle handle, rawrcam::encoding::dng::DngCaptureContext baseDng,
                                         rawrcam::encoding::dng::DngCaptureContext mergedDng,
                                         rawrcam::capture::JpegCaptureRequest mergedJpeg, bool dumpRzslRequested,

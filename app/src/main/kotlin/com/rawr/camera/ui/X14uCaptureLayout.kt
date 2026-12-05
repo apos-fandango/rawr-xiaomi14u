@@ -523,6 +523,39 @@ internal fun X14uCaptureLayout(
         if (meterS != null && meterIso != null && meterIso > 0)
             com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso) else null
     }
+    // ---- X14U flash (Dec 5): Photo / Pro OFF · AUTO · ON, Video torch; none in Night, Burst, Pano ----
+    remember(LocalContext.current) { com.rawr.camera.flash.FlashSettings.init(hostView.context) }
+    val flashMode by com.rawr.camera.flash.FlashSettings.mode.collectAsState()
+    val torchOn by com.rawr.camera.flash.FlashSettings.torch.collectAsState()
+    val flashStills = !isVideo && !night && !burst && !pano
+    val flashApplied = when {
+        isVideo -> if (torchOn) 3 else 0
+        flashStills -> flashMode.ordinal
+        else -> 0
+    }
+    // Sent again on a lens or mode change (the camera keeps it across sessions; a lens without a flash ignores it).
+    LaunchedEffect(flashApplied, state.selectedLensId, state.captureMode) {
+        dispatch(com.rawr.camera.architecture.SetFlashMode(flashApplied))
+    }
+    val topBarFlash = when {
+        isVideo -> TopBarFlash(
+            icon = X14uIcons.Torch,
+            badge = null,
+            active = torchOn,
+            description = if (torchOn) "Torch on. Tap to turn off." else "Torch off. Tap to turn on.",
+            enabled = true,
+            onClick = com.rawr.camera.flash.FlashSettings::toggleTorch
+        )
+        flashStills -> TopBarFlash(
+            icon = if (flashMode == com.rawr.camera.flash.FlashMode.Off) X14uIcons.BoltOff else X14uIcons.Bolt,
+            badge = if (flashMode == com.rawr.camera.flash.FlashMode.Auto) "A" else null,
+            active = flashMode != com.rawr.camera.flash.FlashMode.Off,
+            description = "Flash ${flashMode.label.lowercase()}. Tap to change.",
+            enabled = !recordingLock,
+            onClick = com.rawr.camera.flash.FlashSettings::cycle
+        )
+        else -> null
+    }
     val nightRun by com.rawr.camera.night.NightRun.run.collectAsState()
     val nightRunning = night && nightRun != null
     // A run: the run strip, red-dim, the stop square (every Night plan is a tripod one).
@@ -1704,6 +1737,8 @@ internal fun X14uCaptureLayout(
                     val stabBadge = isVideo && tools.stabilize != com.rawr.camera.settings.model.VideoStabilize.Off &&
                         !isFrontLens(state.selectedLensId, state.selectedLensId)
                     val lines = listOfNotNull(
+                        // Flash ON (Dec 5, mockup): the shot is one flash frame.
+                        if (flashStills && flashMode == com.rawr.camera.flash.FlashMode.On) "⚡ FLASH · 1 frame" else null,
                         if (isVideo && (tools.horizonLock || tools.horizonFollow || stabBadge)) listOfNotNull(
                             if (tools.horizonFollow) "LEVEL FOLLOW" else if (tools.horizonLock) "LEVEL LOCK" else null,
                             if (stabBadge) "STAB" else null
@@ -1963,7 +1998,8 @@ internal fun X14uCaptureLayout(
                 },
                 burstFormat = if (burst) burstFormat else null,
                 onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat,
-                togglesFarRight = burst || pano || night
+                togglesFarRight = burst || pano || night,
+                flash = topBarFlash
             )
             val buttonTestOn by com.rawr.camera.integration.ButtonTest.enabled.collectAsState()
             if (buttonTestOn) {

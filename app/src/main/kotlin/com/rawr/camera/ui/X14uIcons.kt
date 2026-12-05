@@ -138,6 +138,38 @@ internal object X14uIcons {
         }
     }
 
+    /** Flash (Dec 5): a bolt. */
+    val Bolt: ImageVector by lazy {
+        icon("X14u.Bolt") {
+            stroke(1.7f) {
+                moveTo(13f, 2.5f); lineTo(4.5f, 13.5f); lineTo(11f, 13.5f); lineTo(10f, 21.5f)
+                lineTo(19.5f, 10.5f); lineTo(13f, 10.5f); close()
+            }
+        }
+    }
+
+    /** Flash off: the bolt struck through. */
+    val BoltOff: ImageVector by lazy {
+        icon("X14u.BoltOff") {
+            stroke(1.7f) {
+                moveTo(13f, 2.5f); lineTo(4.5f, 13.5f); lineTo(11f, 13.5f); lineTo(10f, 21.5f)
+                lineTo(19.5f, 10.5f); lineTo(13f, 10.5f); close()
+            }
+            stroke(1.7f) { moveTo(3.5f, 3.5f); lineTo(20.5f, 20.5f) }
+        }
+    }
+
+    /** Video torch: a flashlight. */
+    val Torch: ImageVector by lazy {
+        icon("X14u.Torch") {
+            stroke(1.7f) {
+                moveTo(8f, 2.5f); lineTo(16f, 2.5f); lineTo(16f, 6.5f); lineTo(14f, 10f); lineTo(14f, 21.5f)
+                lineTo(10f, 21.5f); lineTo(10f, 10f); lineTo(8f, 6.5f); close()
+                moveTo(12f, 13f); lineTo(12f, 16f)
+            }
+        }
+    }
+
     /** Tools panel: location pin. */
     val Pin: ImageVector by lazy {
         icon("X14u.Pin") {

@@ -78,6 +78,10 @@ class NativeCameraController {
     bool captureLongExposure(uint64_t requestId, LongExposure* submitted, uint32_t count = 1);
     // X14U Night (Dec 4): drops a long-exposure burst's frames still to come (stop and merge).
     bool abortLongExposure();
+    // X14U flash (Dec 5): 0 off, 1 auto, 2 on, 3 torch; whether a still fires it; the flash still itself.
+    void setFlashMode(int mode);
+    bool flashStillArmed() const;
+    bool captureFlash(uint64_t requestId);
     // Capture-stream routes (LensRoute::photoStream): `count` full-size
     // stills at the viewfinder's exposure, tagged requestId.
     bool captureFullSize(uint64_t requestId, uint32_t count, bool retainFocus = false, bool moreExposures = false);

@@ -142,6 +142,8 @@ class SessionEngine {
     uint32_t prepareExperimentalMultiframe(uint32_t maxFrames);
     // X14U Night (Dec 4): ends a long-exposure burst now; the frames already in are merged.
     bool stopLongExposureBurst();
+    // X14U flash (Dec 5): 0 off, 1 auto, 2 on, 3 torch.
+    void setFlashMode(int mode);
     uint64_t startPreparedMultiframeCapture(rawrcam::encoding::dng::DngCaptureContext baseDng,
                                             rawrcam::encoding::dng::DngCaptureContext mergedDng,
                                             rawrcam::capture::JpegCaptureRequest mergedJpeg, bool dumpRzslRequested,

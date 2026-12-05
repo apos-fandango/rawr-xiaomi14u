@@ -294,6 +294,10 @@ class NativeCaptureScreenController(
             is StartBurst -> startBurst(action)
             is StartNight -> startNight(action)
             StopNight -> stopNight()
+            is SetFlashMode -> {
+                com.rawr.camera.flash.FlashSettings.applied = action.mode
+                coordinator.setFlashMode(action.mode)
+            }
             StopBurst -> stopBurst()
             is SyncBurstLastCount -> {
                 if (!state.value.burst.running) update { it.copy(burst = it.burst.copy(lastCount = action.count)) }

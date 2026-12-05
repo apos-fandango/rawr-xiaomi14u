@@ -174,6 +174,8 @@ class StillCaptureCoordinator(
                 else v.copy(experimentalMultiframeEnabled = true,
                     multiframeTuning = v.multiframeTuning.copy(maxFrames = nightFrames.coerceIn(2, 30)))
             }
+            // X14U flash (Dec 5): a flash shot is one fresh frame; frames with and without flash can't merge.
+            .let { v -> if (nightFrames == null && com.rawr.camera.flash.FlashSettings.stillFlash) v.copy(experimentalMultiframeEnabled = false) else v }
         val tFrozen = android.os.SystemClock.elapsedRealtimeNanos()
         input.frozenAssetId = current.selectedUserLutProfileId
         val filmDescription =

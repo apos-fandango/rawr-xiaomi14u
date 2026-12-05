@@ -176,6 +176,9 @@ struct CameraControlCapabilities {
 struct CameraControlState {
     CameraControlCapabilities capabilities;
     ExposureControlMode exposureMode = ExposureControlMode::Auto;
+    // X14U flash (Dec 5): 0 off, 1 auto, 2 on (stills: the camera's AE runs its flash modes and meters with a
+    // pre-flash; M fires FLASH_MODE_SINGLE on the still), 3 torch (video).
+    uint8_t flashMode = 0;
     FocusControlMode focusMode = FocusControlMode::Continuous;
     bool tapAfActive = false;
     uint64_t focusRequestId = 0;

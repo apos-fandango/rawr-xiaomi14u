@@ -718,6 +718,86 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (submitted) *submitted = *pair;
         return true;
     }
+    // ---- X14U flash (Dec 5) ----
+    uint8_t flashModeWanted = 0;
+    std::atomic<int32_t> lastAeState{-1};
+    void setFlashMode(int mode) {
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto m = uint8_t(std::clamp(mode, 0, 3));
+        if (m == flashModeWanted) return;
+        flashModeWanted = m;
+        diag("CAMERA_FLASH_MODE mode=" + std::to_string(m) + " available=" +
+             std::to_string(deviceSession.cameraContext() ? int(deviceSession.cameraContext()->flashInfoAvailable) : -1));
+        submitRepeatingLocked();
+    }
+    // A still will fire the flash (auto / on, on a lens with one, outside video).
+    bool flashStillArmed() const {
+        std::lock_guard<std::mutex> lock(mutex);
+        return (control.flashMode == 1 || control.flashMode == 2) && !control.videoMode && deviceSession.session() != nullptr;
+    }
+    // The flash still, tagged requestId. M: one AE-off frame at the user's shutter / ISO with FLASH_MODE_SINGLE (full
+    // power). Otherwise the camera's AE flash: a precapture trigger (the pre-flash meters), wait for AE to settle
+    // (up to 1.5 s), then a still-intent copy of the repeating request; the camera sets the exposure and fires.
+    // Runs on the capture worker; the lock is not held across the wait.
+    bool captureFlash(uint64_t requestId) {
+        bool manual = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!deviceSession.session() || !deviceSession.request() || requestId == 0) return false;
+            manual = control.exposureMode == ExposureControlMode::Manual;
+            if (manual) {
+                const auto& caps = control.capabilities;
+                const int64_t shutter = std::clamp(control.requestedExposureTimeNs, caps.exposureTimeMinNs,
+                                                   std::max(caps.exposureTimeMinNs, caps.exposureTimeMaxNs));
+                const int32_t isoMin = std::max(1, caps.sensitivityMin);
+                const int32_t iso = std::clamp(control.requestedSensitivity, isoMin, std::max(isoMin, caps.sensitivityMax));
+                const std::vector<CameraRequestPipeline::BracketExposure> exposures{{shutter, iso}};
+                const bool sent = requests.captureBracket(deviceSession.session(), deviceSession.request(), control,
+                    exposures, requestId, [](CameraRequest* r) {
+                        const uint8_t single = ACAMERA_FLASH_MODE_SINGLE;
+                        const uint8_t intent = ACAMERA_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
+                        (void)r->setU8(ACAMERA_CONTROL_CAPTURE_INTENT, 1, &intent);
+                        return r->setU8(ACAMERA_FLASH_MODE, 1, &single) == ACAMERA_OK;
+                    });
+                diag("CAMERA_FLASH_STILL manual=1 sent=" + std::to_string(sent ? 1 : 0) + " tag=" +
+                     std::to_string(requestId) + " shutterNs=" + std::to_string(shutter) + " iso=" + std::to_string(iso));
+                return sent;
+            }
+            lastAeState.store(-2, std::memory_order_relaxed);
+            const bool trig = requests.captureOneShot(deviceSession.session(), deviceSession.request(), control, 0,
+                [](CameraRequest* r) {
+                    const uint8_t start = ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER_START;
+                    return r->setU8(ACAMERA_CONTROL_AE_PRECAPTURE_TRIGGER, 1, &start) == ACAMERA_OK;
+                }, "flash_precapture");
+            if (!trig) diag("CAMERA_FLASH_PRECAPTURE_FAILED tag=" + std::to_string(requestId));
+        }
+        // AE through its precapture: PRECAPTURE, then CONVERGED / FLASH_REQUIRED (or never seen: settle anyway).
+        const auto start = std::chrono::steady_clock::now();
+        bool sawPrecapture = false;
+        int32_t state = -1;
+        while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(1500)) {
+            state = lastAeState.load(std::memory_order_relaxed);
+            if (state == ACAMERA_CONTROL_AE_STATE_PRECAPTURE) sawPrecapture = true;
+            const bool settled = state == ACAMERA_CONTROL_AE_STATE_CONVERGED ||
+                                 state == ACAMERA_CONTROL_AE_STATE_FLASH_REQUIRED ||
+                                 state == ACAMERA_CONTROL_AE_STATE_LOCKED;
+            if (settled && (sawPrecapture || std::chrono::steady_clock::now() - start > std::chrono::milliseconds(400)))
+                break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        const auto waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!deviceSession.session() || !deviceSession.request()) return false;
+        const bool sent = requests.captureOneShot(deviceSession.session(), deviceSession.request(), control, requestId,
+            [](CameraRequest* r) {
+                const uint8_t intent = ACAMERA_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
+                return r->setU8(ACAMERA_CONTROL_CAPTURE_INTENT, 1, &intent) == ACAMERA_OK;
+            }, "flash_still");
+        diag("CAMERA_FLASH_STILL manual=0 sent=" + std::to_string(sent ? 1 : 0) + " tag=" + std::to_string(requestId) +
+             " mode=" + std::to_string(int(control.flashMode)) + " aeState=" + std::to_string(state) +
+             " sawPrecapture=" + std::to_string(sawPrecapture ? 1 : 0) + " waitedMs=" + std::to_string(waitedMs));
+        return sent;
+    }
     // X14U Night (Dec 4): stop early. Drops the long frames still exposing / queued and restarts the viewfinder.
     bool abortLongExposure() {
         std::lock_guard<std::mutex> lock(mutex);
@@ -835,6 +915,9 @@ struct NativeCameraController::Impl final : CameraEventSink {
 
     bool submitRepeatingLocked() {
         if (fullSizeSequence.failed() || (fullSizeSequence.busy() && !preparingFocus)) return false;
+        // X14U flash: the wanted mode rides every repeating request (kept across sessions; no flash, none).
+        control.flashMode = deviceSession.cameraContext() && deviceSession.cameraContext()->hasFlashInfoAvailable &&
+                !deviceSession.cameraContext()->flashInfoAvailable ? 0 : flashModeWanted;
         // AF triggers go out once, as a one-shot copy after the repeating
         // request (which keeps the new AF mode / region at IDLE).
         auto metering = meteringRequestLocked();
@@ -1582,6 +1665,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             (frame.aeState == ACAMERA_CONTROL_AE_STATE_CONVERGED ||
              frame.aeState == ACAMERA_CONTROL_AE_STATE_LOCKED ||
              frame.aeState == ACAMERA_CONTROL_AE_STATE_FLASH_REQUIRED || frame.aeState < 0);
+        lastAeState.store(frame.aeState, std::memory_order_relaxed);
         const bool wasReady = sensitivityStartup.finished();
         syncSensitivityCacheLocked();
         const auto decision = sensitivityStartup.observe(frame, sensitivityProbeEligibleLocked(),
@@ -2290,6 +2374,9 @@ bool NativeCameraController::captureLongExposure(uint64_t requestId, LongExposur
     return impl_->captureLongExposure(requestId, submitted, count);
 }
 bool NativeCameraController::abortLongExposure() { return impl_->abortLongExposure(); }
+void NativeCameraController::setFlashMode(int mode) { impl_->setFlashMode(mode); }
+bool NativeCameraController::flashStillArmed() const { return impl_->flashStillArmed(); }
+bool NativeCameraController::captureFlash(uint64_t requestId) { return impl_->captureFlash(requestId); }
 int NativeCameraController::videoRotationDegrees(int deviceRotationDegrees) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->deviceSession.cameraContext() || impl_->deviceSession.cameraContext()->lensFacing < 0) return -1;

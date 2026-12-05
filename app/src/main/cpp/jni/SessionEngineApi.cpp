@@ -110,6 +110,13 @@ uint32_t prepareExperimentalMultiframe(EngineHandle h, uint32_t maxFrames) noexc
         return UINT32_MAX;  // jint -1: failed acquisition, not an unavailable ZSL ring
     }
 }
+void setFlashMode(EngineHandle h, int mode) noexcept {
+    if (!h) return;
+    try {
+        engine(h)->setFlashMode(mode);
+    } catch (...) {
+    }
+}
 bool stopLongExposureBurst(EngineHandle h) noexcept {
     if (!h) return false;
     try {
