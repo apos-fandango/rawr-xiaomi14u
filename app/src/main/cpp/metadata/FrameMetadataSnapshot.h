@@ -74,8 +74,6 @@ struct FrameMetadataSnapshot {
     int32_t awbMode = -1;
     int32_t aeMode = -1;
     int32_t aeState = -1;
-    // X14U flash (Dec 5): FLASH_STATE (3 fired, 4 partial; -1 unreported).
-    int32_t flashState = -1;
     int32_t awbState = -1;
     int32_t postRawSensitivityBoost = 100;  // Camera2 value; 100 == 1x.
     // CONTROL_AE_EXPOSURE_COMPENSATION result, in compensation steps. Live
