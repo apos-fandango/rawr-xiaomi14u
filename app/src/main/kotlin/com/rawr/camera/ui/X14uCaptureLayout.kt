@@ -4671,7 +4671,14 @@ private fun X14uModeRow(
     onSelect: (X14uMode) -> Unit
 ) {
     val haptics = LocalCaptureHaptics.current
-    val slot = 66.dp
+    // Dec 5 (user): the strip fits its room (Video 16:9 steps the slot in past the picture's bottom corner marks and the
+    // last mode was cut off): the slots narrow to fit, down to 54 dp; past that the strip scrolls, the current mode kept
+    // in view.
+    androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
+    val fitSlot = maxWidth / modes.size.coerceAtLeast(1)
+    val slot = fitSlot.coerceIn(54.dp, 66.dp)
+    val scrolls = fitSlot < 54.dp
+    val scroll = androidx.compose.foundation.rememberScrollState()
     val stepPx = with(LocalDensity.current) { slot.toPx() }
     val order = remember(modes) { modes.toMutableStateList() }
     // Followed in screen coordinates (RowReorder): moving a mode no longer jumps back and forth.
@@ -4680,7 +4687,14 @@ private fun X14uModeRow(
     val modesNow by rememberUpdatedState(modes)
     val selectNow by rememberUpdatedState(onSelect)
     val currentNow by rememberUpdatedState(current)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    if (scrolls) LaunchedEffect(current, stepPx) {
+        val index = order.indexOf(current).coerceAtLeast(0)
+        scroll.animateScrollTo((index * stepPx - (constraints.maxWidth - stepPx) / 2f).toInt().coerceAtLeast(0))
+    }
+    Row(
+        Modifier.then(if (scrolls) Modifier.horizontalScroll(scroll, enabled = reorder.dragging == null) else Modifier),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         order.forEach { mode ->
             key(mode) {
                 val isSelected = current == mode
@@ -4739,6 +4753,7 @@ private fun X14uModeRow(
             }
         }
     }
+}
 }
 
 /** X14U (Nov 29): the frames one merged photo takes, 2 to 30 (a lens cap shows in the value: "15 · 8 max"). */
