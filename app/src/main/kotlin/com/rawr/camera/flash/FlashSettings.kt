@@ -6,8 +6,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** X14U flash for stills (Dec 5): Photo and Pro. */
-enum class FlashMode(val label: String) { Off("OFF"), Auto("AUTO"), On("ON") }
+/**
+ * X14U flash for stills (Dec 5): Photo and Pro. Torch (user, Dec 5): the LED stays on, so every frame is lit alike and
+ * merge (and 50 MP) keep working; weaker than the flash. Ordinal = the camera's mode (0 off, 1 auto, 2 on, 3 torch).
+ */
+enum class FlashMode(val label: String) { Off("OFF"), Auto("AUTO"), On("ON"), Torch("TORCH") }
 
 /**
  * X14U flash (Dec 5, user): the still flash mode (kept across launches) and the video torch (off at each launch), and

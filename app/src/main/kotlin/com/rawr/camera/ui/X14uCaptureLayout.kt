@@ -547,7 +547,11 @@ internal fun X14uCaptureLayout(
             onClick = com.rawr.camera.flash.FlashSettings::toggleTorch
         )
         flashStills -> TopBarFlash(
-            icon = if (flashMode == com.rawr.camera.flash.FlashMode.Off) X14uIcons.BoltOff else X14uIcons.Bolt,
+            icon = when (flashMode) {
+                com.rawr.camera.flash.FlashMode.Off -> X14uIcons.BoltOff
+                com.rawr.camera.flash.FlashMode.Torch -> X14uIcons.Torch
+                else -> X14uIcons.Bolt
+            },
             badge = if (flashMode == com.rawr.camera.flash.FlashMode.Auto) "A" else null,
             active = flashMode != com.rawr.camera.flash.FlashMode.Off,
             description = "Flash ${flashMode.label.lowercase()}. Tap to change.",
