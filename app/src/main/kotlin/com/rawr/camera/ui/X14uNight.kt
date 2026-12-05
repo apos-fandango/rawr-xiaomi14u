@@ -28,13 +28,16 @@ import com.rawr.camera.ui.icons.outlined.Timer
 internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppress("UNUSED_PARAMETER") running: Boolean = false) {
     val plan by NightSettings.plan.collectAsState()
     val time by NightSettings.timeS.collectAsState()
+    // Classic / Bronze knobs carry text only (Dec 5, user): the value over its name, as Burst's "12 / FRAMES", so the
+    // two knobs never read the same and LOW LIGHT fits ("LOW LT").
+    val classic = isClassicStyle()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         val timeLabel = NightSettings.timeLabel(time)
         // Fixed slots (Dec 4, user): LOW LIGHT is wider than the other labels and pushed TIME aside.
         androidx.compose.foundation.layout.Box(Modifier.width(NightSlotWidth), contentAlignment = Alignment.Center) {
         CompactSidePill(
             icon = Icons.Outlined.Timer,
-            label = timeLabel,
+            label = if (classic) "$timeLabel\nTIME" else timeLabel,
             active = time > 0,
             testTag = "capture_x14u_night_time",
             contentDescription = "Night time ${timeLabel.lowercase()}. Tap to change.",
@@ -46,7 +49,7 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
         androidx.compose.foundation.layout.Box(Modifier.width(NightSlotWidth), contentAlignment = Alignment.Center) {
         CompactSidePill(
             icon = X14uIcons.Moon,
-            label = plan.label,
+            label = if (classic) (if (plan == NightPlan.LowLight) "LOW LT" else plan.label) + "\nPLAN" else plan.label,
             active = plan != NightPlan.Auto,
             testTag = "capture_x14u_night_plan",
             contentDescription = "Night plan ${plan.label.lowercase()}. Tap to change.",
