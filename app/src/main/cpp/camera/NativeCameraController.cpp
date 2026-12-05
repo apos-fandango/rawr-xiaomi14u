@@ -739,6 +739,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
              std::to_string(deviceSession.cameraContext() ? int(deviceSession.cameraContext()->flashInfoAvailable) : -1));
         submitRepeatingLocked();
     }
+    // A flash still is under way: from the precapture until the lit frame has arrived (or the wait gave up).
+    bool flashHoldsTapLocked() const {
+        return control.flashSequence || flashFrameTag.load(std::memory_order_relaxed) != 0;
+    }
     // A still will fire the flash (auto / on, on a lens with one, outside video).
     bool flashStillArmed() const {
         std::lock_guard<std::mutex> lock(mutex);
@@ -2087,6 +2091,13 @@ struct NativeCameraController::Impl final : CameraEventSink {
             pendingFocus = [this, requestId] { clearTapAf(requestId); };
             return;
         }
+        // X14U flash (Dec 5, user: "tap to focus breaks exposure"): the tap's AE / AF regions stay until the flash
+        // still is taken. Dropping them between the precapture and the still left the camera at its ambient exposure
+        // with the full flash on top (1x 1/17 s ISO 3200, 5x 1/14 s ISO 1113: clipped).
+        if (flashHoldsTapLocked()) {
+            pendingFocus = [this, requestId] { clearTapAf(requestId); };
+            return;
+        }
         control.focusRequestId = std::max(control.focusRequestId, requestId);
         // A held tap stays until the next tap: returning to continuous AF after
         // a tap scan crashes the vivo provider (the lens switch sends this clear).
@@ -2271,7 +2282,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
             if (fullSizeSequence.busy() || retainFullSizeFocus) return;
         }
         applyRawrAeLocked();
-        if (focusControls.expireTap(control, nowMs) && deviceSession.request() && deviceSession.session()) {
+        if (!flashHoldsTapLocked() && focusControls.expireTap(control, nowMs) && deviceSession.request() &&
+            deviceSession.session()) {
             diag("CAMERA_CONTROL_REQUEST tapAfCleared reason=explicit_clear");
             submitRepeatingLocked();
         }
