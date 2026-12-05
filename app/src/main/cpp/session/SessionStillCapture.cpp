@@ -96,7 +96,7 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
     // X14U: armed before the request exists, so no frame can slip in between.
     // Flash: precapture (up to 1.5 s) + the still; an M flash at a long shutter adds its exposure.
     const auto flashWait = std::chrono::milliseconds(
-        3000 + (flash ? camera->controlState().requestedExposureTimeNs / 1'000'000 : 0));
+        4500 + (flash ? camera->controlState().requestedExposureTimeNs / 1'000'000 : 0));
     if (flash) capture_.single().expectOptimizedFrameForNextRequest(flashWait);
     if (longExposure)
         capture_.single().expectOptimizedFrameForNextRequest(

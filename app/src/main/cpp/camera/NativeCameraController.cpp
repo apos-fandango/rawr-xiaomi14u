@@ -726,7 +726,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     std::atomic<uint64_t> flashFrameTag{0};
     std::chrono::steady_clock::time_point flashFrameDeadline{};
     void armFlashFrameLocked(uint64_t tag, int64_t exposureNs) {
-        flashFrameDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1200 + exposureNs / 1'000'000);
+        flashFrameDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500 + exposureNs / 1'000'000);
         flashFrameTag.store(tag, std::memory_order_relaxed);
     }
     std::atomic<int32_t> lastAeState{-1};
@@ -784,17 +784,20 @@ struct NativeCameraController::Impl final : CameraEventSink {
                 }, "flash_precapture");
             if (!trig) diag("CAMERA_FLASH_PRECAPTURE_FAILED tag=" + std::to_string(requestId));
         }
-        // AE through its precapture: PRECAPTURE, then CONVERGED / FLASH_REQUIRED (or never seen: settle anyway).
+        // AE through its precapture (the pre-flash): PRECAPTURE, then CONVERGED / FLASH_REQUIRED. Dec 5 log: AE sat at
+        // FLASH_REQUIRED before the pre-flash, the old 0.4 s shortcut sent the still mid-pre-flash and a pre-flash frame
+        // (ambient exposure, LED on) became the photo, overexposed. Now: wait to see PRECAPTURE and its end; without
+        // PRECAPTURE by 1.2 s, go anyway; at most 2.5 s.
         const auto start = std::chrono::steady_clock::now();
         bool sawPrecapture = false;
         int32_t state = -1;
-        while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(1500)) {
+        while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds(2500)) {
             state = lastAeState.load(std::memory_order_relaxed);
             if (state == ACAMERA_CONTROL_AE_STATE_PRECAPTURE) sawPrecapture = true;
             const bool settled = state == ACAMERA_CONTROL_AE_STATE_CONVERGED ||
                                  state == ACAMERA_CONTROL_AE_STATE_FLASH_REQUIRED ||
                                  state == ACAMERA_CONTROL_AE_STATE_LOCKED;
-            if (settled && (sawPrecapture || std::chrono::steady_clock::now() - start > std::chrono::milliseconds(400)))
+            if (settled && (sawPrecapture || std::chrono::steady_clock::now() - start > std::chrono::milliseconds(1200)))
                 break;
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
@@ -1639,8 +1642,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
         }
         if (const uint64_t ftag = flashFrameTag.load(std::memory_order_relaxed); ftag != 0) {
             const int32_t fs = actions.frame->flashState;
-            const bool lit = fs == ACAMERA_FLASH_STATE_FIRED || fs == ACAMERA_FLASH_STATE_PARTIAL;
             const bool tagged = actions.frame->optimizedStillRequestId == ftag;
+            // Only the still's own frame (still-capture intent): pre-flash frames report FIRED too (Dec 5 log).
+            const bool lit = (fs == ACAMERA_FLASH_STATE_FIRED || fs == ACAMERA_FLASH_STATE_PARTIAL) &&
+                             (tagged || actions.frame->captureIntent == ACAMERA_CONTROL_CAPTURE_INTENT_STILL_CAPTURE);
             if (lit) {
                 actions.frame->optimizedStillRequestId = ftag;
                 flashFrameTag.store(0, std::memory_order_relaxed);
@@ -2101,7 +2106,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
         const bool rawrMode = control.exposureMode == ExposureControlMode::Auto ||
                               control.exposureMode == ExposureControlMode::ShutterPriority ||
                               control.exposureMode == ExposureControlMode::IsoPriority;
-        return rawrAeConfig.enabled && rawrMode &&
+        // X14U flash auto / on: the camera's own flash AE runs (Dec 5 log: rawr AE stayed engaged beside it and the
+        // 0.5x / 3x viewfinders pumped).
+        const bool flashAe = control.flashMode == 1 || control.flashMode == 2;
+        return rawrAeConfig.enabled && rawrMode && !flashAe &&
                control.capabilities.manualExposureSupported && control.capabilities.sensitivityMax > 0 &&
                coordinateKnown &&
                deviceSession.request() && deviceSession.session();
