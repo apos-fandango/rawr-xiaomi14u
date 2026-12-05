@@ -351,10 +351,11 @@ internal fun CaptureTopBar(
             // Video: resolution and fps mirror Photo's format / timer / flash spacing from the chevron; the toggle
             // (DCG) sits at 3/4 of the right half, where Photo's DCG is.
             if (state.captureMode == CaptureMode.Video) BoxWithConstraints(Modifier.weight(2f).fillMaxHeight()) {
-                Box(placedAt(maxWidth, 1f / 12f)) { videoRes() }
-                Box(placedAt(maxWidth, 5f / 12f)) { videoFpsButton() }
-                if (toggleCount > 0) Box(placedAt(maxWidth, .75f)) {
-                    Row(Modifier.width(maxWidth / 2).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) { toggles() }
+                val regionW = maxWidth
+                Box(placedAt(regionW, 1f / 12f)) { videoRes() }
+                Box(placedAt(regionW, 5f / 12f)) { videoFpsButton() }
+                if (toggleCount > 0) Box(placedAt(regionW, .75f)) {
+                    Row(Modifier.width(regionW / 2).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) { toggles() }
                 }
             }
         } else TopBarSlot {
