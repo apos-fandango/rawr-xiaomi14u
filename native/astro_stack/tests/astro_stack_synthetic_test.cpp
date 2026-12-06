@@ -27,7 +27,16 @@ struct StarT {
     double x, y, amp;
 };
 
+// A lit block on the ground (the Dec 6 candle shelf): bright, with 1 px specks 15% above it and a clipped band. Its
+// detail must come through untouched (no hot-pixel concealment on lit texture: it left green / red dots).
+constexpr std::uint32_t kLitX0 = 600, kLitX1 = 900, kLitY0 = 640, kLitY1 = 720;
+bool litSpeck(std::uint32_t x, std::uint32_t y) { return (x * 7 + y * 13) % 29 == 0; }
 double groundTexture(double x, double y) {
+    const auto xi = std::uint32_t(x), yi = std::uint32_t(y);
+    if (xi >= kLitX0 && xi < kLitX1 && yi >= kLitY0 && yi < kLitY1) {
+        if (yi < kLitY0 + 12) return 990.0;  // clipped band (white 1023 - black 64)
+        return 500.0 + (litSpeck(xi, yi) ? 75.0 : 0.0);
+    }
     return 60.0 + 25.0 * std::sin(x * 0.21) * std::cos(y * 0.17) + 15.0 * ((int(x / 9) + int(y / 7)) % 2);
 }
 
@@ -123,6 +132,7 @@ int main() {
     std::uint32_t gN = 0;
     for (std::uint32_t y = kGroundY + 20; y < H - 4; ++y)
         for (std::uint32_t x = 4; x < W - 4; ++x) {
+            if (x + 4 >= kLitX0 && x < kLitX1 + 4 && y + 4 >= kLitY0 && y < kLitY1 + 4) continue;  // checked below
             gErr += std::fabs(double(res.cfa[std::size_t(y) * W + x]) - kBlack - groundTexture(x, y));
             ++gN;
         }
@@ -140,6 +150,24 @@ int main() {
     std::printf("  ground mean abs error %.2f (one frame's noise %.1f)\n", gErr, double(kNoise));
     check(gErr < 0.4 * kNoise, "ground sharp, near the stacked noise");
 
+    // Lit block: specks kept, no concealment dots (error at the stacked noise, specks at their height).
+    {
+        double err = 0, speck = 0;
+        std::uint32_t n = 0, sn = 0;
+        for (std::uint32_t y = kLitY0 + 16; y < kLitY1 - 2; ++y)
+            for (std::uint32_t x = kLitX0 + 2; x < kLitX1 - 2; ++x) {
+                const double v = double(res.cfa[std::size_t(y) * W + x]) - kBlack;
+                if (litSpeck(x, y)) {
+                    speck += v - 500.0;
+                    ++sn;
+                } else {
+                    err += std::fabs(v - 500.0);
+                    ++n;
+                }
+            }
+        std::printf("  lit block: mean abs error %.2f, specks %.1f of 75\n", err / n, speck / sn);
+        check(speck / sn > 60.0, "lit specks kept (not taken for hot pixels)");
+    }
     // Sky: stars at the reference positions keep their peak (aligned, not smeared or clipped away).
     double ratio = 0;
     std::uint32_t sn = 0;

@@ -203,6 +203,8 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     float noise = 0;
     {
         std::vector<float> rmed(P);
+        // The pixel's temporal median code: the local level a spike is judged against.
+        std::vector<std::uint16_t> vmed(P);
         std::vector<std::vector<float>> diffs(N);
         for (std::uint32_t y0 = 0; y0 < H; y0 += strip) {
             const std::uint32_t y1 = std::min(H, y0 + strip);
@@ -220,6 +222,9 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                         for (std::uint32_t i = 0; i < N; ++i) v[i] = residualAt(win[i], W, H, int(x), int(y));
                         sortSmall(v, int(N));
                         rmed[std::size_t(y) * W + x] = medianSorted(v, int(N));
+                        for (std::uint32_t i = 0; i < N; ++i) v[i] = float(win[i].row(int(y), W)[x]);
+                        sortSmall(v, int(N));
+                        vmed[std::size_t(y) * W + x] = std::uint16_t(std::lround(medianSorted(v, int(N))));
                     }
             });
         }
@@ -227,6 +232,18 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         for (auto& d : diffs) noises.push_back(robustSigma(std::move(d)) / std::sqrt(2.0f));
         noise = medianOf(noises);
         const float thr = cfg.hotSigma * noise * 1.25f / std::sqrt(float(N));
+        // A hot pixel adds a fixed amount of dark signal, so it shows on a dark sky or ground and vanishes into a lit
+        // surface. Scene detail grows with the light instead: on lit edges and fine texture (the Dec 6 candle test) the
+        // residual test alone took single colour sites out of real detail, leaving green / red dots. So the spike must
+        // be a fair share of the local level, and nothing in a clipped area is touched.
+        const float clipCode = 0.9f * cfg.white;
+        auto spikeStandsOut = [&](std::size_t p, float m) {
+            // The neighbours' level (code minus the spike): a saturated hot pixel on a dark sky is still a hot pixel.
+            const float around = float(vmed[p]) - m;
+            if (around >= clipCode) return false;
+            const float level = std::max(0.0f, around - blackAt(int(p % W), int(p / W)));
+            return m >= 0.25f * level;
+        };
         // Isolation: a real point of light is spread over its adjacent pixels by the lens, a hot pixel is not. On the
         // X14U a hot pixel often leaks ~30% into one adjacent pixel (seen in the DCG and RAW10 darks and the Dec 6
         // candle test), so the test is on the second-brightest adjacent pixel, and the leak is taken as hot with it.
@@ -234,7 +251,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             for (std::uint32_t x = 0; x < W; ++x) {
                 const std::size_t p = std::size_t(y) * W + x;
                 const float m = rmed[p];
-                if (m <= thr) continue;
+                if (m <= thr || !spikeStandsOut(p, m)) continue;
                 float adj[4] = {x > 0 ? rmed[p - 1] : -INFINITY, x + 1 < W ? rmed[p + 1] : -INFINITY,
                                 y > 0 ? rmed[p - W] : -INFINITY, y + 1 < H ? rmed[p + W] : -INFINITY};
                 sortSmall(adj, 4);
@@ -247,7 +264,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         for (std::uint32_t y = 0; y < H; ++y)
             for (std::uint32_t x = 0; x < W; ++x) {
                 const std::size_t p = std::size_t(y) * W + x;
-                if (isHot[p] || rmed[p] <= thr) continue;
+                if (isHot[p] || rmed[p] <= thr || !spikeStandsOut(p, rmed[p])) continue;
                 const std::size_t nbs[4] = {x > 0 ? p - 1 : p, x + 1 < W ? p + 1 : p, y > 0 ? p - W : p,
                                             y + 1 < H ? p + W : p};
                 for (std::size_t q : nbs)
