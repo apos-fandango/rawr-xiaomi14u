@@ -1,0 +1,91 @@
+#pragma once
+// Astro stacking for Night / Astro: a tripod run of equal long frames merged into one CFA frame with the sky aligned
+// on the stars and the ground held fixed.
+//
+// Credits (ideas and methods; this file is GPL-3.0 like the rest of the fork):
+// - Star matching by triangle invariants + RANSAC: astroalign, Beroiz, Cabral & Sanchez (MIT), arXiv:1909.02946.
+// - Star detection on a background-subtracted image and sigma-clipped stacking: Siril (GPL-3.0), https://siril.org.
+// - Hot pixels from the run against same-colour neighbours: Google's Night Sight astrophotography write-up and
+//   Siril's cosmetic correction.
+// - Sky and ground stacked apart and joined: Sequator's "freeze ground" (closed source; the idea only).
+// - Guided filter: He, Sun & Tang, "Guided Image Filtering" (ECCV 2010).
+// Desktop reference: tools/astro (Python), tested on the CC-BY-SA 4.0 sample set of pixls.us thread 17204.
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace rawr::astro_stack {
+
+struct Config {
+    std::uint32_t width = 0;   // CFA size; both even
+    std::uint32_t height = 0;
+    // Black level by 2x2 position: index (y & 1) * 2 + (x & 1). The colour order does not matter here.
+    float black[4] = {0, 0, 0, 0};
+    float white = 1023.0f;
+    // Output codes = (black-subtracted stack + black) * outputScale, clamped to 16 bits (the merged DNG's widened codes).
+    float outputScale = 1.0f;
+    std::uint32_t reference = 0;  // frame the sky is aligned to (the middle one)
+    float clipSigma = 2.5f;       // stack rejection (Siril sigma clipping)
+    float hotSigma = 6.0f;        // hot pixels, in the noise of the stacked frame
+    std::uint32_t threads = 0;    // 0 = hardware concurrency
+    std::uint32_t maxStars = 400;
+    std::uint32_t stripRows = 256;  // output rows stacked at a time (memory: frames x (strip + margin) rows)
+    int forceMask = -1;  // tests: -1 normal, 0 ground stack only, 1 sky stack only
+};
+
+// Fills dst with rows [y0, y0 + rows) of frame `index` (width codes per row, packed). The stack reads every frame
+// several times in row windows (the frames are not held in memory; on the phone they come from the burst journal).
+using ReadRows = std::function<void(std::uint32_t index, std::uint32_t y0, std::uint32_t rows, std::uint16_t* dst)>;
+using Log = std::function<void(const std::string&)>;
+
+// Affine map from a frame's CFA coordinates to the reference frame's: ref = A * p + t.
+struct Affine {
+    double a = 1, b = 0, c = 0;  // ref.x = a*x + b*y + c
+    double d = 0, e = 1, f = 0;  // ref.y = d*x + e*y + f
+    Affine inverse() const;
+    void apply(double x, double y, double& ox, double& oy) const {
+        ox = a * x + b * y + c;
+        oy = d * x + e * y + f;
+    }
+};
+
+struct FrameReport {
+    std::uint32_t stars = 0;
+    std::uint32_t inliers = 0;
+    bool aligned = false;
+    float residualPx = 0;  // median, in CFA pixels
+    float rotationDeg = 0;
+    float shiftX = 0, shiftY = 0;
+    Affine toReference{};
+};
+
+struct Result {
+    std::vector<std::uint16_t> cfa;  // width * height, widened codes (see Config::outputScale)
+    std::vector<FrameReport> frames;
+    std::uint32_t hotPixels = 0;
+    std::uint32_t skyStars = 0;
+    std::uint32_t alignedFrames = 0;
+    float skyFraction = 0;     // share of the frame taken from the star-aligned stack
+    float skyBackground = 0;   // median sky level above black, as a fraction of (white - black)
+    float frameNoise = 0;      // one frame's noise, same units
+    std::uint64_t bytesRead = 0;
+    double totalMs = 0;
+};
+
+// Throws std::runtime_error on bad input. Frames that cannot be aligned still feed the fixed (ground) stack.
+Result stack(const Config& config, std::uint32_t frameCount, const ReadRows& read, const Log& log = {});
+
+// Pieces, exposed for tests.
+struct Star {
+    float x = 0, y = 0;  // binned (half-resolution) pixel coordinates
+    float flux = 0;
+};
+// Stars of a binned (2x2-averaged, black-subtracted) luma image, brightest first.
+std::vector<Star> detectStars(const std::vector<float>& luma, std::uint32_t w, std::uint32_t h, std::uint32_t maxStars,
+                              float* noiseOut = nullptr);
+// Affine from `src` stars to `dst` stars (binned coordinates); false when no consistent match.
+bool matchStars(const std::vector<Star>& src, const std::vector<Star>& dst, Affine& out, std::uint32_t& inliers,
+                float& residual);
+
+}  // namespace rawr::astro_stack

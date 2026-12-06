@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.22)
+project(astro_stack VERSION 1.0.0 LANGUAGES CXX)
+
+option(ASTRO_STACK_BUILD_TESTS "Build host tests and the stack tool" OFF)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# CPU only, no Android or Vulkan dependency: runs and tests on a desktop as it does on the phone.
+add_library(astro_stack STATIC
+  src/AstroStack.cpp
+  src/Stars.cpp
+)
+add_library(rawr::astro_stack ALIAS astro_stack)
+target_include_directories(astro_stack PUBLIC include PRIVATE src)
+if(MSVC)
+  target_compile_options(astro_stack PRIVATE /W4 /WX)
+else()
+  target_compile_options(astro_stack PRIVATE -Wall -Wextra -Wpedantic -Werror -O2)
+endif()
+find_package(Threads REQUIRED)
+target_link_libraries(astro_stack PUBLIC Threads::Threads)
+
+if(ASTRO_STACK_BUILD_TESTS)
+  enable_testing()
+  add_executable(astro_stack_synthetic_test tests/astro_stack_synthetic_test.cpp)
+  target_link_libraries(astro_stack_synthetic_test PRIVATE astro_stack)
+  target_compile_options(astro_stack_synthetic_test PRIVATE -Wall -Wextra -Werror -O2)
+  add_test(NAME astro_stack_synthetic_test COMMAND astro_stack_synthetic_test)
+  # Offline: stacks raw frame dumps (tools/astro/dump_frames.py) into one CFA file.
+  add_executable(astro_stack_tool tools/astro_stack_tool.cpp)
+  target_link_libraries(astro_stack_tool PRIVATE astro_stack)
+  target_compile_options(astro_stack_tool PRIVATE -Wall -Wextra -Werror -O2)
+endif()
