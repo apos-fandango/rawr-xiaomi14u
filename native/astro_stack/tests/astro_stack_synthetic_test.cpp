@@ -67,6 +67,15 @@ int main() {
     std::uniform_int_distribution<std::uint32_t> up(0, W * H - 1);
     std::vector<std::pair<std::uint32_t, float>> hot(400);
     for (auto& h : hot) h = {up(rng), float(60 + up(rng) % 300)};
+    // X14U-style hot pixels that leak ~30% into one adjacent pixel (Dec 6 candle test).
+    std::vector<std::pair<std::uint32_t, float>> leaks;
+    for (int i = 0; i < 100; ++i) {
+        const std::uint32_t p = W + 1 + up(rng) % (W * (H - 2) - 2);
+        const float a = float(150 + up(rng) % 300);
+        hot.push_back({p, a});
+        leaks.push_back({p + 1, 0.3f * a});
+    }
+    hot.insert(hot.end(), leaks.begin(), leaks.end());
     std::vector<std::vector<std::uint16_t>> frames;
     for (std::uint32_t i = 0; i < N; ++i) frames.push_back(makeFrame(i, stars, hot, rng));
 
@@ -106,8 +115,8 @@ int main() {
         if (v - truth > 0.5f * a && v - truth > 20) ++remaining;
     }
     std::printf("  hot found=%u remaining-in-output=%u of %zu\n", res.hotPixels, remaining, hot.size());
-    check(res.hotPixels >= 360, "hot pixels found (>= 90%)");
-    check(remaining <= 8, "hot pixels gone from the output");
+    check(res.hotPixels >= 540, "hot pixels found, leaks included (>= 90% of 600)");
+    check(remaining <= 12, "hot pixels and their leaks gone from the output");
 
     // Ground: matches the fixed texture (sharp, no rotation smear).
     double gErr = 0;

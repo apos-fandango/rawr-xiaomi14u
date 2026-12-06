@@ -227,20 +227,37 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         for (auto& d : diffs) noises.push_back(robustSigma(std::move(d)) / std::sqrt(2.0f));
         noise = medianOf(noises);
         const float thr = cfg.hotSigma * noise * 1.25f / std::sqrt(float(N));
+        // Isolation: a real point of light is spread over its adjacent pixels by the lens, a hot pixel is not. On the
+        // X14U a hot pixel often leaks ~30% into one adjacent pixel (seen in the DCG and RAW10 darks and the Dec 6
+        // candle test), so the test is on the second-brightest adjacent pixel, and the leak is taken as hot with it.
         for (std::uint32_t y = 0; y < H; ++y)
             for (std::uint32_t x = 0; x < W; ++x) {
                 const std::size_t p = std::size_t(y) * W + x;
                 const float m = rmed[p];
                 if (m <= thr) continue;
-                float adj = -INFINITY;
-                if (x > 0) adj = std::max(adj, rmed[p - 1]);
-                if (x + 1 < W) adj = std::max(adj, rmed[p + 1]);
-                if (y > 0) adj = std::max(adj, rmed[p - W]);
-                if (y + 1 < H) adj = std::max(adj, rmed[p + W]);
-                if (adj >= 0.25f * m) continue;
+                float adj[4] = {x > 0 ? rmed[p - 1] : -INFINITY, x + 1 < W ? rmed[p + 1] : -INFINITY,
+                                y > 0 ? rmed[p - W] : -INFINITY, y + 1 < H ? rmed[p + W] : -INFINITY};
+                sortSmall(adj, 4);
+                if (adj[2] >= 0.25f * m) continue;  // second brightest of the four
                 isHot[p] = 1;
                 ++result.hotPixels;
             }
+        // The leaks: an adjacent pixel above the threshold next to a hot pixel, dimmer than it.
+        std::vector<std::size_t> grow;
+        for (std::uint32_t y = 0; y < H; ++y)
+            for (std::uint32_t x = 0; x < W; ++x) {
+                const std::size_t p = std::size_t(y) * W + x;
+                if (isHot[p] || rmed[p] <= thr) continue;
+                const std::size_t nbs[4] = {x > 0 ? p - 1 : p, x + 1 < W ? p + 1 : p, y > 0 ? p - W : p,
+                                            y + 1 < H ? p + W : p};
+                for (std::size_t q : nbs)
+                    if (q != p && isHot[q] && rmed[q] > rmed[p]) {
+                        grow.push_back(p);
+                        break;
+                    }
+            }
+        for (std::size_t p : grow) isHot[p] = 1;
+        result.hotPixels += std::uint32_t(grow.size());
         say(fmt("ASTRO_HOT frames=%u noise=%.2f hot=%u ppm=%.0f", N, double(noise), result.hotPixels,
                 1e6 * double(result.hotPixels) / double(P)));
     }
