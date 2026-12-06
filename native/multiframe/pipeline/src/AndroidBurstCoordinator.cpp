@@ -48,7 +48,7 @@ void AndroidBurstCoordinator::ensureHostBuffer(HostBuffer& hb, VkDeviceSize byte
     VkBufferCreateInfo bi{};
     bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bi.size = bytes;
-    bi.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bi.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     check(vkCreateBuffer(device_, &bi, nullptr, &hb.buffer), "multiframe host buffer");
     VkMemoryRequirements mr{};
@@ -87,6 +87,7 @@ void AndroidBurstCoordinator::destroyHostBuffers() noexcept {
     destroyHostBuffer(hotPixels_);
     destroyHostBuffer(effectiveFrames_);
     destroyHostBuffer(defectCount_);
+    destroyHostBuffer(externalFlow_);
 }
 // X14U (Nov 19): the X14U reports no hot pixel map on any camera, so a merge carried the sensor's defects (3.2x at
 // ISO 1100: ~4,000 clear ones, same places in every shot). Each frame is cleaned in place by the single-frame JPEG's
@@ -501,6 +502,31 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
     config.grainEven = rextureGrainEven_;
     config.shadowWeighting = rextureShadowWeighting_;
     RextureRecorder recorder(arena_, executor_, config);
+    // Alignment from outside (setExternalFlow): a frame whose flow is supplied skips the GPU alignment levels; the flow is
+    // uploaded into the finest-level flow image where level 3 would have written it. A pair uses one half of the buffer per slot.
+    const bool externalFlow = static_cast<bool>(externalFlowFetch_) && !rextureObserver_;
+    if (externalFlow && externalFlowBegin_) externalFlowBegin_(config.noiseAlpha, config.noiseBeta);
+    const auto uploadFlow = [&](const float* flow, std::uint32_t slot) {
+        const auto& image = arena_.image(slot == 1u ? std::string("rx_flow_l3_b") : std::string("rx_flow_l3"));
+        const VkDeviceSize bytes = VkDeviceSize(image.extent.width) * image.extent.height * 2u * sizeof(float);
+        ensureHostBuffer(externalFlow_, 2u * bytes);
+        std::memcpy(static_cast<char*>(externalFlow_.mapped) + slot * bytes, flow, static_cast<std::size_t>(bytes));
+        VkMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier,
+                             0, nullptr, 0, nullptr);
+        VkBufferImageCopy copy{};
+        copy.bufferOffset = slot * bytes;
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {image.extent.width, image.extent.height, 1};
+        vkCmdCopyBufferToImage(command_, externalFlow_.buffer, image.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier,
+                             0, nullptr, 0, nullptr);
+    };
     // RAWR_REXTURE_PROFILE: GPU time per dispatch group (timestamps after each group), per-chunk wall time and the host time
     // between chunks, printed at the end. Never set in production.
     const bool profile = std::getenv("RAWR_REXTURE_PROFILE") != nullptr;
@@ -584,6 +610,11 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
                 prefetch = std::async(std::launch::async, [&frameLoad, next] { frameLoad(next); });
             }
         }
+        const float* suppliedFlow = nullptr;
+        if (externalFlow) {
+            const auto& grid = arena_.image("rx_flow_l3").extent;
+            suppliedFlow = externalFlowFetch_(i, grid.width, grid.height);
+        }
         if (rextureObserver_) {
             // Verification build: one submission per stage group so every stage can be dumped.
             timings.companionPrepareMs += profiled(11u, i, 3u, [&] {
@@ -605,16 +636,24 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
                 recorder.recordAccumulate(command_, frames[i].raw.view, frames[i].parameters, rextureDebug_, gainOf(i), allowShadow(i));
             });
         } else if (!samePairLevels) {
-            timings.companionPrepareMs += profiled(11u, i, 3u + recorder.levelMarks(0) + recorder.levelMarks(1) + recorder.levelMarks(2), [&] {
+            const double prepareChunkMs = profiled(11u, i, suppliedFlow ? 3u : 3u + recorder.levelMarks(0) + recorder.levelMarks(1) + recorder.levelMarks(2), [&] {
                 recordDefectPatch(frames[i]);
                 recorder.recordPrepare(command_, false, frames[i].raw.view, frames[i].parameters, gainOf(i));
+                if (suppliedFlow) return;
                 for (std::uint32_t level = 0; level < 3u; ++level) recorder.recordAlignmentLevel(command_, level, false);
             });
-            timings.alignmentMs += profiled(11u, i, 3u + 1u + fitMark, [&] {
-                recorder.recordAlignmentLevel(command_, 3u, false);
+            const double alignChunkMs = profiled(11u, i, (suppliedFlow ? 0u : 3u) + 1u + fitMark, [&] {
+                if (suppliedFlow) uploadFlow(suppliedFlow, 0u);
+                else recorder.recordAlignmentLevel(command_, 3u, false);
                 recorder.recordRobustness(command_, false, 0, gainOf(i), allowShadow(i));
                 recorder.recordFitMotion(command_, frames[i].raw.view, frames[i].parameters, gainOf(i));
             });
+            timings.companionPrepareMs += prepareChunkMs;
+            timings.alignmentMs += alignChunkMs;
+            if (!suppliedFlow) {
+                timings.gpuAlignedMs += prepareChunkMs + alignChunkMs;
+                ++timings.gpuAlignedCompanions;
+            }
             timings.accumulationMs += profiled(14u, i, 1u, [&] {
                 recorder.recordAccumulate(command_, frames[i].raw.view, frames[i].parameters, false, gainOf(i), allowShadow(i));
             });
@@ -626,16 +665,24 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
             // of a pair waits (its raw stays pinned) while the second is prepared and aligned.
             const std::uint32_t slot = pending < 0 ? 0u : 1u;  // pairing is only used when every frame shares the levels
             const std::uint32_t kMarks1 = 3u + recorder.levelMarks(0) + recorder.levelMarks(1) + recorder.levelMarks(2);
-            timings.companionPrepareMs += profiled(11u, i, kMarks1, [&] {
+            const double prepareChunkMs = profiled(11u, i, suppliedFlow ? 3u : kMarks1, [&] {
                 recordDefectPatch(frames[i]);
                 recorder.recordPrepare(command_, false, frames[i].raw.view, frames[i].parameters, gainOf(i));
+                if (suppliedFlow) return;
                 for (std::uint32_t level = 0; level < 3u; ++level) recorder.recordAlignmentLevel(command_, level, false);
             });
-            timings.alignmentMs += profiled(11u, i, 3u + 1u + fitMark, [&] {
-                recorder.recordAlignmentLevel(command_, 3u, false, slot);
+            const double alignChunkMs = profiled(11u, i, (suppliedFlow ? 0u : 3u) + 1u + fitMark, [&] {
+                if (suppliedFlow) uploadFlow(suppliedFlow, slot);
+                else recorder.recordAlignmentLevel(command_, 3u, false, slot);
                 recorder.recordRobustness(command_, false, slot, gainOf(i), allowShadow(i));
                 recorder.recordFitMotion(command_, frames[i].raw.view, frames[i].parameters, gainOf(i), slot);
             });
+            timings.companionPrepareMs += prepareChunkMs;
+            timings.alignmentMs += alignChunkMs;
+            if (!suppliedFlow) {
+                timings.gpuAlignedMs += prepareChunkMs + alignChunkMs;
+                ++timings.gpuAlignedCompanions;
+            }
             if (pending < 0) {
                 pending = static_cast<int>(i);
                 continue;

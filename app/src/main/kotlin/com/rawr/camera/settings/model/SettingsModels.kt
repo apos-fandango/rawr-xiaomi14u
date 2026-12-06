@@ -547,6 +547,13 @@ enum class MultiframeBaseFrameMode(val nativeId: Int, val label: String) {
     Sharpest(1, "Sharpest")
 }
 
+/** Rexture only: align companions on the CPU while the GPU merges. Auto lets the app decide from the GPU's measured alignment cost. */
+enum class MultiframeCpuAlign(val nativeId: Int, val label: String) {
+    Auto(0, "Auto"),
+    On(1, "Always on"),
+    Off(2, "Off")
+}
+
 enum class MultiframeNumericParameter {
     MaxFrames
 }
@@ -720,6 +727,7 @@ data class SettingsValues(
     /** Rexturation (Rexture's detail fit, native rx_fit pass; off by default in X14U, upstream #158 has it on): merged image, so it is in the DNG and the JPEG. */
     val multiframeRextureDetailRestore: Boolean = false,
     val multiframeRextureLongFrame: Boolean = false,
+    val multiframeCpuAlign: MultiframeCpuAlign = MultiframeCpuAlign.Auto,
     val multiframeTuning: MultiframeTuning = MultiframeTuning(),
     val customGpuDriverEnabled: Boolean = false,
     val customGpuDriverName: String? = null,
