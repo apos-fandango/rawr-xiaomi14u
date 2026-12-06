@@ -50,7 +50,7 @@ object NightSettings {
 
 /**
  * X14U Night: the run in progress (Dec 4). The controller arms it at the press with the planned shot; the still
- * capture takes [takeFrames] once (a merge of that many frames, merge on whatever the setting) and calls [acquired]
+ * capture takes [takeShot] once (a merge of that many frames, merge on whatever the setting) and calls [acquired]
  * when the frames are in, and the controller then puts the exposure back.
  */
 object NightRun {
@@ -62,15 +62,15 @@ object NightRun {
 
     private val runFlow = MutableStateFlow<Run?>(null)
     val run: StateFlow<Run?> = runFlow.asStateFlow()
-    @Volatile private var pendingFrames: Int? = null
+    @Volatile private var pendingShot: NightShot? = null
 
     fun arm(shot: NightShot, nowMs: Long) {
-        pendingFrames = shot.frames
+        pendingShot = shot
         runFlow.value = Run(shot, nowMs)
     }
 
-    /** The frame count for the next still, once; null when no Night run is armed. */
-    fun takeFrames(): Int? = pendingFrames.also { pendingFrames = null }
+    /** The planned shot for the next still, once; null when no Night run is armed. */
+    fun takeShot(): NightShot? = pendingShot.also { pendingShot = null }
 
     /** The frames are in; [single]: none came, so the press falls back to one frame at the Night exposure. */
     fun acquired(single: Boolean = false) {
@@ -84,7 +84,7 @@ object NightRun {
     }
 
     fun clear() {
-        pendingFrames = null
+        pendingShot = null
         runFlow.value = null
     }
 }

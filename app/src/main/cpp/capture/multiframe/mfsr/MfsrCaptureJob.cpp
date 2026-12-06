@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "capture/multiframe/MergeExposure.h"
+#include <rawr/astro_stack/AstroStack.h>
 #include "capture/multiframe/MergeArenaEstimate.h"
 #include "capture/multiframe/MultiframeDescription.h"
 #include "capture/multiframe/MultiframeQueueHelpers.h"
@@ -184,16 +185,20 @@ void MfsrCaptureJob::runStages(Published& published) {
             }
         }
     }
-    const auto strips = job && job->setRowWindow
+    // X14U Night / Astro: the CPU stacker reads the journal itself; no GPU merge, no strips.
+    const bool astro = work->tuning.mergeAlgorithm == kMergeAlgorithmAstro && job && job->readRows;
+    const auto strips = job && job->setRowWindow && !astro
                             ? stripWindows(ctx.rawWidth, ctx.rawHeight, stripPixels, 256, 128,
                                            /*balanced=*/std::strcmp(stripReason, "memory") == 0)
                             : std::vector<StripWindow>{};
     const bool stripMode = strips.size() > 1;
-    const bool jpegRequested = work->jpegRequested && !stripMode;
+    const bool jpegRequested = work->jpegRequested && !stripMode && !astro;
     // A frame split only to fit memory (<= 56 MP) still gets its JPEG: the stitched CFA is on the CPU at full size and
     // develops like a single still once the arena is released. Larger frames (vivo 200 MP) stay DNG-only.
     const bool stripJpeg =
-        stripMode && work->jpegRequested && std::uint64_t(ctx.rawWidth) * ctx.rawHeight <= kStripMergePixels;
+        (stripMode || astro) && work->jpegRequested && std::uint64_t(ctx.rawWidth) * ctx.rawHeight <= kStripMergePixels;
+    // Astro: the JPEG's brightness comes from the stack's measured sky, not the viewfinder's exposure (0: not Astro).
+    float astroJpegGain = 0.0f;
     bool stripJpegPublished = !stripJpeg;
     // Rexture JPEG from its own RGB (setting "JPEG demosaic: Rexture native"); the DNG is the mosaic either way.
     const bool nativeRgb = work->tuning.mergeAlgorithm == kMergeAlgorithmRexture && jpegRequested &&
@@ -454,8 +459,8 @@ void MfsrCaptureJob::runStages(Published& published) {
             ctx.vulkan, ctx.queue0Mutex, ctx.filesDir,
             [](const std::string& line) { __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", "%s", line.c_str()); });
         develop.setAssetManager(ctx.assetManager);
-        if (!develop.start(captured, frozenTonemap, frozenTonemap.aePostGain, work->filmEnabled, work->filmLook,
-                           mergedJpeg)) {
+        if (!develop.start(captured, frozenTonemap, astroJpegGain > 0.0f ? astroJpegGain : frozenTonemap.aePostGain,
+                           work->filmEnabled, work->filmLook, mergedJpeg)) {
             throw std::runtime_error("strip_jpeg_develop_rejected");
         }
         std::optional<rawrcam::capture::SingleFrameDevelopResult> result;
@@ -470,12 +475,12 @@ void MfsrCaptureJob::runStages(Published& published) {
         rawrcam::capture::applySingleFrameCaptureMetadata(jpegContext.output, *captured);
         jpegContext.output.appliedLensShadingCorrection = jpegContext.develop.lensShadingCorrectionEnabled;
         jpegContext.output.appliedFccSteps = jpegContext.develop.fccSteps;
-        outputInfo.demosaicLabel = "single-frame demosaic on the stitched merge";
-        outputInfo.jpegInput = "stitched strip merge CFA";
+        outputInfo.demosaicLabel = astro ? "single-frame demosaic on the astro stack" : "single-frame demosaic on the stitched merge";
+        outputInfo.jpegInput = astro ? "astro stack CFA (sky aligned on the stars, ground fixed)" : "stitched strip merge CFA";
         {
             const bool filmActual = completed.filmRendered && !jpegContext.output.filmDescription.empty();
             jpegContext.output.imageDescription =
-                buildExifHeader(job->referenceMetadata.flashMode == 2 /* TORCH */) +
+                buildExifHeader(job->referenceMetadata.flashMode == 2 /* TORCH */, astro) +
                 buildParametersBlock(tuningView, outputInfo, toneUi, filmActual ? jpegContext.output.filmDescription : "",
                                      filmActual, mergeResult->frameCount, ctx.rawWidth, ctx.rawHeight) +
                 buildSharpnessSection(baseFrameMode, job->pressWindowBase ? job->pressWindowScores : sharpnessScores, job->referenceIndex,
@@ -588,6 +593,48 @@ void MfsrCaptureJob::runStages(Published& published) {
             mergeResult->outputExtent = {ctx.rawWidth, ctx.rawHeight};
             stitched = std::move(packed);
             LOGI("MULTIFRAME_STRIPS count=%zu totalMs=%.1f", strips.size(), wallMs(stripsBegin));
+        } else if (astro) {
+            diagnostics::CaptureStageTimer astroTiming("astro_stack", requestId);
+            rawr::astro_stack::Config cfg;
+            cfg.width = ctx.rawWidth;
+            cfg.height = ctx.rawHeight;
+            const auto blackByPhase =
+                rawrcam::geometry::reorderRggbByCode(job->referenceMetadata.blackLevelPhysicalRggb, ctx.cfa);
+            for (int i = 0; i < 4; ++i) cfg.black[i] = float(blackByPhase[std::size_t(i)]);
+            cfg.white = float(job->referenceMetadata.effectiveWhiteLevel);
+            // The merged DNG's widened 16-bit codes, as the strip merge writes them.
+            cfg.outputScale = rawr::raw_multiframe_output::sixteenBitCodeScale(job->referenceMetadata.effectiveWhiteLevel);
+            const auto frameCount = static_cast<std::uint32_t>(job->frames.size());
+            cfg.reference = frameCount / 2;  // the sky is aligned to the middle frame
+            auto stacked = rawr::astro_stack::stack(
+                cfg, frameCount,
+                [&](std::uint32_t i, std::uint32_t y0, std::uint32_t rows, std::uint16_t* dst) {
+                    job->readRows(i, y0, rows, dst);
+                },
+                [](const std::string& line) { LOGI("%s", line.c_str()); });
+            rawr::raw_multiframe_output::PackedRaw16 packed;
+            packed.width = ctx.rawWidth;
+            packed.height = ctx.rawHeight;
+            packed.rowStrideBytes = ctx.rawWidth * sizeof(std::uint16_t);
+            packed.pixels.resize(std::size_t(packed.rowStrideBytes) * ctx.rawHeight);
+            std::memcpy(packed.pixels.data(), stacked.cfa.data(), packed.pixels.size());
+            stitched = std::move(packed);
+            rawr::raw_gpu_pipeline::BurstRunResult r{};
+            r.referenceIndex = cfg.reference;
+            r.frameCount = frameCount;
+            r.outputExtent = {ctx.rawWidth, ctx.rawHeight};
+            r.timings.totalMs = stacked.totalMs;
+            mergeResult = std::move(r);
+            // JPEG brightness: the stacked sky background lifted to a dark night sky (Pixel keeps night skies dark
+            // so they don't read as day), within a sane gain range. The DNG stays linear.
+            constexpr float kSkyTarget = 0.035f;
+            if (stacked.skyBackground > 0.0f)
+                astroJpegGain = std::clamp(kSkyTarget / stacked.skyBackground, 0.5f, 32.0f);
+            LOGI("ASTRO_STACK requestId=%llu frames=%u aligned=%u hot=%u skyStars=%u skyFraction=%.2f "
+                 "skyBackground=%.4f jpegGain=%.2f readMB=%.0f totalMs=%.0f",
+                 static_cast<unsigned long long>(requestId), frameCount, stacked.alignedFrames, stacked.hotPixels,
+                 stacked.skyStars, double(stacked.skyFraction), double(stacked.skyBackground), double(astroJpegGain),
+                 double(stacked.bytesRead) / 1048576.0, stacked.totalMs);
         } else {
             diagnostics::CaptureStageTimer mergeTiming("merge_whole_compute_and_load", requestId);
             mergeResult = MergeProcessor::run(ctx.vulkan, coordinator, *job, ctx.rawWidth, ctx.rawHeight, ctx.cfa,
@@ -718,7 +765,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                                                       ? mergedJpeg.output.filmDescription
                                                       : "";
                     mergedDng.imageDescription =
-                        buildExifHeader(job->referenceMetadata.flashMode == 2 /* TORCH */) +
+                        buildExifHeader(job->referenceMetadata.flashMode == 2 /* TORCH */, astro) +
                         buildParametersBlock(tuningView, outputInfo, toneUi, filmBlock, work->filmEnabled,
                                              mergeResult->frameCount, mergeResult->outputExtent.width,
                                              mergeResult->outputExtent.height) +
@@ -1192,7 +1239,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                             mergedJpeg.output.filmRendered && !mergedJpeg.output.filmDescription.empty();
                         const std::string filmBlock = filmActual ? mergedJpeg.output.filmDescription : "";
                         mergedJpeg.output.imageDescription =
-                            buildExifHeader(job->referenceMetadata.flashMode == 2 /* TORCH */) +
+                            buildExifHeader(job->referenceMetadata.flashMode == 2 /* TORCH */, astro) +
                             buildParametersBlock(tuningView, outputInfo, toneUi, filmBlock, filmActual,
                                                  mergeResult->frameCount, mergeResult->outputExtent.width,
                                                  mergeResult->outputExtent.height) +

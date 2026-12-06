@@ -15,7 +15,14 @@ class NightPlannerTest {
         assertEquals(NightPlan.Astro, shot.plan)
         assertEquals(15.0, shot.frameShutterS, 0.0)
         assertEquals(16, shot.frames)  // 4 min
-        assertTrue(shot.iso in 800..3200)
+        assertEquals(NightPlanner.ASTRO_ISO, shot.iso)
+    }
+
+    @Test fun astroIsoDoesNotFollowTheMeter() {
+        val dim = NightPlanner.plan(NightPlan.Astro, 0, 1.63, 0.2, 1600)
+        val dark = NightPlanner.plan(NightPlan.Astro, 0, 1.63, 0.2, 12800)
+        assertEquals(NightPlanner.ASTRO_ISO, dim.iso)
+        assertEquals(NightPlanner.ASTRO_ISO, dark.iso)
     }
 
     @Test fun cityNightIsLowLightAtLowIso() {

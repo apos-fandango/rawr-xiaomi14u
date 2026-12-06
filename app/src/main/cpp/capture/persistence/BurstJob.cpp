@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -187,6 +188,18 @@ std::unique_ptr<multiframe::MultiframeWorkItem> loadBurst(const std::string& pat
             // The merge checks each frame's size before it loads it.
             for (auto& frame : burst->frames) frame.raw.ref.height = rows ? rows : height;
             source->buffer = {};  // whole-frame capacity no longer needed
+        };
+        // Its own file handle: the GPU loads above keep theirs.
+        burst->readRows = [path, offset = source->offset, bytes = source->bytes, width, height,
+                           file = std::make_shared<std::ifstream>()](std::size_t i, uint32_t y0, uint32_t rows,
+                                                                      uint16_t* dst) {
+            if (y0 + rows > height) throw std::runtime_error("capture_job_rows_out_of_range");
+            if (!file->is_open()) file->open(path, std::ios::binary);
+            const size_t rowBytes = size_t(width) * sizeof(uint16_t);
+            file->clear();
+            file->seekg(std::streamoff(offset + i * bytes + size_t(y0) * rowBytes));
+            file->read(reinterpret_cast<char*>(dst), std::streamsize(rowBytes * rows));
+            if (!*file) throw std::runtime_error("capture_job_rows_read_failed");
         };
         // The reference stays resident: the base DNG and the clip map read it.
         const auto begin = std::chrono::steady_clock::now();

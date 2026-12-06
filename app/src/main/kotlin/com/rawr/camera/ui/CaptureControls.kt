@@ -237,6 +237,7 @@ internal fun PhotoLookToggles(
             label = when (state.multiframeAlgorithm) {
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.HdrPlusQuality -> "HDR+ Q"
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Rexture -> "REXTURE"
+                com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Astro -> "ASTRO"
             },
             active = state.experimentalMultiframeEnabled,
             testTag = CaptureTestTags.COMPACT_MULTIFRAME,

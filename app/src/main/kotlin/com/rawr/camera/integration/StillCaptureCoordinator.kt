@@ -166,13 +166,19 @@ class StillCaptureCoordinator(
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=worker_start token=${input.requestedAtNs} " +
             "clickElapsedMs=${(workerStartedNs - input.requestedAtNs) / 1e6} monoMs=${System.nanoTime() / 1e6}")
         // X14U Night (Dec 4): an armed Night run takes its planned frame count, merged whatever the merge setting.
-        val nightFrames = com.rawr.camera.night.NightRun.takeFrames()
+        // Dec 6: Astro runs go to the Astro stacker (sky aligned on the stars, ground fixed), not the merge setting.
+        val nightShot = com.rawr.camera.night.NightRun.takeShot()
+        val nightFrames = nightShot?.frames
         val current = try { CaptureRecipe.freezeAssets(application, input.settings) }
             finally { input.releaseAssets() }
             .let { v ->
-                if (nightFrames == null) v
+                if (nightShot == null) v
                 else v.copy(experimentalMultiframeEnabled = true,
-                    multiframeTuning = v.multiframeTuning.copy(maxFrames = nightFrames.coerceIn(2, 30)))
+                    multiframeTuning = v.multiframeTuning.copy(
+                        maxFrames = nightShot.frames.coerceIn(2, 30),
+                        mergeAlgorithm = if (nightShot.plan == com.rawr.camera.night.NightPlan.Astro)
+                            com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Astro
+                        else v.multiframeTuning.mergeAlgorithm))
             }
             // X14U flash (Dec 5): a flash shot is one fresh frame; frames with and without flash can't merge.
             .let { v -> if (nightFrames == null && com.rawr.camera.flash.FlashSettings.stillFlash) v.copy(experimentalMultiframeEnabled = false) else v }

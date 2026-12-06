@@ -32,7 +32,7 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
             title = "Merge Algorithm",
             description = "Both merge the burst onto its sharpest frame. HDR+ Quality: cleaner, moving subjects stay sharp. Rexture: more detail on still scenes; above ~56 MP, DNG only."
         ) {
-            MultiframeMergeAlgorithm.entries.forEachIndexed { index, candidate ->
+            MultiframeMergeAlgorithm.selectable.forEachIndexed { index, candidate ->
                 if (index > 0) SettingDivider()
                 SettingsSelectionRow(
                     title = candidate.label,
@@ -45,7 +45,7 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
             title = "Merge When Zoomed",
             description = "The merge for digitally zoomed shots (e.g. 70 mm on the 3.2x)."
         ) {
-            val options = listOf<MultiframeMergeAlgorithm?>(null) + MultiframeMergeAlgorithm.entries
+            val options = listOf<MultiframeMergeAlgorithm?>(null) + MultiframeMergeAlgorithm.selectable
             options.forEachIndexed { index, candidate ->
                 if (index > 0) SettingDivider()
                 SettingsSelectionRow(

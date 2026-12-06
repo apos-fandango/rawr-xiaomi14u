@@ -477,7 +477,14 @@ enum class CaptureSharpeningLevel(val label: String, val iterations: Int) {
 enum class MultiframeMergeAlgorithm(val nativeId: Int, val label: String) {
     HdrPlusQuality(2, "HDR+ Quality"),
     /** Kernel-regression Bayer merge for equal-exposure bursts, native resolution only (native/multiframe/merge_rexture). */
-    Rexture(4, "Rexture")
+    Rexture(4, "Rexture"),
+    /** X14U Night / Astro only (native/astro_stack): never offered as a merge setting. */
+    Astro(8, "Astro");
+
+    companion object {
+        /** The merges the settings offer. */
+        val selectable: List<MultiframeMergeAlgorithm> get() = entries.filter { it != Astro }
+    }
 }
 
 /**

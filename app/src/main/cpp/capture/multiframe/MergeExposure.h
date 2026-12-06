@@ -19,6 +19,8 @@ inline constexpr std::uint32_t kMergeAlgorithmHdrPlusQuality = 2u;
 // merges; keep this equal to the strip budget there.
 inline constexpr std::uint32_t kMergeAlgorithmRexture = 4u;
 inline constexpr std::uint64_t kRextureMaxPixels = 56'000'000ull;
+// X14U Night / Astro: native/astro_stack on the CPU (sky aligned on the stars, ground fixed), read from the journal.
+inline constexpr std::uint32_t kMergeAlgorithmAstro = 8u;
 
 // Linear RAW exposure of one delivered frame: exposure time x sensor gain
 // (the post-RAW boost is applied after RAW, so it is not part of the signal).

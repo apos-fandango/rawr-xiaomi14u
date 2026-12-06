@@ -35,6 +35,9 @@ struct FrozenBurst {
     // Journal-backed: later loads read only rows [y0, y0 + rows) of each
     // frame (strip merge); drops every loaded frame. rows 0 = whole frames.
     std::function<void(std::uint32_t y0, std::uint32_t rows)> setRowWindow;
+    // Journal-backed: copies rows [y0, y0 + rows) of frame i to dst on the CPU, whatever the row window (Astro reads
+    // the frames itself, several times, in strips).
+    std::function<void(std::size_t i, std::uint32_t y0, std::uint32_t rows, std::uint16_t* dst)> readRows;
     // Live bursts merged while their journal is still being written: the ring pins may only be released once this
     // says the journal no longer reads the frames. Unset: release freely.
     std::function<bool()> pinsMayRelease;

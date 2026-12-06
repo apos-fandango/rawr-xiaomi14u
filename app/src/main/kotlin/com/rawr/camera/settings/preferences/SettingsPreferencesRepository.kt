@@ -535,7 +535,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             zoomMergeAlgorithm = when (val saved = p[Keys.zoomMerge]) {
                 null -> d.zoomMergeAlgorithm
                 "same" -> null
-                else -> com.rawr.camera.settings.model.MultiframeMergeAlgorithm.entries
+                else -> com.rawr.camera.settings.model.MultiframeMergeAlgorithm.selectable
                     .firstOrNull { it.name == saved } ?: d.zoomMergeAlgorithm
             },
             inSensorZoomLensesOffOnce = p[Keys.inSensorZoomOff] ?: d.inSensorZoomLensesOffOnce,

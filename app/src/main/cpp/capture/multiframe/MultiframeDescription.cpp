@@ -25,7 +25,9 @@ std::string f3(float value) {
 
 }  // namespace
 
-std::string buildExifHeader(bool torch) {
+std::string buildExifHeader(bool torch, bool astro) {
+    // ASCII only (EXIF ImageDescription).
+    if (astro) return std::string(rawrcam::encoding::kCapturedWith) + "\nNight Astro stack, sky aligned on the stars\n";
     return std::string(rawrcam::encoding::kCapturedWith) + "\nMultiframe GPU merge" + (torch ? ", torch on" : "") + "\n";
 }
 
@@ -43,7 +45,10 @@ std::string buildParametersBlock(const MultiframeTuningView& tuning, const Multi
         mp << std::fixed << std::setprecision(1) << megapixels;
         out << "- Output: " << outWidth << 'x' << outHeight << " (" << scale.str() << "x, ~" << mp.str() << " MP)\n";
     }
-    if (tuning.mergeAlgorithm == 4u) {
+    if (tuning.mergeAlgorithm == 8u) {
+        out << "- Merge: Astro (sky aligned on the stars, ground fixed, median/MAD rejection, hot pixels from the run; "
+               "base = middle frame)\n";
+    } else if (tuning.mergeAlgorithm == 4u) {
         out << "- Merge: Rexture (kernel-regression merge of the whole burst; base = best of the last 0.25 s)\n";
     } else {
         out << "- Merge: HDR+ frequency (tile alignment + per-frequency Wiener merge; frames that moved are gated out per tile; "

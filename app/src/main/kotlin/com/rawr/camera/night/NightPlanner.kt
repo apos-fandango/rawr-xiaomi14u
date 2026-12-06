@@ -26,8 +26,11 @@ data class NightShot(
  * that exposure (shutter x ISO), spread over a longer shutter at a lower ISO.
  *
  * - **Astro:** the frame shutter is capped by the NPF rule t = (35 N + 30 p) / f (stars stay points): 1x f/1.63,
- *   f = 8.7 mm, 12 MP pitch 3.2 µm → 17.6 s, taken as 15 s. ISO from the scene, 800-3200. Frames fill the time
- *   (Auto = 4 min).
+ *   f = 8.7 mm, 12 MP pitch 3.2 µm → 17.6 s, taken as 15 s, at a fixed ISO 3200 (Dec 6, from the X14U darks): with
+ *   DCG on the camera takes it as ISO 800 analog in 14 bits (the rest is digital gain after the RAW), which has the
+ *   same noise for the same light as ISO 3200 in 10 bits and 2 stops more room for bright stars. The stack sets the
+ *   brightness from the measured sky, so the meter (which can't see a starry sky) and the Night look don't change
+ *   Astro. Frames fill the time (Auto = 4 min).
  * - **Low light:** the shortest frame that reaches base-ish ISO (100-800), at most 8 s; 8 frames on Auto.
  * - **Auto:** Astro when the scene is darker than about EV100 -1 (moonless or moonlit landscapes), else Low light.
  */
@@ -46,6 +49,8 @@ object NightPlanner {
     const val LOW_LIGHT_MAX_FRAME_S = 8.0
     /** Darker than this (EV at ISO 100) is a sky for stars. */
     const val ASTRO_BELOW_EV100 = -1.0
+    /** Astro's fixed ISO (see the class comment). */
+    const val ASTRO_ISO = 3200
 
     /** NPF rule (seconds) for a lens: aperture N, pixel pitch in µm, real focal length in mm. */
     fun npfSeconds(fNumber: Double, pitchUm: Double, focalMm: Double): Double = (35.0 * fNumber + 30.0 * pitchUm) / focalMm
@@ -73,7 +78,7 @@ object NightPlanner {
         return when (plan) {
             NightPlan.Astro -> {
                 val shutter = SHUTTERS.last { it <= ASTRO_NPF_S }
-                val iso = nearestIso(exposure / shutter, 800, 3200)
+                val iso = ASTRO_ISO
                 val time = if (timeS > 0) timeS else ASTRO_AUTO_TIME_S
                 NightShot(plan, shutter, iso, (time / shutter).roundToInt().coerceIn(MIN_FRAMES, MAX_FRAMES))
             }
