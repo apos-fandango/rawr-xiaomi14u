@@ -1620,7 +1620,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
             // corner of the full-size buffer.
             std::string line = "CAMERA_FULL_SIZE_RESULT tag=" +
                                std::to_string(actions.frame->optimizedStillRequestId.value_or(0)) +
-                               " timestampNs=" + std::to_string(actions.frame->timestampNs);
+                               " timestampNs=" + std::to_string(actions.frame->timestampNs) +
+                               " flashState=" + std::to_string(int(actions.frame->flashState));
             for (const auto& probe : gatePreset(deviceSession.stillGate()).resultProbes) {
                 const auto value = deviceSession.vendorResultValue(result, probe.tag);
                 line += " " + probe.tag + "=" + (value ? std::to_string(*value) : "missing");
