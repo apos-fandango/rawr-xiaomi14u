@@ -736,7 +736,8 @@ internal fun X14uCaptureLayout(
     // WB locked, exposure too when asked); the shutter stops it. While it runs the row is locked like a pano set.
     val timedSettings by com.rawr.camera.burst.TimedBurstSettings.values.collectAsState()
     val timedRun = remember { TimedRun() }
-    val timedReady = timedSettings.enabled && !isVideo && !pano && !burst
+    // Night runs its own frames: Timed burst sits out (no badge, the shutter / grip start Night) (Dec 6, user).
+    val timedReady = timedSettings.enabled && !isVideo && !pano && !burst && !night
     var timedNow by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val timedState by rememberUpdatedState(state)
     val timedExtras = LocalCaptureExtras.current
