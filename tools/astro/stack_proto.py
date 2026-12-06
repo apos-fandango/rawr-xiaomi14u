@@ -74,6 +74,23 @@ def guided(I, p, r, eps):
     return box(a)*I + box(b)
 G = luma(gnd); G = np.sqrt(np.clip(G / np.percentile(G, 99.5), 0, 1)).astype(np.float32)
 mask = np.clip(guided(G, coarse, 12, 1e-3), 0, 1).astype(np.float32)
+# 3) ghosts: where the two stacks disagree by more than the noise, something on the ground moved against the
+#    stars (branches, roof edges) -> the fixed stack, except at the sky's own stars (which the fixed stack loses)
+Ls, Lg = cv2.GaussianBlur(luma(sky), (0, 0), 1.5), cv2.GaussianBlur(luma(gnd), (0, 0), 1.5)
+dd = Lg - Ls
+nsig = 1.4826 * np.median(np.abs(dd - np.median(dd)))
+starmask = np.zeros((h, w), np.uint8)
+for x, y in sky_stars:
+    cv2.circle(starmask, (int(round(x)), int(round(y))), 6, 1, -1)
+# fainter sky stars too: bright compact spots in the sky stack
+resid = luma(sky) - cv2.GaussianBlur(luma(sky), (0, 0), 4)
+starmask |= (resid > 6 * nsig).astype(np.uint8)
+starmask = cv2.dilate(starmask, np.ones((5, 5), np.uint8))
+ghost = np.clip((np.abs(dd) / nsig - 4) / 4, 0, 1) * (1 - starmask)
+ghost = cv2.dilate(ghost.astype(np.float32), np.ones((5, 5), np.uint8))
+ghost = cv2.GaussianBlur(ghost, (0, 0), 3)
+mask = np.clip(mask * (1 - ghost), 0, 1)
+print('ghost px %.3f%%' % (100 * (ghost > 0.5).mean()))
 cv2.imwrite('out/prior.png', (prior * 255).astype(np.uint8))
 merged = sky * mask[..., None] + gnd * (1 - mask[..., None])
 wb = wbs[ref]
