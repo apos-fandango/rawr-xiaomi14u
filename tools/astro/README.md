@@ -13,3 +13,8 @@ Python reference for Night / Astro processing before the C++ / GPU port. Not par
 Credits: triangle matching after astroalign (Beroiz et al., MIT, arXiv:1909.02946); star detection and clipped
 stacking after Siril (GPL-3.0); guided filter after He, Sun and Tang (ECCV 2010); "freeze ground" idea after Sequator.
 Tested on the CC-BY-SA 4.0 sample set from pixls.us thread 17204 (Canon EOS 700D, 6 × 15 s, ISO 3200), not included.
+
+- `hotpix.py` / `hotpix2.py`: hot-pixel map from the run itself (Pixel Night Sight / Siril cosmetic-correction
+  style). v2 (used): residual vs the median of the 8 same-colour neighbours, temporal median of the residual over
+  the frames, above 6σ of the stack noise, and isolated from the 4 adjacent pixels (a real light is spread by the
+  lens); replaced by the same-colour neighbours' median.
