@@ -1048,6 +1048,13 @@ bool CameraDeviceSession::captureFullSize(CameraRequestPipeline& pipeline, const
         const uint8_t intent = captureStillTemplate_ ? ACAMERA_CONTROL_CAPTURE_INTENT_STILL_CAPTURE
                                                      : ACAMERA_CONTROL_CAPTURE_INTENT_PREVIEW;
         (void)request->setU8(ACAMERA_CONTROL_CAPTURE_INTENT, 1, &intent);
+        // X14U torch (Dec 6, user): the still template has the flash off, so the LED went out for the 50 MP
+        // frames and came back with the viewfinder. The torch stays on through them.
+        if (control.flashMode == 3) {
+            const uint8_t torch = ACAMERA_FLASH_MODE_TORCH;
+            const auto status = request->setU8(ACAMERA_FLASH_MODE, 1, &torch);
+            if (!ok(status)) diag("CAMERA_STILL_TORCH_FAILED status=" + statusText(status));
+        }
         // Keep the preview's OIS mode on the fresh still template: its implicit
         // default can move the optical framing when the full-size mode returns.
         RequestEntry ois{};
