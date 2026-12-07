@@ -538,7 +538,13 @@ class NativeCaptureScreenController(
 
     private fun startNight(action: StartNight) {
         if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
-        val token = foregroundToken() ?: return
+        // Self-timer (Dec 7): Night counts down like Photo before the run (also lets the touch shake settle on the
+        // tripod). A press while it counts cancels it; no timer set starts at once.
+        selfTimer.trigger { token -> runNight(action, token) }
+    }
+
+    private fun runNight(action: StartNight, token: Any) {
+        if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
         val current = state.value
         val p = snapshotPresentation.exposureProjectionFor(current) ?: return
         val shutterNs = current.exposureApplied.shutter?.sourceCandidateId?.let { p.shutterValuesNs[it] }

@@ -587,6 +587,9 @@ internal fun X14uCaptureLayout(
     val onNightPress: () -> Unit = {
         val run = com.rawr.camera.night.NightRun.run.value
         if (run != null) dispatch(com.rawr.camera.architecture.StopNight)
+        // A self-timer counting: the press cancels it at once (no wait for steady).
+        else if (state.selfTimerRemainingMs != null) dispatch(com.rawr.camera.architecture.StartNight(
+            com.rawr.camera.night.NightSettings.plan.value, com.rawr.camera.night.NightSettings.timeS.value))
         else nightPressScope.launch {
             val tripod = true
             val until = android.os.SystemClock.uptimeMillis() + 2_000L

@@ -746,7 +746,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                 for (auto& black : mergedFrame->metadata.blackLevelPhysicalRggb) black *= projection.codeScale;
                 mergedFrame->metadata.effectiveWhiteLevel *= projection.codeScale;
                 LOGI("MULTIFRAME_DNG_16BIT scale=%.3f white=%.0f source=%s", projection.codeScale,
-                     mergedFrame->metadata.effectiveWhiteLevel, projection.sourceIsCfaR32f ? "r32f" : "rgba16f");
+                     mergedFrame->metadata.effectiveWhiteLevel, astro ? "astro_stack" : projection.sourceIsCfaR32f ? "r32f" : "rgba16f");
                 mergedDng.reconstructedGeometry = false;
                 // HDR+ Quality is an exposure-weighted mean on the raw grid; Rexture (per-pixel weights) has no
                 // closed-form noise, keep the reference profile there.

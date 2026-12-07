@@ -22,10 +22,12 @@ internal class CaptureSelfTimer(
     private var job: Job? = null
     private var activeRunId: Long? = null
     private var closed = false
+    // What the running countdown does at expiry (the photo by default; Night passes its run, Dec 7).
+    private var expire: (Any) -> Unit = onExpired
 
     /** The press binds its foreground identity; a countdown carries it to expiry. */
     @Synchronized
-    fun trigger() {
+    fun trigger(onExpiry: (Any) -> Unit = onExpired) {
         if (closed) return
         if (CaptureTransitions.isSelfTimerCounting(state.value)) {
             cancel()
@@ -33,9 +35,10 @@ internal class CaptureSelfTimer(
         }
         val token = foregroundToken() ?: return
         if (state.value.selfTimer.seconds <= 0) {
-            onExpired(token)
+            onExpiry(token)
             return
         }
+        expire = onExpiry
         update { CaptureReducer.reduce(it, StartSelfTimerCountdown) }
         val current = state.value
         if (current.selfTimerRemainingMs == null) return
@@ -74,7 +77,7 @@ internal class CaptureSelfTimer(
         activeRunId = null
         job = null
         // Cancellation or a replacement run can race the state transform.
-        if (state.value.selfTimerRunId == runId && state.value.selfTimerRemainingMs == null) onExpired(token)
+        if (state.value.selfTimerRunId == runId && state.value.selfTimerRemainingMs == null) expire(token)
         return false
     }
 
