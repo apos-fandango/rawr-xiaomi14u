@@ -606,6 +606,21 @@ void MfsrCaptureJob::runStages(Published& published) {
             cfg.outputScale = rawr::raw_multiframe_output::sixteenBitCodeScale(job->referenceMetadata.effectiveWhiteLevel);
             const auto frameCount = static_cast<std::uint32_t>(job->frames.size());
             cfg.reference = frameCount / 2;  // the sky is aligned to the middle frame
+            // Lens (Dec 7): the focal from LENS_INTRINSIC_CALIBRATION (active-array pixels, principal point about the
+            // centre) scaled to this readout; the distortion is estimated from the stars (the 1x reports none).
+            if (const auto& camera = job->referenceMetadata.cameraContext;
+                camera && camera->lensIntrinsicCalibration.size() >= 4) {
+                const auto& k = camera->lensIntrinsicCalibration;
+                const float fx = k[0], cx = k[2], cy = k[3];
+                const bool sameAspect = cx > 0.0f && cy > 0.0f &&
+                    std::fabs(cy / cx - float(ctx.rawHeight) / float(ctx.rawWidth)) < 0.01f;
+                if (fx > 0.0f && sameAspect) {
+                    const float scale = float(ctx.rawWidth) / (2.0f * cx);
+                    cfg.focalPx = fx * scale;
+                    cfg.centerX = cx * scale - 0.5f;
+                    cfg.centerY = cy * scale - 0.5f;
+                }
+            }
             auto stacked = rawr::astro_stack::stack(
                 cfg, frameCount,
                 [&](std::uint32_t i, std::uint32_t y0, std::uint32_t rows, std::uint16_t* dst) {
@@ -631,9 +646,10 @@ void MfsrCaptureJob::runStages(Published& published) {
             if (stacked.skyBackground > 0.0f)
                 astroJpegGain = std::clamp(kSkyTarget / stacked.skyBackground, 0.5f, 32.0f);
             LOGI("ASTRO_STACK requestId=%llu frames=%u aligned=%u hot=%u skyStars=%u skyFraction=%.2f "
-                 "skyBackground=%.4f jpegGain=%.2f readMB=%.0f totalMs=%.0f",
+                 "skyBackground=%.4f k1=%.3f cornerResPx=%.2f jpegGain=%.2f readMB=%.0f totalMs=%.0f",
                  static_cast<unsigned long long>(requestId), frameCount, stacked.alignedFrames, stacked.hotPixels,
-                 stacked.skyStars, double(stacked.skyFraction), double(stacked.skyBackground), double(astroJpegGain),
+                 stacked.skyStars, double(stacked.skyFraction), double(stacked.skyBackground),
+                 double(stacked.distortionK1), double(stacked.cornerResidualPx), double(astroJpegGain),
                  double(stacked.bytesRead) / 1048576.0, stacked.totalMs);
         } else {
             diagnostics::CaptureStageTimer mergeTiming("merge_whole_compute_and_load", requestId);

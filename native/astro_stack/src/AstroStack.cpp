@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <stdexcept>
 
+#include "Geometry.h"
 #include "ImageOps.h"
 
 namespace rawr::astro_stack {
@@ -115,9 +116,9 @@ void conceal(Rows& r, std::uint32_t w, std::uint32_t h, const std::vector<std::u
 
 // Bilinear sample of frame window r at reference CFA pixel (x, y) through inv (reference -> frame), on the pixel's own
 // colour plane. False outside the frame or the window.
-inline bool sampleWarped(const Rows& r, std::uint32_t w, const Affine& inv, int x, int y, float& out) {
+inline bool sampleWarped(const Rows& r, std::uint32_t w, const WarpGrid& warp, int x, int y, float& out) {
     double qx, qy;
-    inv.apply(double(x), double(y), qx, qy);
+    warp.apply(double(x), double(y), qx, qy);
     const int px = x & 1, py = y & 1;
     const double u = (qx - px) * 0.5, v = (qy - py) * 0.5;  // plane coordinates
     const int u0 = int(std::floor(u)), v0 = int(std::floor(v));
@@ -165,6 +166,10 @@ inline void clipStack(float* v, int n, float k, float floorSigma, float& mean, f
         }
     mean = kn ? float(ks / kn) : med;
 }
+
+// Star (binned) to CFA coordinates and back.
+inline double binToCfa(double v) { return 2.0 * v + 0.5; }
+inline double cfaToBin(double v) { return (v - 0.5) * 0.5; }
 
 // Binned-coordinate affine (stars) to CFA coordinates: binned pixel X sits at CFA 2X + 0.5.
 Affine toCfa(const Affine& m) {
@@ -302,8 +307,9 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         }
     }
 
-    // ---- Alignment: every frame's stars onto the reference's.
-    std::vector<Affine> inv(N);  // reference CFA -> frame CFA
+    // ---- Alignment: every frame's stars onto the reference's. First an affine from triangle matching (robust, needs
+    // no model), then (Dec 7) the lens and a homography per frame fitted on the star pairs it gives.
+    std::vector<Affine> inv(N);  // reference CFA -> frame CFA (affine)
     const std::uint32_t ref = cfg.reference;
     for (std::uint32_t i = 0; i < N; ++i) {
         auto& rep = result.frames[i];
@@ -325,10 +331,198 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             rep.shiftX = float(rep.toReference.c);
             rep.shiftY = float(rep.toReference.f);
         }
+    }
+    Lens lens;
+    lens.f = cfg.focalPx > 0 ? double(cfg.focalPx) : 2725.0 / 4096.0 * double(W);
+    lens.cx = cfg.centerX >= 0 ? double(cfg.centerX) : 0.5 * double(W - 1);
+    lens.cy = cfg.centerY >= 0 ? double(cfg.centerY) : 0.5 * double(H - 1);
+    if (cfg.geometry >= 2 && !cfg.estimateDistortion) {
+        lens.k1 = cfg.k1;
+        lens.k2 = cfg.k2;
+    }
+    // Star pairs (frame star, reference star) per aligned frame, in binned coordinates: through the affine with a
+    // loose tolerance (the corners are off it by the lens and the projection), then through the fitted model.
+    struct StarPair {
+        Star frame, ref;
+    };
+    std::vector<std::vector<StarPair>> pairs(N);
+    std::vector<Homography> homs(N);  // reference -> frame, normalized undistorted
+    const double rMax = std::hypot(std::max(lens.cx, double(W) - lens.cx), std::max(lens.cy, double(H) - lens.cy));
+    auto unique = [&](std::vector<StarPair>& v, const std::vector<double>& d) {
+        // One frame star per reference star: the closest.
+        std::vector<std::size_t> order(v.size());
+        for (std::size_t k = 0; k < order.size(); ++k) order[k] = k;
+        std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return d[a] < d[b]; });
+        std::vector<StarPair> out;
+        for (std::size_t k : order) {
+            bool taken = false;
+            for (const auto& q : out)
+                if (q.ref.x == v[k].ref.x && q.ref.y == v[k].ref.y) taken = true;
+            if (!taken) out.push_back(v[k]);
+        }
+        v.swap(out);
+    };
+    auto nearestStar = [](const std::vector<Star>& list, double x, double y, double& d2) {
+        std::size_t best = 0;
+        d2 = 1e30;
+        for (std::size_t k = 0; k < list.size(); ++k) {
+            const double dx = list[k].x - x, dy = list[k].y - y, e = dx * dx + dy * dy;
+            if (e < d2) {
+                d2 = e;
+                best = k;
+            }
+        }
+        return best;
+    };
+    for (std::uint32_t i = 0; i < N; ++i) {
+        if (i == ref || !result.frames[i].aligned) continue;
+        const Affine& toRef = result.frames[i].toReference;
+        std::vector<StarPair> v;
+        std::vector<double> dist;
+        for (const auto& st : stars[i]) {
+            double x, y, d2;
+            toRef.apply(binToCfa(st.x), binToCfa(st.y), x, y);
+            const std::size_t j = nearestStar(stars[ref], cfaToBin(x), cfaToBin(y), d2);
+            if (d2 < 4.0 * 4.0) {
+                v.push_back({st, stars[ref][j]});
+                dist.push_back(d2);
+            }
+        }
+        unique(v, dist);
+        pairs[i] = std::move(v);
+    }
+    // Fit every frame's homography for a lens; the cost is the trimmed mean square residual over all pairs.
+    auto toPP = [&](const StarPair& p, const Lens& L) {
+        PointPair q{};
+        L.toNorm(binToCfa(p.ref.x), binToCfa(p.ref.y), q.x, q.y);
+        L.toNorm(binToCfa(p.frame.x), binToCfa(p.frame.y), q.X, q.Y);
+        return q;
+    };
+    bool projective = false;  // the first fit (for the log) is the affine; the model fits follow cfg.geometry
+    auto fitAll = [&](const Lens& L, std::vector<Homography>& out, std::vector<double>* allRes,
+                      std::vector<double>* outerRes) -> double {
+        std::vector<double> sq;
+        for (std::uint32_t i = 0; i < N; ++i) {
+            if (i == ref || pairs[i].size() < 8) continue;
+            std::vector<PointPair> pp;
+            for (const auto& p : pairs[i]) pp.push_back(toPP(p, L));
+            std::vector<double> res;
+            if (!fitRobust(pp, out[i], res, 0.75 / L.f, projective)) continue;
+            for (std::size_t k = 0; k < res.size(); ++k) {
+                const double px = res[k] * L.f;  // CFA pixels
+                sq.push_back(px * px);
+                if (allRes) allRes->push_back(px);
+                const double r = std::hypot(binToCfa(pairs[i][k].ref.x) - L.cx, binToCfa(pairs[i][k].ref.y) - L.cy);
+                if (outerRes && r > 0.67 * rMax) outerRes->push_back(px);
+            }
+        }
+        if (sq.empty()) return 1e30;
+        std::sort(sq.begin(), sq.end());
+        const std::size_t keep = std::max<std::size_t>(1, sq.size() * 8 / 10);
+        double s = 0;
+        for (std::size_t k = 0; k < keep; ++k) s += sq[k];
+        return s / double(keep);
+    };
+    auto median = [](std::vector<double> v) {
+        if (v.empty()) return 0.0;
+        std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 2), v.end());
+        return v[v.size() / 2];
+    };
+    std::vector<double> outer0;
+    {
+        // The affine alone, for the log (how far the corners were off before).
+        std::vector<Homography> tmp(N);
+        Lens flat = lens;
+        flat.k1 = flat.k2 = 0;
+        fitAll(flat, tmp, nullptr, &outer0);
+        projective = cfg.geometry >= 1;
+    }
+    double cost0 = 0, cost = 0;
+    if (cfg.geometry >= 1) {
+        auto estimateK1 = [&]() {
+            Lens L = lens;
+            L.k1 = L.k2 = 0;
+            cost0 = fitAll(L, homs, nullptr, nullptr);
+            double bestK = 0, best = cost0;
+            for (double k = -0.25; k <= 0.2501; k += 0.01) {
+                L.k1 = k;
+                const double c = fitAll(L, homs, nullptr, nullptr);
+                if (c < best) {
+                    best = c;
+                    bestK = k;
+                }
+            }
+            for (double k = bestK - 0.01; k <= bestK + 0.01001; k += 0.001) {
+                L.k1 = k;
+                const double c = fitAll(L, homs, nullptr, nullptr);
+                if (c < best) {
+                    best = c;
+                    bestK = k;
+                }
+            }
+            // Keep it only when it clearly explains the stars better (a short run barely moves: no evidence).
+            lens.k1 = (best < 0.8 * cost0 && std::fabs(bestK) > 0.004) ? bestK : 0.0;
+            lens.k2 = 0;
+        };
+        for (int round = 0; round < 2; ++round) {
+            if (cfg.geometry >= 2 && cfg.estimateDistortion) estimateK1();
+            cost = fitAll(lens, homs, nullptr, nullptr);
+            // Re-pair through the model: corner stars the affine missed come in.
+            for (std::uint32_t i = 0; i < N; ++i) {
+                if (i == ref || pairs[i].size() < 8) continue;
+                std::vector<StarPair> v;
+                std::vector<double> dist;
+                for (const auto& rs : stars[ref]) {
+                    double xu, yu, X, Y, px, py, d2;
+                    lens.toNorm(binToCfa(rs.x), binToCfa(rs.y), xu, yu);
+                    if (!homs[i].apply(xu, yu, X, Y)) continue;
+                    lens.fromNorm(X, Y, px, py);
+                    const std::size_t j = nearestStar(stars[i], cfaToBin(px), cfaToBin(py), d2);
+                    if (d2 < 1.5 * 1.5) {
+                        v.push_back({stars[i][j], rs});
+                        dist.push_back(d2);
+                    }
+                }
+                unique(v, dist);
+                if (v.size() >= 8) pairs[i] = std::move(v);
+            }
+        }
+    }
+    std::vector<double> allRes, outerRes;
+    if (cfg.geometry >= 1) cost = fitAll(lens, homs, &allRes, &outerRes);
+    result.distortionK1 = float(lens.k1);
+    result.cornerResidualPx = float(cfg.geometry >= 1 ? median(outerRes) : median(outer0));
+
+    std::vector<WarpGrid> warps(N);
+    for (std::uint32_t i = 0; i < N; ++i) {
+        auto& rep = result.frames[i];
+        if (i == ref || !rep.aligned) continue;
+        if (cfg.geometry >= 1 && pairs[i].size() >= 8) {
+            const Homography& Hm = homs[i];
+            warps[i].build(W, H, [&](double x, double y, double& ox, double& oy) {
+                double xu, yu, X, Y;
+                lens.toNorm(x, y, xu, yu);
+                if (!Hm.apply(xu, yu, X, Y)) {
+                    inv[i].apply(x, y, ox, oy);
+                    return;
+                }
+                lens.fromNorm(X, Y, ox, oy);
+            });
+            std::vector<double> res;
+            for (const auto& p : pairs[i]) res.push_back(pairResidual(Hm, toPP(p, lens)) * lens.f);
+            rep.inliers = std::uint32_t(pairs[i].size());
+            rep.residualPx = float(median(res));
+        } else {
+            warps[i].build(W, H, [&](double x, double y, double& ox, double& oy) { inv[i].apply(x, y, ox, oy); });
+        }
         say(fmt("ASTRO_ALIGN frame=%u stars=%u inliers=%u aligned=%d residualPx=%.2f rotDeg=%.3f shift=%.1f,%.1f", i,
                 rep.stars, rep.inliers, rep.aligned ? 1 : 0, double(rep.residualPx), double(rep.rotationDeg),
                 double(rep.shiftX), double(rep.shiftY)));
     }
+    say(fmt("ASTRO_LENS geometry=%d f=%.0f k1=%.3f estimated=%d cost0=%.3f cost=%.3f cornerResPx affine=%.2f now=%.2f "
+            "pairs=%zu",
+            cfg.geometry, lens.f, lens.k1, cfg.geometry >= 2 && cfg.estimateDistortion ? 1 : 0, cost0, cost,
+            median(outer0), double(result.cornerResidualPx), allRes.size()));
     std::vector<std::uint32_t> skyFrames;
     for (std::uint32_t i = 0; i < N; ++i)
         if (result.frames[i].aligned) skyFrames.push_back(i);
@@ -348,14 +542,8 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         }
         for (std::uint32_t i : skyFrames) {
             if (i == ref) continue;
-            double lo = 1e30, hi = -1e30;
-            for (const double cx : {0.0, double(W - 1)})
-                for (const double cy : {double(y0), double(y1 - 1)}) {
-                    double qx, qy;
-                    inv[i].apply(cx, cy, qx, qy);
-                    lo = std::min(lo, qy);
-                    hi = std::max(hi, qy);
-                }
+            double lo, hi;
+            warps[i].rowRange(y0, y1, lo, hi);
             // +-4 rows: the bilinear pair on the colour plane, and the conceal margin.
             const int ya = int(std::floor(lo)) - 4, yb = int(std::ceil(hi)) + 5;
             if (yb <= 0 || ya >= int(H)) {
@@ -377,7 +565,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                     for (std::uint32_t i : skyFrames) {
                         float s;
                         if (i == ref) s = float(win[i].row(int(y), W)[x]);
-                        else if (!sampleWarped(skyWin[i], W, inv[i], int(x), int(y), s)) continue;
+                        else if (!sampleWarped(skyWin[i], W, warps[i], int(x), int(y), s)) continue;
                         sv[sn++] = s - bl;
                     }
                     float gm, gvar, sm, svar;
@@ -411,20 +599,13 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         std::vector<std::uint32_t> votes(rs.size(), 0);
         for (std::uint32_t i : skyFrames) {
             if (i == ref) continue;
-            const Affine& m = result.frames[i].toReference;
-            std::vector<Star> moved;
-            moved.reserve(stars[i].size());
-            for (const auto& s : stars[i]) {
-                double x, y;
-                m.apply(2.0 * s.x + 0.5, 2.0 * s.y + 0.5, x, y);
-                moved.push_back({float((x - 0.5) * 0.5), float((y - 0.5) * 0.5), s.flux});
+            // The reference star carried into frame i by the sky's motion: a frame star there follows the sky.
+            for (std::size_t j = 0; j < rs.size(); ++j) {
+                double x, y, d2;
+                warps[i].apply(binToCfa(rs[j].x), binToCfa(rs[j].y), x, y);
+                nearestStar(stars[i], cfaToBin(x), cfaToBin(y), d2);
+                if (d2 < 1.5 * 1.5) ++votes[j];
             }
-            for (std::size_t j = 0; j < rs.size(); ++j)
-                for (const auto& q : moved)
-                    if (std::hypot(q.x - rs[j].x, q.y - rs[j].y) < 1.5f) {
-                        ++votes[j];
-                        break;
-                    }
         }
         const float need = 0.6f * float(skyFrames.size() - 1);
         for (std::size_t j = 0; j < rs.size(); ++j)

@@ -9,6 +9,7 @@
 //   Siril's cosmetic correction.
 // - Sky and ground stacked apart and joined: Sequator's "freeze ground" (closed source; the idea only).
 // - Guided filter: He, Sun & Tang, "Guided Image Filtering" (ECCV 2010).
+// - Lens distortion before alignment: Sequator's "reduce distortion" (the idea); Brown's radial model as in OpenCV.
 // Desktop reference: tools/astro (Python), tested on the CC-BY-SA 4.0 sample set of pixls.us thread 17204.
 #include <cstdint>
 #include <functional>
@@ -32,6 +33,16 @@ struct Config {
     std::uint32_t maxStars = 400;
     std::uint32_t stripRows = 256;  // output rows stacked at a time (memory: frames x (strip + margin) rows)
     int forceMask = -1;  // tests: -1 normal, 0 ground stack only, 1 sky stack only
+    // Lens (Dec 7). Focal in CFA pixels at this width; 0 = the X14U 1x's (2725 px on 4096, LENS_INTRINSIC_CALIBRATION).
+    // Centre in CFA pixels; < 0 = the frame centre.
+    float focalPx = 0.0f;
+    float centerX = -1.0f, centerY = -1.0f;
+    // Radial distortion (k1, k2 on focal-normalized coordinates). estimateDistortion: k1 from the run's stars (the
+    // camera reports none for the 1x); the given k1 / k2 are used as they are otherwise.
+    bool estimateDistortion = true;
+    float k1 = 0.0f, k2 = 0.0f;
+    // Sky motion model: 0 affine (as before Dec 7), 1 homography, 2 homography + lens distortion (default).
+    int geometry = 2;
 };
 
 // Fills dst with rows [y0, y0 + rows) of frame `index` (width codes per row, packed). The stack reads every frame
@@ -66,6 +77,8 @@ struct Result {
     std::uint32_t hotPixels = 0;
     std::uint32_t skyStars = 0;
     std::uint32_t alignedFrames = 0;
+    float distortionK1 = 0;     // the k1 used (estimated or given)
+    float cornerResidualPx = 0; // median star residual in the outer third of the frame, CFA pixels
     float skyFraction = 0;     // share of the frame taken from the star-aligned stack
     float skyBackground = 0;   // median sky level above black, as a fraction of (white - black)
     float frameNoise = 0;      // one frame's noise, same units
