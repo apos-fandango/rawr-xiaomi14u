@@ -155,6 +155,8 @@ This fork builds on other people's work. When we take code or ideas from someone
 - **Paulo Gonçalves** ([utalpt](https://github.com/utalpt)): the Xiaomi 17 Ultra fork. Taken from it: the video YUV input and one-pass fast path, the encoder hint findings, the shutter dial's marked speeds (b0f5113), Dynamic Range Local (a36bfa3), landscape-right text (a186b428), the 1.2 s camera stop (54758dd4) and long exposure up to 120 s (64c1427c).
 - **Steve:** the v26 Dynamic Range patch behind Dynamic Range Local (via utalpt a36bfa3).
 - **@kavascript:** reported the upside-down landscape-right text (fixed in utalpt a186b428).
+- **Alex ([Unspektrawesome](https://t.me/unspektrawesome), Telegram group):** the idea and behaviour of three features, taken from his app's screens (no code): the focus loupe (its layout and interaction), the burst Develop screen, and hold-to-lock video. Our versions are written from scratch.
+- **Astro stacking:** methods from astroalign (Beroiz et al.), Siril, Google's Night Sight astrophotography write-up and Sequator (ideas); details in `THIRD_PARTY_NOTICES.md`, section 6.
 - **PlainCam X's developer:** the X14U's 0x900F (36879) operation mode for 50 MP.
 
 ## Branches

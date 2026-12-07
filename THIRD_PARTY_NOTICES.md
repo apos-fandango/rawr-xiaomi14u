@@ -166,6 +166,24 @@ Independent Rawr implementations of published methods, credited for provenance:
 - **Exposure fusion** (`native/local_tone`): Mertens, Kautz, Van Reeth,
   "Exposure Fusion" (Pacific Graphics 2007), in the real-time single-image form
   of Bart Wronski (2022).
+- **Astro stacking** (`native/astro_stack`, desktop reference in `tools/astro`):
+  independent implementations of published methods, credited for provenance.
+  - Star matching by triangle invariants with RANSAC: astroalign (Beroiz, Cabral,
+    Sanchez; MIT; arXiv:1909.02946), https://github.com/quatrope/astroalign
+  - Star detection on a background-subtracted image, rejection stacking around the
+    median with MAD, cosmetic correction and background extraction (sky boxes and a
+    polynomial surface): Siril (GPL-3.0), https://siril.org
+  - Hot pixels found by comparing the frames of a run with their same-colour
+    neighbours, a darker sky in the JPEG: Google Research's Night Sight
+    astrophotography write-up.
+  - Sky and ground stacked apart and joined, and lens distortion removed before
+    alignment: Sequator's "freeze ground" and "reduce distortion" (closed source;
+    the ideas only).
+  - Guided filter: He, Sun, Tang, "Guided Image Filtering" (ECCV 2010).
+  - Radial lens distortion: Brown's model, as in OpenCV.
+- **Test images for the Astro stacker** (not committed, not shipped): the sample
+  set of pixls.us thread 17204 (Canon EOS 700D, 6 x 15 s), CC BY-SA 4.0, by its
+  poster there.
 
 ## 7. Outstanding items before release
 
