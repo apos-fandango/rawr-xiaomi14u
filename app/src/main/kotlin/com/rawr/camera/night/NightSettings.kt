@@ -83,6 +83,11 @@ object NightRun {
         runFlow.value = runFlow.value?.copy(stopping = true)
     }
 
+    /** Stopped before two frames were in (Dec 7): the shot was cancelled, no photo and no "failed" mark. Read once. */
+    @Volatile private var cancelledShot = false
+    fun cancelled() { cancelledShot = true }
+    fun takeCancelled(): Boolean = cancelledShot.also { cancelledShot = false }
+
     fun clear() {
         pendingShot = null
         runFlow.value = null

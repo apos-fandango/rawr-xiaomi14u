@@ -192,6 +192,7 @@ class StillCaptureCoordinator(
         val acquireStartedNs = if (BuildConfig.DEBUG) android.os.SystemClock.elapsedRealtimeNanos() else 0L
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=begin token=${input.requestedAtNs} monoMs=${System.nanoTime() / 1e6}")
         var nightFrameCount = -1
+        var nightCancelled = false
         val multiframeFrames = try {
             (if (current.experimentalMultiframeEnabled) {
                 preview.prepareExperimentalMultiframe(current.multiframeTuning.maxFrames).also { frames ->
@@ -202,7 +203,17 @@ class StillCaptureCoordinator(
             }).also { nightFrameCount = it }
         } finally {
             // Night: the frames are in (or failed); the exposure can go back (after the single frame, without them).
-            if (nightFrames != null) com.rawr.camera.night.NightRun.acquired(single = nightFrameCount < 2)
+            if (nightFrames != null) {
+                // Stopped before two frames were in (Dec 7, user): cancel, no photo (no fresh single frame).
+                nightCancelled = nightFrameCount < 2 && com.rawr.camera.night.NightRun.run.value?.stopping == true
+                // Marked before acquired(): the controller clears the run as soon as it sees that.
+                if (nightCancelled) com.rawr.camera.night.NightRun.cancelled()
+                com.rawr.camera.night.NightRun.acquired(single = nightFrameCount < 2 && !nightCancelled)
+            }
+        }
+        if (nightCancelled) {
+            Log.i(TAG, "NIGHT_CANCELLED frames=$nightFrameCount (stopped before the second frame; no photo)")
+            return 0L
         }
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_TIMING stage=acquire event=end token=${input.requestedAtNs} frames=$multiframeFrames " +
             "wallMs=${(android.os.SystemClock.elapsedRealtimeNanos() - acquireStartedNs) / 1e6}")

@@ -513,7 +513,8 @@ class NativeCaptureScreenController(
             }
         }
         if (nativeRequestId == 0L) {
-            if (!burstFrame) capturePresentation.rejected(format.jpeg)
+            // A Night run stopped before its second frame is a cancel, not a failure.
+            if (!burstFrame && !com.rawr.camera.night.NightRun.takeCancelled()) capturePresentation.rejected(format.jpeg)
             return
         }
         capturePresentation.accepted(nativeRequestId, format)
@@ -530,11 +531,27 @@ class NativeCaptureScreenController(
         val run = com.rawr.camera.night.NightRun.run.value ?: return
         if (run.acquired || run.stopping) return
         com.rawr.camera.night.NightRun.stopping()
+        // Not handed to the capture yet (the settle wait): end the run here, no photo.
+        if (!nightEnqueued) {
+            android.util.Log.i("RawrNight", "NIGHT_STOP before the capture: cancelled")
+            nightJob?.cancel()
+            return
+        }
         scope.launch(Dispatchers.IO) {
-            val stopped = coordinator.stopLongExposureBurst()
+            // The capture may not have armed its burst yet (queued): try until it has, or the run is over.
+            var stopped = coordinator.stopLongExposureBurst()
+            while (!stopped) {
+                val r = com.rawr.camera.night.NightRun.run.value
+                if (r == null || r.acquired) break
+                delay(100L)
+                stopped = coordinator.stopLongExposureBurst()
+            }
             android.util.Log.i("RawrNight", "NIGHT_STOP stopped=$stopped")
         }
     }
+
+    // The Night still has been handed to the capture queue (a stop then goes through the burst).
+    @Volatile private var nightEnqueued = false
 
     private fun startNight(action: StartNight) {
         if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
@@ -563,6 +580,7 @@ class NativeCaptureScreenController(
         val priorShutterNs = p.shutterValuesNs[current.exposureControl.requestedShutterId]
         val priorIso = p.isoValues[current.exposureControl.requestedIsoId]
         nightJob = scope.launch {
+            nightEnqueued = false
             com.rawr.camera.night.NightRun.arm(shot, android.os.SystemClock.uptimeMillis())
             try {
                 coordinator.setExposureMode(ExposureMode.Manual.ordinal)
@@ -573,6 +591,7 @@ class NativeCaptureScreenController(
                 // until the ring holds the planned count at the new exposure.
                 val viewfinderFrames = shot.frameShutterS <= NIGHT_VIEWFINDER_MAX_S
                 delay(NIGHT_SETTLE_MS + if (viewfinderFrames) (shot.totalS * 1000).toLong() + 150L else 0L)
+                nightEnqueued = true
                 enqueueStillCapture(token)
                 // The frames are in (or the shot failed): back to the viewfinder's exposure.
                 val limitMs = (shot.totalS * 1000).toLong() + shot.frames * 1000L + 30_000L
