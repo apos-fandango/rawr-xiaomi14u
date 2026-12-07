@@ -15,6 +15,7 @@
 
 #include "Geometry.h"
 #include "ImageOps.h"
+#include "Look.h"
 
 namespace rawr::astro_stack {
 using namespace detail;
@@ -701,6 +702,21 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                 result.cfa[p] = std::uint16_t(std::clamp(std::lround(v * cfg.outputScale), 0L, 65535L));
             }
     });
+    // ---- Astro look for the JPEG (a copy; the DNG keeps the linear stack).
+    if (cfg.look && result.alignedFrames >= 2 && cfg.forceMask != 0) {
+        result.lookCfa = result.cfa;
+        float blackOut[4];
+        for (int i = 0; i < 4; ++i) blackOut[i] = cfg.black[i] * cfg.outputScale;
+        const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, mask, cfg.lookSkyLevel);
+        result.lookBoxes = look.boxes;
+        result.lookDegree = look.degree;
+        result.lookGradient = look.gradient;
+        if (look.degree < 0) std::vector<std::uint16_t>().swap(result.lookCfa);
+        say(fmt("ASTRO_LOOK boxes=%u degree=%d gradient=%.2f pedestal=%.1f skyLevel=%.2f wb=%.2f,%.2f,%.2f,%.2f applied=%d",
+                look.boxes, look.degree, double(look.gradient), double(look.pedestal), double(cfg.lookSkyLevel),
+                double(cfg.wbGains[0]), double(cfg.wbGains[1]), double(cfg.wbGains[2]), double(cfg.wbGains[3]),
+                result.lookCfa.empty() ? 0 : 1));
+    }
     std::vector<float> skyLevels;
     for (std::size_t i = 0; i < mask.size(); i += 3)
         if (mask[i] > 0.9f) skyLevels.push_back(Ls0[i]);

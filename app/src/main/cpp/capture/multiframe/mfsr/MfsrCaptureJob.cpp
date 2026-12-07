@@ -439,6 +439,8 @@ void MfsrCaptureJob::runStages(Published& published) {
                                           : outputAdapter.projectMerged(merged.output, merged.outputView, projection);
     };
     std::optional<rawr::raw_multiframe_output::PackedRaw16> stitched;
+    // Astro: the JPEG's CFA with the Astro look (light pollution removed), when it was made; the DNG takes `stitched`.
+    std::optional<rawr::raw_multiframe_output::PackedRaw16> astroLook;
     // Strip merge JPEG: the stitched CFA in the merged DNG's widened 16-bit codes, developed and written like a single
     // still after the merge arena is released, so the peak is the frame plus the develop. The develop normalizes with
     // the frame's black/white, so they are widened with the codes. Rounding back to sensor codes would throw away the
@@ -476,7 +478,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         jpegContext.output.appliedLensShadingCorrection = jpegContext.develop.lensShadingCorrectionEnabled;
         jpegContext.output.appliedFccSteps = jpegContext.develop.fccSteps;
         outputInfo.demosaicLabel = astro ? "single-frame demosaic on the astro stack" : "single-frame demosaic on the stitched merge";
-        outputInfo.jpegInput = astro ? "astro stack CFA (sky aligned on the stars, ground fixed)" : "stitched strip merge CFA";
+        outputInfo.jpegInput = astro ? "astro stack CFA (sky aligned on the stars, ground fixed; Astro look)" : "stitched strip merge CFA";
         {
             const bool filmActual = completed.filmRendered && !jpegContext.output.filmDescription.empty();
             jpegContext.output.imageDescription =
@@ -621,6 +623,22 @@ void MfsrCaptureJob::runStages(Published& published) {
                     cfg.centerY = cy * scale - 0.5f;
                 }
             }
+            // Astro look for the JPEG (Dec 7): light pollution removed, a darker neutral sky (the DNG stays linear).
+            // adb switches: setprop debug.rawr.astro_look 0 (off, the JPEG as before), debug.rawr.astro_sky 0.35
+            // (the sky's level after, as a share of its measured level; default 0.5).
+            {
+                char prop[PROP_VALUE_MAX] = {};
+                cfg.look = !(__system_property_get("debug.rawr.astro_look", prop) > 0 && prop[0] == '0');
+                if (__system_property_get("debug.rawr.astro_sky", prop) > 0) {
+                    const float v = std::strtof(prop, nullptr);
+                    if (v > 0.05f && v <= 1.0f) cfg.lookSkyLevel = v;
+                }
+                // The white balance the JPEG develops with (the reference frame's colour state).
+                std::array<float, 4> wbRggb{};
+                for (std::size_t i = 0; i < 4; ++i) wbRggb[i] = float(job->referenceColor.baselineWbRggb[i]);
+                const auto wbByPhase = rawrcam::geometry::reorderRggbByCode(wbRggb, ctx.cfa);
+                for (int i = 0; i < 4; ++i) cfg.wbGains[i] = float(wbByPhase[std::size_t(i)]);
+            }
             auto stacked = rawr::astro_stack::stack(
                 cfg, frameCount,
                 [&](std::uint32_t i, std::uint32_t y0, std::uint32_t rows, std::uint16_t* dst) {
@@ -634,6 +652,15 @@ void MfsrCaptureJob::runStages(Published& published) {
             packed.pixels.resize(std::size_t(packed.rowStrideBytes) * ctx.rawHeight);
             std::memcpy(packed.pixels.data(), stacked.cfa.data(), packed.pixels.size());
             stitched = std::move(packed);
+            if (!stacked.lookCfa.empty()) {
+                rawr::raw_multiframe_output::PackedRaw16 look;
+                look.width = ctx.rawWidth;
+                look.height = ctx.rawHeight;
+                look.rowStrideBytes = ctx.rawWidth * sizeof(std::uint16_t);
+                look.pixels.resize(std::size_t(look.rowStrideBytes) * ctx.rawHeight);
+                std::memcpy(look.pixels.data(), stacked.lookCfa.data(), look.pixels.size());
+                astroLook = std::move(look);
+            }
             rawr::raw_gpu_pipeline::BurstRunResult r{};
             r.referenceIndex = cfg.reference;
             r.frameCount = frameCount;
@@ -659,7 +686,8 @@ void MfsrCaptureJob::runStages(Published& published) {
         if (work->awaitDurable) work->awaitDurable();  // outputs follow: the journal must be durable first
         if (startBaseDng) std::exchange(startBaseDng, {})();
         if (stripJpeg && stitched) try {
-                stripJpegFrame = stripWideCodes(*stitched);  // before the merged DNG consumes the stitched CFA
+                stripJpegFrame = stripWideCodes(astroLook ? *astroLook : *stitched);  // before the merged DNG consumes it
+                astroLook.reset();
                 outputAdapter.releaseDngResources();  // per-strip projection buffers: nothing reads them any more
             } catch (const std::exception& e) {
                 mergedJpeg.output.outputFd.reset();
