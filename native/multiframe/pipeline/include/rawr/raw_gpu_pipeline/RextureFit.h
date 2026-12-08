@@ -29,7 +29,7 @@ constexpr float kStepBoundRel = 0.12f;
 // (op 1 stores the noise SD next to the step): gain = max(0, 1 - k^2 noise / energy). Without it the fit turns the samples' noise
 // into pixel-level green grain that falls slowly with the frame count (smooth synthetic scene with known truth: green noise 0.0042
 // against 0.0025 with the fit off at 16 frames). The gain is local and smooth on purpose: a per-pixel threshold broke real texture
-// into blotches. k = 0.4 is between 0.3 (noise back to the fit-off level on a dark real burst, 98% of the texture band kept) and
-// 0.7 (92% there, but the synthetic gratings keep their whole detail gain).
-constexpr float kStepNoiseShrink = 0.4f;
+// into blotches. k = 0.3: on a dark real burst the noise is back at the fit-off level and 98% of the texture band is kept (0.5: 95%,
+// 0.7: 92%); on noisier bursts it takes about 40% of the leak (0.7: about 80%), the price of keeping the texture.
+constexpr float kStepNoiseShrink = 0.3f;
 }  // namespace rawr::raw_gpu_pipeline::rexture_fit
