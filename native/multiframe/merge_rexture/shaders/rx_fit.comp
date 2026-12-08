@@ -37,7 +37,7 @@ layout(push_constant) uniform P {
     float iwb0, iwb1, iwb2;
     float alpha, beta;   // op 3: single-frame noise model
     float gain;          // op 3: reference exposure / the companion's exposure
-    float shrink;        // op 1: noise shrinkage threshold (SDs of the step's own noise); 0 = off
+    float shrink;        // op 2: noise shrinkage strength (see there); 0 = off
 } p;
 const float KAPPA = 4.0, T1 = 3.0, T2 = 9.0;
 // Bounds of op 1's step at bright and steep edges (see the end of op 1): the step fades out within 2 pixels of a (nearly) clipped
@@ -53,7 +53,8 @@ const float DS_FULL = 1.0, TEXF_LO = 1.5, TEXF_HI = 3.0;
 
 shared float sG[20 * 20];               // op 0: base green (workgroup +- 1), op 1: merge green (workgroup +- 2)
 const int MT = 36;                      // op 3: base (green, sd) of the workgroup's 32 x 32 pixels +- 2 (scene points lie
-shared vec2 sB[MT * MT];                //       within 1.5 px of their cell centre)
+shared vec2 sB[MT * MT];
+shared vec2 sE[22 * 22];                // op 2: (step^2, its noise SD^2) of the workgroup +- 3                //       within 1.5 px of their cell centre)
 
 float rawAt(ivec2 q) {
     q = clamp(q, ivec2(0), ivec2(p.w - 1, p.h - 1));
@@ -165,17 +166,15 @@ void main() {
             const float y = rawAt(q);
             if (y < RX_CLIP_NORM) { bt = y - z0; bd = 1.0; }
         }
-        float dg = p.omega * (a.x - az + bt) / (ds + bd + p.delta) * max(clamp(ds / DS_FULL, 0.0, 1.0),
-                     smoothstep(TEXF_LO, TEXF_HI, bsd.y / sqrt(max(p.alpha * max(base, 0.0) + p.beta, 1e-20))));
+        const float gate = max(clamp(ds / DS_FULL, 0.0, 1.0), smoothstep(TEXF_LO, TEXF_HI, bsd.y / sqrt(max(p.alpha * max(base, 0.0) + p.beta, 1e-20))));
+        float dg = p.omega * (a.x - az + bt) / (ds + bd + p.delta) * gate;
+        // The noise SD of this step (single-frame SD, over the root of the weight it sums, through the same gate and fade):
+        // op 2 compares the local energy of the step with it.
+        const float s1 = sqrt(max(p.alpha * max(base, 0.0) + p.beta, 1e-12));
+        float sdg = p.omega * s1 / sqrt(max(ds + bd + p.delta, 1e-6)) * gate;
         if (isnan(dg) || isinf(dg)) dg = 0.0;   // before the bounds: clamp() would turn a NaN into a finite step
-        if (p.shrink > 0.0) {
-            // A step this small is what the samples' noise alone drives: the step's own noise SD is about the single-frame SD over the
-            // square root of the weight it sums (omega scales it like the step). Shrink it towards zero (James-Stein on the magnitude).
-            const float s1 = sqrt(max(p.alpha * max(base, 0.0) + p.beta, 1e-12));
-            const float thr = p.shrink * p.omega * s1 / sqrt(max(ds + bd + p.delta, 1e-6));
-            dg *= max(0.0, 1.0 - (thr * thr) / max(dg * dg, 1e-20));
-        }
         dg *= clipFade;
+        sdg *= clipFade;
         // A step larger than REL of the pixel's value (or 4 noise SDs where it is dark) is beyond any real optical edge: at a very
         // steep edge (50:1 within 3 px) the fit overshoots to black on every other pixel, again a row of dots.
         {
@@ -184,12 +183,34 @@ void main() {
             dg = clamp(dg, -lim, lim);
         }
         if (isnan(dg) || isinf(dg)) dg = 0.0;
-        imageStore(fitBg, q, vec4(dg, 0.0, 0.0, 0.0));
+        imageStore(fitBg, q, vec4(dg, sdg, 0.0, 0.0));
         return;
     }
-    if (q.x >= p.w || q.y >= p.h) return;
     // op 2
-    const vec4 x = imageLoad(outI, q);
-    const float d = imageLoad(fitBg, q).x;   // the step's change, on top of the grain pass
-    imageStore(outI, q, vec4(x.xyz + d * vec3(p.iwb0, p.iwb1, p.iwb2), x.w));
+    {
+        // Noise shrinkage: the step's noise is incoherent from pixel to pixel while texture is not, so the step is scaled by
+        // a gain from its energy over the 7 x 7 around the pixel against the energy its noise would have there:
+        // gain = max(0, 1 - shrink^2 (mean of the noise SD squared) / (mean of the step squared)). Smooth by construction
+        // (a per-pixel threshold breaks real texture into blotches).
+        const ivec2 l = ivec2(gl_LocalInvocationID.xy);
+        const ivec2 o = ivec2(gl_WorkGroupID.xy) * 16 - 3;
+        const ivec2 n = ivec2(p.w - 1, p.h - 1);
+        for (int i = int(gl_LocalInvocationIndex); i < 22 * 22; i += 256) {
+            const vec2 v = imageLoad(fitBg, clamp(o + ivec2(i % 22, i / 22), ivec2(0), n)).xy;
+            sE[i] = v * v;
+        }
+        barrier();
+        if (q.x >= p.w || q.y >= p.h) return;
+        float e = 0.0, nz = 0.0;
+        for (int j = 0; j < 7; ++j)
+            for (int k = 0; k < 7; ++k) {
+                const vec2 t = sE[(l.y + j) * 22 + l.x + k];
+                e += t.x;
+                nz += t.y;
+            }
+        const float gain = p.shrink > 0.0 ? max(0.0, 1.0 - p.shrink * p.shrink * nz / max(e, 1e-20)) : 1.0;
+        const vec4 x = imageLoad(outI, q);
+        const float d = imageLoad(fitBg, q).x * gain;   // the step's change, on top of the grain pass
+        imageStore(outI, q, vec4(x.xyz + d * vec3(p.iwb0, p.iwb1, p.iwb2), x.w));
+    }
 }

@@ -25,10 +25,11 @@ constexpr float kDelta = 1.0f;
 // Op 1's step is limited to this fraction of the pixel's merged green plus 4 single-frame noise SDs (REL in rx_fit.comp: a steep
 // edge otherwise overshoots to black on every other pixel), and fades out within 2 px of a (nearly) clipped pixel.
 constexpr float kStepBoundRel = 0.12f;
-// Op 1's step is shrunk towards zero (James-Stein on its magnitude) below this many SDs of the step's own noise, about
-// omega x the single-frame SD over the square root of the weight it sums. Without it the fit turns the samples' noise into
-// pixel-level green grain that falls slowly with the frame count (smooth synthetic scene, known truth: green noise 0.0042 vs
-// 0.0025 with the fit off at 16 frames, 1.6x; 0.7 brings it to 0.0026). On gratings and edges at the same frame count 0.7
-// keeps the whole detail gain (green error -20% against -18% unshrunk); 1.4 keeps about -12%.
-constexpr float kStepNoiseShrink = 0.7f;
+// Op 2 scales the step by a gain from its energy over the 7 x 7 around the pixel against the energy its own noise would have
+// (op 1 stores the noise SD next to the step): gain = max(0, 1 - k^2 noise / energy). Without it the fit turns the samples' noise
+// into pixel-level green grain that falls slowly with the frame count (smooth synthetic scene with known truth: green noise 0.0042
+// against 0.0025 with the fit off at 16 frames). The gain is local and smooth on purpose: a per-pixel threshold broke real texture
+// into blotches. k = 0.4 is between 0.3 (noise back to the fit-off level on a dark real burst, 98% of the texture band kept) and
+// 0.7 (92% there, but the synthetic gratings keep their whole detail gain).
+constexpr float kStepNoiseShrink = 0.4f;
 }  // namespace rawr::raw_gpu_pipeline::rexture_fit
