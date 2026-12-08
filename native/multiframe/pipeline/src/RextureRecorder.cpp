@@ -671,6 +671,7 @@ void RextureRecorder::recordFit(VkCommandBuffer c, std::int32_t op, VkImageView 
     p.alpha = config_.noiseAlpha;
     p.beta = config_.noiseBeta;
     p.gain = gain;
+    p.shrink = rexture_fit::kStepNoiseShrink;
     const auto& weight = arena_.image(slot == 1 ? "rx_fit_w_b" : "rx_fit_w");
     const Extent2D grid = op == 3 ? weight.extent : out.extent;
     ImageBinding raw{0, rawU16, VK_IMAGE_LAYOUT_GENERAL};

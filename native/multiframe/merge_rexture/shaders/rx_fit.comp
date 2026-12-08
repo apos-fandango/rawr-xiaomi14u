@@ -37,6 +37,7 @@ layout(push_constant) uniform P {
     float iwb0, iwb1, iwb2;
     float alpha, beta;   // op 3: single-frame noise model
     float gain;          // op 3: reference exposure / the companion's exposure
+    float shrink;        // op 1: noise shrinkage threshold (SDs of the step's own noise); 0 = off
 } p;
 const float KAPPA = 4.0, T1 = 3.0, T2 = 9.0;
 // Bounds of op 1's step at bright and steep edges (see the end of op 1): the step fades out within 2 pixels of a (nearly) clipped
@@ -167,6 +168,13 @@ void main() {
         float dg = p.omega * (a.x - az + bt) / (ds + bd + p.delta) * max(clamp(ds / DS_FULL, 0.0, 1.0),
                      smoothstep(TEXF_LO, TEXF_HI, bsd.y / sqrt(max(p.alpha * max(base, 0.0) + p.beta, 1e-20))));
         if (isnan(dg) || isinf(dg)) dg = 0.0;   // before the bounds: clamp() would turn a NaN into a finite step
+        if (p.shrink > 0.0) {
+            // A step this small is what the samples' noise alone drives: the step's own noise SD is about the single-frame SD over the
+            // square root of the weight it sums (omega scales it like the step). Shrink it towards zero (James-Stein on the magnitude).
+            const float s1 = sqrt(max(p.alpha * max(base, 0.0) + p.beta, 1e-12));
+            const float thr = p.shrink * p.omega * s1 / sqrt(max(ds + bd + p.delta, 1e-6));
+            dg *= max(0.0, 1.0 - (thr * thr) / max(dg * dg, 1e-20));
+        }
         dg *= clipFade;
         // A step larger than REL of the pixel's value (or 4 noise SDs where it is dark) is beyond any real optical edge: at a very
         // steep edge (50:1 within 3 px) the fit overshoots to black on every other pixel, again a row of dots.
