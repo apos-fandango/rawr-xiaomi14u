@@ -649,9 +649,39 @@ internal fun X14uCaptureLayout(
             if (!astroLock) set
             else com.rawr.camera.settings.model.LensButtonSet(hidden = zoomChain.map { it.first }.filter { it != ASTRO_LENS }.toSet())
         }
-    // Astro: onto the 1x at its own zoom, focus at infinity (manual, once on the 1x); AF back when Astro goes, if
-    // Astro set it.
+    // Astro: onto the 1x at its own zoom, focus at the learned infinity (manual, once on the 1x; Dec 8: 0 D is soft on
+    // the X14U, see NightSettings.astroInfinityD); AF back when Astro goes, if Astro set it.
     val astroSetFocus = remember { booleanArrayOf(false) }
+    val astroInfinityNormalized = {
+        com.rawr.camera.model.mfNormalizedFromDiopters(
+            com.rawr.camera.night.NightSettings.astroInfinityD.value,
+            state.capabilities.manualFocus.minimumFocusDistance
+        ) ?: 1f
+    }
+    // Astro (Dec 8): letting go of the loupe box runs AF there; a far result (< 1.5 D) is locked in manual focus and
+    // kept as Astro's infinity; anything else (near, failed, 5 s) goes back to the infinity it had.
+    var astroAfAt by remember { mutableStateOf<Long?>(null) }
+    val astroNow by androidx.compose.runtime.rememberUpdatedState(astroLock)
+    LaunchedEffect(astroAfAt) {
+        val started = astroAfAt ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(600L)
+        while (android.os.SystemClock.uptimeMillis() - started < 5_000L) {
+            val f = latestState.focus
+            if (f.status == com.rawr.camera.model.TargetStatus.Settled || f.status == com.rawr.camera.model.TargetStatus.Failed) {
+                val d = f.appliedFocusDiopters
+                if (f.status == com.rawr.camera.model.TargetStatus.Settled && d != null) com.rawr.camera.night.NightSettings.learnAstroInfinity(d)
+                android.util.Log.i("RawrNight", "ASTRO_FOCUS af=${f.status} d=$d infinityD=${com.rawr.camera.night.NightSettings.astroInfinityD.value}")
+                break
+            }
+            kotlinx.coroutines.delay(100L)
+        }
+        // Astro left meanwhile: its own exit puts AF back.
+        if (astroNow) {
+            dispatch(SetFocusMode(FocusMode.Mf))
+            dispatch(SetManualFocus(astroInfinityNormalized()))
+        }
+        astroAfAt = null
+    }
     LaunchedEffect(astroLock, state.selectedLensId, state.capabilities.manualFocus.supported) {
         if (astroLock) {
             if (state.selectedLensId != ASTRO_LENS && zoomChain.any { it.first == ASTRO_LENS }) {
@@ -659,7 +689,7 @@ internal fun X14uCaptureLayout(
                 dispatch(SelectLens(ASTRO_LENS))
             } else if (state.capabilities.manualFocus.supported && !astroSetFocus[0]) {
                 dispatch(SetFocusMode(FocusMode.Mf))
-                dispatch(SetManualFocus(1f))
+                dispatch(SetManualFocus(astroInfinityNormalized()))
                 astroSetFocus[0] = true
             }
         } else if (astroSetFocus[0]) {
@@ -1881,7 +1911,12 @@ internal fun X14uCaptureLayout(
                         // Let go: focus there (AF / AF-L; MF keeps its distance, peaking shows in the loupe). Not
                         // during a pano set, whose focus is locked.
                         onMoveEnd = { spot ->
-                            if (state.focus.mode != FocusMode.Mf && !panoLocked) {
+                            if (astroLock && !nightRunning && state.capabilities.tapAfSupported) {
+                                // Astro: AF on the far light / star under the box, then back to manual (above).
+                                dispatch(SetFocusMode(FocusMode.Af))
+                                dispatch(com.rawr.camera.architecture.FocusAt(com.rawr.camera.model.NormalizedPoint(spot.x, spot.y)))
+                                astroAfAt = android.os.SystemClock.uptimeMillis()
+                            } else if (state.focus.mode != FocusMode.Mf && !panoLocked) {
                                 dispatch(com.rawr.camera.architecture.FocusAt(com.rawr.camera.model.NormalizedPoint(spot.x, spot.y)))
                             }
                         },

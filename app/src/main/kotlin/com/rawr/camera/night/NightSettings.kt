@@ -18,10 +18,29 @@ object NightSettings {
     /** Seconds; 0 = Auto (Astro 4 min, Low light 8 frames). */
     val timeS: StateFlow<Int> = timeFlow.asStateFlow()
 
+    /**
+     * Astro's infinity in dioptres (Dec 8). The 1x's 0 D is not sharp at infinity: on the user's X14U tap AF on lights
+     * a few km away locked at 0.47 D and gave pinpoint lights where 0 D gave soft discs. Astro starts here; AF on a far
+     * light or star from the loupe (let go of its box) replaces it.
+     */
+    const val ASTRO_INFINITY_DEFAULT_D = 0.47f
+    /** An AF result counts as "far" (stored as infinity) under this. */
+    const val ASTRO_INFINITY_MAX_D = 1.5f
+    private val astroInfinityFlow = MutableStateFlow(ASTRO_INFINITY_DEFAULT_D)
+    val astroInfinityD: StateFlow<Float> = astroInfinityFlow.asStateFlow()
+
+    fun learnAstroInfinity(diopters: Float) {
+        if (!diopters.isFinite() || diopters < 0f || diopters >= ASTRO_INFINITY_MAX_D) return
+        astroInfinityFlow.value = diopters
+        prefs?.edit()?.putFloat("astro_inf_d", diopters)?.apply()
+    }
+
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_night", Context.MODE_PRIVATE)
         prefs = p
+        astroInfinityFlow.value = p.getFloat("astro_inf_d", ASTRO_INFINITY_DEFAULT_D)
+            .takeIf { it.isFinite() && it >= 0f && it < ASTRO_INFINITY_MAX_D } ?: ASTRO_INFINITY_DEFAULT_D
         planFlow.value = p.getString("plan", null)?.let { n -> NightPlan.entries.firstOrNull { it.name == n } } ?: NightPlan.Auto
         timeFlow.value = p.getInt("time", 0).takeIf { it in NightPlanner.TIMES } ?: 0
     }
