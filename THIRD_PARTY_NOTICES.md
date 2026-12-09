@@ -171,8 +171,7 @@ Independent Rawr implementations of published methods, credited for provenance:
   - Star matching by triangle invariants with RANSAC: astroalign (Beroiz, Cabral,
     Sanchez; MIT; arXiv:1909.02946), https://github.com/quatrope/astroalign
   - Star detection on a background-subtracted image, rejection stacking around the
-    median with MAD, cosmetic correction and background extraction (sky boxes and a
-    polynomial surface): Siril (GPL-3.0), https://siril.org
+    median with MAD and cosmetic correction: Siril (GPL-3.0), https://siril.org
   - Hot pixels found by comparing the frames of a run with their same-colour
     neighbours, a darker sky in the JPEG: Google Research's Night Sight
     astrophotography write-up.

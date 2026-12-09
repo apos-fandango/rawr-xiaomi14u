@@ -10,7 +10,6 @@
 // - Sky and ground stacked apart and joined: Sequator's "freeze ground" (closed source; the idea only).
 // - Guided filter: He, Sun & Tang, "Guided Image Filtering" (ECCV 2010).
 // - Lens distortion before alignment: Sequator's "reduce distortion" (the idea); Brown's radial model as in OpenCV.
-// - Light-pollution removal: Siril's background extraction (sample boxes on the sky, a polynomial surface subtracted).
 // Desktop reference: tools/astro (Python), tested on the CC-BY-SA 4.0 sample set of pixls.us thread 17204.
 #include <cstdint>
 #include <functional>
@@ -44,14 +43,7 @@ struct Config {
     float k1 = 0.0f, k2 = 0.0f;
     // Sky motion model: 0 affine (as before Dec 7), 1 homography, 2 homography + lens distortion (default).
     int geometry = 2;
-    // Astro look for the JPEG (Dec 7), on a copy (Result::lookCfa); the stacked CFA (the DNG) stays linear. The sky's
-    // background (light pollution, airglow gradients) is fitted on star-free sky boxes per colour and taken down to
-    // lookSkyLevel x its median level, the same in every colour after white balance (a neutral dark sky). Ground and
-    // stars keep their light. wbGains: the white balance the JPEG develops with, by 2x2 position like black.
-    bool look = false;
-    float lookSkyLevel = 0.5f;
-    float wbGains[4] = {1, 1, 1, 1};
-    // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate, no look.
+    // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate.
     float minSkyMotionPx = 4.0f;
 };
 
@@ -90,11 +82,6 @@ struct Result {
     float distortionK1 = 0;     // the k1 used (estimated or given)
     float cornerResidualPx = 0; // median star residual in the outer third of the frame, CFA pixels
     float skyMotionPx = 0;      // largest sky displacement over the run, CFA pixels
-    // Astro look (Config::look): the JPEG's CFA (same codes as cfa), empty when off or no sky to fit.
-    std::vector<std::uint16_t> lookCfa;
-    std::uint32_t lookBoxes = 0;    // sky boxes the background was fitted on
-    int lookDegree = -1;            // polynomial degree used (-1: none)
-    float lookGradient = 0;         // green background spread over the sky (max - min) / median
     float skyFraction = 0;     // share of the frame taken from the star-aligned stack
     float skyBackground = 0;   // median sky level above black, as a fraction of (white - black)
     float frameNoise = 0;      // one frame's noise, same units

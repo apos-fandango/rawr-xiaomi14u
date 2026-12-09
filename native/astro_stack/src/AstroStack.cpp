@@ -15,7 +15,6 @@
 
 #include "Geometry.h"
 #include "ImageOps.h"
-#include "Look.h"
 
 namespace rawr::astro_stack {
 using namespace detail;
@@ -440,7 +439,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     }
     // How far the sky moved over the run (Dec 8): the largest displacement of the frame's corners and centre under
     // any frame's affine. Under a few pixels the sky can't be told from the ground (a cloudy night: the "stars" are
-    // fixed lamps): no lens estimate and no sky look then.
+    // fixed lamps): no lens estimate then.
     double skyMotion = 0;
     for (std::uint32_t i = 0; i < N; ++i) {
         if (i == ref || !result.frames[i].aligned) continue;
@@ -719,29 +718,6 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                 result.cfa[p] = std::uint16_t(std::clamp(std::lround(v * cfg.outputScale), 0L, 65535L));
             }
     });
-    // ---- Astro look for the JPEG (a copy; the DNG keeps the linear stack).
-    if (cfg.look && !skyMoved && cfg.forceMask != 0) {
-        say(fmt("ASTRO_LOOK applied=0 reason=no_sky_motion skyMotionPx=%.1f (min %.1f)", skyMotion,
-                double(cfg.minSkyMotionPx)));
-    } else if (cfg.look && result.alignedFrames >= 2 && cfg.forceMask != 0) {
-        result.lookCfa = result.cfa;
-        float blackOut[4];
-        for (int i = 0; i < 4; ++i) blackOut[i] = cfg.black[i] * cfg.outputScale;
-        // Only the large sky regions (Dec 8): small islands of "sky" (lamps in the water, a bright patch of grass) would
-        // get the sky's background taken off and turn into dark patches.
-        std::uint32_t dropped = 0;
-        const auto lookMask = largeSkyRegions(mask, W2, H2, dropped);
-        const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, lookMask, cfg.lookSkyLevel);
-        say(fmt("ASTRO_LOOK_MASK islandsDropped=%u", dropped));
-        result.lookBoxes = look.boxes;
-        result.lookDegree = look.degree;
-        result.lookGradient = look.gradient;
-        if (look.degree < 0) std::vector<std::uint16_t>().swap(result.lookCfa);
-        say(fmt("ASTRO_LOOK boxes=%u degree=%d gradient=%.2f pedestal=%.1f skyLevel=%.2f wb=%.2f,%.2f,%.2f,%.2f applied=%d",
-                look.boxes, look.degree, double(look.gradient), double(look.pedestal), double(cfg.lookSkyLevel),
-                double(cfg.wbGains[0]), double(cfg.wbGains[1]), double(cfg.wbGains[2]), double(cfg.wbGains[3]),
-                result.lookCfa.empty() ? 0 : 1));
-    }
     std::vector<float> skyLevels;
     for (std::size_t i = 0; i < mask.size(); i += 3)
         if (mask[i] > 0.9f) skyLevels.push_back(Ls0[i]);
