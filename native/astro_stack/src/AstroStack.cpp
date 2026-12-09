@@ -438,6 +438,21 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         fitAll(flat, tmp, nullptr, &outer0);
         projective = cfg.geometry >= 1;
     }
+    // How far the sky moved over the run (Dec 8): the largest displacement of the frame's corners and centre under
+    // any frame's affine. Under a few pixels the sky can't be told from the ground (a cloudy night: the "stars" are
+    // fixed lamps): no lens estimate and no sky look then.
+    double skyMotion = 0;
+    for (std::uint32_t i = 0; i < N; ++i) {
+        if (i == ref || !result.frames[i].aligned) continue;
+        for (const double px : {0.0, 0.5 * W, double(W - 1)})
+            for (const double py : {0.0, 0.5 * H, double(H - 1)}) {
+                double qx, qy;
+                inv[i].apply(px, py, qx, qy);
+                skyMotion = std::max(skyMotion, std::hypot(qx - px, qy - py));
+            }
+    }
+    result.skyMotionPx = float(skyMotion);
+    const bool skyMoved = skyMotion >= double(cfg.minSkyMotionPx);
     double cost0 = 0, cost = 0;
     if (cfg.geometry >= 1) {
         auto estimateK1 = [&]() {
@@ -453,7 +468,9 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                     bestK = k;
                 }
             }
-            for (double k = bestK - 0.01; k <= bestK + 0.01001; k += 0.001) {
+            // Bounds fixed before the loop (Dec 8: the bound read bestK, which moves inside it: it walked to 0.46).
+            const double kLo = bestK - 0.01, kHi = bestK + 0.01001;
+            for (double k = kLo; k <= kHi; k += 0.001) {
                 L.k1 = k;
                 const double c = fitAll(L, homs, nullptr, nullptr);
                 if (c < best) {
@@ -466,7 +483,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             lens.k2 = 0;
         };
         for (int round = 0; round < 2; ++round) {
-            if (cfg.geometry >= 2 && cfg.estimateDistortion) estimateK1();
+            if (cfg.geometry >= 2 && cfg.estimateDistortion && skyMoved) estimateK1();
             cost = fitAll(lens, homs, nullptr, nullptr);
             // Re-pair through the model: corner stars the affine missed come in.
             for (std::uint32_t i = 0; i < N; ++i) {
@@ -520,9 +537,9 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                 rep.stars, rep.inliers, rep.aligned ? 1 : 0, double(rep.residualPx), double(rep.rotationDeg),
                 double(rep.shiftX), double(rep.shiftY)));
     }
-    say(fmt("ASTRO_LENS geometry=%d f=%.0f k1=%.3f estimated=%d cost0=%.3f cost=%.3f cornerResPx affine=%.2f now=%.2f "
-            "pairs=%zu",
-            cfg.geometry, lens.f, lens.k1, cfg.geometry >= 2 && cfg.estimateDistortion ? 1 : 0, cost0, cost,
+    say(fmt("ASTRO_LENS geometry=%d f=%.0f k1=%.3f estimated=%d skyMotionPx=%.1f cost0=%.3f cost=%.3f cornerResPx affine=%.2f "
+            "now=%.2f pairs=%zu",
+            cfg.geometry, lens.f, lens.k1, cfg.geometry >= 2 && cfg.estimateDistortion && skyMoved ? 1 : 0, skyMotion, cost0, cost,
             median(outer0), double(result.cornerResidualPx), allRes.size()));
     std::vector<std::uint32_t> skyFrames;
     for (std::uint32_t i = 0; i < N; ++i)
@@ -703,11 +720,19 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             }
     });
     // ---- Astro look for the JPEG (a copy; the DNG keeps the linear stack).
-    if (cfg.look && result.alignedFrames >= 2 && cfg.forceMask != 0) {
+    if (cfg.look && !skyMoved && cfg.forceMask != 0) {
+        say(fmt("ASTRO_LOOK applied=0 reason=no_sky_motion skyMotionPx=%.1f (min %.1f)", skyMotion,
+                double(cfg.minSkyMotionPx)));
+    } else if (cfg.look && result.alignedFrames >= 2 && cfg.forceMask != 0) {
         result.lookCfa = result.cfa;
         float blackOut[4];
         for (int i = 0; i < 4; ++i) blackOut[i] = cfg.black[i] * cfg.outputScale;
-        const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, mask, cfg.lookSkyLevel);
+        // Only the large sky regions (Dec 8): small islands of "sky" (lamps in the water, a bright patch of grass) would
+        // get the sky's background taken off and turn into dark patches.
+        std::uint32_t dropped = 0;
+        const auto lookMask = largeSkyRegions(mask, W2, H2, dropped);
+        const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, lookMask, cfg.lookSkyLevel);
+        say(fmt("ASTRO_LOOK_MASK islandsDropped=%u", dropped));
         result.lookBoxes = look.boxes;
         result.lookDegree = look.degree;
         result.lookGradient = look.gradient;

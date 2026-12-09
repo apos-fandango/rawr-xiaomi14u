@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "rawr/astro_stack/AstroStack.h"
+#include "../src/Look.h"
 
 using namespace rawr::astro_stack;
 
@@ -19,7 +20,8 @@ void check(bool ok, const char* what) {
 
 constexpr std::uint32_t W = 1024, H = 768, N = 6, kGroundY = 600;
 constexpr float kBlack = 64, kNoise = 3.0f;
-constexpr double kRotDegPerFrame = 0.08, kPx = 300, kPy = -2000;
+double kRotDegPerFrame = 0.08;
+constexpr double kPx = 300, kPy = -2000;
 // RGGB at 2x2 positions 0..3; white balance gains as Camera2 gives them (G = 1).
 constexpr float kWb[4] = {2.0f, 1.0f, 1.0f, 1.7f};
 
@@ -154,6 +156,32 @@ int main() {
         }
     std::printf("  ground change %.3f codes\n", gd / double(gn));
     check(gd / double(gn) < 0.5, "ground untouched");
+
+    // Islands (Dec 8): a big sky region plus small "sky" islands (lamps in the water): only the big one stays.
+    {
+        const std::uint32_t w2 = 200, h2 = 150;
+        std::vector<float> m(std::size_t(w2) * h2, 0.0f);
+        for (std::uint32_t y = 0; y < 60; ++y)
+            for (std::uint32_t x = 0; x < w2; ++x) m[std::size_t(y) * w2 + x] = 1.0f;
+        for (std::uint32_t y = 100; y < 110; ++y)
+            for (std::uint32_t x = 50; x < 62; ++x) m[std::size_t(y) * w2 + x] = 0.9f;
+        std::uint32_t dropped = 0;
+        const auto kept = rawr::astro_stack::detail::largeSkyRegions(m, w2, h2, dropped);
+        check(dropped == 1 && kept[std::size_t(105) * w2 + 55] == 0.0f && kept[std::size_t(30) * w2 + 100] == 1.0f,
+              "small sky islands dropped, the sky kept");
+    }
+
+    // No sky motion (Dec 8: a cloudy night, the "stars" are lamps): no look.
+    kRotDegPerFrame = 0.0;
+    frames.clear();
+    for (std::uint32_t i = 0; i < N; ++i) frames.push_back(makeFrame(i, stars, rng));
+    const auto still = stack(cfg, N, [&](std::uint32_t i, std::uint32_t y0, std::uint32_t rows, std::uint16_t* dst) {
+        std::copy(frames[i].begin() + std::ptrdiff_t(y0) * W, frames[i].begin() + std::ptrdiff_t(y0 + rows) * W, dst);
+    }, [](const std::string& s) {
+        if (s.rfind("ASTRO_LOOK", 0) == 0 || s.rfind("ASTRO_LENS", 0) == 0) std::printf("  %s\n", s.c_str());
+    });
+    check(still.lookCfa.empty() && still.distortionK1 == 0.0f, "no sky motion: no look, no lens estimate");
+
     std::printf("%s (%d failures)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

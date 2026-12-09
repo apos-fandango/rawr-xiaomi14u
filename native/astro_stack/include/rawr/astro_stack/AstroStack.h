@@ -51,6 +51,8 @@ struct Config {
     bool look = false;
     float lookSkyLevel = 0.5f;
     float wbGains[4] = {1, 1, 1, 1};
+    // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate, no look.
+    float minSkyMotionPx = 4.0f;
 };
 
 // Fills dst with rows [y0, y0 + rows) of frame `index` (width codes per row, packed). The stack reads every frame
@@ -87,6 +89,7 @@ struct Result {
     std::uint32_t alignedFrames = 0;
     float distortionK1 = 0;     // the k1 used (estimated or given)
     float cornerResidualPx = 0; // median star residual in the outer third of the frame, CFA pixels
+    float skyMotionPx = 0;      // largest sky displacement over the run, CFA pixels
     // Astro look (Config::look): the JPEG's CFA (same codes as cfa), empty when off or no sky to fit.
     std::vector<std::uint16_t> lookCfa;
     std::uint32_t lookBoxes = 0;    // sky boxes the background was fitted on

@@ -83,6 +83,67 @@ inline double boxBackground(std::vector<float>& v) {
     return *mid;
 }
 
+// The sky mask's large regions only: connected regions of mask >= 0.5 at least 2% of the frame and 20% of the
+// largest, grown by a few pixels so their soft edges stay; the rest of the mask is zeroed. (W2 x H2, binned.)
+inline std::vector<float> largeSkyRegions(const std::vector<float>& mask, std::uint32_t W2, std::uint32_t H2,
+                                          std::uint32_t& dropped) {
+    const std::size_t n = std::size_t(W2) * H2;
+    std::vector<std::int32_t> label(n, -1);
+    std::vector<std::size_t> sizes;
+    std::vector<std::size_t> stack;
+    for (std::size_t s = 0; s < n; ++s) {
+        if (label[s] >= 0 || mask[s] < 0.5f) continue;
+        const std::int32_t id = std::int32_t(sizes.size());
+        std::size_t count = 0;
+        stack.push_back(s);
+        label[s] = id;
+        while (!stack.empty()) {
+            const std::size_t q = stack.back();
+            stack.pop_back();
+            ++count;
+            const std::uint32_t x = std::uint32_t(q % W2), y = std::uint32_t(q / W2);
+            const std::size_t nb[4] = {x > 0 ? q - 1 : q, x + 1 < W2 ? q + 1 : q, y > 0 ? q - W2 : q, y + 1 < H2 ? q + W2 : q};
+            for (std::size_t r : nb)
+                if (label[r] < 0 && mask[r] >= 0.5f) {
+                    label[r] = id;
+                    stack.push_back(r);
+                }
+        }
+        sizes.push_back(count);
+    }
+    dropped = 0;
+    std::vector<std::uint8_t> keepId(sizes.size(), 0);
+    const std::size_t largest = sizes.empty() ? 0 : *std::max_element(sizes.begin(), sizes.end());
+    for (std::size_t i = 0; i < sizes.size(); ++i) {
+        keepId[i] = sizes[i] >= std::max<std::size_t>(n / 50, largest / 5) ? 1 : 0;
+        if (!keepId[i]) ++dropped;
+    }
+    // Kept regions grown by 6 px (separable max), so the mask's soft edge around them survives.
+    constexpr int kGrow = 6;
+    std::vector<std::uint8_t> keep(n, 0), tmp(n, 0);
+    for (std::size_t q = 0; q < n; ++q) keep[q] = label[q] >= 0 && keepId[std::size_t(label[q])];
+    for (std::uint32_t y = 0; y < H2; ++y)
+        for (std::uint32_t x = 0; x < W2; ++x) {
+            std::uint8_t v = 0;
+            for (int d = -kGrow; d <= kGrow && !v; ++d) {
+                const int xx = int(x) + d;
+                if (xx >= 0 && xx < int(W2)) v = keep[std::size_t(y) * W2 + std::size_t(xx)];
+            }
+            tmp[std::size_t(y) * W2 + x] = v;
+        }
+    std::vector<float> out(n, 0.0f);
+    for (std::uint32_t y = 0; y < H2; ++y)
+        for (std::uint32_t x = 0; x < W2; ++x) {
+            std::uint8_t v = 0;
+            for (int d = -kGrow; d <= kGrow && !v; ++d) {
+                const int yy = int(y) + d;
+                if (yy >= 0 && yy < int(H2)) v = tmp[std::size_t(yy) * W2 + x];
+            }
+            if (v) out[std::size_t(y) * W2 + x] = mask[std::size_t(y) * W2 + x];
+        }
+    return out;
+}
+
 struct LookReport {
     std::uint32_t boxes = 0;
     int degree = -1;
