@@ -10,6 +10,7 @@
 // - Sky and ground stacked apart and joined: Sequator's "freeze ground" (closed source; the idea only).
 // - Guided filter: He, Sun & Tang, "Guided Image Filtering" (ECCV 2010).
 // - Lens distortion before alignment: Sequator's "reduce distortion" (the idea); Brown's radial model as in OpenCV.
+// - Light-pollution removal (the JPEG look): Siril's background extraction (sample boxes, a polynomial surface).
 // Desktop reference: tools/astro (Python), tested on the CC-BY-SA 4.0 sample set of pixls.us thread 17204.
 #include <cstdint>
 #include <functional>
@@ -50,6 +51,13 @@ struct Config {
     // average of clipped and unclipped frames is below white with the wrong colour, which editors can't repair
     // (pink stars); at full scale their highlight handling does. 0 = off.
     float clipFraction = 0.98f;
+    // Astro look for the JPEG (Dec 9, second version; see src/Look.h), on a copy (Result::lookCfa); the stacked CFA
+    // (the DNG) stays linear. Light pollution and airglow gradients taken off the sky and the sky brought down to
+    // lookSkyLevel x its median level, neutral after white balance; applied where the image matches the fitted sky
+    // (no mask edges), clouds, ground and lit areas left alone. wbGains: the JPEG's white balance per 2x2 position.
+    bool look = false;
+    float lookSkyLevel = 0.5f;
+    float wbGains[4] = {1, 1, 1, 1};
     // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate.
     float minSkyMotionPx = 4.0f;
 };
@@ -90,6 +98,12 @@ struct Result {
     float cornerResidualPx = 0; // median star residual in the outer third of the frame, CFA pixels
     float skyMotionPx = 0;      // largest sky displacement over the run, CFA pixels
     std::uint32_t clippedOut = 0; // pixels written at full scale because a frame clipped there
+    // Astro look (Config::look): the JPEG's CFA (same codes as cfa), empty when off or not applied.
+    std::vector<std::uint16_t> lookCfa;
+    std::uint32_t lookBoxes = 0;
+    int lookDegree = -1;
+    float lookGradient = 0;
+    float lookApplied = 0;  // mean correction weight over the frame
     float skyFraction = 0;     // share of the frame taken from the star-aligned stack
     float skyBackground = 0;   // median sky level above black, as a fraction of (white - black)
     float frameNoise = 0;      // one frame's noise, same units

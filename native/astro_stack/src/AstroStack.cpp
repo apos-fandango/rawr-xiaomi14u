@@ -16,6 +16,7 @@
 
 #include "Geometry.h"
 #include "ImageOps.h"
+#include "Look.h"
 
 namespace rawr::astro_stack {
 using namespace detail;
@@ -472,7 +473,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     }
     // How far the sky moved over the run (Dec 8): the largest displacement of the frame's corners and centre under
     // any frame's affine. Under a few pixels the sky can't be told from the ground (a cloudy night: the "stars" are
-    // fixed lamps): no lens estimate then.
+    // fixed lamps): no lens estimate and no look then.
     double skyMotion = 0;
     for (std::uint32_t i = 0; i < N; ++i) {
         if (i == ref || !result.frames[i].aligned) continue;
@@ -771,6 +772,27 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             }
     });
     result.clippedOut = clippedCount.load();
+    // ---- Astro look for the JPEG (a copy; the DNG keeps the linear stack). Needs the sky to have moved (else the
+    // sky can't be told from the ground at all).
+    if (cfg.look && !skyMoved) {
+        say(fmt("ASTRO_LOOK applied=0 reason=no_sky_motion skyMotionPx=%.1f", skyMotion));
+    } else if (cfg.look && result.alignedFrames >= 2) {
+        result.lookCfa = result.cfa;
+        float blackOut[4];
+        for (int i = 0; i < 4; ++i) blackOut[i] = cfg.black[i] * cfg.outputScale;
+        std::vector<std::pair<float, float>> starsPlane;
+        for (const auto& st : skyStars) starsPlane.emplace_back(st.x, st.y);
+        const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, mask, cfg.lookSkyLevel, starsPlane);
+        result.lookBoxes = look.boxes;
+        result.lookDegree = look.degree;
+        result.lookGradient = look.gradient;
+        result.lookApplied = look.applied;
+        if (look.degree < 0) std::vector<std::uint16_t>().swap(result.lookCfa);
+        say(fmt("ASTRO_LOOK boxes=%u degree=%d gradient=%.2f pedestal=%.1f skyLevel=%.2f applied=%.2f wb=%.2f,%.2f,%.2f,%.2f",
+                look.boxes, look.degree, double(look.gradient), double(look.pedestal), double(cfg.lookSkyLevel),
+                double(look.applied), double(cfg.wbGains[0]), double(cfg.wbGains[1]), double(cfg.wbGains[2]),
+                double(cfg.wbGains[3])));
+    }
     std::vector<float> skyLevels;
     for (std::size_t i = 0; i < mask.size(); i += 3)
         if (mask[i] > 0.9f) skyLevels.push_back(Ls0[i]);
