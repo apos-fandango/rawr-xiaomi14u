@@ -36,8 +36,9 @@ class NightPlannerTest {
     }
 
     @Test fun timeChoiceSetsTheFrameCountWithinLimits() {
+        // 6 min at 8 s frames would be 45: the burst limit (30) caps it (Dec 9: 8 s frames).
         val six = NightPlanner.plan(NightPlan.Astro, 360, 1.63, 0.2, 6400)
-        assertEquals(24, six.frames)
+        assertEquals(NightPlanner.MAX_FRAMES, six.frames)
         val short = NightPlanner.plan(NightPlan.Astro, 30, 1.63, 0.2, 6400)
         assertEquals(NightPlanner.MIN_FRAMES, short.frames)
     }
