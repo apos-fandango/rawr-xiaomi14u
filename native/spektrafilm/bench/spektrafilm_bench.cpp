@@ -60,6 +60,14 @@ int main(int argc, char** argv) {
     bool dirFlat = false;  // factory-preset DIR: amount 1, no spatial spread
     bool textured = false;  // hash noise + hard edges on the gradient (spatial tests)
     double passBudgetMs = 0.0;  // >0: batch passes per submit under this GPU budget
+    // Grain control overrides (<0 / -1: engine default).
+    int grainSublayers = -1;   // 0/1: grainSublayersEnabled
+    int grainSubCount = -1;    // grainSubLayerCount 1..8
+    float grainBlurUm = -1.0f;   // grainFinalBlurUm
+    float grainDyeUm = -1.0f;    // grainBlurDyeCloudsUm
+    float grainMicro = -1.0f;    // grainMicroStructureScale
+    int filmFormat = -1;       // 0..7 (Standard 8 .. IMAX 70)
+    float diffusionBias = 1.0f;  // untiled preview diffusion downsample bias
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--spirv-dir") == 0 && i + 1 < argc) {
             spirvDir = argv[++i];
@@ -130,6 +138,20 @@ int main(int argc, char** argv) {
             passSubmit = true;
         } else if (std::strcmp(argv[i], "--dump") == 0 && i + 1 < argc) {
             dumpPath = argv[++i];
+        } else if (std::strcmp(argv[i], "--grain-sublayers") == 0 && i + 1 < argc) {
+            grainSublayers = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--grain-sub-count") == 0 && i + 1 < argc) {
+            grainSubCount = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--grain-blur-um") == 0 && i + 1 < argc) {
+            grainBlurUm = static_cast<float>(std::atof(argv[++i]));
+        } else if (std::strcmp(argv[i], "--grain-dye-um") == 0 && i + 1 < argc) {
+            grainDyeUm = static_cast<float>(std::atof(argv[++i]));
+        } else if (std::strcmp(argv[i], "--grain-micro") == 0 && i + 1 < argc) {
+            grainMicro = static_cast<float>(std::atof(argv[++i]));
+        } else if (std::strcmp(argv[i], "--film-format") == 0 && i + 1 < argc) {
+            filmFormat = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--diffusion-bias") == 0 && i + 1 < argc) {
+            diffusionBias = static_cast<float>(std::atof(argv[++i]));
         }
     }
     if (!spirvDir || !hanatosPath || !gamutPath) {
@@ -368,6 +390,13 @@ int main(int argc, char** argv) {
     if (scanner) {
         ri.look.scannerEnabled = true;
     }
+    if (grainSublayers >= 0) ri.look.grainSublayersEnabled = grainSublayers != 0;
+    if (grainSubCount >= 1) ri.look.grainSubLayerCount = grainSubCount;
+    if (grainBlurUm >= 0.0f) ri.look.grainFinalBlurUm = grainBlurUm;
+    if (grainDyeUm >= 0.0f) ri.look.grainBlurDyeCloudsUm = grainDyeUm;
+    if (grainMicro >= 0.0f) ri.look.grainMicroStructureScale = grainMicro;
+    if (filmFormat >= 0) ri.look.filmFormat = filmFormat;
+    ri.diffusionDownsampleBias = diffusionBias;
     if (autoExposure) {
         // Mosaic the gradient input to RGGB Bayer DN and meter it (mirrors
         // the app stills flow: meter snapshot, set EV). Gradient halves are
