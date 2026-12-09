@@ -625,12 +625,18 @@ void MfsrCaptureJob::runStages(Published& published) {
                 }
             }
             // Dec 9 adb switches (one build compares): debug.rawr.astro_look 0 = no look (the JPEG is the plain
-            // stack); debug.rawr.astro_sky 0.05..1 = the sky's level after the look (default 0.5);
+            // stack), 1 = global darkening (default: one offset per colour, keeps the sky's hue), 2 = regional
+            // (experimental: light-pollution gradient removed, neutral sky); debug.rawr.astro_sky 0.05..1 = the
+            // darkest sky's level after the look (default 0.5);
             // debug.rawr.astro_resample 0 = bilinear (as before Dec 9); debug.rawr.astro_clip 0 = clipped frames
             // averaged as before (no full-scale marking).
             {
                 char prop[PROP_VALUE_MAX] = {};
-                cfg.look = !(__system_property_get("debug.rawr.astro_look", prop) > 0 && prop[0] == '0');
+                cfg.look = true;
+                if (__system_property_get("debug.rawr.astro_look", prop) > 0) {
+                    if (prop[0] == '0') cfg.look = false;
+                    else if (prop[0] == '2') cfg.lookMode = 2;
+                }
                 if (__system_property_get("debug.rawr.astro_sky", prop) > 0) {
                     const float v = std::strtof(prop, nullptr);
                     if (v > 0.05f && v <= 1.0f) cfg.lookSkyLevel = v;

@@ -782,16 +782,27 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         for (int i = 0; i < 4; ++i) blackOut[i] = cfg.black[i] * cfg.outputScale;
         std::vector<std::pair<float, float>> starsPlane;
         for (const auto& st : skyStars) starsPlane.emplace_back(st.x, st.y);
+        if (cfg.lookMode != 2) {
+            const auto d = skyDarken(result.lookCfa, W, H, blackOut, mask, cfg.lookSkyLevel, starsPlane);
+            result.lookBoxes = d.boxes;
+            result.lookDegree = d.applied ? 0 : -1;
+            result.lookApplied = d.applied ? 1.0f : 0.0f;
+            if (!d.applied) std::vector<std::uint16_t>().swap(result.lookCfa);
+            say(fmt("ASTRO_LOOK mode=global boxes=%u skyGreen=%.1f skyLevel=%.2f applied=%d", d.boxes,
+                    double(d.levelGreen), double(cfg.lookSkyLevel), d.applied ? 1 : 0));
+        } else {
         const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, mask, cfg.lookSkyLevel, starsPlane);
         result.lookBoxes = look.boxes;
         result.lookDegree = look.degree;
         result.lookGradient = look.gradient;
         result.lookApplied = look.applied;
         if (look.degree < 0) std::vector<std::uint16_t>().swap(result.lookCfa);
-        say(fmt("ASTRO_LOOK boxes=%u degree=%d gradient=%.2f pedestal=%.1f skyLevel=%.2f applied=%.2f wb=%.2f,%.2f,%.2f,%.2f",
+        say(fmt("ASTRO_LOOK mode=regional boxes=%u degree=%d gradient=%.2f pedestal=%.1f skyLevel=%.2f applied=%.2f "
+                "wb=%.2f,%.2f,%.2f,%.2f",
                 look.boxes, look.degree, double(look.gradient), double(look.pedestal), double(cfg.lookSkyLevel),
                 double(look.applied), double(cfg.wbGains[0]), double(cfg.wbGains[1]), double(cfg.wbGains[2]),
                 double(cfg.wbGains[3])));
+        }
     }
     std::vector<float> skyLevels;
     for (std::size_t i = 0; i < mask.size(); i += 3)

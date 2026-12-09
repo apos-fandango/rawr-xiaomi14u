@@ -131,6 +131,7 @@ int main() {
     cfg.white = 1023;
     cfg.reference = N / 2;
     cfg.look = true;
+    cfg.lookMode = 2;  // the regional version first (experimental, adb); the global default is checked below
     cfg.lookSkyLevel = 0.5f;
     // The stacker's own sky mask (it only offers fit candidates; the look no longer follows its shape).
     if (std::getenv("LOOK_FORCE_MASK")) cfg.forceMask = 1;
@@ -242,6 +243,38 @@ int main() {
                     jump = std::max(jump, std::fabs(corr[std::size_t(by + 1) * bw + bx] - corr[std::size_t(by) * bw + bx]));
         std::printf("  correction: max %.1f, largest step between 16 px blocks %.1f (%.0f%%)\n", cmax, jump, 100 * jump / cmax);
         check(jump < 0.25 * cmax, "no blobs or steps in the open sky");
+    }
+
+    // The default look (global darkening, Dec 9): the darkest sky down to half, its hue kept, everything else only
+    // shifted by the same small offset; it can't make shapes.
+    {
+        cfg.lookMode = 1;
+        const auto gl = stack(cfg, N, read, log);
+        check(!gl.lookCfa.empty(), "global look applied");
+        if (!gl.lookCfa.empty()) {
+            // The top of the sky (the darkest, little light pollution), away from the clouds.
+            double g0 = 0, g1 = 0, r0 = 0, r1 = 0;
+            int m = 0;
+            for (std::uint32_t x0 = 16; x0 + 32 < W - 16; x0 += 32) {
+                if (inCloud(x0 + 16, 32, 90)) continue;
+                g0 += boxMedian(gl.cfa, x0, 16, 32, 1);
+                g1 += boxMedian(gl.lookCfa, x0, 16, 32, 1);
+                r0 += boxMedian(gl.cfa, x0, 16, 32, 0);
+                r1 += boxMedian(gl.lookCfa, x0, 16, 32, 0);
+                ++m;
+            }
+            std::printf("  global: top sky green %.1f -> %.1f, red/green %.3f -> %.3f\n", g0 / m, g1 / m, r0 / g0, r1 / g1);
+            check(g1 / g0 > 0.4 && g1 / g0 < 0.65, "global: the darkest sky at about half");
+            check(std::fabs((r1 / g1) / (r0 / g0) - 1) < 0.12, "global: the sky keeps its hue");
+            double wd = 0, wl = 0;
+            for (std::uint32_t y = kWallY0 + 8; y < kWallY1 - 8; ++y)
+                for (std::uint32_t x = kWallX0 + 8; x < kWallX1 - 8; ++x) {
+                    wd += std::fabs(double(gl.lookCfa[std::size_t(y) * W + x]) - double(gl.cfa[std::size_t(y) * W + x]));
+                    wl += double(gl.cfa[std::size_t(y) * W + x]) - kBlack;
+                }
+            std::printf("  global: wall change %.1f%%\n", 100 * wd / wl);
+            check(wd / wl < 0.05, "global: the lit wall barely changes");
+        }
     }
 
     // No sky motion: no look.

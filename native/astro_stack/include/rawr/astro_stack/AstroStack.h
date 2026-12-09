@@ -55,7 +55,11 @@ struct Config {
     // (the DNG) stays linear. Light pollution and airglow gradients taken off the sky and the sky brought down to
     // lookSkyLevel x its median level, neutral after white balance; applied where the image matches the fitted sky
     // (no mask edges), clouds, ground and lit areas left alone. wbGains: the JPEG's white balance per 2x2 position.
+    // 0 off, 1 global darkening (default when on: one offset per colour, keeps the sky's hue, can't make shapes),
+    // 2 regional (light-pollution gradient removed and the sky made neutral where the picture matches the fitted sky;
+    // experimental: left shapes on real skies, Dec 9).
     bool look = false;
+    int lookMode = 1;
     float lookSkyLevel = 0.5f;
     float wbGains[4] = {1, 1, 1, 1};
     // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate.

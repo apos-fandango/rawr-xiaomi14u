@@ -127,6 +127,75 @@ inline float gridAt(const std::vector<float>& g, std::uint32_t bw, std::uint32_t
     return float((at(i, j) * (1 - fu) + at(i1, j) * fu) * (1 - fv) + (at(i, j1) * (1 - fu) + at(i1, j1) * fu) * fv);
 }
 
+// Global sky darkening (Dec 9, the default look): one offset per colour over the whole frame, so it can't make shapes.
+// Each colour's darkest sky (20th percentile of the sky boxes: boxes the stack mask calls sky with a sky-following star
+// in or next to them) is taken down to `level` of itself, keeping the sky's own hue (a blue twilight stays blue; forcing
+// it neutral turned the whole picture yellow). Below that level a soft toe instead of a clip, so the darkest ground keeps
+// some shadow detail. Stars, clouds and lit things keep their light above it. On the user's Dec 9 stacks: clean on all
+// three (dark sky, clouds over the sea, twilight); the regional version (below) left shapes on real skies.
+struct DarkenReport {
+    std::uint32_t boxes = 0;
+    float levelGreen = 0;  // the darkest sky's green level before (codes above black)
+    bool applied = false;
+};
+inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uint32_t H, const float black[4],
+                              const std::vector<float>& stackMask, float level,
+                              const std::vector<std::pair<float, float>>& skyStarsPlane) {
+    DarkenReport rep;
+    const std::uint32_t W2 = W / 2, H2 = H / 2;
+    constexpr std::uint32_t kBox = 32;
+    std::uint32_t bw, bh;
+    std::vector<float> box[4];
+    blockMedians(cfa, W, H, black, kBox, bw, bh, box, true);
+    const std::size_t nb = std::size_t(bw) * bh;
+    std::vector<std::uint8_t> starred(nb, skyStarsPlane.size() >= 20 ? 0 : 1);
+    for (const auto& st : skyStarsPlane) {
+        const int bx = std::clamp(int(st.first * bw / W2), 0, int(bw) - 1), by = std::clamp(int(st.second * bh / H2), 0, int(bh) - 1);
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = bx + dx, y = by + dy;
+                if (x >= 0 && y >= 0 && x < int(bw) && y < int(bh)) starred[std::size_t(y) * bw + std::size_t(x)] = 1;
+            }
+    }
+    std::vector<float> lv[4];
+    for (std::uint32_t by = 0; by < bh; ++by)
+        for (std::uint32_t bx = 0; bx < bw; ++bx) {
+            const std::size_t k = std::size_t(by) * bw + bx;
+            const std::uint32_t x0 = bx * W2 / bw, x1 = (bx + 1) * W2 / bw, y0 = by * H2 / bh, y1 = (by + 1) * H2 / bh;
+            double m = 0, c = 0;
+            for (std::uint32_t y = y0; y < y1; y += 2)
+                for (std::uint32_t x = x0; x < x1; x += 2) {
+                    m += stackMask[std::size_t(y) * W2 + x];
+                    c += 1;
+                }
+            if (!starred[k] || m < 0.9 * c) continue;
+            for (int p = 0; p < 4; ++p) lv[p].push_back(box[p][k]);
+        }
+    rep.boxes = std::uint32_t(lv[0].size());
+    if (rep.boxes < 12) return rep;
+    double lo[4];
+    for (int p = 0; p < 4; ++p) {
+        auto& v = lv[p];
+        std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 5), v.end());
+        lo[p] = std::max(0.0, double(v[v.size() / 5]));
+    }
+    rep.levelGreen = float(0.5 * (lo[1] + lo[2]));  // (approximate: the two middle positions are green on RGGB/BGGR)
+    if (rep.levelGreen <= 1.0f) return rep;
+    const double keep = std::clamp(double(level), 0.05, 1.0);
+    for (std::uint32_t y = 0; y < H; ++y)
+        for (std::uint32_t x = 0; x < W; ++x) {
+            const int p = int((y & 1u) * 2 + (x & 1u));
+            const double t = lo[p] * keep, off = lo[p] - t;
+            if (t <= 0.0) continue;
+            const std::size_t q = std::size_t(y) * W + x;
+            const double v = double(cfa[q]) - double(black[p]) - off;
+            const double outv = v > t ? v : t * std::exp(std::max(-50.0, (v - t) / t));
+            cfa[q] = std::uint16_t(std::clamp(std::lround(outv + double(black[p])), 0L, 65535L));
+        }
+    rep.applied = true;
+    return rep;
+}
+
 struct LookReport {
     std::uint32_t boxes = 0;     // boxes the surface was fitted on (after rejection)
     int degree = -1;             // -1: not applied
