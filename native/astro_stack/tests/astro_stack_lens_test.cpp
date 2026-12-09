@@ -112,6 +112,11 @@ int main() {
     stars[0].dir = norm({0.05, -0.08, 1.0});
     std::vector<std::vector<std::uint16_t>> frames;
     for (std::uint32_t i = 0; i < N; ++i) frames.push_back(makeFrame(i, stars, rng));
+    // A passing bright thing in one frame only (a plane, a cosmic ray): clipped there, on the reference frame so it
+    // lands at the same output pixels. It must not come out at full scale (the 14 green stars of Dec 9, 21:25).
+    constexpr int kBlipX = 700, kBlipY = 600;
+    for (int dy = 0; dy < 4; ++dy)
+        for (int dx = 0; dx < 4; ++dx) frames[N / 2][std::size_t(kBlipY + dy) * W + kBlipX + dx] = std::uint16_t(kWhite);
     auto read = [&](std::uint32_t i, std::uint32_t y0, std::uint32_t rows, std::uint16_t* dst) {
         std::copy(frames[i].begin() + std::ptrdiff_t(y0) * W, frames[i].begin() + std::ptrdiff_t(y0 + rows) * W, dst);
     };
@@ -167,6 +172,11 @@ int main() {
                     unsigned(full.clippedOut), unsigned(coreMax(noFlag)));
         check(coreMax(full) == 1023, "a star clipped in the frames comes out at full scale");
         check(coreMax(noFlag) < 1023, "(without the flag it averages below white)");
+        std::uint16_t blip = 0;
+        for (int dy = 0; dy < 4; ++dy)
+            for (int dx = 0; dx < 4; ++dx) blip = std::max(blip, full.cfa[std::size_t(kBlipY + dy) * W + kBlipX + dx]);
+        std::printf("  clipped in one frame only: %u\n", unsigned(blip));
+        check(blip < 1023, "a pixel clipped in one frame only is not marked (stack rejects it)");
         // Bicubic vs bilinear: sharper stars.
         cfg.clipFraction = 0.98f;
         cfg.resample = 0;

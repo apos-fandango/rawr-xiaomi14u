@@ -47,10 +47,12 @@ struct Config {
     // Resampling of the star-aligned frames (Dec 9): 0 bilinear (before Dec 9), 1 bicubic (Catmull-Rom on the colour
     // plane, clamped to its nearest four samples: no ringing around stars).
     int resample = 1;
-    // A pixel where any frame's sample was clipped (>= clipFraction x white) comes out at full scale (Dec 9): the
-    // average of clipped and unclipped frames is below white with the wrong colour, which editors can't repair
-    // (pink stars); at full scale their highlight handling does. 0 = off.
+    // A pixel clipped (>= clipFraction x white) in at least clipMinShare of its frames (and in 2 or more) comes out
+    // at full scale (Dec 9): the average of clipped and unclipped frames is below white with the wrong colour, which
+    // editors can't repair (pink stars); at full scale their highlight handling does. Fewer clipped frames are a
+    // passing bright thing (plane, cosmic ray, twinkle) and stay as stacked. clipFraction 0 = off.
     float clipFraction = 0.98f;
+    float clipMinShare = 0.25f;
     // Astro look for the JPEG (Dec 9, second version; see src/Look.h), on a copy (Result::lookCfa); the stacked CFA
     // (the DNG) stays linear. Light pollution and airglow gradients taken off the sky and the sky brought down to
     // lookSkyLevel x its median level, neutral after white balance; applied where the image matches the fitted sky
@@ -101,7 +103,7 @@ struct Result {
     float distortionK1 = 0;     // the k1 used (estimated or given)
     float cornerResidualPx = 0; // median star residual in the outer third of the frame, CFA pixels
     float skyMotionPx = 0;      // largest sky displacement over the run, CFA pixels
-    std::uint32_t clippedOut = 0; // pixels written at full scale because a frame clipped there
+    std::uint32_t clippedOut = 0; // pixels written at full scale because enough frames clipped there
     // Astro look (Config::look): the JPEG's CFA (same codes as cfa), empty when off or not applied.
     std::vector<std::uint16_t> lookCfa;
     std::uint32_t lookBoxes = 0;

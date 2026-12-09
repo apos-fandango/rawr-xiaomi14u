@@ -585,6 +585,12 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     // Clipped somewhere in the stack (bit 0: the fixed stack's frames, bit 1: the aligned stack's samples).
     std::vector<std::uint8_t> clipFlag(cfg.clipFraction > 0 ? P : 0, 0);
     const float clipCode = cfg.clipFraction > 0 ? cfg.clipFraction * cfg.white : 1e30f;
+    // Clipped in enough of the frames (Dec 9 evening): a star that is really clipped clips in most of them; one bright
+    // moment (a plane, a cosmic ray, a twinkle) in one or two frames is rejected by the stack and must not mark it (14
+    // green stars in the 21:25 run: green at white, red and blue at 15%).
+    const auto clippedEnough = [&](int nClip, int n) {
+        return nClip >= 2 && float(nClip) >= cfg.clipMinShare * float(n);
+    };
     std::vector<float> lvG(std::size_t(W2) * H2, 0.0f), lvS(std::size_t(W2) * H2, 0.0f);
     const float k = cfg.clipSigma, floorSigma = 0.5f * noise;
     std::vector<Rows> skyWin(N);
@@ -614,23 +620,27 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                 for (std::uint32_t x = 0; x < W; ++x) {
                     const std::size_t p = std::size_t(y) * W + x;
                     const float bl = blackAt(int(x), int(y));
-                    bool clipG = false, clipS = false;
+                    int nClipG = 0, nClipS = 0;
                     for (std::uint32_t i = 0; i < N; ++i) {
                         const float raw = float(win[i].row(int(y), W)[x]);
-                        if (raw >= clipCode) clipG = true;
+                        if (raw >= clipCode) ++nClipG;
                         gv[i] = raw - bl;
                     }
                     int sn = 0;
                     for (std::uint32_t i : skyFrames) {
                         float s;
+                        bool c = false;
                         if (i == ref) {
                             s = float(win[i].row(int(y), W)[x]);
-                            if (s >= clipCode) clipS = true;
-                        } else if (!sampleWarped(skyWin[i], W, warps[i], int(x), int(y), s, cfg.resample, clipCode, clipS))
+                            c = s >= clipCode;
+                        } else if (!sampleWarped(skyWin[i], W, warps[i], int(x), int(y), s, cfg.resample, clipCode, c))
                             continue;
+                        if (c) ++nClipS;
                         sv[sn++] = s - bl;
                     }
-                    if (!clipFlag.empty()) clipFlag[p] = std::uint8_t((clipG ? 1 : 0) | (clipS ? 2 : 0));
+                    if (!clipFlag.empty())
+                        clipFlag[p] = std::uint8_t((clippedEnough(nClipG, int(N)) ? 1 : 0) |
+                                                   (clippedEnough(nClipS, sn) ? 2 : 0));
                     float gm, gvar, sm, svar;
                     clipStack(gv, int(N), k, floorSigma, gm, gvar);
                     clipStack(sv, sn, k, floorSigma, sm, svar);
