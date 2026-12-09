@@ -63,6 +63,8 @@ internal fun X14uFocusLoupe(
     modifier: Modifier = Modifier,
     /** The corner it opens in (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right, on screen). */
     startCorner: Int = 0,
+    /** Extra room above it when it opens in a top corner (Dec 9: Astro in portrait opens under the status line). */
+    startTopInset: Dp = 0.dp,
     /** X14U Night Astro (Dec 4): − / + fine focus steps (-1 / +1) at the window's sides; null: none. */
     onFineFocus: ((Int) -> Unit)? = null
 ) {
@@ -90,7 +92,7 @@ internal fun X14uFocusLoupe(
         val window = floatArrayOf(cx - ww / 2f, cy - wh / 2f, cx + ww / 2f, cy + wh / 2f)
         // The chosen corner, unless the spot being magnified sits under it: then the other side.
         fun cornerOrigin(c: Int): Pair<Dp, Dp> =
-            (if (c % 2 == 0) margin else fw - w - margin) to (if (c < 2) margin else fh - h - margin)
+            (if (c % 2 == 0) margin else fw - w - margin) to (if (c < 2) margin + startTopInset else fh - h - margin)
         val chosen = run {
             val (x, y) = cornerOrigin(corner)
             val overlaps = window[2] * fw.value > x.value && window[0] * fw.value < (x + w).value &&

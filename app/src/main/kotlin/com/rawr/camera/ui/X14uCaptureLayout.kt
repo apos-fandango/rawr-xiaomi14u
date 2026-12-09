@@ -161,6 +161,18 @@ private const val ASTRO_LENS = "1x"
 /** Astro fine focus: one − / + tap (normalized lens travel; 1 = the far end). */
 private const val ASTRO_FOCUS_STEP = .003f
 
+/** The locks in force (timed burst, video lock), as pills: "🔒 AE" … */
+@Composable
+private fun lockChips(chips: List<String>) {
+    chips.forEach { chip ->
+        Text(
+            "🔒 $chip", fontFamily = X14uFont, fontSize = dpText(11f), color = Color.White,
+            modifier = Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
 /** Readout values: the system's condensed face (narrow digits, like stock), so turned values fit the row in landscape. */
 private val X14uReadoutFont: FontFamily = FontFamily(
     androidx.compose.ui.text.font.Typeface(
@@ -1810,13 +1822,11 @@ internal fun X14uCaptureLayout(
                     if (lines.isNotEmpty() || chips.isNotEmpty() || cameraPreview || nightLine.isNotEmpty()) {
                         Column(
                             (if (orientation == Orientation.Landscape) {
-                                // Night: the top left as held (the screen's top right with the phone turned one way,
-                                // bottom left the other); the rest the top right as held, above the lens row.
-                                if (night) {
-                                    if (DeviceLandscapeSide.turnDegrees > 0f) Modifier.align(Alignment.TopEnd).padding(8.dp)
-                                    // Turned the other way the lens row is on the left as held: clear its round button.
-                                    else Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 64.dp)
-                                } else Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 64.dp)
+                                // The top left as held (Night Dec 4; everything Dec 9, user: the timed burst row too):
+                                // the screen's top right with the phone turned one way, bottom left the other.
+                                if (DeviceLandscapeSide.turnDegrees > 0f) Modifier.align(Alignment.TopEnd).padding(8.dp)
+                                // Turned the other way the lens row is on the left as held: clear its round button.
+                                else Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 64.dp)
                             } else Modifier.align(Alignment.TopStart).padding(8.dp))
                                 .uprightLayoutInLandscape(orientation),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1843,22 +1853,24 @@ internal fun X14uCaptureLayout(
                                     )
                                 }
                             }
-                            lines.forEach { line ->
-                                Text(
-                                    line, fontFamily = CaptureMono, fontSize = dpText(10.5f), color = CaptureColors.Accent,
-                                    maxLines = 1, softWrap = false,
-                                    modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
-                            }
-                            if (chips.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                chips.forEach { chip ->
+                            // The locks in force sit to the right of the last badge (Dec 9, user: TIMED · n / N, then
+                            // AE AF WB, one row), on a line of their own when there is no badge.
+                            lines.forEachIndexed { i, line ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        "🔒 $chip", fontFamily = X14uFont, fontSize = dpText(11f), color = Color.White,
-                                        modifier = Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        line, fontFamily = CaptureMono, fontSize = dpText(10.5f), color = CaptureColors.Accent,
+                                        maxLines = 1, softWrap = false,
+                                        modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
+                                    if (i == lines.lastIndex) lockChips(chips)
                                 }
+                            }
+                            if (lines.isEmpty() && chips.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                lockChips(chips)
                             }
                         }
                     }
@@ -1896,14 +1908,16 @@ internal fun X14uCaptureLayout(
                         orientation = orientation,
                         onClose = { loupeOpen = false },
                         onMoveCenter = { loupeAt = it },
-                        // Astro (Dec 4, user): clear of the status line (top left as held). Portrait: the top right.
+                        // Astro (Dec 4, user): clear of the status line (top left as held).
                         // Landscape: the bottom left as held (the screen's top left turned one way, bottom right
                         // the other). It moves freely from there.
+                        // Portrait (Dec 9, user): the top left, under the status line (TRIPOD NEEDED · plan), clear of it.
                         startCorner = if (!astroLock) 0 else when {
-                            orientation != Orientation.Landscape -> 1
+                            orientation != Orientation.Landscape -> 0
                             DeviceLandscapeSide.turnDegrees > 0f -> 0
                             else -> 3
                         },
+                        startTopInset = if (astroLock && orientation != Orientation.Landscape) 28.dp else 0.dp,
                         onFineFocus = if (!astroLock) null else { dir ->
                             if (state.focus.mode != FocusMode.Mf) dispatch(SetFocusMode(FocusMode.Mf))
                             dispatch(SetManualFocus((state.focus.mfNormalized + dir * ASTRO_FOCUS_STEP).coerceIn(0f, 1f)))
