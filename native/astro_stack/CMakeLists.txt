@@ -34,6 +34,7 @@ if(ASTRO_STACK_BUILD_TESTS)
   add_test(NAME astro_stack_lens_test COMMAND astro_stack_lens_test)
   add_executable(astro_stack_look_test tests/astro_stack_look_test.cpp)
   target_link_libraries(astro_stack_look_test PRIVATE astro_stack)
+  target_include_directories(astro_stack_look_test PRIVATE src)
   target_compile_options(astro_stack_look_test PRIVATE -Wall -Wextra -Werror -O2)
   add_test(NAME astro_stack_look_test COMMAND astro_stack_look_test)
   # Offline: stacks raw frame dumps (tools/astro/dump_frames.py) into one CFA file.

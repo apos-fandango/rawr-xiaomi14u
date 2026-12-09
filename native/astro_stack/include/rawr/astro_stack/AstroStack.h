@@ -62,7 +62,10 @@ struct Config {
     // experimental: left shapes on real skies, Dec 9).
     bool look = false;
     int lookMode = 1;
-    float lookSkyLevel = 0.5f;
+    // Global look (Dec 10): the darkest sky down to lookSkyLevel of itself (user's pick 0.1) and lookSkyColor of its
+    // own colour kept, the rest neutral after white balance (0.3, from the user's StopBath edit; 1 = hue kept).
+    float lookSkyLevel = 0.1f;
+    float lookSkyColor = 0.3f;
     float wbGains[4] = {1, 1, 1, 1};
     // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate.
     float minSkyMotionPx = 4.0f;

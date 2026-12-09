@@ -793,13 +793,14 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         std::vector<std::pair<float, float>> starsPlane;
         for (const auto& st : skyStars) starsPlane.emplace_back(st.x, st.y);
         if (cfg.lookMode != 2) {
-            const auto d = skyDarken(result.lookCfa, W, H, blackOut, mask, cfg.lookSkyLevel, starsPlane);
+            const auto d = skyDarken(result.lookCfa, W, H, blackOut, mask, cfg.lookSkyLevel, starsPlane, cfg.wbGains,
+                                     cfg.lookSkyColor);
             result.lookBoxes = d.boxes;
             result.lookDegree = d.applied ? 0 : -1;
             result.lookApplied = d.applied ? 1.0f : 0.0f;
             if (!d.applied) std::vector<std::uint16_t>().swap(result.lookCfa);
-            say(fmt("ASTRO_LOOK mode=global boxes=%u skyGreen=%.1f skyLevel=%.2f applied=%d", d.boxes,
-                    double(d.levelGreen), double(cfg.lookSkyLevel), d.applied ? 1 : 0));
+            say(fmt("ASTRO_LOOK mode=global boxes=%u skyGreen=%.1f skyLevel=%.2f skyColor=%.2f applied=%d", d.boxes,
+                    double(d.levelGreen), double(cfg.lookSkyLevel), double(cfg.lookSkyColor), d.applied ? 1 : 0));
         } else {
         const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, mask, cfg.lookSkyLevel, starsPlane);
         result.lookBoxes = look.boxes;

@@ -138,9 +138,13 @@ struct DarkenReport {
     float levelGreen = 0;  // the darkest sky's green level before (codes above black)
     bool applied = false;
 };
+// Dec 10: `color` (0..1) how much of the sky's own colour stays: 1 = its hue kept (as on Dec 9), 0 = neutral grey
+// after white balance (wb: the JPEG's gains per 2x2 position, green = 1); the default 0.3 follows the user's own
+// StopBath edit (sky mostly desaturated). Default level 0.1 (user's pick from 15 / 10 / 7 % on the 22:58 stack).
 inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uint32_t H, const float black[4],
                               const std::vector<float>& stackMask, float level,
-                              const std::vector<std::pair<float, float>>& skyStarsPlane) {
+                              const std::vector<std::pair<float, float>>& skyStarsPlane, const float wb[4] = nullptr,
+                              float color = 1.0f) {
     DarkenReport rep;
     const std::uint32_t W2 = W / 2, H2 = H / 2;
     constexpr std::uint32_t kBox = 32;
@@ -181,11 +185,24 @@ inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, 
     }
     rep.levelGreen = float(0.5 * (lo[1] + lo[2]));  // (approximate: the two middle positions are green on RGGB/BGGR)
     if (rep.levelGreen <= 1.0f) return rep;
-    const double keep = std::clamp(double(level), 0.05, 1.0);
+    const double keep = std::clamp(double(level), 0.02, 1.0);
+    // Target per colour: `color` of its own level plus the rest of a neutral level (white balanced: the two greens'
+    // level, the positions whose gain is nearest 1), all times keep.
+    double target[4];
+    {
+        double g[4] = {1, 1, 1, 1};
+        if (wb)
+            for (int p = 0; p < 4; ++p) g[p] = wb[p] > 0 ? double(wb[p]) : 1.0;
+        int order[4] = {0, 1, 2, 3};
+        std::sort(order, order + 4, [&](int a, int b) { return std::fabs(g[a] - 1) < std::fabs(g[b] - 1); });
+        const double neutral = 0.5 * (lo[order[0]] * g[order[0]] + lo[order[1]] * g[order[1]]);
+        const double c = wb ? std::clamp(double(color), 0.0, 1.0) : 1.0;
+        for (int p = 0; p < 4; ++p) target[p] = keep * (c * lo[p] + (1 - c) * neutral / g[p]);
+    }
     for (std::uint32_t y = 0; y < H; ++y)
         for (std::uint32_t x = 0; x < W; ++x) {
             const int p = int((y & 1u) * 2 + (x & 1u));
-            const double t = lo[p] * keep, off = lo[p] - t;
+            const double t = target[p], off = lo[p] - t;
             if (t <= 0.0) continue;
             const std::size_t q = std::size_t(y) * W + x;
             const double v = double(cfa[q]) - double(black[p]) - off;

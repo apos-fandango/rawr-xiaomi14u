@@ -1,3 +1,4 @@
+#include <array>
 // Astro look, second version (Dec 9): no mask edges. A sky with an orange light-pollution dome rising towards the
 // horizon, two lit clouds, stars, dark green grass about as bright as the sky, and a bright warm wall. The stacker's
 // sky mask is forced to "all sky" (forceMask 1): the worst mask possible, which the first version would have followed
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "rawr/astro_stack/AstroStack.h"
+#include "Look.h"
 
 using namespace rawr::astro_stack;
 
@@ -249,6 +251,7 @@ int main() {
     // shifted by the same small offset; it can't make shapes.
     {
         cfg.lookMode = 1;
+        cfg.lookSkyColor = 1.0f;  // the Dec 9 behaviour: hue kept, half the level
         const auto gl = stack(cfg, N, read, log);
         check(!gl.lookCfa.empty(), "global look applied");
         if (!gl.lookCfa.empty()) {
@@ -275,6 +278,60 @@ int main() {
             std::printf("  global: wall change %.1f%%\n", 100 * wd / wl);
             check(wd / wl < 0.05, "global: the lit wall barely changes");
         }
+        // Dec 10 defaults: down to 10%, 30% of the sky's own colour kept (the colour is checked directly below).
+        cfg.lookSkyLevel = 0.1f;
+        cfg.lookSkyColor = 0.3f;
+        const auto d10 = stack(cfg, N, read, log);
+        check(!d10.lookCfa.empty(), "Dec 10 look applied");
+        if (!d10.lookCfa.empty()) {
+            double g0 = 0, g1 = 0;
+            for (std::uint32_t y0 = 16; y0 + 32 < kGroundY - 100; y0 += 32)
+                for (std::uint32_t x0 = 16; x0 + 32 < W - 16; x0 += 32)
+                    if (!inCloud(x0 + 16, y0 + 16, 90)) {
+                        g0 += boxMedian(d10.cfa, x0, y0, 32, 1);
+                        g1 += boxMedian(d10.lookCfa, x0, y0, 32, 1);
+                    }
+            std::printf("  Dec 10: clear sky green %.0f -> %.0f at 10%%\n", g0, g1);
+            check(g1 / g0 < 0.5, "Dec 10: the sky much darker");
+        }
+    }
+
+    // Sky colour (Dec 10), on skyDarken directly: a blue sky (16-bit codes, as on the phone) keeps `color` of its own
+    // colour and the rest goes neutral after white balance; stars keep their light above it.
+    {
+        constexpr std::uint32_t w = 256, h = 256;
+        const float blk[4] = {4096, 4096, 4096, 4096};
+        const float wbp[4] = {2.0f, 1.0f, 1.0f, 1.7f};       // R, G, G, B positions (RGGB)
+        const double skyWb[4] = {300, 400, 400, 640};         // white balanced: blue sky (B/G 1.6, R/G 0.75)
+        std::vector<std::uint16_t> cfa(std::size_t(w) * h);
+        for (std::uint32_t y = 0; y < h; ++y)
+            for (std::uint32_t x = 0; x < w; ++x) {
+                const int p = int((y & 1) * 2 + (x & 1));
+                cfa[std::size_t(y) * w + x] = std::uint16_t(blk[p] + skyWb[p] / wbp[p]);
+            }
+        const std::uint32_t sx = 100, sy = 100;  // one star (plane coords 50, 50): +2000 white balanced on all colours
+        for (int p = 0; p < 4; ++p) cfa[std::size_t(sy + (p >> 1)) * w + sx + (p & 1)] += std::uint16_t(2000 / wbp[p]);
+        std::vector<float> mask(std::size_t(w / 2) * (h / 2), 1.0f);
+        std::vector<std::pair<float, float>> starsPl;
+        for (std::uint32_t y = 4; y < h / 2; y += 8)
+            for (std::uint32_t x = 4; x < w / 2; x += 8) starsPl.emplace_back(float(x), float(y));
+        auto run = [&](float color, double out[4], double& star) {
+            auto c = cfa;
+            rawr::astro_stack::detail::skyDarken(c, w, h, blk, mask, 0.5f, starsPl, wbp, color);
+            for (int p = 0; p < 4; ++p) out[p] = (double(c[std::size_t(20 + (p >> 1)) * w + 20 + (p & 1)]) - blk[p]) * wbp[p];
+            star = (double(c[std::size_t(sy) * w + sx + 1]) - double(c[std::size_t(20) * w + 21])) * wbp[1];
+        };
+        double kept[4], c30[4], neu[4], sK, s30, sN;
+        run(1.0f, kept, sK);
+        run(0.3f, c30, s30);
+        run(0.0f, neu, sN);
+        auto bg = [](const double v[4]) { return v[3] / v[1]; };
+        std::printf("  sky colour: B/G hue kept %.2f, colour 0.3 %.2f, neutral %.2f; star above sky %.0f %.0f %.0f\n",
+                    bg(kept), bg(c30), bg(neu), sK, s30, sN);
+        check(std::fabs(bg(kept) - 1.6) < 0.05, "sky colour 1: hue kept");
+        check(std::fabs(bg(neu) - 1.0) < 0.05, "sky colour 0: neutral");
+        check(std::fabs(bg(c30) - (1.0 + 0.3 * 0.6)) < 0.08, "sky colour 0.3: 30% of the blue kept");
+        check(std::fabs(sK - 2000) < 40 && std::fabs(s30 - 2000) < 40, "the star keeps its light");
     }
 
     // No sky motion: no look.
