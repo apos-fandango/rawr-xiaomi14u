@@ -145,13 +145,13 @@ git cherry-pick <first> <next> ...
 - **24 fps on the 1x video lens:** the 1x's video lens (1xV, the 16:9 4096x2304 stream) kills the camera a second after a fixed 24 fps range (diagnostics 20261125_112228 and _131228: `Device error received, code 1`, then `encoder output format missing csd-0`, since no frame ever reaches the encoder). Worked around in ab2f3a7: at 24 fps a lens records on its own 4:3 stream. The cause in the camera HAL is unknown.
 - **Idle viewfinder at 60 fps:** drops about one camera frame a second; not investigated yet.
 - **Heat:** the RAW viewfinder runs the GPU about two thirds busy even when idle. Candidates to cut: the HDR+ ring in video (`video_mf_off`), the half-size monitor (`half_monitor`), and UI redraws while recording.
-- **Upstream and forks:** from utalpt, the YUV input and the one-pass fast path are in; his clean recording view, Gyroflow log, WB picker (tap-to-neutralise) and the new look sheet are not ported yet. Upstream is merged up to #171 (skipped: #160 OPPO, vivo, Samsung and UI tooling; #164 / #166 / #169 quad remosaic, which needs raw quad-Bayer). #171's base-frame scoring is ported to our single-buffer full-size path.
+- **Upstream and forks:** from utalpt, the YUV input and the one-pass fast path are in; his clean recording view, Gyroflow log, WB picker (tap-to-neutralise) and the new look sheet are not ported yet. Upstream is merged up to #171 (skipped: #160 OPPO, vivo, Samsung and UI tooling; #164 / #166 / #169 quad remosaic, which needs raw quad-Bayer). #171's base-frame scoring is ported to our single-buffer full-size path. Also in: #185, the Rexturation grain fix (an even fine grain instead of green grain and mottle; f42b1b6, 268774a, 8b5403d, 96e76af picked as they are); #172–#183 wait for testing (they touch files this fork changed). From utalpt, 85aac78 (camera lens distortion in the DNG) is left out: the X14U reports no lens distortion on any lens, so it would change nothing here.
 
 ## Credits
 
 This fork builds on other people's work. When we take code or ideas from someone, they are named here and in the commit.
 
-- **Fidocia Wima Adityawarman** ([adityawarmanfw/rawr](https://github.com/adityawarmanfw/rawr)): Rawr itself, and every upstream change merged here (Rexture, HDR+ Quality, grain evening, chroma denoise, full-size bursts and more).
+- **Fidocia Wima Adityawarman** ([adityawarmanfw/rawr](https://github.com/adityawarmanfw/rawr)): Rawr itself, and every upstream change merged here (Rexture, HDR+ Quality, grain evening, chroma denoise, full-size bursts, the Rexturation grain fix #185 and more).
 - **Paulo Gonçalves** ([utalpt](https://github.com/utalpt)): the Xiaomi 17 Ultra fork. Taken from it: the video YUV input and one-pass fast path, the encoder hint findings, the shutter dial's marked speeds (b0f5113), Dynamic Range Local (a36bfa3), landscape-right text (a186b428), the 1.2 s camera stop (54758dd4) and long exposure up to 120 s (64c1427c).
 - **Steve:** the v26 Dynamic Range patch behind Dynamic Range Local (via utalpt a36bfa3).
 - **@kavascript:** reported the upside-down landscape-right text (fixed in utalpt a186b428).
