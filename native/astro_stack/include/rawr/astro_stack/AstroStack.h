@@ -43,6 +43,13 @@ struct Config {
     float k1 = 0.0f, k2 = 0.0f;
     // Sky motion model: 0 affine (as before Dec 7), 1 homography, 2 homography + lens distortion (default).
     int geometry = 2;
+    // Resampling of the star-aligned frames (Dec 9): 0 bilinear (before Dec 9), 1 bicubic (Catmull-Rom on the colour
+    // plane, clamped to its nearest four samples: no ringing around stars).
+    int resample = 1;
+    // A pixel where any frame's sample was clipped (>= clipFraction x white) comes out at full scale (Dec 9): the
+    // average of clipped and unclipped frames is below white with the wrong colour, which editors can't repair
+    // (pink stars); at full scale their highlight handling does. 0 = off.
+    float clipFraction = 0.98f;
     // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate.
     float minSkyMotionPx = 4.0f;
 };
@@ -82,6 +89,7 @@ struct Result {
     float distortionK1 = 0;     // the k1 used (estimated or given)
     float cornerResidualPx = 0; // median star residual in the outer third of the frame, CFA pixels
     float skyMotionPx = 0;      // largest sky displacement over the run, CFA pixels
+    std::uint32_t clippedOut = 0; // pixels written at full scale because a frame clipped there
     float skyFraction = 0;     // share of the frame taken from the star-aligned stack
     float skyBackground = 0;   // median sky level above black, as a fraction of (white - black)
     float frameNoise = 0;      // one frame's noise, same units

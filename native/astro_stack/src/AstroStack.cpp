@@ -7,6 +7,7 @@
 #include "rawr/astro_stack/AstroStack.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -116,7 +117,8 @@ void conceal(Rows& r, std::uint32_t w, std::uint32_t h, const std::vector<std::u
 
 // Bilinear sample of frame window r at reference CFA pixel (x, y) through inv (reference -> frame), on the pixel's own
 // colour plane. False outside the frame or the window.
-inline bool sampleWarped(const Rows& r, std::uint32_t w, const WarpGrid& warp, int x, int y, float& out) {
+inline bool sampleWarped(const Rows& r, std::uint32_t w, const WarpGrid& warp, int x, int y, float& out,
+                         int resample, float clipCode, bool& clipped) {
     double qx, qy;
     warp.apply(double(x), double(y), qx, qy);
     const int px = x & 1, py = y & 1;
@@ -124,10 +126,41 @@ inline bool sampleWarped(const Rows& r, std::uint32_t w, const WarpGrid& warp, i
     const int u0 = int(std::floor(u)), v0 = int(std::floor(v));
     const int ya = 2 * v0 + py, yb = ya + 2;
     const int xa = 2 * u0 + px, xb = xa + 2;
-    if (xa < 0 || xb >= int(w) || ya < r.y0 || yb >= r.y1) return false;
     const float fu = float(u - u0), fv = float(v - v0);
+    if (resample == 1 && xa - 2 >= 0 && xb + 2 < int(w) && ya - 2 >= r.y0 && yb + 2 < r.y1) {
+        // Catmull-Rom on the colour plane (4 x 4 same-colour samples), clamped to the four nearest.
+        auto wts = [](float t, float* c) {
+            const float t2 = t * t, t3 = t2 * t;
+            c[0] = 0.5f * (-t3 + 2 * t2 - t);
+            c[1] = 0.5f * (3 * t3 - 5 * t2 + 2);
+            c[2] = 0.5f * (-3 * t3 + 4 * t2 + t);
+            c[3] = 0.5f * (t3 - t2);
+        };
+        float cu[4], cv[4];
+        wts(fu, cu);
+        wts(fv, cv);
+        float acc = 0, lo = 1e30f, hi = -1e30f;
+        for (int j = 0; j < 4; ++j) {
+            const std::uint16_t* row = r.row(ya + 2 * (j - 1), w);
+            float rowAcc = 0;
+            for (int i = 0; i < 4; ++i) {
+                const float s = float(row[xa + 2 * (i - 1)]);
+                rowAcc += cu[i] * s;
+                if ((i == 1 || i == 2) && (j == 1 || j == 2)) {
+                    lo = std::min(lo, s);
+                    hi = std::max(hi, s);
+                    if (s >= clipCode) clipped = true;
+                }
+            }
+            acc += cv[j] * rowAcc;
+        }
+        out = std::clamp(acc, lo, hi);
+        return true;
+    }
+    if (xa < 0 || xb >= int(w) || ya < r.y0 || yb >= r.y1) return false;
     const std::uint16_t* r0 = r.row(ya, w);
     const std::uint16_t* r1 = r.row(yb, w);
+    if (float(std::max({r0[xa], r0[xb], r1[xa], r1[xb]})) >= clipCode) clipped = true;
     out = (float(r0[xa]) * (1 - fu) + float(r0[xb]) * fu) * (1 - fv) + (float(r1[xa]) * (1 - fu) + float(r1[xb]) * fu) * fv;
     return true;
 }
@@ -548,6 +581,9 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     // ---- Pass 3 (strips): both stacks with median / MAD rejection. The fixed stack reads each frame's own rows; the
     // aligned stack reads the rows each frame's transform maps this strip onto (plus the bilinear and conceal margin).
     std::vector<float> ground(P), sky(P);
+    // Clipped somewhere in the stack (bit 0: the fixed stack's frames, bit 1: the aligned stack's samples).
+    std::vector<std::uint8_t> clipFlag(cfg.clipFraction > 0 ? P : 0, 0);
+    const float clipCode = cfg.clipFraction > 0 ? cfg.clipFraction * cfg.white : 1e30f;
     std::vector<float> lvG(std::size_t(W2) * H2, 0.0f), lvS(std::size_t(W2) * H2, 0.0f);
     const float k = cfg.clipSigma, floorSigma = 0.5f * noise;
     std::vector<Rows> skyWin(N);
@@ -561,8 +597,8 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             if (i == ref) continue;
             double lo, hi;
             warps[i].rowRange(y0, y1, lo, hi);
-            // +-4 rows: the bilinear pair on the colour plane, and the conceal margin.
-            const int ya = int(std::floor(lo)) - 4, yb = int(std::ceil(hi)) + 5;
+            // +-8 rows: the bicubic taps on the colour plane (2 plane rows each way), and the conceal margin.
+            const int ya = int(std::floor(lo)) - 8, yb = int(std::ceil(hi)) + 9;
             if (yb <= 0 || ya >= int(H)) {
                 skyWin[i] = Rows{};
                 continue;
@@ -577,14 +613,23 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                 for (std::uint32_t x = 0; x < W; ++x) {
                     const std::size_t p = std::size_t(y) * W + x;
                     const float bl = blackAt(int(x), int(y));
-                    for (std::uint32_t i = 0; i < N; ++i) gv[i] = float(win[i].row(int(y), W)[x]) - bl;
+                    bool clipG = false, clipS = false;
+                    for (std::uint32_t i = 0; i < N; ++i) {
+                        const float raw = float(win[i].row(int(y), W)[x]);
+                        if (raw >= clipCode) clipG = true;
+                        gv[i] = raw - bl;
+                    }
                     int sn = 0;
                     for (std::uint32_t i : skyFrames) {
                         float s;
-                        if (i == ref) s = float(win[i].row(int(y), W)[x]);
-                        else if (!sampleWarped(skyWin[i], W, warps[i], int(x), int(y), s)) continue;
+                        if (i == ref) {
+                            s = float(win[i].row(int(y), W)[x]);
+                            if (s >= clipCode) clipS = true;
+                        } else if (!sampleWarped(skyWin[i], W, warps[i], int(x), int(y), s, cfg.resample, clipCode, clipS))
+                            continue;
                         sv[sn++] = s - bl;
                     }
+                    if (!clipFlag.empty()) clipFlag[p] = std::uint8_t((clipG ? 1 : 0) | (clipS ? 2 : 0));
                     float gm, gvar, sm, svar;
                     clipStack(gv, int(N), k, floorSigma, gm, gvar);
                     clipStack(sv, sn, k, floorSigma, sm, svar);
@@ -709,24 +754,33 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
 
     // ---- Blend and widen to the output codes.
     result.cfa.resize(P);
+    std::atomic<std::uint32_t> clippedCount{0};
     parallelRows(H, T, [&](std::uint32_t y0, std::uint32_t y1) {
         for (std::uint32_t y = y0; y < y1; ++y)
             for (std::uint32_t x = 0; x < W; ++x) {
                 const std::size_t p = std::size_t(y) * W + x;
                 const float m = mask[std::size_t(std::min(y / 2, H2 - 1)) * W2 + std::min(x / 2, W2 - 1)];
                 const float v = m * sky[p] + (1.0f - m) * ground[p] + blackAt(int(x), int(y));
+                // Clipped in the stack that decides this pixel: full scale (editors repair clipped highlights).
+                if (!clipFlag.empty() && (clipFlag[p] & (m >= 0.5f ? 2 : 1))) {
+                    result.cfa[p] = std::uint16_t(std::clamp(std::lround(cfg.white * cfg.outputScale), 0L, 65535L));
+                    clippedCount.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
                 result.cfa[p] = std::uint16_t(std::clamp(std::lround(v * cfg.outputScale), 0L, 65535L));
             }
     });
+    result.clippedOut = clippedCount.load();
     std::vector<float> skyLevels;
     for (std::size_t i = 0; i < mask.size(); i += 3)
         if (mask[i] > 0.9f) skyLevels.push_back(Ls0[i]);
     if (!skyLevels.empty()) result.skyBackground = medianOf(skyLevels) / range;
     result.totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    say(fmt("ASTRO_DONE frames=%u aligned=%u hot=%u skyFraction=%.2f skyBackground=%.4f noise=%.5f readMB=%.0f "
-            "totalMs=%.0f",
+    say(fmt("ASTRO_DONE frames=%u aligned=%u hot=%u skyFraction=%.2f skyBackground=%.4f noise=%.5f resample=%d "
+            "clippedOut=%u readMB=%.0f totalMs=%.0f",
             N, result.alignedFrames, result.hotPixels, double(result.skyFraction), double(result.skyBackground),
-            double(result.frameNoise), double(result.bytesRead) / 1048576.0, result.totalMs));
+            double(result.frameNoise), cfg.resample, result.clippedOut, double(result.bytesRead) / 1048576.0,
+            result.totalMs));
     return result;
 }
 

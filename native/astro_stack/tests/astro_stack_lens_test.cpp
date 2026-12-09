@@ -107,6 +107,9 @@ int main() {
         const double x = (ux(rng) - kCx) / kF, y = (uy(rng) - kCy) / kF;
         s = {norm({x, y, 1.0}), ua(rng)};
     }
+    // One very bright star: clips in the frames (a sub-pixel shift each frame: some frames clip a pixel, some don't).
+    stars[0].amp = 1400;
+    stars[0].dir = norm({0.05, -0.08, 1.0});
     std::vector<std::vector<std::uint16_t>> frames;
     for (std::uint32_t i = 0; i < N; ++i) frames.push_back(makeFrame(i, stars, rng));
     auto read = [&](std::uint32_t i, std::uint32_t y0, std::uint32_t rows, std::uint16_t* dst) {
@@ -146,6 +149,33 @@ int main() {
     check(full.cornerResidualPx < 0.5f * affine.cornerResidualPx, "corner residual at most half the affine's");
     check(fOut > aOut + 0.05, "corner stars sharper than with the affine");
     check(fOut > 0.85 * fIn, "corner stars about as sharp as the centre ones");
+    // Clipping (Dec 9): the bright star's core comes out at full scale (editors repair clipped highlights); with the
+    // flag off it averages to below white (the pink stars of the Dec 9 DNG).
+    {
+        double bx, by;
+        project(stars[0].dir, bx, by);
+        auto coreMax = [&](const Result& r) {
+            std::uint16_t m = 0;
+            for (int dy = -2; dy <= 2; ++dy)
+                for (int dx = -2; dx <= 2; ++dx)
+                    m = std::max(m, r.cfa[std::size_t(std::lround(by) + dy) * W + std::size_t(std::lround(bx) + dx)]);
+            return m;
+        };
+        cfg.clipFraction = 0.0f;
+        const auto noFlag = stack(cfg, N, read, [](const std::string&) {});
+        std::printf("  bright star core: %u with clipping marked (%u px), %u without\n", unsigned(coreMax(full)),
+                    unsigned(full.clippedOut), unsigned(coreMax(noFlag)));
+        check(coreMax(full) == 1023, "a star clipped in the frames comes out at full scale");
+        check(coreMax(noFlag) < 1023, "(without the flag it averages below white)");
+        // Bicubic vs bilinear: sharper stars.
+        cfg.clipFraction = 0.98f;
+        cfg.resample = 0;
+        const auto bil = stack(cfg, N, read, [](const std::string&) {});
+        const double bOut = peakRatio(bil, stars, true), bIn = peakRatio(bil, stars, false);
+        std::printf("  star peak bilinear: corner %.2f centre %.2f; bicubic: corner %.2f centre %.2f\n", bOut, bIn, fOut,
+                    fIn);
+        check(fOut > bOut + 0.03 && fIn > bIn + 0.03, "bicubic keeps stars sharper than bilinear");
+    }
     std::printf("%s (%d failures)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }
