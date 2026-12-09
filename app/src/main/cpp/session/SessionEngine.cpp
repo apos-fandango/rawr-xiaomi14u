@@ -323,6 +323,8 @@ rawrcam::geometry::SourceCropRect SessionEngine::previewVideoCropRectLocked() co
     return crop;
 }
 
+std::string SessionEngine::nightProbe() const { return pipelineCallbacks_.nightProbe(); }
+
 std::string SessionEngine::videoStats() {
     std::lock_guard<std::mutex> lock(mu_);
     const auto timing = realtime_.timing().snapshot();

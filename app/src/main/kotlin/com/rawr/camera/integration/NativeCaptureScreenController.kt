@@ -550,6 +550,49 @@ class NativeCaptureScreenController(
         }
     }
 
+    /**
+     * Astro's probe (Dec 9): waits (up to 3 s) for two viewfinder frames at the plan's viewfinder exposure (1/5 s, ISO
+     * raised), reads the second's scene median and replans with it. The plan as it was when no reading comes.
+     */
+    private suspend fun astroProbe(shot: com.rawr.camera.night.NightShot, timeS: Int): com.rawr.camera.night.NightShot {
+        coordinator.setNightProbeActive(true)
+        try {
+            val started = android.os.SystemClock.uptimeMillis()
+            var seen = 0
+            var last: org.json.JSONObject? = null
+            var lastKey = Double.NaN
+            while (android.os.SystemClock.uptimeMillis() - started < 3_000L) {
+                delay(100L)
+                val j = runCatching { org.json.JSONObject(coordinator.nightProbe()) }.getOrNull() ?: continue
+                if (!j.optBoolean("valid")) continue
+                val shutterS = j.optDouble("shutterNs") / 1e9
+                // A frame at the viewfinder's cap (the plan's own exposure runs only on capture).
+                if (kotlin.math.abs(shutterS - NIGHT_VIEWFINDER_MAX_S) > 0.02) continue
+                val key = j.optDouble("keyEv")
+                if (key == lastKey) continue  // the same frame again
+                lastKey = key
+                last = j
+                if (++seen >= 2) break
+            }
+            val j = last ?: run {
+                android.util.Log.i("RawrNight", "NIGHT_PROBE none (no viewfinder frame at the plan): plan kept")
+                return shot
+            }
+            val target = com.rawr.camera.integration.DebugProps.int("debug.rawr.astro_target", -1)
+                .takeIf { it in 1..50 }?.let { it / 100.0 } ?: com.rawr.camera.night.NightPlanner.ASTRO_SKY_TARGET
+            val keyRel = j.optDouble("keyEv") - j.optDouble("clipEv")
+            val (out, predicted) = com.rawr.camera.night.NightPlanner.astroForProbe(
+                shot, timeS, j.optDouble("shutterNs") / 1e9, j.optDouble("iso"), keyRel, target)
+            android.util.Log.i("RawrNight", "NIGHT_PROBE shutter=${j.optDouble("shutterNs") / 1e9}s iso=${j.optDouble("iso")} " +
+                "key=${"%.2f".format(java.util.Locale.ROOT, keyRel)}EV p90=${"%.2f".format(java.util.Locale.ROOT, j.optDouble("p90Ev") - j.optDouble("clipEv"))}EV " +
+                "frames=$seen predicted=${"%.4f".format(java.util.Locale.ROOT, predicted)} target=$target -> " +
+                "${out.frames} x ${out.frameShutterS}s iso${out.iso}${if (out == shot) " (kept)" else ""}")
+            return out
+        } finally {
+            coordinator.setNightProbeActive(false)
+        }
+    }
+
     // The Night still has been handed to the capture queue (a stop then goes through the burst).
     @Volatile private var nightEnqueued = false
 
@@ -572,7 +615,7 @@ class NativeCaptureScreenController(
             return
         }
         val motion = com.rawr.camera.night.NightMotion.reading.value
-        val shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso)
+        var shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso)
         android.util.Log.i("RawrNight", "NIGHT_PLAN asked=${action.plan} time=${action.timeS} meter=${shutterNs / 1e9}s/iso$iso " +
             "-> ${shot.plan} ${shot.frames} x ${shot.frameShutterS}s iso${shot.iso} steady=${motion.steady} shake=${motion.shakeRadS}")
         val priorMode = current.exposureControl.mode
@@ -586,6 +629,18 @@ class NativeCaptureScreenController(
                 coordinator.setExposureMode(ExposureMode.Manual.ordinal)
                 coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
                 coordinator.setManualSensitivity(shot.iso)
+                if (shot.plan == com.rawr.camera.night.NightPlan.Astro) {
+                    // Probe (Dec 9): the viewfinder now runs the plan at its 1/5 s with the ISO raised. Its scene
+                    // median tells a bright sky (twilight, moon, city glow) from a dark one; a bright one gets a lower
+                    // ISO, then shorter frames. A dark sky leaves the plan as it is.
+                    val probed = astroProbe(shot, action.timeS)
+                    if (probed != shot) {
+                        shot = probed
+                        com.rawr.camera.night.NightRun.replan(shot)
+                        coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
+                        coordinator.setManualSensitivity(shot.iso)
+                    }
+                }
                 // Let the camera take the new exposure before the press (a frame at the old one is still in flight).
                 // Frames up to the viewfinder's 1/5 s (none in the plans now) would be the viewfinder's own: wait
                 // until the ring holds the planned count at the new exposure.

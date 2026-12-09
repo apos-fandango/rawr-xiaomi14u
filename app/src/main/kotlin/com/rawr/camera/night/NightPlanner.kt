@@ -25,8 +25,9 @@ data class NightShot(
  * ISO the camera's AE settled on ([meteredShutterS] x [meteredIso], with its EV bias already in). A Night frame keeps
  * that exposure (shutter x ISO), spread over a longer shutter at a lower ISO.
  *
- * - **Astro:** the frame shutter is capped by the NPF rule t = (35 N + 30 p) / f (stars stay points): 1x f/1.63,
- *   f = 8.7 mm, 12 MP pitch 3.2 µm → 17.6 s, taken as 15 s, at a fixed ISO 3200 (Dec 6, from the X14U darks): with
+ * - **Astro:** 8 s frames (Dec 9; were 15 s by the NPF rule t = (35 N + 30 p) / f = 17.6 s for the 1x, but NPF is a
+ *   lenient "looks fine on screen" bound: measured on the user's 4 min stack, 15 s frames trailed ~3 px and stars came
+ *   out 5 px wide; twice the frames for the same time keep the noise), at ISO 3200 (Dec 6, from the X14U darks): with
  *   DCG on the camera takes it as ISO 800 analog in 14 bits (the rest is digital gain after the RAW), which has the
  *   same noise for the same light as ISO 3200 in 10 bits and 2 stops more room for bright stars. The stack sets the
  *   brightness from the measured sky, so the meter (which can't see a starry sky) and the Night look don't change
@@ -51,6 +52,16 @@ object NightPlanner {
     const val ASTRO_BELOW_EV100 = -1.0
     /** Astro's fixed ISO (see the class comment). */
     const val ASTRO_ISO = 3200
+    /** Astro's frame shutter (Dec 9, see the class comment). */
+    const val ASTRO_FRAME_S = 8.0
+    /**
+     * Astro probe (Dec 9): the brightest the frame's scene median (luma, share of the clip) may get; a brighter sky
+     * (twilight, moonlight, city glow) lowers the ISO, then the shutter. The user's twilight stack (Dec 9 18:00) had its
+     * median at 12% in 15 s frames, the clear-night ones 2-3%. adb: debug.rawr.astro_target (percent).
+     */
+    const val ASTRO_SKY_TARGET = 0.05
+    /** Astro's lowest ISO when the probe lowers it (DCG's analog base). */
+    const val ASTRO_ISO_MIN = 800
 
     /** NPF rule (seconds) for a lens: aperture N, pixel pitch in µm, real focal length in mm. */
     fun npfSeconds(fNumber: Double, pitchUm: Double, focalMm: Double): Double = (35.0 * fNumber + 30.0 * pitchUm) / focalMm
@@ -77,7 +88,7 @@ object NightPlanner {
         }
         return when (plan) {
             NightPlan.Astro -> {
-                val shutter = SHUTTERS.last { it <= ASTRO_NPF_S }
+                val shutter = SHUTTERS.last { it <= ASTRO_FRAME_S }
                 val iso = ASTRO_ISO
                 val time = if (timeS > 0) timeS else ASTRO_AUTO_TIME_S
                 NightShot(plan, shutter, iso, (time / shutter).roundToInt().coerceIn(MIN_FRAMES, MAX_FRAMES))
@@ -91,6 +102,34 @@ object NightPlanner {
                 NightShot(NightPlan.LowLight, shutter, iso, frames.coerceIn(MIN_FRAMES, MAX_FRAMES))
             }
         }
+    }
+
+    /**
+     * Astro after the probe (Dec 9): [probeKeyRelEv] is a viewfinder frame's scene median (log2 luma relative to its
+     * clip) at [probeShutterS] x [probeIso]. Its brightness at the planned frame is predicted from the exposure ratio;
+     * over [target], the ISO comes down first (to [ASTRO_ISO_MIN]), then the shutter, and the frames fill the time again.
+     * Unchanged when the sky is dark enough. Returns the shot and the predicted median at its frame.
+     */
+    fun astroForProbe(
+        shot: NightShot,
+        timeS: Int,
+        probeShutterS: Double,
+        probeIso: Double,
+        probeKeyRelEv: Double,
+        target: Double = ASTRO_SKY_TARGET,
+    ): Pair<NightShot, Double> {
+        if (shot.plan != NightPlan.Astro || probeShutterS <= 0.0 || probeIso <= 0.0 || !probeKeyRelEv.isFinite()) return shot to Double.NaN
+        val ratio = shot.frameShutterS * shot.iso / (probeShutterS * probeIso)
+        val predicted = Math.pow(2.0, probeKeyRelEv) * ratio
+        if (predicted <= target) return shot to predicted
+        val want = shot.frameShutterS * shot.iso * target / predicted  // shutter x ISO for the target
+        val iso = ISOS.filter { it in ASTRO_ISO_MIN..shot.iso }.lastOrNull { want / it >= shot.frameShutterS } ?: ASTRO_ISO_MIN
+        val shutter = if (want / iso >= shot.frameShutterS) shot.frameShutterS
+            else SHUTTERS.lastOrNull { it <= want / iso } ?: SHUTTERS.first()
+        val time = if (timeS > 0) timeS else ASTRO_AUTO_TIME_S
+        val frames = (time / shutter).roundToInt().coerceIn(MIN_FRAMES, MAX_FRAMES)
+        val out = NightShot(NightPlan.Astro, shutter, iso, frames)
+        return out to predicted * (shutter * iso) / (shot.frameShutterS * shot.iso)
     }
 
     private fun nearestIso(want: Double, min: Int, max: Int): Int =

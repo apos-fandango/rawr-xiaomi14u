@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <ctime>
 
 #include "capture/multiframe/MergeExposure.h"
 #include "color/AePostGainCurve.h"
@@ -19,6 +21,25 @@ namespace rawrcam::session {
 SessionFrameCallbacks::SessionFrameCallbacks(SessionEngine* engine) : engine_(engine) {}
 
 void SessionFrameCallbacks::postDiagnostic(const std::string& line) { engine_->appendDiagnostic(line); }
+
+std::string SessionFrameCallbacks::nightProbe() const {
+    NightProbe p;
+    {
+        std::lock_guard<std::mutex> lock(probeMutex_);
+        p = probe_;
+    }
+    if (!p.valid) return "{\"valid\":false}";
+    timespec now{};
+    clock_gettime(CLOCK_BOOTTIME, &now);
+    const double nowNs = double(now.tv_sec) * 1e9 + double(now.tv_nsec);
+    const double ageMs = std::max(0.0, (nowNs - double(p.timestampNs)) / 1e6);
+    char buf[256];
+    std::snprintf(buf, sizeof buf,
+                  "{\"valid\":true,\"ageMs\":%.0f,\"shutterNs\":%.0f,\"iso\":%.1f,\"keyEv\":%.4f,\"p90Ev\":%.4f,"
+                  "\"clipEv\":%.4f}",
+                  ageMs, p.shutterNs, p.iso, double(p.keyEv), double(p.p90Ev), double(p.clipEv));
+    return buf;
+}
 void SessionFrameCallbacks::observePreviewBlackFloor(const metadata::FrameMetadataSnapshot& frame,
                                                        const std::optional<std::array<float, 4>>& floor) {
     if (auto* controller = engine_->cameraControls_.controller()) controller->observePreviewBlackFloor(frame, floor);
@@ -86,6 +107,18 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     auto* controller = engine_->cameraControls_.controller();
     if (!controller) return;
     const auto context = controller->rawrAeContext();
+    // Night Astro's probe (Dec 9): every viewfinder frame's brightness, also when rawr AE isn't running (Night sets
+    // a manual exposure; the viewfinder runs it at 1/5 s with the ISO raised for the rest).
+    if (stats && clipLuma > 0.0f && !(metadata.optimizedStillRequestId && *metadata.optimizedStillRequestId != 0)) {
+        if (const auto e = rawrFrameExposure(metadata, context.reportedPerRequest)) {
+            const auto key = rawrcam::color::sceneKeyEv(stats->weightedBins);
+            const auto p90 = rawrcam::color::scenePercentileEv(stats->weightedBins, 0.9f);
+            if (key && p90) {
+                std::lock_guard<std::mutex> probeLock(probeMutex_);
+                probe_ = NightProbe{timestampNs, e->shutterNs, e->iso, *key, *p90, std::log2(clipLuma), true};
+            }
+        }
+    }
     std::lock_guard<std::mutex> lock(rawrAeMutex_);
     // A different camera (lens switch, session rebuild) starts over from its first frame.
     const std::uint64_t generation = metadata.cameraContext ? metadata.cameraContext->cameraContextGeneration : 0;
@@ -223,7 +256,7 @@ std::array<float, 4> SessionFrameCallbacks::sceneMeteringFocus() {
 }
 
 bool SessionFrameCallbacks::sceneKeyMeteringEnabled() {
-    return rawrAeEngaged() || (engine_->autoKeyMode() != rawrcam::color::AutoKeyMode::Off &&
+    return nightProbeActive_.load(std::memory_order_relaxed) || rawrAeEngaged() || (engine_->autoKeyMode() != rawrcam::color::AutoKeyMode::Off &&
                                                    !engine_->sceneReferredRender_.load(std::memory_order_relaxed));
 }
 

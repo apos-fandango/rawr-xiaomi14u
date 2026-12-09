@@ -2,6 +2,7 @@
 #include "color/AutoKeyExposure.h"
 #include "color/RawrAutoExposure.h"
 
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include "image_scopes/types.h"
@@ -16,6 +17,17 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
    public:
     explicit SessionFrameCallbacks(SessionEngine* engine);
     void postDiagnostic(const std::string& line) override;
+    // Night Astro's probe (Dec 9): the latest viewfinder frame's exposure and scene brightness, as JSON
+    // {"valid","ageMs","shutterNs","iso","keyEv","p90Ev","clipEv"} (log2 luma, relative to the frame's clip luma).
+    std::string nightProbe() const;
+    // While on, the scene meter runs on every viewfinder frame even with rawr AE off (Night's manual exposure).
+    void setNightProbeActive(bool on) {
+        nightProbeActive_.store(on, std::memory_order_relaxed);
+        if (on) {
+            std::lock_guard<std::mutex> lock(probeMutex_);
+            probe_ = NightProbe{};
+        }
+    }
     void observePreviewBlackFloor(const metadata::FrameMetadataSnapshot& frame,
                                    const std::optional<std::array<float, 4>>& floor) override;
     void postAudit(const std::string& line) override;
@@ -74,6 +86,15 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     rawrcam::color::AutoKeySmoother keySmoother_, highlightSmoother_;
     // rawr auto exposure: metered at slot retire, read by postGainFor.
     mutable std::mutex rawrAeMutex_;
+    struct NightProbe {
+        std::uint64_t timestampNs = 0;
+        double shutterNs = 0, iso = 0;
+        float keyEv = 0, p90Ev = 0, clipEv = 0;
+        bool valid = false;
+    };
+    mutable std::mutex probeMutex_;
+    NightProbe probe_;
+    std::atomic<bool> nightProbeActive_{false};
     rawrcam::color::rawr_ae::Controller rawrAe_;
     std::uint64_t rawrAeCameraGeneration_ = 0;
     bool rawrAeEngaged() const;

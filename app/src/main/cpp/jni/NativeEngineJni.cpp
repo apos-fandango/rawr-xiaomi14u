@@ -355,6 +355,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_integration_NativePrev
                                                                                                      jobject, jlong h) {
     return env->NewStringUTF(rawrcam::session::videoStats(handle(h)).c_str());
 }
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setNightProbeActive(JNIEnv*,
+                                                                                                          jobject, jlong h,
+                                                                                                          jboolean on) {
+    rawrcam::session::setNightProbeActive(handle(h), on == JNI_TRUE);
+}
+extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_nightProbe(JNIEnv* env,
+                                                                                                     jobject, jlong h) {
+    return env->NewStringUTF(rawrcam::session::nightProbe(handle(h)).c_str());
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setVideoImageSettings(
     JNIEnv*, jobject, jlong h, jboolean lensShadingEnabled, jboolean highlightEnabled, jint highlightMethod,
     jfloat highlightThreshold, jfloat highlightCompression, jint fccSteps, jfloat defringeStrength,

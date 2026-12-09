@@ -27,6 +27,8 @@ void setVideoPreviewCropOut(EngineHandle handle, uint32_t width, uint32_t height
 void requestVideoPrewarm(EngineHandle handle, uint32_t width, uint32_t height, uint32_t bitDepth) noexcept;
 void releaseVideoProcessing(EngineHandle handle) noexcept;
 std::string videoStats(EngineHandle handle);
+std::string nightProbe(EngineHandle handle);
+void setNightProbeActive(EngineHandle handle, bool on);
 void setVideoImageSettings(EngineHandle handle, const rawrcam::video::VideoProcessingConfig& config) noexcept;
 void setScopeDeviceRotationDegrees(EngineHandle handle, int rotation) noexcept;
 void setCameraActive(EngineHandle handle, bool active) noexcept;

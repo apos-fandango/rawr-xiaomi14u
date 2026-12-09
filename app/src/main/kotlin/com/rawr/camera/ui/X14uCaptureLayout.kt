@@ -695,19 +695,47 @@ internal fun X14uCaptureLayout(
         }
         astroAfAt = null
     }
-    LaunchedEffect(astroLock, state.selectedLensId, state.capabilities.manualFocus.supported) {
+    // Astro (Dec 9, user): DCG on for the run's lens (ISO 800 analog in 14 bits: the same noise as ISO 3200 in 10 bits,
+    // 2 stops more room before bright stars clip), the user's pick put back when Astro goes. The lens's on/off row
+    // named DCG; nothing happens on a lens without one.
+    val astroDcgPrior = remember { intArrayOf(-1) }  // the row's pick before Astro turned DCG on; -1: Astro didn't
+    val astroDcgLens = remember { arrayOf<String?>(null) }
+    val astroDcgRow = lensOptions?.options?.indexOfFirst { it.toggle && it.name.trim().contains("dcg", ignoreCase = true) } ?: -1
+    LaunchedEffect(astroLock, state.selectedLensId, state.capabilities.manualFocus.supported, astroDcgRow, lensOptions?.picks) {
         if (astroLock) {
             if (state.selectedLensId != ASTRO_LENS && zoomChain.any { it.first == ASTRO_LENS }) {
                 zoom = 1f
                 dispatch(SelectLens(ASTRO_LENS))
-            } else if (state.capabilities.manualFocus.supported && !astroSetFocus[0]) {
+                return@LaunchedEffect
+            }
+            val o = lensOptions
+            if (o != null && astroDcgRow >= 0 && astroDcgRow !in o.unavailable && astroDcgPrior[0] < 0) {
+                val pick = o.picks.getOrElse(astroDcgRow) { 0 }
+                if (pick != 1) {
+                    astroDcgPrior[0] = pick
+                    astroDcgLens[0] = o.lensId
+                    android.util.Log.i("RawrNight", "ASTRO_DCG on (was $pick) lens=${o.lensId}")
+                    onQuickEvent(CaptureQuickEvent.SelectLensOption(o.lensId, astroDcgRow, 1))
+                    return@LaunchedEffect  // the camera restarts with DCG; focus is set when it is back
+                }
+            }
+            if (state.capabilities.manualFocus.supported && !astroSetFocus[0]) {
                 dispatch(SetFocusMode(FocusMode.Mf))
                 dispatch(SetManualFocus(astroInfinityNormalized()))
                 astroSetFocus[0] = true
             }
-        } else if (astroSetFocus[0]) {
-            astroSetFocus[0] = false
-            dispatch(SetFocusMode(FocusMode.Af))
+        } else {
+            if (astroSetFocus[0]) {
+                astroSetFocus[0] = false
+                dispatch(SetFocusMode(FocusMode.Af))
+            }
+            val lens = astroDcgLens[0]
+            if (astroDcgPrior[0] >= 0 && lens != null && astroDcgRow >= 0 && lensOptions?.lensId == lens) {
+                android.util.Log.i("RawrNight", "ASTRO_DCG back to ${astroDcgPrior[0]} lens=$lens")
+                onQuickEvent(CaptureQuickEvent.SelectLensOption(lens, astroDcgRow, astroDcgPrior[0]))
+                astroDcgPrior[0] = -1
+                astroDcgLens[0] = null
+            }
         }
     }
     // Astro (mockup v4): the focus loupe opens for star focus (drag its box onto a star), and closes for the run and

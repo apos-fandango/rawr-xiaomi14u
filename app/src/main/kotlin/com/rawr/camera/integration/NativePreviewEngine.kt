@@ -80,6 +80,9 @@ class NativePreviewEngine {
     external fun prewarmVideo(handle: Long, width: Int, height: Int, bitDepth: Int)
     external fun releaseVideoProcessing(handle: Long)
     external fun videoStats(handle: Long): String
+    /** Night Astro's probe (Dec 9): the latest viewfinder frame's exposure and scene median, as JSON. */
+    external fun nightProbe(handle: Long): String
+    external fun setNightProbeActive(handle: Long, on: Boolean)
     external fun setVideoImageSettings(handle: Long, lensShadingEnabled: Boolean,
         highlightEnabled: Boolean, highlightMethod: Int, highlightThreshold: Float,
         highlightCompression: Float, fccSteps: Int, defringeStrength: Float,

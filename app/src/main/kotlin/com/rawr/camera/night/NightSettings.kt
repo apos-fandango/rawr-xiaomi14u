@@ -94,6 +94,13 @@ object NightRun {
         runFlow.value = Run(shot, nowMs)
     }
 
+    /** Astro's probe changed the plan before the capture (Dec 9): the run shows and takes the new shot. */
+    fun replan(shot: NightShot) {
+        if (pendingShot == null) return
+        pendingShot = shot
+        runFlow.value = runFlow.value?.copy(shot = shot)
+    }
+
     /** The planned shot for the next still, once; null when no Night run is armed. */
     fun takeShot(): NightShot? = pendingShot.also { pendingShot = null }
 

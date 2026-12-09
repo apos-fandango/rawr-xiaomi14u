@@ -69,6 +69,8 @@ class SessionEngine {
     // Frees it again when leaving Video mode.
     void releaseVideoProcessing();
     std::string videoStats();
+    std::string nightProbe() const;
+    void setNightProbeActive(bool on) { pipelineCallbacks_.setNightProbeActive(on); }
     void setVideoImageSettings(const rawrcam::video::VideoProcessingConfig& config);
     void setScopeDeviceRotationDegrees(int rotation);
     void setExposureMode(int mode);

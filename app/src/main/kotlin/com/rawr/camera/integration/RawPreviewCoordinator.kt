@@ -35,6 +35,10 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         }.get()
 
     fun videoStats(): String = native.videoStats(nativeHandle)
+    fun nightProbe(): String = if (nativeHandle != 0L) native.nightProbe(nativeHandle) else "{\"valid\":false}"
+    fun setNightProbeActive(on: Boolean) {
+        if (nativeHandle != 0L) native.setNightProbeActive(nativeHandle, on)
+    }
 
     /**
      * Arms the idle-preview crop to the exact record window (recording output
