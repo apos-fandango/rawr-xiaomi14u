@@ -661,12 +661,12 @@ internal fun X14uCaptureLayout(
             if (!astroLock) set
             else com.rawr.camera.settings.model.LensButtonSet(hidden = zoomChain.map { it.first }.filter { it != ASTRO_LENS }.toSet())
         }
-    // Astro: onto the 1x at its own zoom, focus at the learned infinity (manual, once on the 1x; Dec 8: 0 D is soft on
-    // the X14U, see NightSettings.astroInfinityD); AF back when Astro goes, if Astro set it.
+    // Astro: onto the 1x at its own zoom, focus at the lens's learned infinity (manual, once on the 1x; Dec 8: 0 D is
+    // soft on the X14U, see NightSettings.astroInfinityD; per lens Dec 9); AF back when Astro goes, if Astro set it.
     val astroSetFocus = remember { booleanArrayOf(false) }
     val astroInfinityNormalized = {
         com.rawr.camera.model.mfNormalizedFromDiopters(
-            com.rawr.camera.night.NightSettings.astroInfinityD.value,
+            com.rawr.camera.night.NightSettings.astroInfinityD(latestState.selectedLensId),
             state.capabilities.manualFocus.minimumFocusDistance
         ) ?: 1f
     }
@@ -681,8 +681,9 @@ internal fun X14uCaptureLayout(
             val f = latestState.focus
             if (f.status == com.rawr.camera.model.TargetStatus.Settled || f.status == com.rawr.camera.model.TargetStatus.Failed) {
                 val d = f.appliedFocusDiopters
-                if (f.status == com.rawr.camera.model.TargetStatus.Settled && d != null) com.rawr.camera.night.NightSettings.learnAstroInfinity(d)
-                android.util.Log.i("RawrNight", "ASTRO_FOCUS af=${f.status} d=$d infinityD=${com.rawr.camera.night.NightSettings.astroInfinityD.value}")
+                if (f.status == com.rawr.camera.model.TargetStatus.Settled && d != null) com.rawr.camera.night.NightSettings.learnAstroInfinity(latestState.selectedLensId, d)
+                android.util.Log.i("RawrNight", "ASTRO_FOCUS lens=${latestState.selectedLensId} af=${f.status} d=$d " +
+                    "infinityD=${com.rawr.camera.night.NightSettings.astroInfinityD(latestState.selectedLensId)}")
                 break
             }
             kotlinx.coroutines.delay(100L)
