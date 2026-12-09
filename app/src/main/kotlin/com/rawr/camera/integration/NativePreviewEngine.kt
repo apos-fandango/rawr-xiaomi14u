@@ -83,6 +83,9 @@ class NativePreviewEngine {
     /** Night Astro's probe (Dec 9): the latest viewfinder frame's exposure and scene median, as JSON. */
     external fun nightProbe(handle: Long): String
     external fun setNightProbeActive(handle: Long, on: Boolean)
+    /** Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture. */
+    external fun astroFlatCommand(handle: Long, command: Int)
+    external fun astroFlatStatus(handle: Long): String
     external fun setVideoImageSettings(handle: Long, lensShadingEnabled: Boolean,
         highlightEnabled: Boolean, highlightMethod: Int, highlightThreshold: Float,
         highlightCompression: Float, fccSteps: Int, defringeStrength: Float,

@@ -54,11 +54,15 @@ internal fun PhysicalCaptureLayout(
     // X14U: Pro (photo) and Video use the new screen; Photo is the classic Rawr screen.
     // X14U: Photo, Pro and Video all use the new screen (Photo with the A·M·S·I row).
     if (X14U_NEW_CAPTURE_SCREEN) {
-        X14uCaptureLayout(
-            state, dispatch, preview, renderProfiles, onSelectRenderProfile, onOpenSettings, latestImageUri,
-            onOpenLatestImage, onOpenRenderer, onOpenFilmSimSettings, onOpenMultiframeSettings, onOpenLensSettings,
-            modifier, filmQuick, onFilmEvent, quick, onQuickEvent, videoControls, onToggleVideoRecording
-        )
+        Box(modifier) {
+            X14uCaptureLayout(
+                state, dispatch, preview, renderProfiles, onSelectRenderProfile, onOpenSettings, latestImageUri,
+                onOpenLatestImage, onOpenRenderer, onOpenFilmSimSettings, onOpenMultiframeSettings, onOpenLensSettings,
+                Modifier.fillMaxSize(), filmQuick, onFilmEvent, quick, onQuickEvent, videoControls, onToggleVideoRecording
+            )
+            // Night Astro flat calibration (Dec 10), opened from Settings → Lens Shading.
+            X14uAstroFlatScreen(preview, Modifier.fillMaxSize())
+        }
         return
     }
     val videoLocked = videoControls.busy || videoControls.recording

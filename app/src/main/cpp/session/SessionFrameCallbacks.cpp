@@ -376,15 +376,24 @@ void SessionFrameCallbacks::integrityComplete(std::uint32_t slotIndex) {
     engine_->rawIntegrityProbe_.complete(slotIndex);
 }
 
-bool SessionFrameCallbacks::cpuCopyNeedsSample() { return engine_->rawCpuCopyProbe_.needsSample(); }
+bool SessionFrameCallbacks::cpuCopyNeedsSample() {
+    return engine_->astroFlat_.needsSample() || engine_->rawCpuCopyProbe_.needsSample();
+}
 rawrcam::pipeline::FrameDiagnosticsPort::CpuCopyOutcome SessionFrameCallbacks::sampleCpuCopy(
-    AImage* image, AHardwareBuffer* ahb, int acquireFenceFd, std::uint64_t timestampNs) {
+    AImage* image, AHardwareBuffer* ahb, int acquireFenceFd, std::uint64_t timestampNs,
+    const rawrcam::metadata::FrameMetadataSnapshot& metadata) {
     int fenceFd = acquireFenceFd;
+    // Night Astro flat calibration (Dec 10): only while its screen is open; the diagnostics probe waits meanwhile.
+    if (engine_->astroFlat_.needsSample()) {
+        const bool used = engine_->astroFlat_.sample(image, ahb, acquireFenceFd, timestampNs, metadata, &fenceFd);
+        return CpuCopyOutcome{fenceFd == -2, used, fenceFd};
+    }
     const bool copied = engine_->rawCpuCopyProbe_.sample(image, ahb, acquireFenceFd, timestampNs, &fenceFd);
     return CpuCopyOutcome{fenceFd == -2, copied, fenceFd};
 }
 
 void SessionFrameCallbacks::configureMultiframe(uint32_t width, uint32_t height, uint32_t cfa) {
+    engine_->astroFlat_.setCfa(cfa);
     engine_->capture_.multiframe().configure(width, height, cfa);
 }
 void SessionFrameCallbacks::resetMultiframe() noexcept { engine_->capture_.multiframe().reset(); }

@@ -250,7 +250,8 @@ bool FrameSubmitCoordinator::submitMatchedFrame(rawrcam::imaging::MatchedFrame& 
     capturePort_.advanceStill();
     lifecyclePort_.finalizeDetachedStill();
     if (diagnosticsPort_.cpuCopyNeedsSample()) {
-        const auto outcome = diagnosticsPort_.sampleCpuCopy(image.image(), image.ahb(), image.fence(), timestampNs);
+        const auto outcome =
+            diagnosticsPort_.sampleCpuCopy(image.image(), image.ahb(), image.fence(), timestampNs, meta.snapshot);
         if (!applyCpuSnapshotFence(outcome.frameRejected ? -2 : outcome.fenceFd,
                                    "CPU_RAW_COPY_PROBE_FRAME_REJECTED reason=cpu_unlock_failed")) {
             return false;

@@ -258,6 +258,7 @@ rawrcam_module(session
     session/SessionMonitoringControls.cpp
     session/SessionHighlightReplay.cpp
     session/SessionFrameCallbacks.cpp
+    session/AstroFlatSampler.cpp
     session/SessionDiagnostics.cpp
     session/SessionSurfaces.cpp
     session/SessionCompanionViewfinder.cpp

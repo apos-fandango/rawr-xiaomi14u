@@ -53,6 +53,7 @@ jobs:
           ./build/astro_stack_host/astro_stack_synthetic_test
           ./build/astro_stack_host/astro_stack_lens_test
           ./build/astro_stack_host/astro_stack_look_test
+          ./build/astro_stack_host/astro_stack_flat_test
       - name: Compile app and unit tests (Kotlin)
         run: ./gradlew :app:compileDebugUnitTestKotlin --continue 2>&1 | tee compile.log; exit ${PIPESTATUS[0]}
       - name: Compile native code (C++)

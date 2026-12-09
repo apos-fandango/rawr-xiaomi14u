@@ -62,8 +62,8 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
                           const rawrcam::color::FrameColorTransform& colorState) override;
     void integrityComplete(std::uint32_t slotIndex) override;
     bool cpuCopyNeedsSample() override;
-    CpuCopyOutcome sampleCpuCopy(AImage* image, AHardwareBuffer* ahb, int acquireFenceFd,
-                                 std::uint64_t timestampNs) override;
+    CpuCopyOutcome sampleCpuCopy(AImage* image, AHardwareBuffer* ahb, int acquireFenceFd, std::uint64_t timestampNs,
+                                 const rawrcam::metadata::FrameMetadataSnapshot& metadata) override;
 
     bool detachedCaptureActive() const noexcept override;
     void resetStillProcessing() noexcept override;

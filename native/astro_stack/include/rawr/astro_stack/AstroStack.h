@@ -12,6 +12,7 @@
 // - Lens distortion before alignment: Sequator's "reduce distortion" (the idea); Brown's radial model as in OpenCV.
 // - Light-pollution removal (the JPEG look): Siril's background extraction (sample boxes, a polynomial surface).
 // Desktop reference: tools/astro (Python), tested on the CC-BY-SA 4.0 sample set of pixls.us thread 17204.
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -66,6 +67,11 @@ struct Config {
     // own colour kept, the rest neutral after white balance (0.3, from the user's StopBath edit; 1 = hue kept).
     float lookSkyLevel = 0.1f;
     float lookSkyColor = 0.3f;
+    // The lens-shading gains the JPEG will be rendered with (Dec 10: the Astro flat), corner-aligned grid of
+    // lookGainCols x lookGainRows per 2x2 position (y & 1) * 2 + (x & 1); empty = none. The look measures and darkens
+    // the sky as it will look evened out.
+    std::array<std::vector<float>, 4> lookGain;
+    std::uint32_t lookGainCols = 0, lookGainRows = 0;
     float wbGains[4] = {1, 1, 1, 1};
     // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate.
     float minSkyMotionPx = 4.0f;

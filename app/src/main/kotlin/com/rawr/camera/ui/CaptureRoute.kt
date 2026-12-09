@@ -96,7 +96,9 @@ fun CaptureRoute(
             },
             onLoupe = { values, meter -> previewCoordinator.setFocusLoupe(values, meter) },
             focusMeter = { previewCoordinator.focusMeterValue() },
-            snapshot = { deliver -> copyPreview(surfaceView[0], deliver) }
+            snapshot = { deliver -> copyPreview(surfaceView[0], deliver) },
+            astroFlatCommand = { previewCoordinator.astroFlatCommand(it) },
+            astroFlatStatus = { previewCoordinator.astroFlatStatus() }
         )
     }
     DeviceOrientationEffect(

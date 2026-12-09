@@ -464,6 +464,7 @@ internal fun LensShadingSettings(state: SettingsUiState, dispatch: SettingsDispa
                 onVideoChange = { dispatch.invoke(SetVideoLensShadingEnabled(it)) }
             )
         }
+        AstroFlatSettings()
     }
 }
 

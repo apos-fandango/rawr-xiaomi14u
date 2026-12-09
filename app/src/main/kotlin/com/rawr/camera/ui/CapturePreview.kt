@@ -16,5 +16,8 @@ data class CapturePreview(
     /** Latest focus meter value (relative; < 0 = none). */
     val focusMeter: () -> Float = { -1f },
     /** A copy of what the viewfinder shows now (half size), or null; delivered on the main thread. */
-    val snapshot: ((android.graphics.Bitmap?) -> Unit) -> Unit = { it(null) }
+    val snapshot: ((android.graphics.Bitmap?) -> Unit) -> Unit = { it(null) },
+    /** Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture; status JSON. */
+    val astroFlatCommand: (Int) -> Unit = {},
+    val astroFlatStatus: () -> String = { "{}" }
 )

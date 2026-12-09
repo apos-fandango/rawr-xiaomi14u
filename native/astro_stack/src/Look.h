@@ -133,6 +133,25 @@ inline float gridAt(const std::vector<float>& g, std::uint32_t bw, std::uint32_t
 // it neutral turned the whole picture yellow). Below that level a soft toe instead of a clip, so the darkest ground keeps
 // some shadow detail. Stars, clouds and lit things keep their light above it. On the user's Dec 9 stacks: clean on all
 // three (dark sky, clouds over the sea, twilight); the regional version (below) left shapes on real skies.
+// Lens-shading gains over the frame (corner-aligned grid, per 2x2 position), as the renderer will apply them (Dec 10:
+// the Astro flat). Empty = none (gain 1).
+struct GainGrid {
+    std::uint32_t cols = 0, rows = 0, width = 0, height = 0;
+    const std::vector<float>* g[4] = {nullptr, nullptr, nullptr, nullptr};
+    bool empty() const { return cols < 2 || rows < 2 || !g[0]; }
+    float at(int p, double x, double y) const {
+        if (empty()) return 1.0f;
+        const double u = std::clamp(x / double(width - 1) * (cols - 1), 0.0, double(cols - 1));
+        const double v = std::clamp(y / double(height - 1) * (rows - 1), 0.0, double(rows - 1));
+        const std::uint32_t i = std::min(cols - 2, std::uint32_t(u)), j = std::min(rows - 2, std::uint32_t(v));
+        const double fu = u - i, fv = v - j;
+        const auto& a = *g[p];
+        const double top = a[std::size_t(j) * cols + i] * (1 - fu) + a[std::size_t(j) * cols + i + 1] * fu;
+        const double bot = a[std::size_t(j + 1) * cols + i] * (1 - fu) + a[std::size_t(j + 1) * cols + i + 1] * fu;
+        return float(top * (1 - fv) + bot * fv);
+    }
+};
+
 struct DarkenReport {
     std::uint32_t boxes = 0;
     float levelGreen = 0;  // the darkest sky's green level before (codes above black)
@@ -144,13 +163,21 @@ struct DarkenReport {
 inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uint32_t H, const float black[4],
                               const std::vector<float>& stackMask, float level,
                               const std::vector<std::pair<float, float>>& skyStarsPlane, const float wb[4] = nullptr,
-                              float color = 1.0f) {
+                              float color = 1.0f, const GainGrid& gain = GainGrid{}) {
     DarkenReport rep;
     const std::uint32_t W2 = W / 2, H2 = H / 2;
     constexpr std::uint32_t kBox = 32;
     std::uint32_t bw, bh;
     std::vector<float> box[4];
     blockMedians(cfa, W, H, black, kBox, bw, bh, box, true);
+    // With a shading map (the flat) the sky is measured and darkened as the renderer will show it: evened out.
+    if (!gain.empty())
+        for (std::uint32_t by = 0; by < bh; ++by)
+            for (std::uint32_t bx = 0; bx < bw; ++bx)
+                for (int p = 0; p < 4; ++p) {
+                    const double cx = (bx + 0.5) * double(W) / bw, cy = (by + 0.5) * double(H) / bh;
+                    box[p][std::size_t(by) * bw + bx] *= gain.at(p, cx + (p & 1), cy + (p >> 1));
+                }
     const std::size_t nb = std::size_t(bw) * bh;
     std::vector<std::uint8_t> starred(nb, skyStarsPlane.size() >= 20 ? 0 : 1);
     for (const auto& st : skyStarsPlane) {
@@ -205,9 +232,10 @@ inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, 
             const double t = target[p], off = lo[p] - t;
             if (t <= 0.0) continue;
             const std::size_t q = std::size_t(y) * W + x;
-            const double v = double(cfa[q]) - double(black[p]) - off;
+            const double g = gain.empty() ? 1.0 : double(gain.at(p, x, y));
+            const double v = (double(cfa[q]) - double(black[p])) * g - off;
             const double outv = v > t ? v : t * std::exp(std::max(-50.0, (v - t) / t));
-            cfa[q] = std::uint16_t(std::clamp(std::lround(outv + double(black[p])), 0L, 65535L));
+            cfa[q] = std::uint16_t(std::clamp(std::lround(outv / g + double(black[p])), 0L, 65535L));
         }
     rep.applied = true;
     return rep;

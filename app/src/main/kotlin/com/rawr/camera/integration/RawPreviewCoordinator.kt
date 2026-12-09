@@ -39,6 +39,11 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setNightProbeActive(on: Boolean) {
         if (nativeHandle != 0L) native.setNightProbeActive(nativeHandle, on)
     }
+    /** Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture (average 16 frames and save). */
+    fun astroFlatCommand(command: Int) {
+        if (nativeHandle != 0L) native.astroFlatCommand(nativeHandle, command)
+    }
+    fun astroFlatStatus(): String = if (nativeHandle != 0L) native.astroFlatStatus(nativeHandle) else "{\"active\":false}"
 
     /**
      * Arms the idle-preview crop to the exact record window (recording output

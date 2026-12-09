@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # CPU only, no Android or Vulkan dependency: runs and tests on a desktop as it does on the phone.
 add_library(astro_stack STATIC
   src/AstroStack.cpp
+  src/Flat.cpp
   src/Stars.cpp
 )
 add_library(rawr::astro_stack ALIAS astro_stack)
@@ -37,6 +38,11 @@ if(ASTRO_STACK_BUILD_TESTS)
   target_include_directories(astro_stack_look_test PRIVATE src)
   target_compile_options(astro_stack_look_test PRIVATE -Wall -Wextra -Werror -O2)
   add_test(NAME astro_stack_look_test COMMAND astro_stack_look_test)
+  add_executable(astro_stack_flat_test tests/astro_stack_flat_test.cpp)
+  target_link_libraries(astro_stack_flat_test PRIVATE astro_stack)
+  target_include_directories(astro_stack_flat_test PRIVATE src)
+  target_compile_options(astro_stack_flat_test PRIVATE -Wall -Wextra -Werror -O2)
+  add_test(NAME astro_stack_flat_test COMMAND astro_stack_flat_test)
   # Offline: stacks raw frame dumps (tools/astro/dump_frames.py) into one CFA file.
   add_executable(astro_stack_tool tools/astro_stack_tool.cpp)
   target_link_libraries(astro_stack_tool PRIVATE astro_stack)

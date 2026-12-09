@@ -44,6 +44,12 @@ void setNightProbeActive(EngineHandle h, bool on) {
     if (h) engine(h)->setNightProbeActive(on);
 }
 std::string nightProbe(EngineHandle h) { return h ? engine(h)->nightProbe() : std::string("{\"valid\":false}"); }
+void astroFlatCommand(EngineHandle h, int command) {
+    if (h) engine(h)->astroFlatCommand(command);
+}
+std::string astroFlatStatus(EngineHandle h) {
+    return h ? engine(h)->astroFlatStatus() : std::string("{\"active\":false}");
+}
 void setVideoImageSettings(EngineHandle h, const rawrcam::video::VideoProcessingConfig& config) noexcept {
     if (h) engine(h)->setVideoImageSettings(config);
 }

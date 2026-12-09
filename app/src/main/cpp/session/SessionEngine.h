@@ -38,6 +38,7 @@
 #include "pipeline/FrameSubmitCoordinator.h"
 #include "pipeline/PreviewLookController.h"
 #include "pipeline/RealtimePipeline.h"
+#include "session/AstroFlatSampler.h"
 #include "presentation/PresentationSurface.h"
 #include "presentation/SwapchainRenderer.h"
 #include "session/SessionFrameCallbacks.h"
@@ -71,6 +72,13 @@ class SessionEngine {
     std::string videoStats();
     std::string nightProbe() const;
     void setNightProbeActive(bool on) { pipelineCallbacks_.setNightProbeActive(on); }
+    // Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture (average and save).
+    void astroFlatCommand(int command) {
+        if (command == 1) astroFlat_.start();
+        else if (command == 2) astroFlat_.capture();
+        else astroFlat_.stop();
+    }
+    std::string astroFlatStatus() const { return astroFlat_.status(); }
     void setVideoImageSettings(const rawrcam::video::VideoProcessingConfig& config);
     void setScopeDeviceRotationDegrees(int rotation);
     void setExposureMode(int mode);
@@ -299,6 +307,7 @@ class SessionEngine {
     AAssetManager* replayAssetManager_ = nullptr;  // Borrowed APK assets for frozen replay.
     rawrcam::camera::CameraControlCapabilities cameraCapabilities_{};
     rawrcam::diagnostics::RawCpuCopyProbe rawCpuCopyProbe_{[this](const std::string& line) { appendDiagnostic(line); }};
+    AstroFlatSampler astroFlat_{filesDir_};
     rawrcam::monitoring::MonitoringCoordinator monitoringCoordinator_{
         [this](const std::string& line) { appendDiagnostic(line); }};
     rawrcam::diagnostics::RawIntegrityProbe rawIntegrityProbe_{

@@ -63,6 +63,7 @@ class FrameDiagnosticsPort {
     virtual void integrityComplete(std::uint32_t slotIndex) = 0;
     virtual bool cpuCopyNeedsSample() = 0;
     virtual CpuCopyOutcome sampleCpuCopy(AImage* image, AHardwareBuffer* ahb, int acquireFenceFd,
-                                         std::uint64_t timestampNs) = 0;
+                                         std::uint64_t timestampNs,
+                                         const rawrcam::metadata::FrameMetadataSnapshot& metadata) = 0;
 };
 }  // namespace rawrcam::pipeline
