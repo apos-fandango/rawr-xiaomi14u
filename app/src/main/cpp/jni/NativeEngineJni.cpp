@@ -127,8 +127,8 @@ rawrcam::capture::multiframe::MultiframeTuning multiframeTuning(JNIEnv* env, jfl
     if (count >= 30) {
         jfloat detail = 1.0f;
         env->GetFloatArrayRegion(values, 29, 1, &detail);
-        if (!(detail == 0.0f || detail == 1.0f)) return {};
-        out.rextureDetailRestore = detail > 0.5f ? 1u : 0u;
+        if (!(detail == 0.0f || detail == 1.0f || detail == 2.0f)) return {};
+        out.rextureDetailRestore = static_cast<std::uint32_t>(detail);
     }
     if (count >= 31) {
         jfloat mode = 0.0f;

@@ -686,6 +686,19 @@ class SettingsModelTest {
         assertEquals(listOf("Auto", "Always on", "Off"), MultiframeCpuAlign.entries.map { it.label })
     }
 
+    @Test fun multiframeRextureGrainDefaultsToFullAndIsPersistable() {
+        var persisted: SettingsValues? = null
+        val controller = PersistentSettingsController(onValuesChanged = { persisted = it })
+        assertEquals(MultiframeRextureGrain.Full, controller.state.value.values.multiframeRextureGrain)
+        assertEquals(false, controller.state.value.values.multiframeRextureNativeRgb)
+
+        controller.dispatch(SetMultiframeRextureGrain(MultiframeRextureGrain.Even))
+
+        assertEquals(MultiframeRextureGrain.Even, controller.state.value.values.multiframeRextureGrain)
+        assertEquals(MultiframeRextureGrain.Even, persisted?.multiframeRextureGrain)
+        assertEquals(listOf("Even", "Full texture"), MultiframeRextureGrain.entries.map { it.label })
+    }
+
     @Test fun multiframeNativeContractKeepsItsLayout() {
         val native = MultiframeTuning().nativeValues()
         assertEquals(22, native.size)

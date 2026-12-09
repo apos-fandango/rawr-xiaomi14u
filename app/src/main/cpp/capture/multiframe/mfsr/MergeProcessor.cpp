@@ -55,6 +55,7 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
         coordinator.setRextureMovingRestore(moving);
         LOGI("REXTURE_SWITCHES rx_even=%d rx_moving=%d", grainEven, moving ? 1 : 0);
     }
+    coordinator.setRextureFullDetailStep(tuning.rextureDetailRestore == 2u);
     std::optional<std::uint32_t> firstLongFrame;
     const auto longCount = tuning.rextureLongFrameCount;
     if (tuning.mergeAlgorithm == kMergeAlgorithmRexture && longCount > 0u && longCount <= kMaxRextureLongFrames &&

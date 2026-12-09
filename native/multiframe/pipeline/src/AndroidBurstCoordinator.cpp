@@ -607,6 +607,7 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
     config.whiteBalance = frames[ref].parameters.whiteBalance;
     config.burstFrames = float(frames.size());
     config.detailRestore = rextureDetailRestore_;
+    config.fullDetailStep = rextureFullDetailStep_;
     config.movingRestore = rextureMovingRestore_;
     config.grainEven = rextureGrainEven_;
     config.shadowWeighting = rextureShadowWeighting_;

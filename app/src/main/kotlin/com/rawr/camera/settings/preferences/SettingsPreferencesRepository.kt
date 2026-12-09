@@ -623,6 +623,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             multiframeChromaDenoise = p[Keys.multiframeChromaDenoise] ?: d.multiframeChromaDenoise,
             multiframeRextureNativeRgb = p[Keys.multiframeRextureNativeRgb] ?: d.multiframeRextureNativeRgb,
             multiframeRextureDetailRestore = p[Keys.multiframeRextureDetailRestore] ?: d.multiframeRextureDetailRestore,
+            multiframeRextureGrain = enumOrDefault(p[Keys.multiframeRextureGrain], d.multiframeRextureGrain),
             multiframeRextureLongFrame = p[Keys.multiframeRextureLongFrame] ?: d.multiframeRextureLongFrame,
             multiframeTuning =
                 MultiframeTuning(
@@ -882,6 +883,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.multiframeChromaDenoise] = v.multiframeChromaDenoise
         p[Keys.multiframeRextureNativeRgb] = v.multiframeRextureNativeRgb
         p[Keys.multiframeRextureDetailRestore] = v.multiframeRextureDetailRestore
+        p[Keys.multiframeRextureGrain] = v.multiframeRextureGrain.name
         p[Keys.multiframeRextureLongFrame] = v.multiframeRextureLongFrame
         // Noise-profile selection was removed (always burst-fitted).
         p.remove(Keys.multiframeNoiseProfile)
@@ -1187,6 +1189,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val multiframeChromaDenoise = booleanPreferencesKey("multiframe_chroma_denoise")
         val multiframeRextureNativeRgb = booleanPreferencesKey("multiframe_rexture_native_rgb")
         val multiframeRextureDetailRestore = booleanPreferencesKey("multiframe_rexture_detail_restore")
+        val multiframeRextureGrain = stringPreferencesKey("multiframe_rexture_grain")
         val multiframeRextureLongFrame = booleanPreferencesKey("multiframe_rexture_long_frame")
         val camera2NoiseModelEnabled = booleanPreferencesKey("camera2_noise_model_enabled")
         val multiframeNoiseProfile = stringPreferencesKey("multiframe_noise_profile")

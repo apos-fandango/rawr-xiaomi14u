@@ -339,6 +339,7 @@ class StillCaptureCoordinator(
                     multiframeBaseFrameMode = current.multiframeBaseFrameMode,
                     multiframeChromaDenoise = current.multiframeChromaDenoise,
                     multiframeDetailRestore = current.multiframeRextureDetailRestore,
+                    multiframeRextureFullStep = current.multiframeRextureGrain == com.rawr.camera.settings.model.MultiframeRextureGrain.Full,
                     multiframeCpuAlign = current.multiframeCpuAlign.nativeId
                 )
             } else {

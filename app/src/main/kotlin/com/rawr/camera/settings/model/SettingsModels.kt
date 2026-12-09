@@ -554,6 +554,12 @@ enum class MultiframeCpuAlign(val nativeId: Int, val label: String) {
     Off(2, "Off")
 }
 
+/** Rexture only (with Rexturation): how strongly its detail step is applied. Full (default) is the step at full strength, the look before the grain change; Even keeps a fine, even grain and leaves faint texture a little softer. */
+enum class MultiframeRextureGrain(val nativeId: Int, val label: String) {
+    Even(0, "Even"),
+    Full(1, "Full texture")
+}
+
 enum class MultiframeNumericParameter {
     MaxFrames
 }
@@ -726,6 +732,7 @@ data class SettingsValues(
     val multiframeRextureNativeRgb: Boolean = false,
     /** Rexturation (Rexture's detail fit, native rx_fit pass; off by default in X14U, upstream #158 has it on): merged image, so it is in the DNG and the JPEG. */
     val multiframeRextureDetailRestore: Boolean = false,
+    val multiframeRextureGrain: MultiframeRextureGrain = MultiframeRextureGrain.Full,
     val multiframeRextureLongFrame: Boolean = false,
     val multiframeCpuAlign: MultiframeCpuAlign = MultiframeCpuAlign.Auto,
     val multiframeTuning: MultiframeTuning = MultiframeTuning(),

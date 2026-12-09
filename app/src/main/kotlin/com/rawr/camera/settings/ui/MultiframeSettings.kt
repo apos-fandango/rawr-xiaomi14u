@@ -84,6 +84,21 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
                     testTag = SettingsTestTags.row("Multiframe", "rexturation")
                 ) { dispatch.invoke(SetMultiframeRextureDetailRestore(it)) }
                 SettingDivider()
+                DropdownChoiceRow(
+                    title = "Rexturation Grain",
+                    selected = state.values.multiframeRextureGrain,
+                    values = MultiframeRextureGrain.entries,
+                    label = { it.label },
+                    enabled = enabled && state.values.multiframeRextureDetailRestore,
+                    optionText = {
+                        when (it) {
+                            MultiframeRextureGrain.Even -> "Keeps a fine, even grain; faint texture is a little softer"
+                            MultiframeRextureGrain.Full -> "Rexturation at full strength, as before the grain change: more texture and more grain"
+                        }
+                    },
+                    testTag = SettingsTestTags.row("Multiframe", "rexturation_grain")
+                ) { dispatch.invoke(SetMultiframeRextureGrain(it)) }
+                SettingDivider()
                 SettingsSwitchRow(
                     title = "Long Frames",
                     checked = state.values.multiframeRextureLongFrame,
