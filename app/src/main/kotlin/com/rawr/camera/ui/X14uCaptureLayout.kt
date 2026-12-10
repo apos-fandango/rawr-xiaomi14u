@@ -934,7 +934,16 @@ internal fun X14uCaptureLayout(
     // Photo, Pro and Video each remember their own exposure mode (A·M·S·I) and white balance: switching mode saves
     // the one left and restores the one entered (a mode not visited yet keeps the current ones; Photo starts on A).
     // With "Remember last settings" (Dec 2) the memory is also kept across restarts (StartupSettings).
-    val uiMode = when { isVideo -> "video"; simplePhoto -> "photo"; else -> "pro" }
+    // Dec 10: Night and Motion have their own entries (they shared Pro's, so Pro's manual shutter / ISO followed into
+    // Motion, whose plan then read Pro's values instead of the scene: "Too bright" on every press after a fast Pro
+    // shutter). Both always enter on A: their plans meter the scene and set the run's exposure themselves.
+    val motionFamily = com.rawr.camera.night.NightSettings.familyNow == com.rawr.camera.night.NightFamily.Motion
+    val uiMode = when {
+        isVideo -> "video"
+        night -> if (motionFamily) "motion" else "night"
+        simplePhoto -> "photo"
+        else -> "pro"
+    }
     val modeMemory = androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(com.rawr.camera.settings.model.StartupSettings.restored("modes"))
     }
@@ -954,7 +963,8 @@ internal fun X14uCaptureLayout(
         if (lastMode == uiMode) return@LaunchedEffect
         lastMode = uiMode
         val saved = memoryOf(modeMemory.value)[uiMode]
-        val exposureName = saved?.substringBefore('|') ?: if (uiMode == "photo") ExposureMode.Auto.name else null
+        val exposureName = if (uiMode == "night" || uiMode == "motion") ExposureMode.Auto.name
+            else saved?.substringBefore('|') ?: if (uiMode == "photo") ExposureMode.Auto.name else null
         val target = exposureName?.let { name -> ExposureMode.entries.firstOrNull { it.name == name } }
         if (target != null && target != state.exposureControl.mode && target in state.capabilities.supportedExposureModes) {
             dispatch(SetExposureMode(target))
@@ -978,7 +988,8 @@ internal fun X14uCaptureLayout(
     // main lens's sharpest stop and the camera's own aperture. "Remember last settings" on (Dec 2, default): the memory
     // survives a restart and a mode with none keeps the lens's saved pick; off: every mode starts at f/2 after a restart.
     val apertureRowIndex = apertureRow(lensOptions)
-    val apertureKey = "$uiMode:${lensOptions?.lensId}"
+    // Night and Motion keep sharing Pro's aperture memory as before (only their exposure memory moved, Dec 10).
+    val apertureKey = "${if (uiMode == "night" || uiMode == "motion") "pro" else uiMode}:${lensOptions?.lensId}"
     val apertureMemory = androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(com.rawr.camera.settings.model.StartupSettings.restored("aperture"))
     }
