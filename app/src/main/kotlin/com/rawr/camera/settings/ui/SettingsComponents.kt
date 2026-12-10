@@ -425,9 +425,14 @@ internal fun StandaloneNumericSliderRow(
                         ),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (modified) FontWeight.SemiBold else null,
+                // Rawr 17U fork: a double tap on the value resets it too; a tap still opens the entry.
                 modifier = Modifier
                     .testTag("${tag}_value")
-                    .clickable(enabled = enabled, onClickLabel = "Enter $label") {
+                    .combinedClickable(
+                        enabled = enabled,
+                        onClickLabel = "Enter $label",
+                        onDoubleClick = if (defaultValue != null) { { onValueChange(defaultValue) } } else null
+                    ) {
                         entry = if (decimals == 0) value.roundToInt().toString()
                         else String.format(Locale.US, "%.${decimals}f", value)
                     },
@@ -528,13 +533,18 @@ private fun SettingsSliderTrack(
                 progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(minimum, maximum), minimum..maximum)
                 if (enabled) setProgress { latestChange(it); true } else disabled()
             }
-            .pointerInput(enabled, minimum, maximum) {
+            .pointerInput(enabled, minimum, maximum, defaultValue) {
                 if (!enabled) return@pointerInput
                 val inset = 2.dp.toPx()
                 fun at(x: Float) =
                     minimum + ((x - inset) / (size.width - inset * 2).coerceAtLeast(1f)).coerceIn(0f, 1f) *
                         (maximum - minimum)
-                detectTapGestures { latestChange(at(it.x)) }
+                // Rawr 17U fork (Paulo, Dec 10: a double tap reset only on the name, so it seemed not to work): a
+                // double tap on the slider puts its default back too.
+                val reset = defaultValue
+                detectTapGestures(
+                    onDoubleTap = if (reset != null) { _ -> latestChange(reset) } else null
+                ) { latestChange(at(it.x)) }
             }
             .pointerInput(enabled, minimum, maximum) {
                 if (!enabled) return@pointerInput
