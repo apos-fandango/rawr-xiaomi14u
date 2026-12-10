@@ -4053,19 +4053,15 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                 tCore(printScanPipeline, slot.tilePrintSets[1], 2u,
                       scannerPath ? 1u : 0u, 0u, ww, wh, wx0, wy0, 0u, 0u, ww,
                       wh);
-            } else if (!scannerPath) {
-                // Last per-tile pass: compute only the centre and store it
-                // at full stride (no overlap consumer follows, no row copy).
-                rebindBuffer(slot.tileFinalSet, 1, slot.destination);
-                tCore(printScanPipeline, slot.tileFinalSet,
-                      processNegative ? 4u : 0u, 0u, 1u, ww, wh, wx0, wy0, ax,
-                      ay, cw, ch);
-                continue;
             } else {
-                rebindBuffer(slot.tileFinalSet, 1, t.scanA);
+                // X14U (Dec 11): the final pass writes the tile buffer as before. #189's direct centre write into
+                // the full-frame destination (skipping the tile's own output step) left the X14U's per-tile
+                // output reading an unwritten tile: black film stills.
+                rebindBuffer(slot.tileFinalSet, 1,
+                             scannerPath ? t.scanA : t.dest);
                 tCore(printScanPipeline, slot.tileFinalSet,
-                      processNegative ? 4u : 0u, 1u, 0u, ww, wh, wx0, wy0, 0u,
-                      0u, ww, wh);
+                      processNegative ? 4u : 0u, scannerPath ? 1u : 0u, 0u, ww,
+                      wh, wx0, wy0, 0u, 0u, ww, wh);
             }
             if (scannerPath) {
                 const VkBuffer postGlare = scanGlarePath ? t.scanB : t.scanA;
