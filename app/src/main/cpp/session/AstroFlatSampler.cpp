@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "diagnostics/logging/NativeLog.h"
 #include "geometry/CfaPattern.h"
 #include "imaging/Raw16CpuSnapshot.h"
 
@@ -108,12 +109,22 @@ bool AstroFlatSampler::sample(AImage* image, AHardwareBuffer* ahb, int acquireFe
     capturing_.store(false);
     rawr::astro_stack::Flat flat;
     last_ = rawr::astro_stack::fitFlat(acc_, black, flat, strict);
+    // Dec 10: the capture's result in the log (diagnostics zip), saved or not.
+    auto logResult = [&](const char* outcome) {
+        LOGI("ASTRO_FLAT_CAPTURE %s lens=%s aperture=%.2f frames=%u ok=%d reason=%s level=%.3f clipped=%.5f "
+             "roughness=%.4f tilt=%.3f corner=%.3f offCentre=%.3f strict=%d path=%s error=%s",
+             outcome, lens_.c_str(), double(aperture_), acc_.frames(), last_.ok ? 1 : 0, last_.reason.c_str(),
+             last_.level, last_.clipped, last_.roughness, last_.tilt, last_.corner, last_.offCentre, strict ? 1 : 0,
+             path_.c_str(), error_.c_str());
+    };
     if (!last_.ok) {
         error_ = last_.reason;
+        logResult("rejected");
         return true;
     }
     if (aperture_ <= 0.0f) {
         error_ = "no_aperture";
+        logResult("rejected");
         return true;
     }
     ::mkdir((filesDir_ + "/astro_flats").c_str(), 0700);
@@ -126,9 +137,11 @@ bool AstroFlatSampler::sample(AImage* image, AHardwareBuffer* ahb, int acquireFe
     if (!written || std::rename(tmp.c_str(), path_.c_str()) != 0) {
         std::remove(tmp.c_str());
         error_ = "write_failed";
+        logResult("failed");
         return true;
     }
     saved_ = true;
+    logResult("saved");
     return true;
 }
 
