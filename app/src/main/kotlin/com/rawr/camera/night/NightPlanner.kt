@@ -99,6 +99,8 @@ object NightPlanner {
      * median at 12% in 15 s frames, the clear-night ones 2-3%. adb: debug.rawr.astro_target (percent).
      */
     const val ASTRO_SKY_TARGET = 0.05
+    /** Dec 10: Astro refuses a scene whose key would sit over half of clip even at its shortest frame. */
+    const val ASTRO_TOO_BRIGHT = 0.5
     /** Astro's lowest ISO when the probe lowers it (DCG's analog base). */
     const val ASTRO_ISO_MIN = 800
 
@@ -166,8 +168,11 @@ object NightPlanner {
             else SHUTTERS.lastOrNull { it <= want / iso } ?: SHUTTERS.first()
         val time = if (timeS > 0) timeS else ASTRO_AUTO_TIME_S
         val frames = (time / shutter).roundToInt().coerceIn(MIN_FRAMES, MAX_FRAMES)
-        val out = NightShot(NightPlan.Astro, shutter, iso, frames)
-        return out to predicted * (shutter * iso) / (shot.frameShutterS * shot.iso)
+        val level = predicted * (shutter * iso) / (shot.frameShutterS * shot.iso)
+        // Dec 10: even the shortest Astro frame lands the scene's key over ASTRO_TOO_BRIGHT of clip (a lit room: the
+        // wall test clipped 12 M of 12.6 M pixels at 0.25 s ISO 800): no run, "Too bright" like Motion.
+        val out = NightShot(NightPlan.Astro, shutter, iso, frames, tooBright = level > ASTRO_TOO_BRIGHT)
+        return out to level
     }
 
     private fun nearestIso(want: Double, min: Int, max: Int): Int =

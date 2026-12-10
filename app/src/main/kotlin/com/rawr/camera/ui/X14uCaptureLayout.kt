@@ -1196,6 +1196,17 @@ internal fun X14uCaptureLayout(
             dispatch(CloseFocusSelector)
         }
     }
+    // Night (Dec 10, user: "auto is a no go for astro"): white balance is always manual there. Entering with auto (or
+    // auto chosen elsewhere while in Night) locks Dark sky; a remembered Night value is restored by the mode memory.
+    val wbLockedNow = CaptureTransitions.isWhiteBalanceLocked(state)
+    LaunchedEffect(uiMode == "night", wbLockedNow) {
+        if (uiMode == "night" && !wbLockedNow && state.capabilities.manualWhiteBalanceSupported) {
+            val saved = memoryOf(modeMemory.value)["night"]?.substringAfter('|', "")?.split(',')
+            val k = saved?.getOrNull(1)?.toIntOrNull()?.takeIf { saved.getOrNull(0) == WhiteBalanceMode.ManualTempTint.name }
+            val t = saved?.getOrNull(2)?.toIntOrNull() ?: 0
+            dispatch(LockWhiteBalance(k ?: NIGHT_WB_DEFAULT_K, if (k != null) t else 0))
+        }
+    }
     // Photo has no focus control: entering it returns focus to continuous AF.
     LaunchedEffect(simplePhoto) {
         if (simplePhoto && state.focus.mode != FocusMode.Af) dispatch(SetFocusMode(FocusMode.Af))
@@ -1239,6 +1250,7 @@ internal fun X14uCaptureLayout(
                 else if (key == PHOTO_FOCUS_KEY) photoFocusEditor(state, dispatch, onMfTouch)
                 else if (key == "f" && fiftyMp && apertureRow(lensOptions).let { it >= 0 && it in lensOptions!!.locked })
                     X14uEditor.Message("f/2 while 50 MP is on")
+                else if (key == "wb" && night && !motionFamily) nightWbEditor(state, dispatch, wbTint, { wbTint = !wbTint })
                 else exposureEditor(key, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive, f2OwnCamera = f2OwnCamera)
             }
         }
@@ -3540,7 +3552,9 @@ private fun wbRuler(
     state: CaptureUiState,
     dispatch: CaptureDispatch,
     tintMode: Boolean = false,
-    onToggleTint: () -> Unit = {}
+    onToggleTint: () -> Unit = {},
+    /** Night (Dec 10): no A button; white balance is always set by hand there. */
+    allowAuto: Boolean = true
 ): X14uEditor {
     val locked = CaptureTransitions.isWhiteBalanceLocked(state)
     val temp = state.whiteBalanceTemperatureK
@@ -3558,7 +3572,7 @@ private fun wbRuler(
             major = { i -> (tMin + i) % 10 == 0 },
             spacing = 8.dp,
             enabled = state.capabilities.manualWhiteBalanceSupported,
-            auto = !locked,
+            auto = if (allowAuto) !locked else null,
             onAuto = toAuto,
             // Double-tap: tint back to 0, Kelvin kept.
             onReset = { if (locked) dispatch(SetWhiteBalanceTempTint(temp, 0)) },
@@ -3577,7 +3591,7 @@ private fun wbRuler(
         major = { i -> (min + i * 100) % 1000 == 0 },
         spacing = 8.dp,
         enabled = state.capabilities.manualWhiteBalanceSupported,
-        auto = !locked,
+        auto = if (allowAuto) !locked else null,
         onAuto = toAuto,
         // Double-tap: Kelvin back to 5200K, tint kept.
         onReset = { if (locked) dispatch(SetWhiteBalanceTempTint(WhiteBalanceMode.TEMP_DEFAULT_K, tint)) else Unit },
@@ -3587,6 +3601,32 @@ private fun wbRuler(
         onDragStart = { if (!locked) dispatch(LockWhiteBalance(temp, tint)) },
         onIndex = { new, _ -> dispatch(SetWhiteBalanceTempTint(min + new * 100, tint)) }
     )
+}
+
+/**
+ * Night's white balance (Dec 10, user): never auto (the camera's AWB wanders in the dark: the Dec 10 wall test came out
+ * orange, then neutral a minute later). Presets by situation over the Kelvin ruler; the last value is Night's own
+ * (mode memory), Dark sky the first time.
+ */
+internal val NIGHT_WB_PRESETS = listOf("Dark sky" to 4200, "Pollution" to 3500, "Moonlight" to 4700, "Daylight" to 5300)
+internal const val NIGHT_WB_DEFAULT_K = 4200
+
+private fun nightWbEditor(
+    state: CaptureUiState, dispatch: CaptureDispatch, tintMode: Boolean, onToggleTint: () -> Unit
+): X14uEditor {
+    val locked = CaptureTransitions.isWhiteBalanceLocked(state)
+    val temp = state.whiteBalanceTemperatureK
+    val tint = state.whiteBalanceTint
+    val picked = if (locked) NIGHT_WB_PRESETS.indexOfFirst { it.second == temp } else -1
+    val chips = X14uEditor.Chips(
+        NIGHT_WB_PRESETS.map { "${it.first} ${it.second}K" },
+        picked,
+        enabled = state.capabilities.manualWhiteBalanceSupported
+    ) { i ->
+        val k = NIGHT_WB_PRESETS[i].second
+        if (locked) dispatch(SetWhiteBalanceTempTint(k, tint)) else dispatch(LockWhiteBalance(k, tint))
+    }
+    return X14uEditor.Stacked(chips, wbRuler(state, dispatch, tintMode, onToggleTint, allowAuto = false))
 }
 
 // MF ruler: 150 steps on a squared diopter scale (diopters = minimum x ((150 - i) / 150)^2), so far distances get most

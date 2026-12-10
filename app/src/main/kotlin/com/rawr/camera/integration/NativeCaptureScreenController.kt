@@ -640,6 +640,11 @@ class NativeCaptureScreenController(
                     // median tells a bright sky (twilight, moon, city glow) from a dark one; a bright one gets a lower
                     // ISO, then shorter frames. A dark sky leaves the plan as it is.
                     val probed = astroProbe(shot, action.timeS)
+                    if (probed.tooBright) {
+                        android.util.Log.i("RawrNight", "NIGHT_TOO_BRIGHT astro ${probed.frameShutterS}s iso${probed.iso}: no run")
+                        capturePresentation.rejected(current.jpegEnabled)
+                        return@launch  // finally: the viewfinder's exposure back, the run cleared
+                    }
                     if (probed != shot) {
                         shot = probed
                         com.rawr.camera.night.NightRun.replan(shot)

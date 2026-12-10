@@ -130,4 +130,16 @@ class NightPlannerTest {
         assertTrue(pb <= NightPlanner.ASTRO_SKY_TARGET + 1e-9)
         assertEquals((120 / b.frameShutterS).roundToInt().coerceIn(4, 30), b.frames)
     }
+
+    @Test
+    fun astroRefusesALitRoom() {
+        // Dec 10 wall test: probe at 0.2 s ISO 816, key +3.5 EV over clip: even 0.25 s at the lowest ISO clips.
+        val shot = NightPlanner.plan(NightPlan.Astro, 30, 1.63, 0.04, 109)
+        val (out, level) = NightPlanner.astroForProbe(shot, 30, 0.2, 816.0, 3.53)
+        assertTrue(out.tooBright)
+        assertTrue(level > NightPlanner.ASTRO_TOO_BRIGHT)
+        // A dark sky (key -10 EV) is not refused.
+        val (dark, _) = NightPlanner.astroForProbe(shot, 30, 0.2, 816.0, -10.2)
+        assertTrue(!dark.tooBright)
+    }
 }
