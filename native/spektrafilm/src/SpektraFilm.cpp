@@ -2149,7 +2149,9 @@ struct SpektraFilm::Impl {
     // storage. A fourth table (filtered enlarger, ~10 KB total) measured
     // slower, so it stays storage.
     static bool coreBindingIsUniform(uint32_t binding) {
-        return binding == 12u || binding == 18u || binding == 20u;
+        // X14U (Dec 11): all storage (black film viewfinder on Adreno 750 with #189's uniform tables).
+        (void)binding;
+        return false;
     }
     static VkDescriptorType coreBindingType(uint32_t binding) {
         return coreBindingIsUniform(binding) ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER

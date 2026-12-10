@@ -109,8 +109,10 @@ layout(std430, binding = 11) readonly buffer PaperDensityCurves {
 // validates); scanProducts = 4 stages x 81 + 1 normalisation entry.
 const uint kSpectralWavelengths = 81u;
 
-layout(std140, binding = 12) uniform FilmChannelDensity {
-  vec4 filmSpectralDensity[kSpectralWavelengths];
+// X14U (Dec 11): storage again on the X14U (Adreno 750): the uniform-buffer form of #189 gave a black film
+// viewfinder there (upstream measured it on newer Adrenos).
+layout(std430, binding = 12) readonly buffer FilmChannelDensity {
+  vec4 filmSpectralDensity[];
 };
 
 layout(std430, binding = 13) readonly buffer FilmBaseDensity {
@@ -133,16 +135,16 @@ layout(std430, binding = 17) readonly buffer NeutralPrintFilters {
   float neutralPrintFilters[];
 };
 
-layout(std140, binding = 18) uniform PaperChannelDensity {
-  vec4 paperSpectralDensity[kSpectralWavelengths];
+layout(std430, binding = 18) readonly buffer PaperChannelDensity {
+  vec4 paperSpectralDensity[];
 };
 
 layout(std430, binding = 19) readonly buffer PaperBaseDensity {
   float paperBaseDensity[];
 };
 
-layout(std140, binding = 20) uniform ScanProducts {
-  vec4 scanProducts[kSpectralWavelengths * 4u + 1u];
+layout(std430, binding = 20) readonly buffer ScanProducts {
+  vec4 scanProducts[];
 };
 
 layout(std430, binding = 21) readonly buffer PaperLogSensitivity {
