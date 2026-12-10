@@ -500,10 +500,10 @@ bool validLookForRecord(const FilmLook& look, const FilmLook& baked,
 // Outputs per thread of SpektraDir.comp's multi-output blur (kBlurOutputs).
 constexpr uint32_t kDirBlurOutputs = 8u;
 
-// Gaussian radius the DIR / diffusion / halation shaders sample for a sigma
-// (none at sigma <= 1e-4, else min(ceil(3 sigma), 256)), plus one pixel of
-// slack so host/GPU rounding can never under-cover.
-uint32_t blurReach256(float sigma) noexcept {
+// Gaussian radius the DIR shader samples for a sigma (SpektraDir.comp
+// gaussianSampleInput0: none at sigma <= 1e-4, else min(ceil(3 sigma), 256)),
+// plus one pixel of slack so host/GPU rounding can never under-cover.
+uint32_t dirBlurReach(float sigma) noexcept {
     sigma = std::max(sigma, 0.0f);
     if (sigma <= 1.0e-4f) {
         return 0u;
@@ -511,80 +511,25 @@ uint32_t blurReach256(float sigma) noexcept {
     return std::min(static_cast<uint32_t>(std::ceil(3.0f * sigma)), 256u) + 1u;
 }
 
-// Working-tile rect [x0,x1)x[y0,y1) for per-pass compute regions.
-struct TileRect {
-    uint32_t x0, y0, x1, y1;
-};
-
-// r grown by gx/gy a side, clamped to a w x h tile.
-TileRect growRect(TileRect r, uint32_t gx, uint32_t gy, uint32_t w,
-                  uint32_t h) noexcept {
-    return TileRect{r.x0 > gx ? r.x0 - gx : 0u, r.y0 > gy ? r.y0 - gy : 0u,
-                    std::min(r.x1 + gx, w), std::min(r.y1 + gy, h)};
-}
-
-// Conservative pixel reach of a production-grain blur (SpektraGrain.comp:
-// radius min(ceil(3 sigma), 64) when the blur runs), plus one pixel of slack
-// so host/GPU rounding can never under-cover.
-uint32_t grainBlurReach(double sigma) noexcept {
-    if (!(sigma > 0.0)) {
-        return 0u;
+// Whether a spatial effect runs after DIR in a tile (production grain, print
+// diffusion, scanner; same gates as estimateTileOverlapForLook). Their real
+// reach can exceed the estimator's per-effect budget (print diffusion does),
+// so DIR then keeps its output valid over the whole working tile.
+bool spatialAfterDir(const FilmLook& look) noexcept {
+    const bool rcm = look.outputRole == 2;
+    if (look.grainEnabled && look.grainModel != 0) {
+        return true;
     }
-    return static_cast<uint32_t>(std::min(std::ceil(3.0 * sigma), 64.0)) + 1u;
-}
-
-struct GrainReach {
-    uint32_t layer = 0u;    // dye-cloud layer blur (ops 14/15)
-    uint32_t micro = 0u;    // microstructure blur (ops 5/6)
-    uint32_t density = 0u;  // final density blur (ops 8/9)
-};
-
-// Production-grain blur reaches from the frame constants the shader reads
-// (grainLayerBlurSigma, blurMicroX, densityBlurX). Close to the shader's skip
-// thresholds the blur is assumed to run.
-GrainReach productionGrainReach(const float* ff, const uint32_t* fi,
-                                const float* layerMaxima) noexcept {
-    GrainReach r;
-    const bool sublayers = fi[17] != 0u;
-    const double dye = std::max<double>(ff[65], 0.0);
-    if (sublayers && dye > 0.0) {
-        const double pixelArea =
-            std::max<double>(double(ff[71]) * double(ff[71]), 1.0e-6);
-        for (uint32_t c = 0; c < 3u; ++c) {
-            const double densityMin = std::max<double>(ff[58 + c], 0.0);
-            double total = 0.0;
-            for (uint32_t l = 0; l < 3u; ++l) {
-                total += std::max<double>(layerMaxima[l * 3u + c], 0.0);
-            }
-            total = std::max(total, 1.0e-6);
-            for (uint32_t l = 0; l < 3u; ++l) {
-                const double layerMax =
-                    std::max<double>(layerMaxima[l * 3u + c], 0.0);
-                const double fraction = layerMax / total;
-                const double layerDensityMax =
-                    std::max(layerMax + fraction * densityMin, 1.0e-6);
-                const double particleArea = std::max(
-                    double(ff[51]) * std::max<double>(ff[52 + c], 1.0e-3) *
-                        std::max<double>(ff[55 + l], 1.0e-3),
-                    1.0e-4);
-                const double particles =
-                    std::max(pixelArea * fraction / particleArea, 1.0e-3);
-                const double sigma =
-                    dye * std::sqrt(std::max(layerDensityMax / particles, 0.0));
-                r.layer = std::max(r.layer, grainBlurReach(sigma));
-            }
-        }
+    const bool printLikeFinal = look.process == 0 || look.process == 2;
+    if (printLikeFinal && look.printDiffusionEnabled &&
+        look.printDiffusionStrength > 0.0f &&
+        look.printDiffusionSpatialScale > 0.0f) {
+        return true;
     }
-    const double microSigma = std::max<double>(ff[66], 0.0) /
-                              std::max<double>(ff[71], 1.0e-6);
-    if (sublayers && microSigma > 0.39) {
-        r.micro = grainBlurReach(microSigma);
-    }
-    const double densitySigma = std::max<double>(ff[64], 0.0);
-    if (densitySigma > 0.0 && (sublayers || densitySigma > 0.39)) {
-        r.density = grainBlurReach(densitySigma);
-    }
-    return r;
+    return !rcm && look.scannerEnabled &&
+           (look.glarePercent > 0.0f || look.scannerMtf50LpMm > 0.0f ||
+            (look.scannerUnsharpRadiusUm > 0.0f &&
+             look.scannerUnsharpAmount > 0.0f));
 }
 
 // Tile overlap estimator (upstream estimateVulkanTileOverlap 1190-1247):
@@ -3411,13 +3356,20 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                                slot.mappedDirCurves);
         tileDirDensitySrc = t.dirDensity;
     }
+    // DIR passes only compute what later passes read. With only per-pixel
+    // passes after DIR, the redevelop output is needed on the tile centre
+    // alone, and each blur widens its input region by its own reach; the
+    // full working tile is far larger (DIR adds 256 px a side). Pixels
+    // outside these regions never reach the centre, so results are
+    // unchanged. A spatial effect after DIR keeps the whole working tile.
+    const bool dirNeedsFullTile = dirPath && spatialAfterDir(ri.look);
     const uint32_t dirBaseReach =
-        dirBlurPath ? blurReach256(slot.mappedDirFloats[12]) : 0u;
+        dirBlurPath ? dirBlurReach(slot.mappedDirFloats[12]) : 0u;
     uint32_t dirTailReach[3] = {0u, 0u, 0u};
     uint32_t dirTailReachMax = 0u;
     if (dirTailPath) {
         for (uint32_t c = 0; c < 3; ++c) {
-            dirTailReach[c] = blurReach256(slot.mappedDirFloats[13u + c]);
+            dirTailReach[c] = dirBlurReach(slot.mappedDirFloats[13u + c]);
             dirTailReachMax = std::max(dirTailReachMax, dirTailReach[c]);
         }
     }
@@ -3441,53 +3393,6 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                              (scanGlarePath || scanBlurPath ||
                               scanUnsharpPath);
     needTile(ri.look.scannerEnabled, t.scanA, "scanner");
-    // Film-stage passes (DIR, grain) only compute what later passes read.
-    // Print diffusion and the scanner read neighbours of the film-stage
-    // output over the whole working tile; otherwise the final pass consumes
-    // the tile centre alone. Each blur widens its input region by its own
-    // reach (the working tile is far larger: DIR adds 256 px a side). Pixels
-    // outside these regions never reach the output, so results are unchanged.
-    const bool finalNeedsFullTile = printDiffusionPath || scannerPath;
-    const GrainReach grainReach =
-        productionGrain ? productionGrainReach(slot.mappedFloats,
-                                               slot.mappedInts,
-                                               filmCurves->densityCurveLayerMaxima)
-                        : GrainReach{};
-    // Halation blur reaches (SpektraHalation.comp sigmaForMode: the blur
-    // radius follows the largest channel sigma), from the frame constants.
-    uint32_t halCoreReach = 0u;
-    uint32_t halTailReach[3] = {0u, 0u, 0u};
-    uint32_t halBounceReach[3] = {0u, 0u, 0u};
-    uint32_t halScatterReachMax = 0u;
-    uint32_t halBounceReachMax = 0u;
-    {
-        const float* ff = slot.mappedFloats;
-        const float px = std::max(ff[29], 1.0e-6f);
-        const float scatterScale = std::max(ff[31], 0.0f);
-        const float halScale = std::max(ff[33], 0.0f);
-        const float firstMax = std::max(
-            {std::max(ff[37], 1.0e-6f), std::max(ff[38], 1.0e-6f),
-             std::max(ff[39], 1.0e-6f)});
-        const float tailRatio[3] = {0.5360f, 1.5236f, 2.7684f};
-        if (halationScatter) {
-            halCoreReach = blurReach256(2.2f * scatterScale / px);
-            halScatterReachMax = halCoreReach;
-            for (uint32_t c = 0; c < 3u; ++c) {
-                halTailReach[c] =
-                    blurReach256(9.7f * tailRatio[c] * scatterScale / px);
-                halScatterReachMax =
-                    std::max(halScatterReachMax, halTailReach[c]);
-            }
-        }
-        if (halationBounce) {
-            for (uint32_t b = 0; b < 3u; ++b) {
-                halBounceReach[b] = blurReach256(
-                    firstMax * halScale * std::sqrt(float(b + 1u)) / px);
-                halBounceReachMax = std::max(halBounceReachMax,
-                                             halBounceReach[b]);
-            }
-        }
-    }
 
     CorePush push{};
     push.filmExposureEv = ri.look.filmExposureEv;
@@ -3619,20 +3524,14 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
     };
     // Diffusion sequence on working geometry (mirrors record()'s
     // runDiffusionSequence; downsample dims via alignedReducedDimension).
-    // need: output region (accumulate/resolve); full-resolution X blurs widen
-    // it vertically by their reach. Reduced-domain passes cover the tile.
     const auto tDiffSeq = [&](VkDescriptorSet set,
                               const std::vector<diffusion::Component>&
                                   components,
                               uint32_t strideW, uint32_t strideH, uint32_t ox,
-                              uint32_t oy, TileRect need) {
+                              uint32_t oy) {
         const uint32_t n = static_cast<uint32_t>(components.size());
-        const auto at = [&](uint32_t op, uint32_t pad1, uint32_t pad2,
-                            TileRect r) {
-            tCore(diffusionPipeline, set, op, pad1, pad2, strideW, strideH, ox,
-                  oy, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-        };
-        at(0u, 0u, 0u, need);
+        tCore(diffusionPipeline, set, 0u, 0u, 0u, strideW, strideH, ox, oy, 0u,
+              0u, strideW, strideH);
         for (uint32_t c = 0u; c < n;) {
             const uint32_t scale =
                 diffusion::downsampleScaleForSigma(components[c].sigmaPx);
@@ -3643,19 +3542,16 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                 ++group;
             }
             if (scale <= 1u) {
-                uint32_t reach = 0u;
-                for (uint32_t g = 0u; g < group; ++g) {
-                    reach = std::max(reach,
-                                     blurReach256(components[c + g].sigmaPx));
-                }
-                const TileRect blurX =
-                    growRect(need, 0u, reach, strideW, strideH);
                 if (group <= 1u) {
-                    at(1u, c, 0u, blurX);
-                    at(2u, c, 0u, need);
+                    tCore(diffusionPipeline, set, 1u, c, 0u, strideW, strideH,
+                          ox, oy, 0u, 0u, strideW, strideH);
+                    tCore(diffusionPipeline, set, 2u, c, 0u, strideW, strideH,
+                          ox, oy, 0u, 0u, strideW, strideH);
                 } else {
-                    at(5u, c, group, blurX);
-                    at(6u, c, group, need);
+                    tCore(diffusionPipeline, set, 5u, c, group, strideW,
+                          strideH, ox, oy, 0u, 0u, strideW, strideH);
+                    tCore(diffusionPipeline, set, 6u, c, group, strideW,
+                          strideH, ox, oy, 0u, 0u, strideW, strideH);
                 }
                 c += group;
                 continue;
@@ -3664,45 +3560,52 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                 alignedReducedDimension(strideW, ox, w, scale);
             const uint32_t redH =
                 alignedReducedDimension(strideH, oy, h, scale);
+            const uint32_t redX = ox / scale;
+            const uint32_t redY = oy / scale;
             const uint32_t packed =
                 (std::min(scale, 0xffffu) << 16u) | std::min(group, 0xffffu);
-            // Reduced-domain regions (reduced-tile coordinates): texels the
-            // bilinear upsample of `need` reads (floor(a/scale) - 1 ..
-            // floor(a/scale) + 1 around each pixel a), the X blur's output
-            // over the Y blur's reach, the downsample over the X blur's.
-            const uint32_t startX = ox / scale;
-            const uint32_t startY = oy / scale;
-            const auto lo = [&](uint32_t a, uint32_t start) {
-                const uint32_t r = a / scale;
-                return r > start + 1u ? r - 1u - start : 0u;
-            };
-            const auto hi = [&](uint32_t a, uint32_t start, uint32_t dim) {
-                return std::min(a / scale + 2u - start, dim);  // a >= origin
-            };
-            const TileRect up{lo(need.x0 + ox, startX), lo(need.y0 + oy, startY),
-                              hi(need.x1 - 1u + ox, startX, redW),
-                              hi(need.y1 - 1u + oy, startY, redH)};
-            uint32_t reach = 0u;
-            for (uint32_t g = 0u; g < group; ++g) {
-                reach = std::max(reach,
-                                 blurReach256(components[c + g].sigmaPx /
-                                              static_cast<float>(scale)));
-            }
-            const TileRect redBlurX = growRect(up, 0u, reach, redW, redH);
-            const TileRect redSrc = growRect(redBlurX, reach, 0u, redW, redH);
-            at(7u, scale, 0u, redSrc);
+            // Downsample + blur dispatches address the reduced domain;
+            // active rect tracks it (shader maps via tileOrigin/scale).
+            push.op = 7u;
+            push.pad1 = scale;
+            push.pad2 = 0u;
+            push.width = strideW;
+            push.height = strideH;
+            push.tileOriginX = ox;
+            push.tileOriginY = oy;
+            push.activeOriginX = redX;
+            push.activeOriginY = redY;
+            push.activeWidth = redW;
+            push.activeHeight = redH;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              diffusionPipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                    corePipelineLayout, 0, 1, &set, 0,
+                                    nullptr);
+            vkCmdPushConstants(cmd, corePipelineLayout,
+                               VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
+                               &push);
+            vkCmdDispatch(cmd, (redW + 31u) / 32u, (redH + 7u) / 8u, 1);
+            computeBarrier();
             if (group <= 1u) {
-                at(8u, c, packed, redBlurX);
-                at(9u, c, packed, up);
-                at(10u, c, packed, need);
+                tCore(diffusionPipeline, set, 8u, c, packed, strideW, strideH,
+                      ox, oy, redX, redY, redW, redH);
+                tCore(diffusionPipeline, set, 9u, c, packed, strideW, strideH,
+                      ox, oy, redX, redY, redW, redH);
+                tCore(diffusionPipeline, set, 10u, c, packed, strideW, strideH,
+                      ox, oy, 0u, 0u, strideW, strideH);
             } else {
-                at(11u, c, packed, redBlurX);
-                at(12u, c, packed, up);
-                at(13u, c, packed, need);
+                tCore(diffusionPipeline, set, 11u, c, packed, strideW, strideH,
+                      ox, oy, redX, redY, redW, redH);
+                tCore(diffusionPipeline, set, 12u, c, packed, strideW, strideH,
+                      ox, oy, redX, redY, redW, redH);
+                tCore(diffusionPipeline, set, 13u, c, packed, strideW, strideH,
+                      ox, oy, 0u, 0u, strideW, strideH);
             }
             c += group;
         }
-        at(3u, 0u, 0u, need);
+        tCore(diffusionPipeline, set, 3u, 0u, 0u, strideW, strideH, ox, oy, 0u,
+              0u, strideW, strideH);
     };
 
     // Hoisted per-record rebinds (identical every tile).
@@ -3857,56 +3760,6 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
             ioPush[19] = 0u;
             ioDispatch(inputPipeline, ww, wh);
             if (!processNegative) {
-                // Per-pass compute regions, walking back from what the final
-                // pass reads (see finalNeedsFullTile). An X blur's output is
-                // needed over its Y blur's input region, and a pass's input
-                // over its output region grown by its reach.
-                using Rect = TileRect;
-                const auto grow = [&](Rect r, uint32_t gx, uint32_t gy) {
-                    return growRect(r, gx, gy, ww, wh);
-                };
-                // Grain: density blur Y (9) <- X (8) <- resolve (7), which
-                // reads the layer (15 <- 14 <- 1) and microstructure
-                // (6 <- 5 <- 4) chains.
-                const Rect grainNeed = finalNeedsFullTile
-                                           ? Rect{0u, 0u, ww, wh}
-                                           : Rect{ax, ay, ax + cw, ay + ch};
-                const Rect gDensityX = grow(grainNeed, 0u, grainReach.density);
-                const Rect gResolve = grow(gDensityX, grainReach.density, 0u);
-                const Rect gLayerX = grow(gResolve, 0u, grainReach.layer);
-                const Rect gLayers = grow(gLayerX, grainReach.layer, 0u);
-                const Rect gMicroX = grow(gResolve, 0u, grainReach.micro);
-                const Rect gMicroSrc = grow(gMicroX, grainReach.micro, 0u);
-                // DIR: redevelop output, tail accumulation and tail clear
-                // cover what grain (or the final pass) reads; the base-blurred
-                // correction is read by the tail X blurs over their reach.
-                const Rect dirNeed = productionGrain ? gLayers : grainNeed;
-                const Rect dirBaseY =
-                    grow(dirNeed, dirTailReachMax, dirTailReachMax);
-                const Rect dirBaseX = grow(dirBaseY, 0u, dirBaseReach);
-                const Rect dirCorr = dirBlurPath
-                                         ? grow(dirBaseX, dirBaseReach, 0u)
-                                         : dirNeed;
-                // Develop output and log raw (read by develop and redevelop).
-                const Rect devNeed = dirPath ? dirCorr : dirNeed;
-                // Halation: bounce reads the scatter output over its reach,
-                // scatter reads its input over the core/tail reach.
-                const Rect scatterNeed =
-                    halationBounce
-                        ? grow(devNeed, halBounceReachMax, halBounceReachMax)
-                        : devNeed;
-                const Rect halIn =
-                    halationScatter ? grow(scatterNeed, halScatterReachMax,
-                                           halScatterReachMax)
-                                    : scatterNeed;
-                // Camera diffusion output: halation's input, else log raw.
-                const Rect diffNeed = halationPass ? halIn : devNeed;
-                const auto halPass = [&](VkDescriptorSet set, uint32_t op,
-                                         uint32_t mode, uint32_t component,
-                                         Rect r) {
-                    tCore(halationPipeline, set, op, mode, component, ww, wh,
-                          wx0, wy0, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-                };
                 tAdapt(exposurePipeline, slot.tileExposureSet,
                        (halationPass || cameraDiffusionPath) ? 1u : 0u, 0u, ww,
                        wh, wx0, wy0, 0u, 0u, ww, wh);
@@ -3918,36 +3771,42 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                 }
                 if (cameraDiffusionPath) {
                     tDiffSeq(slot.tileDiffusionSets[0], camSolve.components,
-                             ww, wh, wx0, wy0, diffNeed);
+                             ww, wh, wx0, wy0);
                     if (!halationPass) {
                         tCore(diffusionPipeline, slot.tileDiffusionSets[1], 4u,
-                              0u, 0u, ww, wh, wx0, wy0, devNeed.x0, devNeed.y0,
-                              devNeed.x1 - devNeed.x0, devNeed.y1 - devNeed.y0);
+                              0u, 0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                     }
                 }
                 if (halationScatter) {
-                    halPass(slot.tileHalationSets[0], 1u, 0u, 0u,
-                            grow(scatterNeed, 0u, halCoreReach));
-                    halPass(slot.tileHalationSets[1], 2u, 0u, 0u, scatterNeed);
-                    halPass(slot.tileHalationSets[2], 0u, 0u, 0u, scatterNeed);
+                    tCore(halationPipeline, slot.tileHalationSets[0], 1u, 0u,
+                          0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                    tCore(halationPipeline, slot.tileHalationSets[1], 2u, 0u,
+                          0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                    tCore(halationPipeline, slot.tileHalationSets[2], 0u, 0u,
+                          0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                     for (uint32_t c = 0; c < 3; ++c) {
-                        halPass(slot.tileHalationSets[3], 1u, 1u, c,
-                                grow(scatterNeed, 0u, halTailReach[c]));
-                        halPass(slot.tileHalationSets[4], 3u, 1u, c,
-                                scatterNeed);
+                        tCore(halationPipeline, slot.tileHalationSets[3], 1u,
+                              1u, c, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                        tCore(halationPipeline, slot.tileHalationSets[4], 3u,
+                              1u, c, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                     }
-                    halPass(slot.tileHalationSets[5], 4u, 0u, 0u, scatterNeed);
+                    tCore(halationPipeline, slot.tileHalationSets[5], 4u, 0u,
+                          0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                 }
                 if (halationBounce) {
-                    halPass(slot.tileHalationSets[6], 0u, 0u, 0u, devNeed);
+                    tCore(halationPipeline, slot.tileHalationSets[6], 0u, 0u,
+                          0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                     for (uint32_t b = 0; b < 3; ++b) {
-                        halPass(slot.tileHalationSets[7], 1u, 2u, b,
-                                grow(devNeed, 0u, halBounceReach[b]));
-                        halPass(slot.tileHalationSets[8], 3u, 2u, b, devNeed);
+                        tCore(halationPipeline, slot.tileHalationSets[7], 1u,
+                              2u, b, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                        tCore(halationPipeline, slot.tileHalationSets[8], 3u,
+                              2u, b, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                     }
-                    halPass(slot.tileHalationSets[9], 5u, 0u, 0u, devNeed);
+                    tCore(halationPipeline, slot.tileHalationSets[9], 5u, 0u,
+                          0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                 } else if (halationPass) {
-                    halPass(slot.tileHalationSets[9], 6u, 0u, 0u, devNeed);
+                    tCore(halationPipeline, slot.tileHalationSets[9], 6u, 0u,
+                          0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                 }
                 if (glowExport) {
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -3970,9 +3829,18 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                                          0, 1, &readDone, 0, nullptr, 0, nullptr);
                 }
                 tAdapt(developPipeline, slot.tileDevelopSet, 0u, 0u, ww, wh,
-                       wx0, wy0, devNeed.x0, devNeed.y0,
-                       devNeed.x1 - devNeed.x0, devNeed.y1 - devNeed.y0);
+                       wx0, wy0, 0u, 0u, ww, wh);
                 if (dirPath) {
+                    // Working-tile rect [x0,x1)x[y0,y1), grown and clamped.
+                    struct Rect {
+                        uint32_t x0, y0, x1, y1;
+                    };
+                    const auto grow = [&](Rect r, uint32_t gx, uint32_t gy) {
+                        return Rect{r.x0 > gx ? r.x0 - gx : 0u,
+                                    r.y0 > gy ? r.y0 - gy : 0u,
+                                    std::min(r.x1 + gx, ww),
+                                    std::min(r.y1 + gy, wh)};
+                    };
                     // Vertical blur ops (2 base, 5 tail) run the shader's
                     // multi-output path: kDirBlurOutputs rows per thread
                     // (-58% on Adreno). Horizontal blurs stay one output per
@@ -3986,11 +3854,22 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                               r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, 1, 1u,
                               blurY ? kDirBlurOutputs : 1u);
                     };
-                    const Rect& need = dirNeed;
-                    dirPass(slot.tileDirSets[0], 0u, 0u, dirCorr);
+                    // Redevelop output, tail accumulation and tail clear.
+                    const Rect need = dirNeedsFullTile
+                                          ? Rect{0u, 0u, ww, wh}
+                                          : Rect{ax, ay, ax + cw, ay + ch};
+                    // Base-blurred correction: read by the tail X blurs over
+                    // their own reach in both axes.
+                    const Rect baseY =
+                        grow(need, dirTailReachMax, dirTailReachMax);
+                    const Rect baseX = grow(baseY, 0u, dirBaseReach);
+                    const Rect corr = dirBlurPath
+                                          ? grow(baseX, dirBaseReach, 0u)
+                                          : need;
+                    dirPass(slot.tileDirSets[0], 0u, 0u, corr);
                     if (dirBlurPath) {
-                        dirPass(slot.tileDirSets[1], 1u, 0u, dirBaseX);
-                        dirPass(slot.tileDirSets[2], 2u, 0u, dirBaseY);
+                        dirPass(slot.tileDirSets[1], 1u, 0u, baseX);
+                        dirPass(slot.tileDirSets[2], 2u, 0u, baseY);
                     }
                     if (dirTailPath) {
                         dirPass(slot.tileDirSets[3], 3u, 0u, need);
@@ -4002,30 +3881,33 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                     }
                     dirPass(slot.tileDirSets[6], 6u, 0u, need);
                 }
-                const auto grainPass = [&](VkDescriptorSet set, uint32_t op,
-                                           uint32_t component, Rect r,
-                                           uint32_t gz = 1u) {
-                    tCore(grainPipeline, set, op, component, 0u, ww, wh, wx0,
-                          wy0, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, gz);
-                };
                 if (previewGrain) {
-                    grainPass(slot.tileGrainSet, 0u, 0u, grainNeed);
+                    tCore(grainPipeline, slot.tileGrainSet, 0u, 0u, 0u, ww, wh,
+                          wx0, wy0, 0u, 0u, ww, wh, 1);
                 }
                 if (productionGrain) {
-                    grainPass(slot.tileGrainProdSets[0], 1u, 0u, gLayers, 9u);
+                    tCore(grainPipeline, slot.tileGrainProdSets[0], 1u, 0u, 0u,
+                          ww, wh, wx0, wy0, 0u, 0u, ww, wh, 9);
                     for (uint32_t layerBase = 0u; layerBase < 9u; layerBase += 3u) {
-                        grainPass(slot.tileGrainProdSets[0], 14u, layerBase,
-                                  gLayerX, 3u);
-                        grainPass(slot.tileGrainProdSets[0], 15u, layerBase,
-                                  gResolve, 3u);
+                        tCore(grainPipeline, slot.tileGrainProdSets[0], 14u,
+                              layerBase, 0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh, 3);
+                        tCore(grainPipeline, slot.tileGrainProdSets[0], 15u,
+                              layerBase, 0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh, 3);
                     }
-                    grainPass(slot.tileGrainProdSets[0], 4u, 0u, gMicroSrc);
-                    grainPass(slot.tileGrainProdSets[0], 5u, 0u, gMicroX);
-                    grainPass(slot.tileGrainProdSets[0], 6u, 0u, gResolve);
-                    grainPass(slot.tileGrainProdSets[0], 7u, 0u, gResolve);
-                    grainPass(slot.tileGrainProdSets[1], 8u, 0u, gDensityX);
-                    grainPass(slot.tileGrainProdSets[2], 9u, 0u, grainNeed);
-                    grainPass(slot.tileGrainProdSets[3], 10u, 0u, grainNeed);
+                    tCore(grainPipeline, slot.tileGrainProdSets[0], 4u, 0u, 0u,
+                          ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                    tCore(grainPipeline, slot.tileGrainProdSets[0], 5u, 0u, 0u,
+                          ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                    tCore(grainPipeline, slot.tileGrainProdSets[0], 6u, 0u, 0u,
+                          ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                    tCore(grainPipeline, slot.tileGrainProdSets[0], 7u, 0u, 0u,
+                          ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                    tCore(grainPipeline, slot.tileGrainProdSets[1], 8u, 0u, 0u,
+                          ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                    tCore(grainPipeline, slot.tileGrainProdSets[2], 9u, 0u, 0u,
+                          ww, wh, wx0, wy0, 0u, 0u, ww, wh);
+                    tCore(grainPipeline, slot.tileGrainProdSets[3], 10u, 0u,
+                          0u, ww, wh, wx0, wy0, 0u, 0u, ww, wh);
                 }
             } else {
                 // ProcessNegative staging: working rows of the full source
@@ -4047,7 +3929,7 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                       processNegative ? 4u : 1u, 0u, 0u, ww, wh, wx0, wy0, 0u,
                       0u, ww, wh);
                 tDiffSeq(slot.tileDiffusionSets[2], printSolve.components, ww,
-                         wh, wx0, wy0, TileRect{0u, 0u, ww, wh});
+                         wh, wx0, wy0);
                 tCore(printScanPipeline, slot.tilePrintSets[1], 2u,
                       scannerPath ? 1u : 0u, 0u, ww, wh, wx0, wy0, 0u, 0u, ww,
                       wh);
@@ -4507,20 +4389,6 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier,
                              0, nullptr, 0, nullptr);
     };
-    #ifdef SPEKTRA_FILM_PROFILE
-    const auto profName = [&](VkPipeline p, uint32_t op) {
-        const char* n = p == impl.exposurePipeline    ? "exposure"
-                        : p == impl.developPipeline   ? "develop"
-                        : p == impl.printScanPipeline ? "printscan"
-                        : p == impl.grainPipeline     ? "grain"
-                        : p == impl.dirPipeline       ? "dir"
-                        : p == impl.halationPipeline  ? "halation"
-                        : p == impl.diffusionPipeline ? "diffusion"
-                        : p == impl.scannerPipeline   ? "scanner"
-                                                      : "other";
-        return std::string(n) + ".op" + std::to_string(op);
-    };
-    #endif
     const auto dispatchCore = [&](VkPipeline pipeline, VkDescriptorSet set,
                                   uint32_t op, uint32_t gx, uint32_t gy,
                                   uint32_t gz = 1, uint32_t component = 0) {
@@ -4539,7 +4407,6 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
             vkCmdPushConstants(cmd, impl.corePipelineLayout,
                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
                                &push);
-            SPK_PROF_LABEL(profName(pipeline, op));
             vkCmdDispatch(cmd, gx, gy, gz);
             computeBarrier();
             return;
@@ -4558,7 +4425,6 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
             push.activeHeight = t.th;
             vkCmdPushConstants(cmd, impl.corePipelineLayout,
                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-            SPK_PROF_LABEL(profName(pipeline, op));
             vkCmdDispatch(cmd, (t.tw + stepX - 1u) / stepX,
                           (t.th + stepY - 1u) / stepY, gz);
         }
@@ -4584,7 +4450,6 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
             vkCmdPushConstants(cmd, impl.corePipelineLayout,
                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
                                &push);
-            SPK_PROF_LABEL(profName(pipeline, op));
             vkCmdDispatch(cmd, (t.tw + stepX - 1u) / stepX,
                           (t.th + stepY - 1u) / stepY, 1);
         }
@@ -4650,7 +4515,6 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
             vkCmdPushConstants(cmd, impl.corePipelineLayout,
                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
                                &push);
-            SPK_PROF_LABEL(profName(impl.diffusionPipeline, op));
             vkCmdDispatch(cmd, (t.tw + stepX - 1u) / stepX,
                           (t.th + stepY - 1u) / stepY, 1);
         }
@@ -4677,7 +4541,6 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
             vkCmdPushConstants(cmd, impl.corePipelineLayout,
                                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
                                &push);
-            SPK_PROF_LABEL(profName(impl.diffusionPipeline, op));
             vkCmdDispatch(cmd, (t.tw + stepX - 1u) / stepX,
                           (t.th + stepY - 1u) / stepY, 1);
         }
@@ -4701,7 +4564,6 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
         vkCmdPushConstants(cmd, impl.corePipelineLayout,
                            VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
                            &push);
-        SPK_PROF_LABEL(profName(impl.diffusionPipeline, op));
         vkCmdDispatch(cmd, (std::max(dispW, 1u) + 31u) / 32u,
                       (std::max(dispH, 1u) + 7u) / 8u, 1);
         computeBarrier();
@@ -4716,22 +4578,17 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
         };
         const uint32_t componentCount =
             static_cast<uint32_t>(components.size());
-        // Preview bias (SpektraFilmRecordInfo::diffusionDownsampleBias).
-        const float downsampleBias =
-            std::isfinite(ri.diffusionDownsampleBias)
-                ? std::clamp(ri.diffusionDownsampleBias, 1.0f, 8.0f)
-                : 1.0f;
-        const auto scaleFor = [&](uint32_t i) {
-            return diffusion::downsampleScaleForSigma(components[i].sigmaPx *
-                                                      downsampleBias);
-        };
         dispatchDiffusion(set, kDifOpClear, 0u);
         for (uint32_t component = 0u; component < componentCount;) {
-            const uint32_t downsampleScale = scaleFor(component);
+            const uint32_t downsampleScale =
+                diffusion::downsampleScaleForSigma(
+                    components[component].sigmaPx);
             uint32_t groupCount = 1u;
             while (component + groupCount < componentCount &&
                    groupCount < kDifGroupSize &&
-                   scaleFor(component + groupCount) == downsampleScale) {
+                   diffusion::downsampleScaleForSigma(
+                       components[component + groupCount].sigmaPx) ==
+                       downsampleScale) {
                 ++groupCount;
             }
             if (downsampleScale <= 1u) {
@@ -5026,7 +4883,6 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
                 vkCmdPushConstants(cmd, impl.corePipelineLayout,
                                    VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
                                    &push);
-                SPK_PROF_LABEL(profName(impl.halationPipeline, op));
                 vkCmdDispatch(cmd, (t.tw + stepX - 1u) / stepX,
                               (t.th + stepY - 1u) / stepY, 1);
             }

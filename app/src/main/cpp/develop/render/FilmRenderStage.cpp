@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <optional>
 #include <cmath>
 #include <cstring>
 
@@ -21,49 +20,25 @@ namespace {
 // most about one budget plus one pass behind film work.
 class FilmPassBatcher {
 public:
-    explicit FilmPassBatcher(RenderCommandSession& commands) : commands_(commands) { commands_.beginSpan(); }
+    explicit FilmPassBatcher(RenderCommandSession& commands) : commands_(commands) {}
 
     void passDone() {
         ++pending_;
-        if (pending_ * perPassMs_ < budgetMs_) return;
-        commands_.endSpan();
+        if (pending_ * perPassMs_ < kBudgetMs) return;
         const auto t0 = std::chrono::steady_clock::now();
         commands_.submitAndRestart("film pass");
-        const double wallMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        // GPU time of the batch: the wall time also counts waiting behind
-        // preview frames on the shared queue, which would make every pass
-        // look expensive and collapse batching to one pass per submit.
-        const std::optional<double> gpuMs = commands_.spanMs();
-        const double ms = gpuMs.value_or(wallMs);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         perPassMs_ = std::max(ms / pending_, 0.01);
         pending_ = 0;
-        if (gpuMs) {
-            // Each submit waits behind the preview work queued ahead of it.
-            // A heavy preview look (tens of ms a frame) would leave film a
-            // few percent of the GPU at 4 ms a submit, so the batch grows to
-            // half the observed wait: the viewfinder keeps about two thirds
-            // of the GPU, light looks keep ~4 ms batches.
-            const double wait = std::max(wallMs - *gpuMs, 0.0);
-            waitMs_ = waitMs_ < 0.0 ? wait : 0.7 * waitMs_ + 0.3 * wait;
-            budgetMs_ = std::clamp(0.5 * waitMs_, kMinBudgetMs, kMaxBudgetMs);
-        }
-        commands_.beginSpan();
     }
     // The caller submitted on its own (chunk boundary): nothing is pending.
-    void flushedExternally() {
-        pending_ = 0;
-        commands_.beginSpan();
-    }
+    void flushedExternally() { pending_ = 0; }
 
 private:
-    static constexpr double kMinBudgetMs = 4.0;
-    // Upper bound per submit (Adreno watchdog margin, viewfinder latency).
-    static constexpr double kMaxBudgetMs = 32.0;
+    static constexpr double kBudgetMs = 4.0;
     RenderCommandSession& commands_;
     uint32_t pending_ = 0;
     double perPassMs_ = 1.0e9;  // no estimate yet: the first pass goes alone
-    double budgetMs_ = kMinBudgetMs;
-    double waitMs_ = -1.0;  // EMA of the wait behind other queue work
 };
 }  // namespace
 
