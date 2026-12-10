@@ -23,4 +23,19 @@ std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& ra
                                                   float blackLevel, float whiteLevel,
                                                   std::size_t maxPoints = 200000) noexcept;
 
+// Dec 10 (ported from Paulo's Rawr 17U fork, findIsolatedHotPixels, after Tom's 1/4 s ISO 800 report): a pixel at least
+// 20 10-bit steps over black with every same-colour neighbour (distance 2) and every adjacent pixel under a third of it,
+// except one adjacent pixel of another colour that may be lit up to as bright (a defect pair: both are returned).
+// On the user's covered-lens 3.2x DNGs it repairs pairs ours misses (leftovers 119 -> 52 with both). [x0, y0, ...].
+std::vector<int32_t> findPairedHotPixels(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height, float black,
+                                         float white) noexcept;
+
+// Dec 10: candidates for the learned map (HotPixelMemory): a pixel over the median of its 8 same-colour neighbours by
+// more than max(10 robust sigmas of that difference, 2% of the range), with every adjacent pixel of another colour
+// under half of it (a real light, however small, spreads into them through the lens). Looser than the finders above,
+// so one frame proves nothing; the same site in two different photos does. Empty when more than maxPoints stand out
+// (a textured or very noisy frame: nothing to learn from it).
+std::vector<int32_t> findStandoutCandidates(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height,
+                                            float black, float white, std::size_t maxPoints = 60000) noexcept;
+
 }  // namespace rawrcam::develop

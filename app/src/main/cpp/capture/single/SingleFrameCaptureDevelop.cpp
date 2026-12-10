@@ -9,6 +9,7 @@
 #include <sys/system_properties.h>
 
 #include "develop/HotPixelConceal.h"
+#include "develop/HotPixelMemory.h"
 #include "develop/render/DenoiseProfile.h"
 #include "geometry/OrientationTransform.h"
 #include "vulkan/VulkanDispatch.h"
@@ -67,10 +68,25 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
             const auto begin = std::chrono::steady_clock::now();
             float black = 0.0f;
             for (const float b : captured.metadata.blackLevelPhysicalRggb) black += b * 0.25f;
+            const float white = captured.metadata.effectiveWhiteLevel;
             detectedHot = develop::detectHotPixelsInPackedRaw16(captured.raw16, captured.width, captured.height, black,
-                                                                captured.metadata.effectiveWhiteLevel);
-            emit("HOT_PIXEL_DETECT requestId=" + std::to_string(captured.requestId) + " found=" +
-                 std::to_string(detectedHot.size() / 2) + " ms=" +
+                                                                white);
+            const std::size_t own = detectedHot.size() / 2;
+            // Dec 10 (user's covered-lens test; Paulo's 17U fork): defect pairs, and the sites learned across photos
+            // (the same photosite standing out alone in two different photos), per camera and RAW size.
+            const auto paired =
+                develop::findPairedHotPixels(captured.raw16, captured.width, captured.height, black, white);
+            const auto candidates =
+                develop::findStandoutCandidates(captured.raw16, captured.width, captured.height, black, white);
+            // Keyed by lens: camera 0 is the 0.5x, 1x and 2x at one RAW size (different sensors / crops).
+            const std::string mapKey = camera.lensId.empty() ? camera.cameraId : camera.lensId;
+            const auto learned =
+                develop::HotPixelMemory::learn(filesDir_, mapKey, captured.width, captured.height, candidates);
+            detectedHot.insert(detectedHot.end(), paired.begin(), paired.end());
+            detectedHot.insert(detectedHot.end(), learned.begin(), learned.end());
+            emit("HOT_PIXEL_DETECT requestId=" + std::to_string(captured.requestId) + " found=" + std::to_string(own) +
+                 " paired=" + std::to_string(paired.size() / 2) + " candidates=" + std::to_string(candidates.size() / 2) +
+                 " learned=" + std::to_string(learned.size() / 2) + " lens=" + mapKey + " ms=" +
                  std::to_string(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin)
                                     .count()));
         }

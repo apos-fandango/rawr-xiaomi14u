@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cmath>
 #include <thread>
 
 namespace rawrcam::develop {
@@ -117,6 +119,127 @@ std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& ra
         for (const auto& l : found) total += l.size() / 2;
         if (total > maxPoints) return {};
         out.reserve(total * 2);
+        for (const auto& l : found) out.insert(out.end(), l.begin(), l.end());
+    } catch (...) {
+        out.clear();
+    }
+    return out;
+}
+
+std::vector<int32_t> findPairedHotPixels(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height, float black,
+                                         float white) noexcept {
+    // Paulo Gonçalves (utalpt/rawr, xiaomi-17u, 14f81de2 / cdbb1376 / 858a54f4), unchanged but for the name.
+    std::vector<int32_t> out;
+    if (width < 5 || height < 5) return out;
+    if (raw16.size() != static_cast<std::size_t>(width) * height * sizeof(uint16_t)) return out;
+    try {
+        const auto* px = reinterpret_cast<const uint16_t*>(raw16.data());
+        const float scale = std::max(1.0f, (white - black) / 959.0f);
+        const float minLevel = 20.0f * scale;
+        const float floorLevel = 2.0f * scale;
+        const int32_t w = static_cast<int32_t>(width), h = static_cast<int32_t>(height);
+        for (int32_t y = 2; y < h - 2; ++y) {
+            const uint16_t* row = px + static_cast<std::size_t>(y) * width;
+            for (int32_t x = 2; x < w - 2; ++x) {
+                const float v = float(row[x]) - black;
+                if (v <= minLevel) continue;
+                const float limit = v / 3.0f;
+                const float pairLimit = v;
+                bool hot = true;
+                int32_t partners = 0, partnerX = 0, partnerY = 0;
+                for (int32_t dy = -2; dy <= 2 && hot; ++dy) {
+                    const uint16_t* r = px + static_cast<std::size_t>(y + dy) * width;
+                    for (int32_t dx = -2; dx <= 2; ++dx) {
+                        if (dx == 0 && dy == 0) continue;
+                        const bool same = (dx & 1) == 0 && (dy & 1) == 0;
+                        const bool near = dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1;
+                        if (!same && !near) continue;
+                        const float n = std::max(float(r[x + dx]) - black, floorLevel);
+                        if (n < limit) continue;
+                        if (!same && n <= pairLimit && partners == 0) {
+                            partners = 1;
+                            partnerX = x + dx;
+                            partnerY = y + dy;
+                            continue;
+                        }
+                        hot = false;
+                        break;
+                    }
+                }
+                if (hot) {
+                    out.push_back(x);
+                    out.push_back(y);
+                    if (partners) {
+                        out.push_back(partnerX);
+                        out.push_back(partnerY);
+                    }
+                }
+            }
+        }
+    } catch (...) {
+        out.clear();
+    }
+    return out;
+}
+
+std::vector<int32_t> findStandoutCandidates(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height,
+                                            float black, float white, std::size_t maxPoints) noexcept {
+    std::vector<int32_t> out;
+    if (width < 8 || height < 8 || raw16.size() != std::size_t(width) * height * sizeof(uint16_t) || !(white > black))
+        return out;
+    try {
+        const auto* px = reinterpret_cast<const uint16_t*>(raw16.data());
+        const std::size_t W = width;
+        auto excess = [&](uint32_t x, uint32_t y) {
+            const uint16_t* r = px + std::size_t(y) * W;
+            float n[8] = {float(r[x - 2]), float(r[x + 2]), float(r[x - 2 * W]), float(r[x + 2 * W]),
+                          float(r[x - 2 * W - 2]), float(r[x - 2 * W + 2]), float(r[x + 2 * W - 2]), float(r[x + 2 * W + 2])};
+            std::nth_element(n, n + 4, n + 8);
+            const float hi = n[4];
+            const float lo = *std::max_element(n, n + 4);
+            return float(r[x]) - 0.5f * (lo + hi);
+        };
+        // The robust spread of that difference, from a sparse grid.
+        std::vector<float> d;
+        for (uint32_t y = 2; y + 2 < height; y += 9)
+            for (uint32_t x = 2; x + 2 < width; x += 9) d.push_back(excess(x, y));
+        if (d.size() < 100) return out;
+        std::nth_element(d.begin(), d.begin() + d.size() / 2, d.end());
+        const float med = d[d.size() / 2];
+        for (float& v : d) v = std::fabs(v - med);
+        std::nth_element(d.begin(), d.begin() + d.size() / 2, d.end());
+        const float sigma = 1.4826f * d[d.size() / 2] + 0.5f;
+        const float thr = std::max(10.0f * sigma, 0.02f * (white - black));
+        const unsigned threads = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));
+        std::vector<std::vector<int32_t>> found(threads);
+        std::atomic<std::size_t> total{0};
+        std::vector<std::thread> pool;
+        const uint32_t rows = height - 4;
+        for (unsigned t = 0; t < threads; ++t) {
+            pool.emplace_back([&, t] {
+                auto& list = found[t];
+                const uint32_t y0 = 2 + rows * t / threads, y1 = 2 + rows * (t + 1) / threads;
+                for (uint32_t y = y0; y < y1; ++y) {
+                    const uint16_t* r = px + std::size_t(y) * W;
+                    for (uint32_t x = 2; x + 2 < width; ++x) {
+                        // Cheap first: over both horizontal same-colour neighbours by the threshold.
+                        const float v = float(r[x]);
+                        if (v - float(r[x - 2]) <= thr || v - float(r[x + 2]) <= thr) continue;
+                        const float e = excess(x, y);
+                        if (e <= thr) continue;
+                        const float vb = v - black;
+                        const float a = std::max(std::max(float(r[x - 1]), float(r[x + 1])),
+                                                 std::max(float(r[x - W]), float(r[x + W]))) - black;
+                        if (a >= 0.5f * vb) continue;
+                        list.push_back(int32_t(x));
+                        list.push_back(int32_t(y));
+                        if (total.fetch_add(1) + 1 > maxPoints) return;
+                    }
+                }
+            });
+        }
+        for (auto& th : pool) th.join();
+        if (total.load() > maxPoints) return {};
         for (const auto& l : found) out.insert(out.end(), l.begin(), l.end());
     } catch (...) {
         out.clear();
