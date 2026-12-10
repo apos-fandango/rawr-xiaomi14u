@@ -63,7 +63,8 @@ struct FlatCheck {
     std::uint32_t frames = 0;
 };
 
-// Fits the accumulated frames. Thresholds: level 0.08-0.92, clipped < 0.1%, roughness < 2%, tilt < 10%, the
+// Fits the accumulated frames. Thresholds: level 0.03-0.92 (Dec 10: 0.08 was too strict for a T-shirt at the
+// viewfinder's exposure; 16 frames averaged over the cells fit cleanly from 3%), clipped < 0.1%, roughness < 2%, tilt < 10%, the
 // brightest point within 0.35 of the centre, corners darker than the centre. strict = false accepts any fit (adb).
 FlatCheck fitFlat(const FlatAccumulator& acc, const float black[4], Flat& out, bool strict = true);
 

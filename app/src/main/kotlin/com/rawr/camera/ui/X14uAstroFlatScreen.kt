@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,15 +83,25 @@ internal fun X14uAstroFlatScreen(preview: CapturePreview, modifier: Modifier = M
         else -> if (status.has("reason")) "Good" else "…"
     }
     val evenOk = reason.isEmpty() || reason == "too_dark" || reason == "too_bright"
+    val levelPct = (status.optDouble("level", 0.0) * 100).let { if (it.isNaN()) 0.0 else it }
     val brightText = when (reason) {
-        "too_dark" -> "Too dark: brighter light"
+        "too_dark" -> "Too dark (${"%.0f".format(levelPct)}%): brighter light"
         "too_bright" -> "Too bright: dimmer light"
-        else -> if (status.has("reason")) "Good" else "…"
+        else -> if (status.has("reason")) "Good (${"%.0f".format(levelPct)}%)" else "…"
     }
     val brightOk = reason != "too_dark" && reason != "too_bright"
     val good = Color(0xFF5BD16A)
     val warn = CaptureColors.Accent
-    Box(modifier.testTag("x14u_astro_flat")) {
+    // Full screen, opaque (Dec 10, user screenshot: the camera's controls showed through and its shutter sat under
+    // this one): nothing of the camera screen shows or takes touches while it is open.
+    Box(
+        modifier.testTag("x14u_astro_flat").background(Color.Black)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            }
+    ) {
         // Top: what it is for, and close.
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()
@@ -108,6 +119,21 @@ internal fun X14uAstroFlatScreen(preview: CapturePreview, modifier: Modifier = M
                     .testTag("x14u_astro_flat_close"),
                 contentAlignment = Alignment.Center
             ) { Text("✕", fontFamily = X14uFont, fontSize = dpText(14f), color = Color.White) }
+        }
+        // Middle: the light level the checks read (the RAW, share of white; 3% is enough, more is better).
+        Column(
+            Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Light level", fontFamily = X14uFont, fontSize = dpText(12f), color = Color.White.copy(alpha = .6f))
+            Box(Modifier.fillMaxWidth().height(8.dp).background(Color.White.copy(alpha = .15f), RoundedCornerShape(4.dp))) {
+                val frac = (levelPct / 100.0).coerceIn(0.0, 1.0).toFloat()
+                Box(
+                    Modifier.fillMaxWidth(frac).height(8.dp)
+                        .background(if (brightOk && status.has("reason")) good else warn, RoundedCornerShape(4.dp))
+                )
+            }
         }
         // Bottom: how, the checks, the shutter.
         Column(

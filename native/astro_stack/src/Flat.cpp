@@ -212,7 +212,7 @@ FlatCheck fitFlat(const FlatAccumulator& acc, const float black[4], Flat& out, b
     chk.tilt = std::max(std::fabs(l - r) / (0.5 * (l + r)), std::fabs(t - b) / (0.5 * (t + b)));
     chk.corner = std::min({relAll(-1, -1), relAll(1, -1), relAll(-1, 1), relAll(1, 1)});
     const double mid = relAll(0, 0);
-    if (chk.level < 0.08) chk.reason = "too_dark";
+    if (chk.level < 0.03) chk.reason = "too_dark";
     else if (chk.level > 0.92 || chk.clipped > 0.001) chk.reason = "too_bright";
     else if (chk.roughness > 0.02) chk.reason = "uneven";
     else if (chk.tilt > 0.10 || chk.offCentre > 0.35) chk.reason = "side_light";

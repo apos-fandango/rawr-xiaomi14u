@@ -98,8 +98,20 @@ int main() {
     side.side = 0.3;
     show("side light", run(side, f));
     check(!run(side, f).ok, "side light is rejected");
+    Scene dim;  // Dec 10: a T-shirt at the viewfinder's exposure reads a few % of white
+    dim.level = 0.04;
+    Flat dimFlat;
+    const auto dc = run(dim, dimFlat);
+    show("dim (4%)", dc);
+    double dimWorst = 0;
+    for (auto [x, y] : std::array<std::pair<double, double>, 3>{{{0, 0}, {W - 1.0, H - 1.0}, {W / 2.0, 0}}}) {
+        const double truth = vignette(1, x, y) / vignette(1, W / 2.0, H / 2.0);
+        dimWorst = std::max(dimWorst, std::fabs(dimFlat.relative(1, x, y) / dimFlat.relative(1, W / 2.0, H / 2.0) / truth - 1));
+    }
+    std::printf("  dim falloff error worst %.1f%%\n", 100 * dimWorst);
+    check(dc.ok && dimWorst < 0.05, "a dim (4%) cloth passes and recovers the falloff within 5%");
     Scene dark;
-    dark.level = 0.03;
+    dark.level = 0.01;
     check(!run(dark, f).ok, "too dark is rejected");
     Scene bright;
     bright.level = 1.3;
