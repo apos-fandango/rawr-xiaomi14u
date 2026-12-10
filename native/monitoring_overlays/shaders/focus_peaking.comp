@@ -15,7 +15,9 @@ pc;
 // Thickens 1px detections to ~5px so edges stay visible on a scaled-down viewfinder.
 shared float rawTile[324];   // 18x18: lumaTile plus a 2px ring for the speck filter
 shared float lumaTile[196];   // 14x14
-shared float alphaTile[144];  // 12x12
+shared float alphaTile[144];
+shared float scoreTile[144];  // X14U (Dec 10): raw focus score, for edge thinning
+shared uint dirTile[144];     // gradient direction: 0 across x, 1 across y, 2 / 3 diagonals  // 12x12
 
 float lumaAt(ivec2 p) {
     p = clamp(p, ivec2(0), ivec2(int(pc.meta.x) - 1, int(pc.meta.y) - 1));
@@ -26,6 +28,18 @@ float lumaAt(ivec2 p) {
 float lload(int x, int y) { return lumaTile[y * 14 + x]; }
 
 vec4 over(vec4 top, vec4 bottom) { return top + bottom * (1.0 - top.a); }
+
+uint focusDirAt(int x, int y) {
+    float n00 = lload(x - 1, y - 1), n01 = lload(x, y - 1), n02 = lload(x + 1, y - 1);
+    float n10 = lload(x - 1, y), n12 = lload(x + 1, y);
+    float n20 = lload(x - 1, y + 1), n21 = lload(x, y + 1), n22 = lload(x + 1, y + 1);
+    float gx = (n02 + 2.0 * n12 + n22) - (n00 + 2.0 * n10 + n20);
+    float gy = (n20 + 2.0 * n21 + n22) - (n00 + 2.0 * n01 + n02);
+    float ax = abs(gx), ay = abs(gy);
+    if (ax > 2.414 * ay) return 0u;   // edge runs vertically: compare left / right
+    if (ay > 2.414 * ax) return 1u;   // edge runs horizontally: compare up / down
+    return (gx * gy > 0.0) ? 2u : 3u; // diagonal
+}
 
 float scoreAt(int x, int y) {
     // x,y index into lumaTile; center has a 1px border inside the tile.
@@ -81,12 +95,28 @@ void main() {
     }
     barrier();
 
-    // Cooperatively compute the 12x12 alpha neighborhood (144 values, 64 lanes).
+    // Cooperatively compute the 12x12 score / direction neighborhood (144 values, 64 lanes); (ax,ay) = lumaTile
+    // (ax+1, ay+1).
     for (uint i = lid; i < 144u; i += 64u) {
         int ax = int(i % 12u);
         int ay = int(i / 12u);
-        // Alpha (ax,ay) corresponds to lumaTile (ax+1, ay+1).
-        alphaTile[i] = alphaFromScore(scoreAt(ax + 1, ay + 1));
+        scoreTile[i] = scoreAt(ax + 1, ay + 1);
+        dirTile[i] = focusDirAt(ax + 1, ay + 1);
+    }
+    barrier();
+    // X14U (Dec 10): edge thinning (non-maximum suppression across the edge), as in combined_overlay.comp.
+    for (uint i = lid; i < 144u; i += 64u) {
+        int ax = int(i % 12u);
+        int ay = int(i / 12u);
+        float a = 0.0;
+        if (ax >= 1 && ay >= 1 && ax <= 10 && ay <= 10) {
+            float sc = scoreTile[i];
+            uint d = dirTile[i];
+            ivec2 o = d == 0u ? ivec2(1, 0) : d == 1u ? ivec2(0, 1) : d == 2u ? ivec2(1, 1) : ivec2(1, -1);
+            float s1 = scoreTile[(ay + o.y) * 12 + ax + o.x], s2 = scoreTile[(ay - o.y) * 12 + ax - o.x];
+            if (sc >= s1 && sc > s2) a = alphaFromScore(sc);
+        }
+        alphaTile[i] = a;
     }
     barrier();
 
@@ -96,11 +126,10 @@ void main() {
     int y = int(gl_LocalInvocationID.y) + 2;
     float core = alphaTile[y * 12 + x];
     float m = 0.0;
-    // A disc of radius 2 (5x5 without its corners) near full strength: lines survive the scale to the screen.
-    for (int dy = -1; dy <= 1; dy++)
-        for (int dx = -1; dx <= 1; dx++)
-            m = max(m, alphaTile[(y + dy) * 12 + (x + dx)]);
-    float a = max(core, 0.9 * m);
+    // X14U (Dec 10): the thinned line spread to its four neighbours at 0.7 (about 2 px lines).
+    m = max(max(alphaTile[(y - 1) * 12 + x], alphaTile[(y + 1) * 12 + x]),
+            max(alphaTile[y * 12 + x - 1], alphaTile[y * 12 + x + 1]));
+    float a = max(core, 0.7 * m);
     vec4 outv = vec4(clamp(pc.color.rgb, vec3(0.0), vec3(1.0)) * a, a);
     if (pc.meta.z != 0u) outv = over(outv, imageLoad(overlayImage, p));
     imageStore(overlayImage, p, outv);

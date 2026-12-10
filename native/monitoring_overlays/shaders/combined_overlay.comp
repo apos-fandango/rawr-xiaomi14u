@@ -25,6 +25,8 @@ pc;
 shared float rawTile[324];   // 18x18: lumaTile plus a 2px ring for the speck filter
 shared float lumaTile[196];
 shared float alphaTile[144];
+shared float scoreTile[144];  // X14U (Dec 10): raw focus score, for edge thinning
+shared uint dirTile[144];     // gradient direction: 0 across x, 1 across y, 2 / 3 diagonals
 
 float lumaAt(ivec2 p) {
     p = clamp(p, ivec2(0), ivec2(int(pc.meta0.y) - 1, int(pc.meta0.z) - 1));
@@ -64,6 +66,18 @@ vec4 falseColorAt(ivec2 p) {
         if (inside) return premul(pc.falseColors[i]);
     }
     return vec4(0.0);
+}
+
+uint focusDirAt(int x, int y) {
+    float n00 = lload(x - 1, y - 1), n01 = lload(x, y - 1), n02 = lload(x + 1, y - 1);
+    float n10 = lload(x - 1, y), n12 = lload(x + 1, y);
+    float n20 = lload(x - 1, y + 1), n21 = lload(x, y + 1), n22 = lload(x + 1, y + 1);
+    float gx = (n02 + 2.0 * n12 + n22) - (n00 + 2.0 * n10 + n20);
+    float gy = (n20 + 2.0 * n21 + n22) - (n00 + 2.0 * n01 + n02);
+    float ax = abs(gx), ay = abs(gy);
+    if (ax > 2.414 * ay) return 0u;   // edge runs vertically: compare left / right
+    if (ay > 2.414 * ax) return 1u;   // edge runs horizontally: compare up / down
+    return (gx * gy > 0.0) ? 2u : 3u; // diagonal
 }
 
 float focusScoreAt(int x, int y) {
@@ -139,12 +153,29 @@ void main() {
         lumaTile[i] = clamp(rawTile[ty * 18 + tx], lo, hi);
     }
     barrier();
-    // 12x12 focus alphas (alpha (ax, ay) = luma (ax + 1, ay + 1)) for the radius-2 dilation.
+    // 12x12 focus scores and gradient directions (score (ax, ay) = luma (ax + 1, ay + 1)).
+    for (uint i = lid; i < 144u; i += 64u) {
+        int ax = int(i % 12u);
+        int ay = int(i / 12u);
+        scoreTile[i] = (pc.meta1.x != 0u) ? focusScoreAt(ax + 1, ay + 1) : 0.0;
+        dirTile[i] = (pc.meta1.x != 0u) ? focusDirAt(ax + 1, ay + 1) : 0u;
+    }
+    barrier();
+    // X14U (Dec 10, user: outlines too thick at High, whole book spines filled): edge thinning. A pixel keeps its
+    // alpha only where its score is the largest across the edge (Canny's non-maximum suppression), so a soft edge's
+    // 2-3 px band becomes one line; the light spread below keeps it visible on screen. Inner 10x10 (the spread reads
+    // one pixel around each output pixel).
     for (uint i = lid; i < 144u; i += 64u) {
         int ax = int(i % 12u);
         int ay = int(i / 12u);
         float a = 0.0;
-        if (pc.meta1.x != 0u) a = focusAlphaFromScore(focusScoreAt(ax + 1, ay + 1));
+        if (pc.meta1.x != 0u && ax >= 1 && ay >= 1 && ax <= 10 && ay <= 10) {
+            float sc = scoreTile[i];
+            uint d = dirTile[i];
+            ivec2 o = d == 0u ? ivec2(1, 0) : d == 1u ? ivec2(0, 1) : d == 2u ? ivec2(1, 1) : ivec2(1, -1);
+            float s1 = scoreTile[(ay + o.y) * 12 + ax + o.x], s2 = scoreTile[(ay - o.y) * 12 + ax - o.x];
+            if (sc >= s1 && sc > s2) a = focusAlphaFromScore(sc);
+        }
         alphaTile[i] = a;
     }
     barrier();
@@ -164,12 +195,11 @@ void main() {
     if (pc.meta1.x != 0u) {
         float core = alphaTile[y * 12 + x];
         float m = 0.0;
-        // X14U (Dec 2): a 3x3 dilation (was a radius-2 disc, about 5px on the preview): about 3px lines on the
-        // preview, 2px on screen; with the scale-aware score (detailScale) the 5px lines read as too thick.
-        for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -1; dx <= 1; dx++)
-                m = max(m, alphaTile[(y + dy) * 12 + (x + dx)]);
-        float a = max(core, 0.9 * m);
+        // X14U (Dec 10): the thinned line spread to its four neighbours at 0.7 (was a 3x3 at 0.9 on unthinned
+        // edges, 4-5 px on the preview): about 2 px lines.
+        m = max(max(alphaTile[(y - 1) * 12 + x], alphaTile[(y + 1) * 12 + x]),
+                max(alphaTile[y * 12 + x - 1], alphaTile[y * 12 + x + 1]));
+        float a = max(core, 0.7 * m);
         vec4 f = vec4(clamp(pc.focusColor.rgb, vec3(0.0), vec3(1.0)) * a, a);
         outv = (pc.meta1.y != 0u) ? over(f, outv) : f;
         outv = q8(outv);
