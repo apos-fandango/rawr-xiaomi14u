@@ -1,7 +1,7 @@
 package com.rawr.camera.settings.model
 
 /**
- * Lens options (X14U build): rows of choices on one lens, e.g. Aperture (f/1.67, f/2.8, f/4) and Mode (Normal,
+ * Lens options (X14U build): rows of choices on one lens, e.g. Aperture (f/1.63, f/2.8, f/4) and Mode (Normal,
  * DCG, ISZ, 50 MP). The capture screen shows one lens; long press (or the options button) picks a choice per row.
  *
  * Each choice carries only what differs from the lens: vendor keys to add, and an optional [LensOptionChoice.patch],
@@ -66,8 +66,16 @@ fun List<LensProfile>.withRunAsRowsOff(): List<LensProfile> = map { lens ->
     else lens.copy(options = lens.options.map { row -> if (row.choices.any { it.runAs != null }) row.copy(selected = 0) else row })
 }
 
-/** X14U (Dec 2): the camera-0 stops of the aperture test row (com.xiaomi.lens.aperture values). */
-val APERTURE_TEST_STOPS = listOf(1.67, 1.8, 2.0, 2.2, 2.5, 2.8, 3.2, 3.5, 4.0)
+/**
+ * X14U (Dec 2): the camera-0 stops of the aperture test row (com.xiaomi.lens.aperture values). Wide open is 1.63
+ * (Dec 10): the camera's own list (com.xiaomi.lens.info.availableApertures) starts there; 1.67, used before, left the
+ * blades slightly closed on HyperOS 4 (user saw them).
+ */
+val APERTURE_TEST_STOPS = listOf(1.63, 1.8, 2.0, 2.2, 2.5, 2.8, 3.2, 3.5, 4.0)
+
+/** X14U (Dec 10): the wide-open value sent before (not on the camera's list). */
+private const val OLD_WIDE_OPEN = 1.67
+private const val WIDE_OPEN = 1.63
 
 private const val APERTURE_TAG = "com.xiaomi.lens.aperture"
 
@@ -104,6 +112,30 @@ fun LensProfile.withApertureTestStops(): LensProfile {
     val selectedLabel = option.choices.getOrNull(option.selected)?.label
     val selected = ordered.indexOfFirst { it.label == selectedLabel }.coerceAtLeast(0)
     return copy(options = options.mapIndexed { i, o -> if (i == row) o.copy(choices = ordered, selected = selected) else o })
+}
+
+/**
+ * X14U (Dec 10): every choice that sends the old wide-open 1.67 sends 1.63 instead, and an "f/1.67" label reads
+ * "f/1.63". In place, so the selected index and the per-mode aperture memory (stored by index) stay. Unchanged without
+ * one (the same object back, so the caller can skip saving).
+ */
+fun LensProfile.withWideOpenF163(): LensProfile {
+    var changed = false
+    val next = options.map { option ->
+        option.copy(choices = option.choices.map { c ->
+            if (c.apertureKeyValue()?.let { kotlin.math.abs(it - OLD_WIDE_OPEN) < 0.005 } != true) c
+            else {
+                changed = true
+                c.copy(
+                    label = if (c.label.trim() == "f/1.67") "f/1.63" else c.label,
+                    vendorKeys = c.vendorKeys.map { k ->
+                        if (k.tag == APERTURE_TAG && k.scope == VendorKeyScope.Request) k.copy(values = listOf(WIDE_OPEN)) else k
+                    }
+                )
+            }
+        })
+    }
+    return if (changed) copy(options = next) else this
 }
 
 /**

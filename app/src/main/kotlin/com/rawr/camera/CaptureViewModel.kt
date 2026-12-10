@@ -13,6 +13,7 @@ import com.rawr.camera.settings.model.selectOption
 import com.rawr.camera.settings.model.withRunAsRowsOff
 import com.rawr.camera.settings.model.withApertureTestStops
 import com.rawr.camera.settings.model.withKeyedF2Picked
+import com.rawr.camera.settings.model.withWideOpenF163
 import com.rawr.camera.settings.model.runAsTarget
 import com.rawr.camera.settings.model.runsAsCompanion
 import com.rawr.camera.settings.model.runsAsCompanionForShot
@@ -1024,6 +1025,15 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope.launch {
                 settingsEditor.update { s -> s.copy(lensProfiles = s.lensProfiles?.map { it.withKeyedF2Picked() }) }
                 com.rawr.camera.settings.model.StartupSettings.keep("aperture", "")
+            }
+        }
+        // X14U (Dec 10): wide open is f/1.63 (the camera's list; 1.67 left the blades slightly closed). Every start, so
+        // a restored older backup is moved too; saved only when a lens still sends 1.67.
+        viewModelScope.launch {
+            settingsEditor.update { s ->
+                val lenses = s.lensProfiles ?: return@update s
+                val moved = lenses.map { it.withWideOpenF163() }
+                if (moved.indices.all { moved[it] === lenses[it] }) s else s.copy(lensProfiles = moved)
             }
         }
         com.rawr.camera.settings.model.AccentSettings.init(application)

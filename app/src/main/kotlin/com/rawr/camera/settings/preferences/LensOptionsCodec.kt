@@ -18,8 +18,8 @@ import org.json.JSONObject
  * ```
  * "options": [
  *   { "name": "Aperture", "selected": 0, "choices": [
- *       { "label": "f/1.67", "vendorKeys": [ { "tag": "com.xiaomi.lens.aperture", "type": "float",
- *                                              "scope": "request", "values": [1.67] } ] },
+ *       { "label": "f/1.63", "vendorKeys": [ { "tag": "com.xiaomi.lens.aperture", "type": "float",
+ *                                              "scope": "request", "values": [1.63] } ] },
  *       ... ] },
  *   { "name": "Mode", "selected": 0, "choices": [
  *       { "label": "Normal" },

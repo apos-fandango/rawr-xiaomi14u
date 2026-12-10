@@ -338,7 +338,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         for (const auto& lens : profile.lenses) diag("CAMERA_PROFILE_LENS " + describeRoute(lens));
         if (!routeChanged || !active || !preferredCameraId.empty()) return true;
         // X14U (Dec 2, aperture probe): routes that differ only in request-scope key values (the 1x's camera-0
-        // apertures: f/1.67 / f/2.8 / f/4 send com.xiaomi.lens.aperture per request) change in place: the new keys go
+        // apertures: f/1.63 / f/2.8 / f/4 send com.xiaomi.lens.aperture per request) change in place: the new keys go
         // on the repeating request, no new session. `adb shell setprop debug.rawr.aperture_live 0` restarts as before.
         if (before && after && systemProperty("debug.rawr.aperture_live") != "0" && sameExceptRequestKeys(*before, *after) &&
             deviceSession.hasSession() && deviceSession.request()) {
