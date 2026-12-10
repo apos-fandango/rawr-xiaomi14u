@@ -17,25 +17,6 @@
 #include "SpektraTables.h"
 #include "spektrafilm/SpektraParameters.h"
 #include "spektrafilm/SpektraProfileCurves.h"
-#include "spektrafilm/SpektraFilmProfile.h"
-
-#ifdef SPEKTRA_FILM_PROFILE
-// Timestamp after every dispatch/copy (passes are barrier-serialised, so the
-// delta to the previous stamp is this command's GPU time).
-#define vkCmdDispatch(c, x, y, z)                         \
-    do {                                                  \
-        vkCmdDispatch(c, x, y, z);                        \
-        spektra_prof::mark(c, "dispatch", __LINE__);      \
-    } while (0)
-#define vkCmdCopyBuffer(c, s, d, n, r)                    \
-    do {                                                  \
-        vkCmdCopyBuffer(c, s, d, n, r);                   \
-        spektra_prof::mark(c, "copy", __LINE__);          \
-    } while (0)
-#define SPK_PROF_LABEL(s) (spektra_prof::pending = (s))
-#else
-#define SPK_PROF_LABEL(s) ((void)0)
-#endif
 
 namespace spektrafilm_native {
 namespace {
@@ -45,9 +26,6 @@ constexpr uint32_t kCorePushBytes = 120;
 // words (X14U tile-memory per-tile input/output; zero = full frame).
 constexpr uint32_t kIoPushBytes = 96;
 constexpr uint32_t kIoPushWords = kIoPushBytes / 4u;
-// Core layout bindings 0..30 (upstream shares one layout across
-// exposure/develop/printscan; #189).
-constexpr uint32_t kCoreBindingLast = 30;
 
 struct CorePush {
     uint32_t width = 0;
@@ -497,41 +475,6 @@ bool validLookForRecord(const FilmLook& look, const FilmLook& baked,
     return true;
 }
 
-// Outputs per thread of SpektraDir.comp's multi-output blur (kBlurOutputs).
-constexpr uint32_t kDirBlurOutputs = 8u;
-
-// Gaussian radius the DIR shader samples for a sigma (SpektraDir.comp
-// gaussianSampleInput0: none at sigma <= 1e-4, else min(ceil(3 sigma), 256)),
-// plus one pixel of slack so host/GPU rounding can never under-cover.
-uint32_t dirBlurReach(float sigma) noexcept {
-    sigma = std::max(sigma, 0.0f);
-    if (sigma <= 1.0e-4f) {
-        return 0u;
-    }
-    return std::min(static_cast<uint32_t>(std::ceil(3.0f * sigma)), 256u) + 1u;
-}
-
-// Whether a spatial effect runs after DIR in a tile (production grain, print
-// diffusion, scanner; same gates as estimateTileOverlapForLook). Their real
-// reach can exceed the estimator's per-effect budget (print diffusion does),
-// so DIR then keeps its output valid over the whole working tile.
-bool spatialAfterDir(const FilmLook& look) noexcept {
-    const bool rcm = look.outputRole == 2;
-    if (look.grainEnabled && look.grainModel != 0) {
-        return true;
-    }
-    const bool printLikeFinal = look.process == 0 || look.process == 2;
-    if (printLikeFinal && look.printDiffusionEnabled &&
-        look.printDiffusionStrength > 0.0f &&
-        look.printDiffusionSpatialScale > 0.0f) {
-        return true;
-    }
-    return !rcm && look.scannerEnabled &&
-           (look.glarePercent > 0.0f || look.scannerMtf50LpMm > 0.0f ||
-            (look.scannerUnsharpRadiusUm > 0.0f &&
-             look.scannerUnsharpAmount > 0.0f));
-}
-
 // Tile overlap estimator (upstream estimateVulkanTileOverlap 1190-1247):
 // +256 per active spatial effect, +64 for production/synthesis grain.
 // RCM output disables the scanner term. ProcessNegative skips film-path
@@ -552,11 +495,10 @@ uint32_t estimateTileOverlapForLook(const FilmLook& look) noexcept {
            look.halationStrengthB > 0.0f)))) {
         overlap += 256u;
     }
-    // DIR only spreads when its base blur runs (the tail blur requires it,
-    // see record()'s dirTailPath); without spread DIR is per-pixel and
-    // needs no overlap (the factory presets' DIR).
     if (!processNegative && look.dirCouplersAmount > 0.0f &&
-        look.dirCouplersDiffusionUm > 0.0f) {
+        (look.dirCouplersDiffusionUm > 0.0f ||
+         (look.dirCouplersDiffusionTailUm > 0.0f &&
+          look.dirCouplersDiffusionTailWeight > 0.0f))) {
         overlap += 256u;
     }
     if (!processNegative && look.grainEnabled && look.grainModel != 0) {
@@ -1312,12 +1254,6 @@ struct SpektraFilm::Impl {
                 hanatosSpectraData.assign(ci.hanatosSpectra,
                                           ci.hanatosSpectra + spectraCount);
             }
-            // Print/scan declares its spectral uniform blocks at 81
-            // wavelengths (380-780 nm, 5 nm); every bundled profile uses it.
-            if (tables.wavelengthCount != 81u) {
-                throw std::runtime_error(
-                    "spektrafilm: profiles must sample 81 wavelengths");
-            }
             checkDeviceLimits();
             uploadStatics();
             createLayoutsAndPipelines(ci);
@@ -1406,12 +1342,11 @@ struct SpektraFilm::Impl {
         void* mapped = nullptr;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         entry.buffer = makeBuffer(
-            bytes,
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             &mapped, &memory);
+        entry.memory = memory;
         entry.memory = memory;
         std::memcpy(mapped, data, static_cast<size_t>(bytes));
         vkUnmapMemory(context.device, memory);
@@ -1499,9 +1434,7 @@ struct SpektraFilm::Impl {
         // Dummy buffer backing never-read core bindings (see member note).
         StaticBuffer dummy{};
         dummy.buffer = makeBuffer(
-            16,
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, nullptr);
         dummyBuffer = dummy.buffer;
     }
@@ -1544,14 +1477,13 @@ struct SpektraFilm::Impl {
     }
 
     void createLayoutsAndPipelines(const SpektraFilmCreateInfo& ci) {
-        // Core layout: bindings 0..kCoreBindingLast shared across exposure/
-        // develop/printscan; storage buffers except the spectral uniform
-        // tables (coreBindingType).
+        // Core layout: bindings 0..30, all STORAGE_BUFFER (upstream shares one
+        // 31-binding layout across exposure/develop/printscan).
         std::vector<VkDescriptorSetLayoutBinding> coreBindings;
-        for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+        for (uint32_t b = 0; b <= 30; ++b) {
             VkDescriptorSetLayoutBinding binding{};
             binding.binding = b;
-            binding.descriptorType = coreBindingType(b);
+            binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             binding.descriptorCount = 1;
             binding.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
             coreBindings.push_back(binding);
@@ -1681,23 +1613,19 @@ struct SpektraFilm::Impl {
         }
         destroyShaderModules();
 
-        std::array<VkDescriptorPoolSize, 3> poolSizes{};
+        std::array<VkDescriptorPoolSize, 2> poolSizes{};
         poolSizes[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         // 42 core + 2 IO (input, output) + 2 glow-ratio per slot, plus 44
         // core for the tile-memory bundle. The IO and glow-ratio sets hold
         // one storage image each; buffer counts stay a loose over-estimate.
         const uint32_t setsPerSlot = tileMemorySaving ? 90u : 46u;
-        poolSizes[0].descriptorCount =
-            slotCount * (setsPerSlot * (kCoreBindingLast + 1u) + 2u);
+        poolSizes[0].descriptorCount = slotCount * (setsPerSlot * 31u + 2u);
         poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         poolSizes[1].descriptorCount = slotCount * 4u;
-        // Core bindings 12/18/20 (spectral tables) are uniform buffers.
-        poolSizes[2].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        poolSizes[2].descriptorCount = slotCount * setsPerSlot * 3u;
         VkDescriptorPoolCreateInfo poolInfo{};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         poolInfo.maxSets = slotCount * setsPerSlot;
-        poolInfo.poolSizeCount = 3;
+        poolInfo.poolSizeCount = 2;
         poolInfo.pPoolSizes = poolSizes.data();
         checkVk(vkCreateDescriptorPool(context.device, &poolInfo, context.allocator,
                                        &descriptorPool),
@@ -2088,19 +2016,6 @@ struct SpektraFilm::Impl {
         }
     }
 
-    // Print/scan's spectral tables (film/paper channel density, scan
-    // products) are uniform buffers: read with wavelength-uniform indices
-    // (Adreno constant path, -28% print/scan). Every other core binding is
-    // storage. A fourth table (filtered enlarger, ~10 KB total) measured
-    // slower, so it stays storage.
-    static bool coreBindingIsUniform(uint32_t binding) {
-        return binding == 12u || binding == 18u || binding == 20u;
-    }
-    static VkDescriptorType coreBindingType(uint32_t binding) {
-        return coreBindingIsUniform(binding) ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-                                             : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    }
-
     void writeBufferSet(VkDescriptorSet set,
                         const std::vector<std::pair<uint32_t, VkBuffer>>& bindings) {
         std::vector<VkDescriptorBufferInfo> infos(bindings.size());
@@ -2113,7 +2028,7 @@ struct SpektraFilm::Impl {
             writes[i].dstSet = set;
             writes[i].dstBinding = bindings[i].first;
             writes[i].descriptorCount = 1;
-            writes[i].descriptorType = coreBindingType(bindings[i].first);
+            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             writes[i].pBufferInfo = &infos[i];
         }
         vkUpdateDescriptorSets(context.device, static_cast<uint32_t>(writes.size()),
@@ -2129,13 +2044,13 @@ struct SpektraFilm::Impl {
         const auto orDummy = [&](VkBuffer b) -> VkBuffer {
             return b ? b : dummyBuffer;
         };
-        // Fully populate every core-layout binding in each set.
+        // Fully populate every core-layout binding (0..30) in each set.
         std::vector<std::pair<uint32_t, VkBuffer>> exposureExtra;
-        for (uint32_t b = 10; b <= kCoreBindingLast; ++b) {
+        for (uint32_t b = 10; b <= 30; ++b) {
             exposureExtra.push_back({b, dummyBuffer});
         }
         std::vector<std::pair<uint32_t, VkBuffer>> developExtra;
-        for (uint32_t b = 4; b <= kCoreBindingLast; ++b) {
+        for (uint32_t b = 4; b <= 30; ++b) {
             developExtra.push_back({b, dummyBuffer});
         }
         for (auto& slot : slots) {
@@ -2185,11 +2100,11 @@ struct SpektraFilm::Impl {
             // record() rebinds binding 0 of sets 0/3 when DIR runs.
             auto prodGrainSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
                 std::vector<std::pair<uint32_t, VkBuffer>> out(live);
-                bool used[kCoreBindingLast + 1] = {};
+                bool used[31] = {};
                 for (const auto& p : live) {
                     used[p.first] = true;
                 }
-                for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+                for (uint32_t b = 0; b <= 30; ++b) {
                     if (!used[b] && b != 27 && b != 28) {
                         out.emplace_back(b, dummyBuffer);
                     }
@@ -2230,11 +2145,11 @@ struct SpektraFilm::Impl {
             // per record (blur/tail path) and are rebound in record().
             auto dirSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
                 std::vector<std::pair<uint32_t, VkBuffer>> out(live);
-                bool used[kCoreBindingLast + 1] = {};
+                bool used[31] = {};
                 for (const auto& p : live) {
                     used[p.first] = true;
                 }
-                for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+                for (uint32_t b = 0; b <= 30; ++b) {
                     if (!used[b]) {
                         out.emplace_back(b, dummyBuffer);
                     }
@@ -2272,7 +2187,7 @@ struct SpektraFilm::Impl {
             // fully static.
             auto halationSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
                 std::vector<std::pair<uint32_t, VkBuffer>> out;
-                bool used[kCoreBindingLast + 1] = {};
+                bool used[31] = {};
                 for (const auto& p : live) {
                     // Bindings 0..3 are image ping-pong (possibly absent
                     // under conditional scratch); the rest are always live.
@@ -2281,7 +2196,7 @@ struct SpektraFilm::Impl {
                                                   : p.second);
                     used[p.first] = true;
                 }
-                for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+                for (uint32_t b = 0; b <= 30; ++b) {
                     if (!used[b] && b != 27) {
                         out.emplace_back(b, dummyBuffer);
                     }
@@ -2337,7 +2252,7 @@ struct SpektraFilm::Impl {
             // to log when halation is off (upstream diffusion set 1).
             auto diffusionSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
                 std::vector<std::pair<uint32_t, VkBuffer>> out;
-                bool used[kCoreBindingLast + 1] = {};
+                bool used[31] = {};
                 for (const auto& p : live) {
                     // Bindings 0..6 are image/downsample scratch (possibly
                     // absent); 27/28 host uploads are always live.
@@ -2346,7 +2261,7 @@ struct SpektraFilm::Impl {
                                                   : p.second);
                     used[p.first] = true;
                 }
-                for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+                for (uint32_t b = 0; b <= 30; ++b) {
                     if (!used[b] && b != 27 && b != 28) {
                         out.emplace_back(b, dummyBuffer);
                     }
@@ -2375,11 +2290,11 @@ struct SpektraFilm::Impl {
                     {6, orDummy(slot.diffusionDownBlur)},
                     {27, slot.printDiffusionInfo},
                     {28, slot.printDiffusionComponents}};
-                bool used[kCoreBindingLast + 1] = {};
+                bool used[31] = {};
                 for (const auto& p : bindings) {
                     used[p.first] = true;
                 }
-                for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+                for (uint32_t b = 0; b <= 30; ++b) {
                     if (!used[b]) {
                         bindings.emplace_back(b, dummyBuffer);
                     }
@@ -2392,7 +2307,7 @@ struct SpektraFilm::Impl {
             // (glare/blur path) and are rebound in record().
             auto scanSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
                 std::vector<std::pair<uint32_t, VkBuffer>> out;
-                bool used[kCoreBindingLast + 1] = {};
+                bool used[31] = {};
                 for (const auto& p : live) {
                     // Bindings 0..3 are scanner scratch (possibly absent);
                     // the rest are statics/frame arrays.
@@ -2401,7 +2316,7 @@ struct SpektraFilm::Impl {
                                                   : p.second);
                     used[p.first] = true;
                 }
-                for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+                for (uint32_t b = 0; b <= 30; ++b) {
                     if (!used[b]) {
                         out.emplace_back(b, dummyBuffer);
                     }
@@ -2527,11 +2442,11 @@ struct SpektraFilm::Impl {
             return b ? b : dummyBuffer;
         };
         std::vector<std::pair<uint32_t, VkBuffer>> exposureExtra;
-        for (uint32_t b = 10; b <= kCoreBindingLast; ++b) {
+        for (uint32_t b = 10; b <= 30; ++b) {
             exposureExtra.push_back({b, dummyBuffer});
         }
         std::vector<std::pair<uint32_t, VkBuffer>> developExtra;
-        for (uint32_t b = 4; b <= kCoreBindingLast; ++b) {
+        for (uint32_t b = 4; b <= 30; ++b) {
             developExtra.push_back({b, dummyBuffer});
         }
         auto& t = slot.tile;
@@ -2574,11 +2489,11 @@ struct SpektraFilm::Impl {
         writeBufferSet(slot.tileGrainSet, grainBindings);
         auto prodGrainSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
             std::vector<std::pair<uint32_t, VkBuffer>> out(live);
-            bool used[kCoreBindingLast + 1] = {};
+            bool used[31] = {};
             for (const auto& p : live) {
                 used[p.first] = true;
             }
-            for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+            for (uint32_t b = 0; b <= 30; ++b) {
                 if (!used[b] && b != 27 && b != 28) {
                     out.emplace_back(b, dummyBuffer);
                 }
@@ -2613,11 +2528,11 @@ struct SpektraFilm::Impl {
             {2, orDummy(t.grainDensityB)}, {3, orDummy(t.grainDensityB)}})));
         auto dirSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
             std::vector<std::pair<uint32_t, VkBuffer>> out(live);
-            bool used[kCoreBindingLast + 1] = {};
+            bool used[31] = {};
             for (const auto& p : live) {
                 used[p.first] = true;
             }
-            for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+            for (uint32_t b = 0; b <= 30; ++b) {
                 if (!used[b]) {
                     out.emplace_back(b, dummyBuffer);
                 }
@@ -2647,14 +2562,14 @@ struct SpektraFilm::Impl {
             {3, orDummy(t.dirDensity)}, {4, curve2}, {5, slot.dirCurves}, {27, slot.dirFloats}}));
         auto halationSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
             std::vector<std::pair<uint32_t, VkBuffer>> out;
-            bool used[kCoreBindingLast + 1] = {};
+            bool used[31] = {};
             for (const auto& p : live) {
                 out.emplace_back(p.first,
                                  p.first <= 3 ? orDummy(p.second)
                                               : p.second);
                 used[p.first] = true;
             }
-            for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+            for (uint32_t b = 0; b <= 30; ++b) {
                 if (!used[b] && b != 27) {
                     out.emplace_back(b, dummyBuffer);
                 }
@@ -2706,7 +2621,7 @@ struct SpektraFilm::Impl {
         {
             std::vector<std::pair<uint32_t, VkBuffer>> bindings = {
                 {0, orDummy(t.filmRaw)}, {1, orDummy(t.chunks)}};
-            for (uint32_t b = 2; b <= kCoreBindingLast; ++b) {
+            for (uint32_t b = 2; b <= 30; ++b) {
                 bindings.emplace_back(b, dummyBuffer);
             }
             writeBufferSet(slot.tileBoostMaxSet, bindings);
@@ -2716,7 +2631,7 @@ struct SpektraFilm::Impl {
             std::vector<std::pair<uint32_t, VkBuffer>> bindings = {
                 {0, orDummy(t.chunks)}, {1, orDummy(t.boostReadback)},
                 {2, orDummy(t.boostReadback)}, {3, dummyBuffer}};
-            for (uint32_t b = 4; b <= kCoreBindingLast; ++b) {
+            for (uint32_t b = 4; b <= 30; ++b) {
                 if (b != 27) {
                     bindings.emplace_back(b, dummyBuffer);
                 }
@@ -2726,14 +2641,14 @@ struct SpektraFilm::Impl {
         }
         auto diffusionSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
             std::vector<std::pair<uint32_t, VkBuffer>> out;
-            bool used[kCoreBindingLast + 1] = {};
+            bool used[31] = {};
             for (const auto& p : live) {
                 out.emplace_back(p.first,
                                  p.first <= 6 ? orDummy(p.second)
                                               : p.second);
                 used[p.first] = true;
             }
-            for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+            for (uint32_t b = 0; b <= 30; ++b) {
                 if (!used[b] && b != 27 && b != 28) {
                     out.emplace_back(b, dummyBuffer);
                 }
@@ -2760,11 +2675,11 @@ struct SpektraFilm::Impl {
                 {6, orDummy(t.diffusionDownBlur)},
                 {27, slot.printDiffusionInfo},
                 {28, slot.printDiffusionComponents}};
-            bool used[kCoreBindingLast + 1] = {};
+            bool used[31] = {};
             for (const auto& p : bindings) {
                 used[p.first] = true;
             }
-            for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+            for (uint32_t b = 0; b <= 30; ++b) {
                 if (!used[b]) {
                     bindings.emplace_back(b, dummyBuffer);
                 }
@@ -2773,14 +2688,14 @@ struct SpektraFilm::Impl {
         }
         auto scanSet = [&](std::initializer_list<std::pair<uint32_t, VkBuffer>> live) {
             std::vector<std::pair<uint32_t, VkBuffer>> out;
-            bool used[kCoreBindingLast + 1] = {};
+            bool used[31] = {};
             for (const auto& p : live) {
                 out.emplace_back(p.first,
                                  p.first <= 3 ? orDummy(p.second)
                                               : p.second);
                 used[p.first] = true;
             }
-            for (uint32_t b = 0; b <= kCoreBindingLast; ++b) {
+            for (uint32_t b = 0; b <= 30; ++b) {
                 if (!used[b]) {
                     out.emplace_back(b, dummyBuffer);
                 }
@@ -3356,23 +3271,6 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                                slot.mappedDirCurves);
         tileDirDensitySrc = t.dirDensity;
     }
-    // DIR passes only compute what later passes read. With only per-pixel
-    // passes after DIR, the redevelop output is needed on the tile centre
-    // alone, and each blur widens its input region by its own reach; the
-    // full working tile is far larger (DIR adds 256 px a side). Pixels
-    // outside these regions never reach the centre, so results are
-    // unchanged. A spatial effect after DIR keeps the whole working tile.
-    const bool dirNeedsFullTile = dirPath && spatialAfterDir(ri.look);
-    const uint32_t dirBaseReach =
-        dirBlurPath ? dirBlurReach(slot.mappedDirFloats[12]) : 0u;
-    uint32_t dirTailReach[3] = {0u, 0u, 0u};
-    uint32_t dirTailReachMax = 0u;
-    if (dirTailPath) {
-        for (uint32_t c = 0; c < 3; ++c) {
-            dirTailReach[c] = dirBlurReach(slot.mappedDirFloats[13u + c]);
-            dirTailReachMax = std::max(dirTailReachMax, dirTailReach[c]);
-        }
-    }
     const bool previewGrain = !processNegative && ri.look.grainEnabled &&
                               ri.look.grainModel == 0 && t.grainDensity;
     const bool productionGrain = !processNegative && ri.look.grainEnabled &&
@@ -3444,8 +3342,7 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                            uint32_t op, uint32_t pad1, uint32_t pad2,
                            uint32_t strideW, uint32_t strideH, uint32_t ox,
                            uint32_t oy, uint32_t ax, uint32_t ay, uint32_t aw,
-                           uint32_t ah, uint32_t gz = 1, uint32_t divX = 1,
-                           uint32_t divY = 1) {
+                           uint32_t ah, uint32_t gz = 1) {
         push.op = op;
         push.pad1 = pad1;
         push.pad2 = pad2;
@@ -3463,25 +3360,7 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
         vkCmdPushConstants(cmd, corePipelineLayout,
                            VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push),
                            &push);
-#ifdef SPEKTRA_FILM_PROFILE
-        {
-            const char* n = pipeline == exposurePipeline   ? "exposure"
-                            : pipeline == developPipeline  ? "develop"
-                            : pipeline == printScanPipeline ? "printscan"
-                            : pipeline == grainPipeline    ? "grain"
-                            : pipeline == dirPipeline      ? "dir"
-                            : pipeline == halationPipeline ? "halation"
-                            : pipeline == diffusionPipeline ? "diffusion"
-                            : pipeline == scannerPipeline  ? "scanner"
-                            : pipeline == glowRatioPipeline ? "glowratio"
-                                                            : "other";
-            SPK_PROF_LABEL(std::string(n) + ".op" + std::to_string(op));
-        }
-#endif
-        // div*: threads that each produce several outputs along an axis.
-        const uint32_t threadsX = (aw + divX - 1u) / divX;
-        const uint32_t threadsY = (ah + divY - 1u) / divY;
-        vkCmdDispatch(cmd, (threadsX + 31u) / 32u, (threadsY + 7u) / 8u, gz);
+        vkCmdDispatch(cmd, (aw + 31u) / 32u, (ah + 7u) / 8u, gz);
         computeBarrier();
         if (ri.passBoundary) ri.passBoundary(ri.passBoundaryUserData);
     };
@@ -3662,9 +3541,7 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
         rebindBuffer(slot.tileGrainProdSets[3], 0, tileDirDensitySrc);
     }
     // Frame constants once (shared filteredEnlarger + frame arrays).
-    // Idempotent: chunked submits repeat it harmlessly (1x1 dispatch). Every
-    // chunk needs it: record() re-uploads the host half of frameFloats,
-    // overwriting the GPU-written fields.
+    // Idempotent: chunked submits repeat it harmlessly (1x1 dispatch).
     tCore(printScanPipeline, slot.tileFinalSet, 3u, 0u, 0u, w, h, 0u, 0u, 0u,
           0u, 1u, 1u);
     // NOTE: op3 ignores active geometry (1x1); stride fields are irrelevant.
@@ -3831,55 +3708,26 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                 tAdapt(developPipeline, slot.tileDevelopSet, 0u, 0u, ww, wh,
                        wx0, wy0, 0u, 0u, ww, wh);
                 if (dirPath) {
-                    // Working-tile rect [x0,x1)x[y0,y1), grown and clamped.
-                    struct Rect {
-                        uint32_t x0, y0, x1, y1;
-                    };
-                    const auto grow = [&](Rect r, uint32_t gx, uint32_t gy) {
-                        return Rect{r.x0 > gx ? r.x0 - gx : 0u,
-                                    r.y0 > gy ? r.y0 - gy : 0u,
-                                    std::min(r.x1 + gx, ww),
-                                    std::min(r.y1 + gy, wh)};
-                    };
-                    // Vertical blur ops (2 base, 5 tail) run the shader's
-                    // multi-output path: kDirBlurOutputs rows per thread
-                    // (-58% on Adreno). Horizontal blurs stay one output per
-                    // thread: consecutive-x outputs break load coalescing and
-                    // measured slower.
-                    const auto dirPass = [&](VkDescriptorSet set, uint32_t op,
-                                             uint32_t component, Rect r) {
-                        const bool blurY = op == 2u || op == 5u;
-                        tCore(dirPipeline, set, op, component,
-                              blurY ? kDirBlurOutputs : 0u, ww, wh, wx0, wy0,
-                              r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, 1, 1u,
-                              blurY ? kDirBlurOutputs : 1u);
-                    };
-                    // Redevelop output, tail accumulation and tail clear.
-                    const Rect need = dirNeedsFullTile
-                                          ? Rect{0u, 0u, ww, wh}
-                                          : Rect{ax, ay, ax + cw, ay + ch};
-                    // Base-blurred correction: read by the tail X blurs over
-                    // their own reach in both axes.
-                    const Rect baseY =
-                        grow(need, dirTailReachMax, dirTailReachMax);
-                    const Rect baseX = grow(baseY, 0u, dirBaseReach);
-                    const Rect corr = dirBlurPath
-                                          ? grow(baseX, dirBaseReach, 0u)
-                                          : need;
-                    dirPass(slot.tileDirSets[0], 0u, 0u, corr);
+                    tCore(dirPipeline, slot.tileDirSets[0], 0u, 0u, 0u, ww, wh,
+                          wx0, wy0, 0u, 0u, ww, wh);
                     if (dirBlurPath) {
-                        dirPass(slot.tileDirSets[1], 1u, 0u, baseX);
-                        dirPass(slot.tileDirSets[2], 2u, 0u, baseY);
+                        tCore(dirPipeline, slot.tileDirSets[1], 1u, 0u, 0u, ww,
+                              wh, wx0, wy0, 0u, 0u, ww, wh);
+                        tCore(dirPipeline, slot.tileDirSets[2], 2u, 0u, 0u, ww,
+                              wh, wx0, wy0, 0u, 0u, ww, wh);
                     }
                     if (dirTailPath) {
-                        dirPass(slot.tileDirSets[3], 3u, 0u, need);
+                        tCore(dirPipeline, slot.tileDirSets[3], 3u, 0u, 0u, ww,
+                              wh, wx0, wy0, 0u, 0u, ww, wh);
                         for (uint32_t c = 0; c < 3; ++c) {
-                            dirPass(slot.tileDirSets[4], 4u, c,
-                                    grow(need, 0u, dirTailReach[c]));
-                            dirPass(slot.tileDirSets[5], 5u, c, need);
+                            tCore(dirPipeline, slot.tileDirSets[4], 4u, c, 0u,
+                                  ww, wh, wx0, wy0, 0u, 0u, ww, wh, 1);
+                            tCore(dirPipeline, slot.tileDirSets[5], 5u, c, 0u,
+                                  ww, wh, wx0, wy0, 0u, 0u, ww, wh, 1);
                         }
                     }
-                    dirPass(slot.tileDirSets[6], 6u, 0u, need);
+                    tCore(dirPipeline, slot.tileDirSets[6], 6u, 0u, 0u, ww, wh,
+                          wx0, wy0, 0u, 0u, ww, wh);
                 }
                 if (previewGrain) {
                     tCore(grainPipeline, slot.tileGrainSet, 0u, 0u, 0u, ww, wh,
@@ -3933,19 +3781,12 @@ void SpektraFilm::Impl::recordTiledMemory(const SpektraFilmRecordInfo& ri,
                 tCore(printScanPipeline, slot.tilePrintSets[1], 2u,
                       scannerPath ? 1u : 0u, 0u, ww, wh, wx0, wy0, 0u, 0u, ww,
                       wh);
-            } else if (!scannerPath) {
-                // Last per-tile pass: compute only the centre and store it
-                // at full stride (no overlap consumer follows, no row copy).
-                rebindBuffer(slot.tileFinalSet, 1, slot.destination);
-                tCore(printScanPipeline, slot.tileFinalSet,
-                      processNegative ? 4u : 0u, 0u, 1u, ww, wh, wx0, wy0, ax,
-                      ay, cw, ch);
-                continue;
             } else {
-                rebindBuffer(slot.tileFinalSet, 1, t.scanA);
+                rebindBuffer(slot.tileFinalSet, 1,
+                             scannerPath ? t.scanA : t.dest);
                 tCore(printScanPipeline, slot.tileFinalSet,
-                      processNegative ? 4u : 0u, 1u, 0u, ww, wh, wx0, wy0, 0u,
-                      0u, ww, wh);
+                      processNegative ? 4u : 0u, scannerPath ? 1u : 0u, 0u, ww,
+                      wh, wx0, wy0, 0u, 0u, ww, wh);
             }
             if (scannerPath) {
                 const VkBuffer postGlare = scanGlarePath ? t.scanB : t.scanA;
@@ -4740,9 +4581,9 @@ void SpektraFilm::record(const SpektraFilmRecordInfo& ri) {
         vkCmdDispatch(cmd, groupsX, groupsY, 1);
         computeBarrier();
         diagnosticTap("source_linear_srgb", slot.source);
-    }
-    if (profileUpto <= 1) {
-        return;
+        if (profileUpto <= 1) {
+            return;
+        }
     }
     // Tile-memory path (memory-saving engines): per-tile chain into the
     // working-size arena with center accumulation. Full-frame records are
