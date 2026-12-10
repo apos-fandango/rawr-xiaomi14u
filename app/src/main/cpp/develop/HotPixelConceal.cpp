@@ -128,7 +128,8 @@ std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& ra
 
 std::vector<int32_t> findPairedHotPixels(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height, float black,
                                          float white) noexcept {
-    // Paulo Gonçalves (utalpt/rawr, xiaomi-17u, 14f81de2 / cdbb1376 / 858a54f4), unchanged but for the name.
+    // Paulo Gonçalves (utalpt/rawr, xiaomi-17u, 14f81de2 / cdbb1376 / 858a54f4): the same test, rows split over threads
+    // (Dec 10: 200 ms per single photo with it single-threaded beside the other finders).
     std::vector<int32_t> out;
     if (width < 5 || height < 5) return out;
     if (raw16.size() != static_cast<std::size_t>(width) * height * sizeof(uint16_t)) return out;
@@ -138,44 +139,56 @@ std::vector<int32_t> findPairedHotPixels(const std::vector<uint8_t>& raw16, uint
         const float minLevel = 20.0f * scale;
         const float floorLevel = 2.0f * scale;
         const int32_t w = static_cast<int32_t>(width), h = static_cast<int32_t>(height);
-        for (int32_t y = 2; y < h - 2; ++y) {
-            const uint16_t* row = px + static_cast<std::size_t>(y) * width;
-            for (int32_t x = 2; x < w - 2; ++x) {
-                const float v = float(row[x]) - black;
-                if (v <= minLevel) continue;
-                const float limit = v / 3.0f;
-                const float pairLimit = v;
-                bool hot = true;
-                int32_t partners = 0, partnerX = 0, partnerY = 0;
-                for (int32_t dy = -2; dy <= 2 && hot; ++dy) {
-                    const uint16_t* r = px + static_cast<std::size_t>(y + dy) * width;
-                    for (int32_t dx = -2; dx <= 2; ++dx) {
-                        if (dx == 0 && dy == 0) continue;
-                        const bool same = (dx & 1) == 0 && (dy & 1) == 0;
-                        const bool near = dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1;
-                        if (!same && !near) continue;
-                        const float n = std::max(float(r[x + dx]) - black, floorLevel);
-                        if (n < limit) continue;
-                        if (!same && n <= pairLimit && partners == 0) {
-                            partners = 1;
-                            partnerX = x + dx;
-                            partnerY = y + dy;
-                            continue;
+        const unsigned threads = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));
+        std::vector<std::vector<int32_t>> found(threads);
+        std::vector<std::thread> pool;
+        const int32_t rows = h - 4;
+        for (unsigned t = 0; t < threads; ++t) {
+            pool.emplace_back([&, t] {
+                auto& list = found[t];
+                const int32_t y0 = 2 + int32_t(int64_t(rows) * t / threads), y1 = 2 + int32_t(int64_t(rows) * (t + 1) / threads);
+                for (int32_t y = y0; y < y1; ++y) {
+                    const uint16_t* row = px + static_cast<std::size_t>(y) * width;
+                    for (int32_t x = 2; x < w - 2; ++x) {
+                        const float v = float(row[x]) - black;
+                        if (v <= minLevel) continue;
+                        const float limit = v / 3.0f;
+                        const float pairLimit = v;
+                        bool hot = true;
+                        int32_t partners = 0, partnerX = 0, partnerY = 0;
+                        for (int32_t dy = -2; dy <= 2 && hot; ++dy) {
+                            const uint16_t* r = px + static_cast<std::size_t>(y + dy) * width;
+                            for (int32_t dx = -2; dx <= 2; ++dx) {
+                                if (dx == 0 && dy == 0) continue;
+                                const bool same = (dx & 1) == 0 && (dy & 1) == 0;
+                                const bool near = dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1;
+                                if (!same && !near) continue;
+                                const float n = std::max(float(r[x + dx]) - black, floorLevel);
+                                if (n < limit) continue;
+                                if (!same && n <= pairLimit && partners == 0) {
+                                    partners = 1;
+                                    partnerX = x + dx;
+                                    partnerY = y + dy;
+                                    continue;
+                                }
+                                hot = false;
+                                break;
+                            }
                         }
-                        hot = false;
-                        break;
+                        if (hot) {
+                            list.push_back(x);
+                            list.push_back(y);
+                            if (partners) {
+                                list.push_back(partnerX);
+                                list.push_back(partnerY);
+                            }
+                        }
                     }
                 }
-                if (hot) {
-                    out.push_back(x);
-                    out.push_back(y);
-                    if (partners) {
-                        out.push_back(partnerX);
-                        out.push_back(partnerY);
-                    }
-                }
-            }
+            });
         }
+        for (auto& th : pool) th.join();
+        for (const auto& l : found) out.insert(out.end(), l.begin(), l.end());
     } catch (...) {
         out.clear();
     }
