@@ -21,6 +21,13 @@ void check(bool ok, const char* what) {
 constexpr std::uint32_t W = 512, H = 384, N = 12;
 constexpr float kBlack = 64, kWhite = 1023;
 constexpr int kTrailY = 300, kLampX = 400, kLampY = 60, kHotX = 101, kHotY = 151;
+// Dec 10: a coloured light (red +400, green +200, blue +100 in an RGGB layout) moving along rows 340-343, and a
+// greenish lamp whose green pixels clip while red / blue don't (x 450-473, y 120-143).
+constexpr int kColY = 340, kGreenX = 450, kGreenY = 120;
+double colourAdd(std::uint32_t x, std::uint32_t y) {
+    const bool r = (y % 2 == 0) && (x % 2 == 0), b = (y % 2 == 1) && (x % 2 == 1);
+    return r ? 400 : (b ? 100 : 200);
+}
 double background(std::uint32_t x, std::uint32_t y) { return 120 + 40 * std::sin(x * 0.07) * std::cos(y * 0.05); }
 bool inWater(std::uint32_t x, std::uint32_t y) { return x >= 40 && x < 200 && y >= 200 && y < 260; }
 
@@ -37,9 +44,13 @@ std::vector<std::vector<std::uint16_t>> frames() {
                 double v = background(x, y);
                 if (inWater(x, y)) v = 100 + 200 * u(rng);                       // changes every frame
                 if (std::abs(int(y) - kTrailY) <= 1 && x >= x0 && x < x1) v += 500; // the moving light
+                // The coloured light, from an even x (whole CFA groups), 30 px per frame like the white one.
+                if (int(y) >= kColY && int(y) < kColY + 4 && x >= x0 && x < x1) v += colourAdd(x, y);
                 v += n(rng) * std::sqrt(4.0 + v * 0.3);
                 if (std::abs(int(x) - kLampX) <= 2 && std::abs(int(y) - kLampY) <= 2) v = 5000;  // clipped lamp
                 if (int(x) == kHotX && int(y) == kHotY) v += 300;                  // hot pixel, every frame
+                if (int(x) >= kGreenX && int(x) < kGreenX + 24 && int(y) >= kGreenY && int(y) < kGreenY + 24)
+                    v = colourAdd(x, y) == 200 ? 5000 : 300;                       // green clips, red / blue don't
                 out[i][std::size_t(y) * W + x] = std::uint16_t(std::clamp(kBlack + v, 0.0, double(kWhite)));
             }
     }
@@ -113,6 +124,26 @@ int main() {
           "the hot pixel is concealed in both");
     check(at(avg, kLampX, kLampY) >= kWhite - kBlack && at(lit, kLampX, kLampY) >= kWhite - kBlack,
           "the clipped lamp is full scale in both");
+    // Dec 10: a group whose green clips is full scale in all four (not green alone over red / blue = pure green).
+    bool groupWhite = true;
+    for (const Result* r : {&avg, &lit})
+        for (int y = kGreenY + 4; y < kGreenY + 20; ++y)
+            for (int x = kGreenX + 4; x < kGreenX + 20; ++x)
+                if (at(*r, std::uint32_t(x), std::uint32_t(y)) < kWhite - kBlack) {
+                    if (groupWhite) std::printf("  not full scale: %s x %d y %d = %.0f\n", r == &avg ? "average" : "lighten",
+                                                x, y, at(*r, std::uint32_t(x), std::uint32_t(y)));
+                    groupWhite = false;
+                }
+    check(groupWhite, "a group with clipped green is full scale in all four channels (no green patch)");
+    // The coloured trail keeps its colour in lighten: red / green and blue / green rises near 2.0 and 0.5.
+    double rr = 0, gg = 0, bb = 0;
+    for (std::uint32_t x = 60; x < 360; x += 2) {
+        rr += at(lit, x, kColY) - background(x, kColY);
+        gg += at(lit, x + 1, kColY) - background(x + 1, kColY);
+        bb += at(lit, x + 1, kColY + 1) - background(x + 1, kColY + 1);
+    }
+    std::printf("  coloured trail: red/green %.2f blue/green %.2f (true 2.00 / 0.50)\n", rr / gg, bb / gg);
+    check(std::fabs(rr / gg - 2.0) < 0.25 && std::fabs(bb / gg - 0.5) < 0.12, "lighten keeps a trail's colour");
     std::printf("%s (%d failures)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
 }

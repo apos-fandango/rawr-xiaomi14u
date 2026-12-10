@@ -333,46 +333,87 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                 reader.fill(i, int(y0) - 2, int(y1) + 2, win[i]);
                 conceal(win[i], W, H, isHot, int(y0), int(y1));
             }
-            parallelRows(y1 - y0, T, [&](std::uint32_t a, std::uint32_t b) {
-                float v[64];
-                for (std::uint32_t y = y0 + a; y < y0 + b; ++y)
-                    for (std::uint32_t x = 0; x < W; ++x) {
-                        const std::size_t p = std::size_t(y) * W + x;
-                        const float bl = blackAt(int(x), int(y));
-                        double sum = 0;
-                        float mx = -1e30f;
-                        int nClip = 0;
-                        for (std::uint32_t i = 0; i < N; ++i) {
-                            const float raw = float(win[i].row(int(y), W)[x]);
-                            if (raw >= clipCode) ++nClip;
-                            v[i] = raw - bl;
-                            sum += v[i];
-                            mx = std::max(mx, v[i]);
-                        }
-                        float out = float(sum / N);
+            // Dec 10 (user's LIGHT TRAILS test: flat green patches on reflections, colour speckle along bright
+            // edges): every decision is made per 2x2 CFA group, not per pixel. A group clips as a whole (green clips
+            // first in white light: green alone at full scale over averaged red / blue read pure green), and lighten
+            // takes all four of a group's values from the same frame (each pixel picking its own brightest frame mixed
+            // moments into one colour).
+            const std::uint32_t quadRows = (y1 - y0 + 1) / 2;  // strip and y0 are even
+            parallelRows(quadRows, T, [&](std::uint32_t a, std::uint32_t b) {
+                float v[4][64];
+                float tmp[64], L[64];
+                for (std::uint32_t qy = a; qy < b; ++qy) {
+                    const std::uint32_t y = y0 + 2 * qy;
+                    for (std::uint32_t x = 0; x < W; x += 2) {
+                        std::size_t px[4];
+                        float bl[4], avg[4];
+                        int nClip[4] = {0, 0, 0, 0};
+                        int n = 0;
+                        for (std::uint32_t dy = 0; dy < 2; ++dy)
+                            for (std::uint32_t dx = 0; dx < 2; ++dx) {
+                                if (x + dx >= W || y + dy >= H) continue;
+                                px[n] = std::size_t(y + dy) * W + x + dx;
+                                bl[n] = blackAt(int(x + dx), int(y + dy));
+                                double sum = 0;
+                                for (std::uint32_t i = 0; i < N; ++i) {
+                                    const float raw = float(win[i].row(int(y + dy), W)[x + dx]);
+                                    if (raw >= clipCode) ++nClip[n];
+                                    v[n][i] = raw - bl[n];
+                                    sum += v[n][i];
+                                }
+                                avg[n] = float(sum / N);
+                                ++n;
+                            }
+                        float out[4];
+                        for (int j = 0; j < n; ++j) out[j] = avg[j];
+                        // Clipped in enough frames (as Astro): the group is a steady clipped light.
                         bool clipped = false;
+                        for (int j = 0; j < n; ++j)
+                            if (nClip[j] >= 2 && float(nClip[j]) >= cfg.clipMinShare * float(N)) clipped = true;
                         if (lighten) {
-                            // Something passed: the brightest moment above the typical level by more than the noise
-                            // (4 robust sigmas of this pixel's own frames), added to the average.
-                            sortSmall(v, int(N));
-                            const float med = medianSorted(v, int(N));
-                            float dev[64];
-                            for (std::uint32_t i = 0; i < N; ++i) dev[i] = std::fabs(v[i] - med);
-                            sortSmall(dev, int(N));
-                            const float sigma = std::max(0.5f * noise, 1.4826f * medianSorted(dev, int(N)));
-                            // (mx - average: a trail in one frame of N ends at its own brightness, not 1 + 1/N of it.)
-                            if (mx - med > 4.0f * sigma) out = std::max(out, mx - 4.0f * sigma);
-                            clipped = nClip >= 1 && mx + bl >= clipCode;  // the brightest moment was clipped
-                        } else {
-                            clipped = nClip >= 2 && float(nClip) >= cfg.clipMinShare * float(N);
+                            // Something passed: the group's brightest frame (by its summed level) above the group's
+                            // typical level by more than 4 robust sigmas (floor: the frame noise of the summed pixels).
+                            std::uint32_t kmax = 0;
+                            for (std::uint32_t i = 0; i < N; ++i) {
+                                L[i] = 0;
+                                for (int j = 0; j < n; ++j) L[i] += v[j][i];
+                                if (L[i] > L[kmax]) kmax = i;
+                            }
+                            const float lmax = L[kmax];
+                            for (std::uint32_t i = 0; i < N; ++i) tmp[i] = L[i];
+                            sortSmall(tmp, int(N));
+                            const float lmed = medianSorted(tmp, int(N));
+                            for (std::uint32_t i = 0; i < N; ++i) tmp[i] = std::fabs(L[i] - lmed);
+                            sortSmall(tmp, int(N));
+                            const float sigma =
+                                std::max(0.5f * noise * std::sqrt(float(n)), 1.4826f * medianSorted(tmp, int(N)));
+                            const float rise = lmax - lmed;
+                            if (rise > 4.0f * sigma) {
+                                // The same share of every channel's rise in that frame: its colour kept. (A trail in
+                                // one frame of N ends at about its own brightness, less the 4 sigma margin.)
+                                const float f = (rise - 4.0f * sigma) / rise;
+                                for (int j = 0; j < n; ++j) {
+                                    for (std::uint32_t i = 0; i < N; ++i) tmp[i] = v[j][i];
+                                    sortSmall(tmp, int(N));
+                                    const float med = medianSorted(tmp, int(N));
+                                    out[j] = std::max(avg[j], med + f * (v[j][kmax] - med));
+                                }
+                                // The brightest moment clipped anywhere in the group: the group is full scale.
+                                for (int j = 0; j < n; ++j)
+                                    if (v[j][kmax] + bl[j] >= clipCode) clipped = true;
+                            }
                         }
-                        if (clipped) {
-                            result.cfa[p] = fullScale;
-                            clippedCount.fetch_add(1, std::memory_order_relaxed);
-                        } else {
-                            result.cfa[p] = std::uint16_t(std::clamp(std::lround((out + bl) * cfg.outputScale), 0L, 65535L));
+                        for (int j = 0; j < n; ++j) {
+                            if (clipped) {
+                                result.cfa[px[j]] = fullScale;
+                                clippedCount.fetch_add(1, std::memory_order_relaxed);
+                            } else {
+                                result.cfa[px[j]] =
+                                    std::uint16_t(std::clamp(std::lround((out[j] + bl[j]) * cfg.outputScale), 0L, 65535L));
+                            }
                         }
                     }
+                }
             });
         }
         result.clippedOut = clippedCount.load();
