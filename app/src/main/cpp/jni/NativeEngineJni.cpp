@@ -106,11 +106,17 @@ rawrcam::capture::multiframe::MultiframeTuning multiframeTuning(JNIEnv* env, jfl
     if (count >= 25) {
         std::array<jfloat, 6> merge{4.0f, 13.0f, 32.0f, -2.0f, 2.0f, 0.0f};
         env->GetFloatArrayRegion(values, 23, std::min<jsize>(count - 23, jsize(merge.size())), merge.data());
-        // 2 HDR+ Quality, 4 Rexture, 8 Night Astro (native/astro_stack).
-        if (!(merge[0] == 2.0f || merge[0] == 4.0f || merge[0] == 8.0f) ||
+        // 2 HDR+ Quality, 4 Rexture, 8 Night Astro, 9 / 10 Motion SMOOTH / LIGHT TRAILS (native/astro_stack).
+        // Dec 10: 9 and 10 were missing here, so Motion shots fell back to the default tuning (Rexture) unnoticed.
+        if (!(merge[0] == 2.0f || merge[0] == 4.0f || merge[0] == 8.0f || merge[0] == 9.0f || merge[0] == 10.0f) ||
             !inRange(merge[1], 1.0f, 22.0f) || !(merge[2] == 16.0f || merge[2] == 32.0f) ||
-            !inRange(merge[3], -4.0f, -1.0f) || !inRange(merge[4], 0.0f, 16.0f) || !inRange(merge[5], 0.0f, 3.0f))
+            !inRange(merge[3], -4.0f, -1.0f) || !inRange(merge[4], 0.0f, 16.0f) || !inRange(merge[5], 0.0f, 3.0f)) {
+            __android_log_print(ANDROID_LOG_WARN, "RawrCamNative",
+                                "MULTIFRAME_TUNING_REJECTED merge=%.1f strength=%.1f tile=%.1f bracketEv=%.1f long=%.1f longEv=%.1f",
+                                double(merge[0]), double(merge[1]), double(merge[2]), double(merge[3]), double(merge[4]),
+                                double(merge[5]));
             return {};
+        }
         out.longFrameEv = merge[5];
         out.mergeAlgorithm = static_cast<std::uint32_t>(merge[0]);
         out.hdrplusStrength = merge[1];
