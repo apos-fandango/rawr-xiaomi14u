@@ -189,7 +189,11 @@ void MfsrCaptureJob::runStages(Published& published) {
         }
     }
     // X14U Night / Astro: the CPU stacker reads the journal itself; no GPU merge, no strips.
-    const bool astro = work->tuning.mergeAlgorithm == kMergeAlgorithmAstro && job && job->readRows;
+    const bool astro = isStackerMerge(work->tuning.mergeAlgorithm) && job && job->readRows;
+    // Motion (Dec 10): the stacker without alignment; no look, no flat, the JPEG at the viewfinder's exposure.
+    const int motionCombine = work->tuning.mergeAlgorithm == kMergeAlgorithmMotionAverage   ? 1
+                              : work->tuning.mergeAlgorithm == kMergeAlgorithmMotionLighten ? 2
+                                                                                            : 0;
     const auto strips = job && job->setRowWindow && !astro
                             ? stripWindows(ctx.rawWidth, ctx.rawHeight, stripPixels, 256, 128,
                                            /*balanced=*/std::strcmp(stripReason, "memory") == 0)
@@ -480,8 +484,13 @@ void MfsrCaptureJob::runStages(Published& published) {
         rawrcam::capture::applySingleFrameCaptureMetadata(jpegContext.output, *captured);
         jpegContext.output.appliedLensShadingCorrection = jpegContext.develop.lensShadingCorrectionEnabled;
         jpegContext.output.appliedFccSteps = jpegContext.develop.fccSteps;
-        outputInfo.demosaicLabel = astro ? "single-frame demosaic on the astro stack" : "single-frame demosaic on the stitched merge";
-        outputInfo.jpegInput = astro ? "astro stack CFA (sky aligned on the stars, ground fixed; Astro look when applied)" : "stitched strip merge CFA";
+        outputInfo.demosaicLabel = astro ? (motionCombine ? "single-frame demosaic on the long-exposure stack"
+                                                          : "single-frame demosaic on the astro stack")
+                                         : "single-frame demosaic on the stitched merge";
+        outputInfo.jpegInput = astro ? (motionCombine == 1   ? "long-exposure stack CFA (Smooth: frames averaged)"
+                                        : motionCombine == 2 ? "long-exposure stack CFA (Light trails: brightest moments)"
+                                                             : "astro stack CFA (sky aligned on the stars, ground fixed; Astro look when applied)")
+                                     : "stitched strip merge CFA";
         {
             const bool filmActual = completed.filmRendered && !jpegContext.output.filmDescription.empty();
             jpegContext.output.imageDescription =
@@ -611,6 +620,7 @@ void MfsrCaptureJob::runStages(Published& published) {
             cfg.outputScale = rawr::raw_multiframe_output::sixteenBitCodeScale(job->referenceMetadata.effectiveWhiteLevel);
             const auto frameCount = static_cast<std::uint32_t>(job->frames.size());
             cfg.reference = frameCount / 2;  // the sky is aligned to the middle frame
+            cfg.combine = motionCombine;
             // Lens (Dec 7): the focal from LENS_INTRINSIC_CALIBRATION (active-array pixels, principal point about the
             // centre) scaled to this readout; the distortion is estimated from the stars (the 1x reports none).
             if (const auto& camera = job->referenceMetadata.cameraContext;
@@ -660,7 +670,7 @@ void MfsrCaptureJob::runStages(Published& published) {
             // Night Astro flat (Dec 10): the lens falloff measured for this lens and aperture replaces the camera's
             // (partial) shading map, so the JPEG renders evenly and the DNG's GainMap carries it; the look measures and
             // darkens the sky as it will look evened out. No flat (or "Use flats" off): the camera's map, as before.
-            {
+            if (motionCombine == 0) {
                 const auto& camera = job->referenceMetadata.cameraContext;
                 const auto aperture = job->referenceMetadata.aperture;
                 const char* reason = "no_lens";
@@ -726,7 +736,7 @@ void MfsrCaptureJob::runStages(Published& published) {
             // JPEG brightness: the stacked sky background lifted to a dark night sky (Pixel keeps night skies dark
             // so they don't read as day), within a sane gain range. The DNG stays linear.
             constexpr float kSkyTarget = 0.035f;
-            if (stacked.skyBackground > 0.0f)
+            if (motionCombine == 0 && stacked.skyBackground > 0.0f)
                 astroJpegGain = std::clamp(kSkyTarget / stacked.skyBackground, 0.5f, 32.0f);
             LOGI("ASTRO_STACK requestId=%llu frames=%u aligned=%u hot=%u skyStars=%u skyFraction=%.2f "
                  "skyBackground=%.4f k1=%.3f cornerResPx=%.2f clippedOut=%u look=%d jpegGain=%.2f readMB=%.0f totalMs=%.0f",

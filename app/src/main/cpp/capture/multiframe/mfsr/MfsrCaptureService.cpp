@@ -478,10 +478,10 @@ void MfsrCaptureService::spoolLoop() {
                 }
             }
             const auto requestId = pending->work->requestId;
-            // Astro reads its frames back from the journal on the CPU: never live.
+            // Astro and Motion read their frames back from the journal on the CPU: never live.
             const bool live = burst.snapshot && !burst.cpuFrame && !burst.acquiredJournal && !burst.pendingBracket &&
                               !pending->work->dumpRzslRequested &&
-                              pending->work->tuning.mergeAlgorithm != kMergeAlgorithmAstro;
+                              !isStackerMerge(pending->work->tuning.mergeAlgorithm);
             if (live) {
                 // Everything the journal header needs is copied out of the work item first. From the moment the
                 // worker is released it owns the work item and the live frames; this thread then only reads the

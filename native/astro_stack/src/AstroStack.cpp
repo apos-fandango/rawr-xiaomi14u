@@ -320,6 +320,70 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     const float range = std::max(1.0f, cfg.white - 0.25f * (cfg.black[0] + cfg.black[1] + cfg.black[2] + cfg.black[3]));
     result.frameNoise = noise / range;
 
+    // ---- Motion (Dec 10): average or lighten, no alignment (tripod), hot pixels concealed.
+    if (cfg.combine == 1 || cfg.combine == 2) {
+        const bool lighten = cfg.combine == 2;
+        const float clipCode = cfg.clipFraction > 0 ? cfg.clipFraction * cfg.white : 1e30f;
+        const std::uint16_t fullScale = std::uint16_t(std::clamp(std::lround(cfg.white * cfg.outputScale), 0L, 65535L));
+        result.cfa.assign(P, 0);
+        std::atomic<std::uint32_t> clippedCount{0};
+        for (std::uint32_t y0 = 0; y0 < H; y0 += strip) {
+            const std::uint32_t y1 = std::min(H, y0 + strip);
+            for (std::uint32_t i = 0; i < N; ++i) {
+                reader.fill(i, int(y0) - 2, int(y1) + 2, win[i]);
+                conceal(win[i], W, H, isHot, int(y0), int(y1));
+            }
+            parallelRows(y1 - y0, T, [&](std::uint32_t a, std::uint32_t b) {
+                float v[64];
+                for (std::uint32_t y = y0 + a; y < y0 + b; ++y)
+                    for (std::uint32_t x = 0; x < W; ++x) {
+                        const std::size_t p = std::size_t(y) * W + x;
+                        const float bl = blackAt(int(x), int(y));
+                        double sum = 0;
+                        float mx = -1e30f;
+                        int nClip = 0;
+                        for (std::uint32_t i = 0; i < N; ++i) {
+                            const float raw = float(win[i].row(int(y), W)[x]);
+                            if (raw >= clipCode) ++nClip;
+                            v[i] = raw - bl;
+                            sum += v[i];
+                            mx = std::max(mx, v[i]);
+                        }
+                        float out = float(sum / N);
+                        bool clipped = false;
+                        if (lighten) {
+                            // Something passed: the brightest moment above the typical level by more than the noise
+                            // (4 robust sigmas of this pixel's own frames), added to the average.
+                            sortSmall(v, int(N));
+                            const float med = medianSorted(v, int(N));
+                            float dev[64];
+                            for (std::uint32_t i = 0; i < N; ++i) dev[i] = std::fabs(v[i] - med);
+                            sortSmall(dev, int(N));
+                            const float sigma = std::max(0.5f * noise, 1.4826f * medianSorted(dev, int(N)));
+                            // (mx - average: a trail in one frame of N ends at its own brightness, not 1 + 1/N of it.)
+                            if (mx - med > 4.0f * sigma) out = std::max(out, mx - 4.0f * sigma);
+                            clipped = nClip >= 1 && mx + bl >= clipCode;  // the brightest moment was clipped
+                        } else {
+                            clipped = nClip >= 2 && float(nClip) >= cfg.clipMinShare * float(N);
+                        }
+                        if (clipped) {
+                            result.cfa[p] = fullScale;
+                            clippedCount.fetch_add(1, std::memory_order_relaxed);
+                        } else {
+                            result.cfa[p] = std::uint16_t(std::clamp(std::lround((out + bl) * cfg.outputScale), 0L, 65535L));
+                        }
+                    }
+            });
+        }
+        result.clippedOut = clippedCount.load();
+        result.bytesRead = reader.bytes;
+        result.totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        say(fmt("MOTION_STACK combine=%s frames=%u hot=%u clippedOut=%u noise=%.5f totalMs=%.0f",
+                lighten ? "lighten" : "average", N, result.hotPixels, result.clippedOut, double(result.frameNoise),
+                result.totalMs));
+        return result;
+    }
+
     // ---- Pass 2 (whole frames): stars on each frame's binned luma.
     std::vector<std::vector<Star>> stars(N);
     {

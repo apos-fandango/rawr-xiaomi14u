@@ -184,16 +184,20 @@ private val X14uReadoutFont: FontFamily = FontFamily(
 @Composable
 internal fun dpText(value: Float): TextUnit = with(LocalDensity.current) { value.dp.toSp() }
 
-/** The capture modes on the strip (Nov 19: Pro is a mode of its own next to Photo; the order is the user's). */
+/**
+ * The capture modes on the strip (Nov 19: Pro is a mode of its own next to Photo; the order is the user's). Dec 10:
+ * Motion (long exposure: SMOOTH, LIGHT TRAILS) runs on Night's machinery (night = true, NightSettings.family Motion).
+ */
 internal enum class X14uMode(val label: String) {
-    Night("Night"), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
+    Night("Night"), Motion("Motion"), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
 }
 
 internal fun currentX14uMode(
     state: CaptureUiState, proUi: Boolean, pano: Boolean = false, burst: Boolean = false, night: Boolean = false
 ): X14uMode = when {
     state.captureMode == CaptureMode.Video -> X14uMode.Video
-    night -> X14uMode.Night
+    night -> if (com.rawr.camera.night.NightSettings.familyNow == com.rawr.camera.night.NightFamily.Motion) X14uMode.Motion
+        else X14uMode.Night
     pano -> X14uMode.Pano
     burst -> X14uMode.Burst
     proUi -> X14uMode.Pro
@@ -208,9 +212,11 @@ internal fun selectX14uMode(target: X14uMode, state: CaptureUiState, dispatch: C
             extras.onSetBurst(false)
             if (state.captureMode != CaptureMode.Video) dispatch(SetCaptureMode(CaptureMode.Video))
         }
-        X14uMode.Night -> {
+        X14uMode.Night, X14uMode.Motion -> {
             extras.onSetPano(false)
             extras.onSetBurst(false)
+            com.rawr.camera.night.NightSettings.setFamily(
+                if (target == X14uMode.Motion) com.rawr.camera.night.NightFamily.Motion else com.rawr.camera.night.NightFamily.Sky)
             extras.onSetNight(true)
             if (state.captureMode != CaptureMode.Photo) dispatch(SetCaptureMode(CaptureMode.Photo))
         }
@@ -1837,7 +1843,9 @@ internal fun X14uCaptureLayout(
                         // Night is for a tripod (Dec 4, user): STEADY when still, else a reminder.
                         if (night && !nightRunning) (if (nightSteady) "● STEADY" else "TRIPOD NEEDED") else null,
                         nightShot?.takeIf { !nightRunning }?.let { shot ->
-                            "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
+                            // Motion (Dec 10): a scene too bright for frames past the viewfinder's 1/5 s says so.
+                            if (shot.tooBright) "${shot.plan.label} · Too bright: dusk or an ND filter"
+                            else "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
                                 com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
                         }
                     )
@@ -4754,12 +4762,12 @@ private fun X14uModeRow(
 ) {
     val haptics = LocalCaptureHaptics.current
     // Dec 5 (user): the strip fits its room (Video 16:9 steps the slot in past the picture's bottom corner marks and the
-    // last mode was cut off): the slots narrow to fit, down to 54 dp; past that the strip scrolls, the current mode kept
-    // in view.
+    // last mode was cut off): the slots narrow to fit, down to 62 dp (Dec 10: 54 dp squeezed "Motion" with seven modes);
+    // past that the strip scrolls (about six in view), the current mode kept in view.
     androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
     val fitSlot = maxWidth / modes.size.coerceAtLeast(1)
-    val slot = fitSlot.coerceIn(54.dp, 66.dp)
-    val scrolls = fitSlot < 54.dp
+    val slot = fitSlot.coerceIn(62.dp, 66.dp)
+    val scrolls = fitSlot < 62.dp
     val scroll = androidx.compose.foundation.rememberScrollState()
     val stepPx = with(LocalDensity.current) { slot.toPx() }
     val order = remember(modes) { modes.toMutableStateList() }

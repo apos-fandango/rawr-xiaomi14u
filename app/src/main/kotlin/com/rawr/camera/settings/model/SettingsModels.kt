@@ -479,11 +479,15 @@ enum class MultiframeMergeAlgorithm(val nativeId: Int, val label: String) {
     /** Kernel-regression Bayer merge for equal-exposure bursts, native resolution only (native/multiframe/merge_rexture). */
     Rexture(4, "Rexture"),
     /** X14U Night / Astro only (native/astro_stack): never offered as a merge setting. */
-    Astro(8, "Astro");
+    Astro(8, "Astro"),
+    /** X14U Motion SMOOTH (Dec 10, native/astro_stack): frames averaged without alignment; never a merge setting. */
+    MotionAverage(9, "Long exposure, Smooth"),
+    /** X14U Motion LIGHT TRAILS (Dec 10, native/astro_stack): brightest moments; never a merge setting. */
+    MotionLighten(10, "Long exposure, Light trails");
 
     companion object {
         /** The merges the settings offer. */
-        val selectable: List<MultiframeMergeAlgorithm> get() = entries.filter { it != Astro }
+        val selectable: List<MultiframeMergeAlgorithm> get() = entries.filter { it != Astro && it != MotionAverage && it != MotionLighten }
     }
 }
 

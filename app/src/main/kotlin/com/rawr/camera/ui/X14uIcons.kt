@@ -138,6 +138,22 @@ internal object X14uIcons {
         }
     }
 
+    /** Motion (Dec 10): the effect button, three waves. */
+    val Waves: ImageVector by lazy {
+        icon("X14u.Waves") {
+            stroke(1.6f) {
+                for (row in 0 until 3) {
+                    val y = 7.5f + row * 4.5f
+                    moveTo(3.5f, y)
+                    quadTo(5.6f, y - 2f, 7.75f, y)
+                    quadTo(9.9f, y + 2f, 12f, y)
+                    quadTo(14.1f, y - 2f, 16.25f, y)
+                    quadTo(18.4f, y + 2f, 20.5f, y)
+                }
+            }
+        }
+    }
+
     /** Flash (Dec 5): a bolt. */
     val Bolt: ImageVector by lazy {
         icon("X14u.Bolt") {

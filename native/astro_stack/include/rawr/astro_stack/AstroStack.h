@@ -21,6 +21,12 @@
 namespace rawr::astro_stack {
 
 struct Config {
+    // Motion / long exposure (Dec 10): how the frames combine. 0 Astro (sky aligned on the stars, ground fixed; the
+    // rest of this Config); 1 average without alignment (Motion SMOOTH: water, clouds, traffic smoothed, as one long
+    // exposure); 2 lighten without alignment (Motion LIGHT TRAILS: where something bright passed, its brightest
+    // moment; elsewhere the average, so the background isn't lifted by the noise as a plain maximum would). Hot
+    // pixels are concealed in all three; 1 and 2 skip stars, alignment, the sky mask and the look.
+    int combine = 0;
     std::uint32_t width = 0;   // CFA size; both even
     std::uint32_t height = 0;
     // Black level by 2x2 position: index (y & 1) * 2 + (x & 1). The colour order does not matter here.

@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
  * cards). Kept across launches; read as Compose state, so the strip follows at once.
  */
 internal object X14uModeOrder {
-    val DEFAULT = listOf(X14uMode.Night, X14uMode.Photo, X14uMode.Pro, X14uMode.Video, X14uMode.Burst, X14uMode.Pano)
+    val DEFAULT = listOf(X14uMode.Night, X14uMode.Motion, X14uMode.Photo, X14uMode.Pro, X14uMode.Video, X14uMode.Burst, X14uMode.Pano)
 
     private var prefs: SharedPreferences? = null
 
@@ -28,7 +28,15 @@ internal object X14uModeOrder {
     /** Stored names in order; unknown names dropped, missing modes added at the end in the default order. */
     private fun decode(raw: String?): List<X14uMode> {
         val stored = raw.orEmpty().split(',').mapNotNull { name -> X14uMode.entries.firstOrNull { it.name == name } }.distinct()
-        return stored + DEFAULT.filter { it !in stored }
+        // A mode new since the order was stored goes in after the mode before it in the default order (Dec 10: Motion
+        // lands next to Night), else at the end.
+        val out = stored.toMutableList()
+        DEFAULT.forEachIndexed { i, m ->
+            if (m in out) return@forEachIndexed
+            val after = DEFAULT.getOrNull(i - 1)?.let { out.indexOf(it) } ?: -1
+            if (after >= 0) out.add(after + 1, m) else out.add(m)
+        }
+        return out
     }
 
     fun set(next: List<X14uMode>) {

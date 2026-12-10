@@ -238,6 +238,8 @@ internal fun PhotoLookToggles(
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.HdrPlusQuality -> "HDR+ Q"
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Rexture -> "REXTURE"
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Astro -> "ASTRO"
+                com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionAverage -> "SMOOTH"
+                com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionLighten -> "TRAILS"
             },
             active = state.experimentalMultiframeEnabled,
             testTag = CaptureTestTags.COMPACT_MULTIFRAME,
@@ -377,7 +379,7 @@ internal fun ModeSelectorStrip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // X14U: PRO (new screen) · PHOTO (this classic screen) · VIDEO (new screen).
-        X14uMode.entries.filter { it != X14uMode.Pano && it != X14uMode.Burst && it != X14uMode.Night }.forEach { mode ->
+        X14uMode.entries.filter { it != X14uMode.Pano && it != X14uMode.Burst && it != X14uMode.Night && it != X14uMode.Motion }.forEach { mode ->
             val isSelected = current == mode
             val label = mode.label.uppercase()
             Box(

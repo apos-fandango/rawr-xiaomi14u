@@ -10,9 +10,9 @@ class NightPlannerTest {
         assertEquals(17.6, NightPlanner.ASTRO_NPF_S, 0.1)
     }
 
-    @Test fun darkSkyIsAstroWithFifteenSecondFrames() {
+    @Test fun astroTakesEightSecondFramesForFourMinutes() {
         // Viewfinder at its 1/5 s cap and ISO 6400: EV100 about -3.
-        val shot = NightPlanner.plan(NightPlan.Auto, 0, 1.63, 0.2, 6400)
+        val shot = NightPlanner.plan(NightPlan.Astro, 0, 1.63, 0.2, 6400)
         assertEquals(NightPlan.Astro, shot.plan)
         assertEquals(8.0, shot.frameShutterS, 0.0)
         assertEquals(30, shot.frames)  // 4 min
@@ -26,13 +26,53 @@ class NightPlannerTest {
         assertEquals(NightPlanner.ASTRO_ISO, dark.iso)
     }
 
-    @Test fun cityNightIsLowLightAtLowIso() {
-        // 1/10 s at ISO 800: EV100 about +2.
-        val shot = NightPlanner.plan(NightPlan.Auto, 0, 1.63, 0.1, 800)
-        assertEquals(NightPlan.LowLight, shot.plan)
-        assertTrue(shot.iso <= 100)
-        assertEquals(1.0, shot.frameShutterS, 0.0)  // 80 / 1 s → ISO 80
-        assertEquals(NightPlanner.LOW_LIGHT_AUTO_FRAMES, shot.frames)
+    @Test fun nightAndMotionHaveTheirOwnPlans() {
+        assertEquals(listOf(NightPlan.Astro), NightPlan.of(NightFamily.Sky))
+        assertEquals(listOf(NightPlan.Smooth, NightPlan.Trails), NightPlan.of(NightFamily.Motion))
+    }
+
+    @Test fun smoothAtDuskSpreadsTheExposureOverLongFramesAtLowIso() {
+        // Dusk: 1/30 s at ISO 800 (exposure 26.7) -> 1/2 s at ISO 50, 10 frames for 5 s.
+        val shot = NightPlanner.plan(NightPlan.Smooth, 5, 1.63, 1.0 / 30, 800)
+        assertEquals(0.5, shot.frameShutterS, 1e-9)
+        assertEquals(50, shot.iso)
+        assertEquals(10, shot.frames)
+        assertTrue(!shot.tooBright)
+    }
+
+    @Test fun smoothKeepsFourFramesInShortLengths() {
+        // Night street: 1/5 s at ISO 3200 (640) -> the longest frame would be 4 s, but 1 s leaves 4 frames of 1/4 s.
+        val shot = NightPlanner.plan(NightPlan.Smooth, 1, 1.63, 0.2, 3200)
+        assertEquals(0.25, shot.frameShutterS, 1e-9)
+        assertEquals(4, shot.frames)
+        assertTrue(shot.iso <= NightPlanner.MOTION_ISO_MAX)
+    }
+
+    @Test fun lightTrailsAtNightUseFramesUpToFourSeconds() {
+        // 1/5 s at ISO 3200 -> 4 s at ISO 160; 20 s = 5 frames back to back.
+        val shot = NightPlanner.plan(NightPlan.Trails, 20, 1.63, 0.2, 3200)
+        assertEquals(4.0, shot.frameShutterS, 1e-9)
+        assertEquals(160, shot.iso)
+        assertEquals(5, shot.frames)
+    }
+
+    @Test fun motionInDaylightIsTooBright() {
+        // 1/1000 s at ISO 50: 1/4 s would need ISO 0.2.
+        val shot = NightPlanner.plan(NightPlan.Smooth, 5, 1.63, 0.001, 50)
+        assertTrue(shot.tooBright)
+        assertEquals(0, shot.frames)
+    }
+
+    @Test fun longSmoothIsCappedAtTheBurstLimit() {
+        // 30 s at 1/2 s frames would be 60: 30 frames (15 s).
+        val shot = NightPlanner.plan(NightPlan.Smooth, 30, 1.63, 1.0 / 30, 800)
+        assertEquals(NightPlanner.MAX_FRAMES, shot.frames)
+    }
+
+    @Test fun motionDefaultsAndChoices() {
+        assertEquals(5, NightPlanner.defaultTime(NightPlan.Smooth))
+        assertEquals(20, NightPlanner.defaultTime(NightPlan.Trails))
+        assertTrue(5 in NightPlanner.times(NightPlan.Smooth) && 60 in NightPlanner.times(NightPlan.Trails))
     }
 
     @Test fun timeChoiceSetsTheFrameCountWithinLimits() {
@@ -46,6 +86,8 @@ class NightPlannerTest {
     @Test fun labels() {
         assertEquals("15\"", NightPlanner.shutterLabel(15.0))
         assertEquals("1/4", NightPlanner.shutterLabel(0.25))
+        assertEquals("1/3", NightPlanner.shutterLabel(1.0 / 3.0))
+        assertEquals("0.6\"", NightPlanner.shutterLabel(0.6))
         assertEquals("4:00", NightPlanner.durationLabel(240.0))
     }
 

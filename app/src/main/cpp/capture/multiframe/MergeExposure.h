@@ -21,6 +21,14 @@ inline constexpr std::uint32_t kMergeAlgorithmRexture = 4u;
 inline constexpr std::uint64_t kRextureMaxPixels = 56'000'000ull;
 // X14U Night / Astro: native/astro_stack on the CPU (sky aligned on the stars, ground fixed), read from the journal.
 inline constexpr std::uint32_t kMergeAlgorithmAstro = 8u;
+// X14U Motion (long exposure, Dec 10): the same CPU stacker, frames combined without alignment (tripod).
+// Average = SMOOTH (one long exposure), Lighten = LIGHT TRAILS (brightest moment where something passed).
+inline constexpr std::uint32_t kMergeAlgorithmMotionAverage = 9u;
+inline constexpr std::uint32_t kMergeAlgorithmMotionLighten = 10u;
+// Merges done by native/astro_stack from the journal (never live, no GPU merge).
+inline constexpr bool isStackerMerge(std::uint32_t a) noexcept {
+    return a == kMergeAlgorithmAstro || a == kMergeAlgorithmMotionAverage || a == kMergeAlgorithmMotionLighten;
+}
 
 // Linear RAW exposure of one delivered frame: exposure time x sensor gain
 // (the post-RAW boost is applied after RAW, so it is not part of the signal).

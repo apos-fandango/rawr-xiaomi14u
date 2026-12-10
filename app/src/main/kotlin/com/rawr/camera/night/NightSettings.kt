@@ -5,18 +5,53 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
- * X14U Night mode settings (Dec 4, kept across launches): the plan (Auto / Low light / Astro) and the TIME (Auto or
- * 30 s - 6 min). The two buttons right of and left of the shutter cycle them, like Burst's FPS / PRE.
+ * X14U Night and Motion settings (Dec 4 Night; Dec 10 Motion), kept across launches: which of the two modes is on
+ * (both run on the Night machinery), each mode's plan (Night: ASTRO; Motion: SMOOTH / LIGHT TRAILS) and each plan's
+ * TIME (Night: Auto or 30 s - 6 min) or LENGTH (Motion). The two buttons right of the shutter cycle them, like Burst's
+ * FPS / PRE. [plan] and [timeS] are the current mode's.
  */
 object NightSettings {
     private var prefs: SharedPreferences? = null
-    private val planFlow = MutableStateFlow(NightPlan.Auto)
+    private val familyFlow = MutableStateFlow(NightFamily.Sky)
+    private val planFlow = MutableStateFlow(NightPlan.Astro)
     private val timeFlow = MutableStateFlow(0)
+    /** Night (the sky) or Motion (long exposure). Also Compose state ([familyNow]) for the mode strip. */
+    val family: StateFlow<NightFamily> = familyFlow.asStateFlow()
+    var familyNow by androidx.compose.runtime.mutableStateOf(NightFamily.Sky)
+        private set
     val plan: StateFlow<NightPlan> = planFlow.asStateFlow()
-    /** Seconds; 0 = Auto (Astro 4 min, Low light 8 frames). */
+    /** Seconds; Night: 0 = Auto (Astro 4 min); Motion: the LENGTH. */
     val timeS: StateFlow<Int> = timeFlow.asStateFlow()
+
+    private fun storedPlan(family: NightFamily): NightPlan {
+        val key = if (family == NightFamily.Sky) "plan" else "motion_plan"
+        val options = NightPlan.of(family)
+        return prefs?.getString(key, null)?.let { n -> options.firstOrNull { it.name == n } } ?: options.first()
+    }
+
+    private fun storedTime(plan: NightPlan): Int {
+        val key = if (plan == NightPlan.Astro) "time" else "time_${plan.name}"
+        return prefs?.getInt(key, NightPlanner.defaultTime(plan))?.takeIf { it in NightPlanner.times(plan) }
+            ?: NightPlanner.defaultTime(plan)
+    }
+
+    private fun load() {
+        val plan = storedPlan(familyFlow.value)
+        planFlow.value = plan
+        timeFlow.value = storedTime(plan)
+    }
+
+    /** The mode strip picked Night (Sky) or Motion. */
+    fun setFamily(family: NightFamily) {
+        familyFlow.value = family
+        familyNow = family
+        prefs?.edit()?.putString("family", family.name)?.apply()
+        load()
+    }
 
     /**
      * Astro's infinity in dioptres, per lens (Dec 8–9). The 1x's 0 D is not sharp at infinity on the user's X14U: tap
@@ -47,21 +82,26 @@ object NightSettings {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_night", Context.MODE_PRIVATE)
         prefs = p
-        planFlow.value = p.getString("plan", null)?.let { n -> NightPlan.entries.firstOrNull { it.name == n } } ?: NightPlan.Auto
-        timeFlow.value = p.getInt("time", 0).takeIf { it in NightPlanner.TIMES } ?: 0
+        val family = p.getString("family", null)?.let { n -> NightFamily.entries.firstOrNull { it.name == n } } ?: NightFamily.Sky
+        familyFlow.value = family
+        familyNow = family
+        load()
     }
 
     fun cyclePlan() {
-        val next = NightPlan.entries[(planFlow.value.ordinal + 1) % NightPlan.entries.size]
+        val options = NightPlan.of(familyFlow.value)
+        val next = options[(options.indexOf(planFlow.value).coerceAtLeast(0) + 1) % options.size]
         planFlow.value = next
-        prefs?.edit()?.putString("plan", next.name)?.apply()
+        timeFlow.value = storedTime(next)
+        prefs?.edit()?.putString(if (familyFlow.value == NightFamily.Sky) "plan" else "motion_plan", next.name)?.apply()
     }
 
     fun cycleTime() {
-        val t = NightPlanner.TIMES
+        val plan = planFlow.value
+        val t = NightPlanner.times(plan)
         val next = t[(t.indexOf(timeFlow.value).coerceAtLeast(0) + 1) % t.size]
         timeFlow.value = next
-        prefs?.edit()?.putInt("time", next)?.apply()
+        prefs?.edit()?.putInt(if (plan == NightPlan.Astro) "time" else "time_${plan.name}", next)?.apply()
     }
 
     /** "AUTO", "30 S", "4 MIN" as on the TIME button. */

@@ -5,17 +5,36 @@ import kotlin.math.ln
 import kotlin.math.log2
 import kotlin.math.roundToInt
 
-/** X14U Night mode plans (Dec 4): Auto picks Low light or Astro from the scene. */
-/** Dec 4 (user): tripod only; handheld night stays in Photo / Pro with merge (more frames, DCG). */
-enum class NightPlan(val label: String) { Auto("AUTO"), LowLight("LOW LIGHT"), Astro("ASTRO") }
+/**
+ * The two tripod modes on the strip that share the Night machinery (planner, run screen, self-timer, stacker):
+ * Night (the sky) and Motion (long exposure, Dec 10).
+ */
+enum class NightFamily { Sky, Motion }
 
-/** What a Night shot will take: [frames] equal frames of [frameShutterS] at [iso]. */
+/**
+ * Plans (Dec 4, Night; Dec 10: Low light and Auto removed (the user's tests: Pro with DCG and a 30-frame burst
+ * matched it with more control), Motion's SMOOTH and LIGHT TRAILS added). Tripod only.
+ */
+enum class NightPlan(val label: String, val family: NightFamily, /** On the button by the shutter. */ val short: String = label) {
+    Astro("ASTRO", NightFamily.Sky),
+    /** Motion: frames averaged without alignment (water, clouds, traffic smoothed; one long exposure). */
+    Smooth("SMOOTH", NightFamily.Motion),
+    /** Motion: each pixel's brightest moment where something passed (car lights, trails), else the average. */
+    Trails("LIGHT TRAILS", NightFamily.Motion, "TRAILS");
+
+    companion object {
+        fun of(family: NightFamily): List<NightPlan> = entries.filter { it.family == family }
+    }
+}
+
+/** What a Night / Motion shot will take: [frames] equal frames of [frameShutterS] at [iso]. */
 data class NightShot(
-    /** Auto resolved to Low light or Astro. */
     val plan: NightPlan,
     val frameShutterS: Double,
     val iso: Int,
     val frames: Int,
+    /** Motion: too bright for frames longer than the viewfinder's (dusk, night or an ND filter needed). */
+    val tooBright: Boolean = false,
 ) {
     val totalS: Double get() = frameShutterS * frames
 }
@@ -32,8 +51,11 @@ data class NightShot(
  *   same noise for the same light as ISO 3200 in 10 bits and 2 stops more room for bright stars. The stack sets the
  *   brightness from the measured sky, so the meter (which can't see a starry sky) and the Night look don't change
  *   Astro. Frames fill the time (Auto = 4 min).
- * - **Low light:** the shortest frame that reaches base-ish ISO (100-800), at most 8 s; 8 frames on Auto.
- * - **Auto:** Astro when the scene is darker than about EV100 -1 (moonless or moonlit landscapes), else Low light.
+ * - **Motion SMOOTH / LIGHT TRAILS (Dec 10):** the scene's exposure (metered, EV in) spread over the longest frame
+ *   the lowest ISO allows, frames back to back to fill the LENGTH. Frames must be longer than the viewfinder's 1/5 s
+ *   (those go through the burst taken after the press; shorter ones would come from the viewfinder's ring, all from
+ *   the last moment): a scene too bright for 1/4 s at ISO 50 is [NightShot.tooBright] (dusk, night or an ND filter).
+ *   SMOOTH keeps at least 4 frames in the length, LIGHT TRAILS at least 3; frames up to 4 s.
  */
 object NightPlanner {
     /** Frame shutters offered (seconds). */
@@ -42,14 +64,31 @@ object NightPlanner {
     val ISOS = listOf(50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200)
     /** TIME choices (seconds); 0 = Auto. */
     val TIMES = listOf(0, 30, 60, 120, 240, 360)
+    /** Motion LENGTH choices (seconds), per plan (Dec 10 mockup). */
+    val SMOOTH_LENGTHS = listOf(1, 2, 5, 10, 30)
+    val TRAILS_LENGTHS = listOf(5, 10, 20, 30, 60)
+    const val SMOOTH_DEFAULT_S = 5
+    const val TRAILS_DEFAULT_S = 20
+    /** Motion frame shutters (seconds): longer than the viewfinder's 1/5 s, up to 4 s. */
+    val MOTION_SHUTTERS = listOf(0.25, 1.0 / 3.0, 0.5, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0, 2.5, 3.0, 4.0)
+    const val MOTION_ISO_MIN = 50
+    const val MOTION_ISO_MAX = 3200  // a short Smooth in the dark needs it (1 s = four 1/4 s frames)
+
+    /** The TIME / LENGTH choices for a plan (seconds; Night's 0 = Auto). */
+    fun times(plan: NightPlan): List<Int> = when (plan) {
+        NightPlan.Astro -> TIMES
+        NightPlan.Smooth -> SMOOTH_LENGTHS
+        NightPlan.Trails -> TRAILS_LENGTHS
+    }
+    fun defaultTime(plan: NightPlan): Int = when (plan) {
+        NightPlan.Astro -> 0
+        NightPlan.Smooth -> SMOOTH_DEFAULT_S
+        NightPlan.Trails -> TRAILS_DEFAULT_S
+    }
     const val ASTRO_AUTO_TIME_S = 240
-    const val LOW_LIGHT_AUTO_FRAMES = 8
     const val MIN_FRAMES = 4
     /** Native burst limit (capture journal). */
     const val MAX_FRAMES = 30
-    const val LOW_LIGHT_MAX_FRAME_S = 8.0
-    /** Darker than this (EV at ISO 100) is a sky for stars. */
-    const val ASTRO_BELOW_EV100 = -1.0
     /** Astro's fixed ISO (see the class comment). */
     const val ASTRO_ISO = 3200
     /** Astro's frame shutter (Dec 9, see the class comment). */
@@ -81,25 +120,24 @@ object NightPlanner {
         meteredIso: Int,
     ): NightShot {
         val exposure = meteredShutterS * meteredIso  // shutter x ISO the scene needs
-        val plan = when (asked) {
-            NightPlan.Auto -> if (ev100(fNumber, meteredShutterS, meteredIso) < ASTRO_BELOW_EV100) NightPlan.Astro
-                else NightPlan.LowLight
-            else -> asked
-        }
-        return when (plan) {
+        return when (asked) {
             NightPlan.Astro -> {
                 val shutter = SHUTTERS.last { it <= ASTRO_FRAME_S }
                 val iso = ASTRO_ISO
                 val time = if (timeS > 0) timeS else ASTRO_AUTO_TIME_S
-                NightShot(plan, shutter, iso, (time / shutter).roundToInt().coerceIn(MIN_FRAMES, MAX_FRAMES))
+                NightShot(asked, shutter, iso, (time / shutter).roundToInt().coerceIn(MIN_FRAMES, MAX_FRAMES))
             }
-            else -> {
-                // The shortest frame that gets to ISO 100 or below, else the longest allowed with the ISO it needs.
-                val shutter = SHUTTERS.firstOrNull { it <= LOW_LIGHT_MAX_FRAME_S && exposure / it <= 100.0 }
-                    ?: LOW_LIGHT_MAX_FRAME_S
-                val iso = nearestIso(exposure / shutter, 50, 800)
-                val frames = if (timeS > 0) (timeS / shutter).roundToInt() else LOW_LIGHT_AUTO_FRAMES
-                NightShot(NightPlan.LowLight, shutter, iso, frames.coerceIn(MIN_FRAMES, MAX_FRAMES))
+            NightPlan.Smooth, NightPlan.Trails -> {
+                val length = (if (timeS > 0) timeS else defaultTime(asked)).toDouble()
+                val minFrames = if (asked == NightPlan.Smooth) 4 else 3
+                val longest = exposure / MOTION_ISO_MIN  // the frame at the lowest ISO
+                if (longest < MOTION_SHUTTERS.first()) {
+                    return NightShot(asked, MOTION_SHUTTERS.first(), MOTION_ISO_MIN, 0, tooBright = true)
+                }
+                val cap = minOf(longest, length / minFrames, MOTION_SHUTTERS.last())
+                val shutter = MOTION_SHUTTERS.lastOrNull { it <= cap + 1e-9 } ?: MOTION_SHUTTERS.first()
+                val iso = nearestIso(exposure / shutter, MOTION_ISO_MIN, MOTION_ISO_MAX)
+                NightShot(asked, shutter, iso, (length / shutter).roundToInt().coerceIn(2, MAX_FRAMES))
             }
         }
     }
@@ -138,7 +176,9 @@ object NightPlanner {
     /** "15\"", "1/4", "2\"" as on the readout row. */
     fun shutterLabel(s: Double): String = when {
         s >= 1.0 -> "${if (s % 1.0 == 0.0) s.toInt().toString() else s.toString()}\""
-        else -> "1/${(1.0 / s).roundToInt()}"
+        // Dec 10 (Motion's 0.6 / 0.8 s): a fraction only when it is one ("1/3"), else tenths ("0.6\"").
+        kotlin.math.abs(1.0 / s - (1.0 / s).roundToInt()) < 0.05 -> "1/${(1.0 / s).roundToInt()}"
+        else -> "${"%.1f".format(java.util.Locale.ROOT, s)}\""
     }
 
     /**

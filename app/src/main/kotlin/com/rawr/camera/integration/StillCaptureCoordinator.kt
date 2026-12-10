@@ -176,9 +176,12 @@ class StillCaptureCoordinator(
                 else v.copy(experimentalMultiframeEnabled = true,
                     multiframeTuning = v.multiframeTuning.copy(
                         maxFrames = nightShot.frames.coerceIn(2, 30),
-                        mergeAlgorithm = if (nightShot.plan == com.rawr.camera.night.NightPlan.Astro)
-                            com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Astro
-                        else v.multiframeTuning.mergeAlgorithm))
+                        // Dec 10: Motion's SMOOTH / LIGHT TRAILS go to the same stacker, averaged / lightened.
+                        mergeAlgorithm = when (nightShot.plan) {
+                            com.rawr.camera.night.NightPlan.Astro -> com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Astro
+                            com.rawr.camera.night.NightPlan.Smooth -> com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionAverage
+                            com.rawr.camera.night.NightPlan.Trails -> com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionLighten
+                        }))
             }
             // X14U flash (Dec 5): a flash shot is one fresh frame; frames with and without flash can't merge.
             .let { v -> if (nightFrames == null && com.rawr.camera.flash.FlashSettings.stillFlash) v.copy(experimentalMultiframeEnabled = false) else v }

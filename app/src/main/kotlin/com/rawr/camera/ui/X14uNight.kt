@@ -20,27 +20,31 @@ import com.rawr.camera.ui.icons.Icons
 import com.rawr.camera.ui.icons.outlined.Timer
 
 /**
- * X14U Night (Dec 4): the buttons right of the shutter, like Burst's FPS / PRE: the TIME (AUTO, 30 S … 6 MIN), then
- * the plan (moon; AUTO / LOW LIGHT / ASTRO) in the FILM button's place (user, Dec 4: film stays on its plate as in
- * Photo; the camera switch stays left). What the plan will take shows in the viewfinder. Inert while a run goes.
+ * X14U Night (Dec 4) and Motion (Dec 10): the buttons right of the shutter, like Burst's FPS / PRE: the TIME (Night:
+ * AUTO, 30 S … 6 MIN) or LENGTH (Motion), then the plan (Night, moon: ASTRO; Motion, waves: SMOOTH / LIGHT TRAILS) in
+ * the FILM button's place (user, Dec 4: film stays on its plate as in Photo; the camera switch stays left). What the
+ * plan will take shows in the viewfinder. Inert while a run goes.
  */
 @Composable
 internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppress("UNUSED_PARAMETER") running: Boolean = false) {
     val plan by NightSettings.plan.collectAsState()
     val time by NightSettings.timeS.collectAsState()
+    val family by NightSettings.family.collectAsState()
+    val motion = family == com.rawr.camera.night.NightFamily.Motion
     // Classic / Bronze knobs carry text only (Dec 5, user): the value over its name, as Burst's "12 / FRAMES", so the
-    // two knobs never read the same and LOW LIGHT fits ("LOW LT").
+    // two knobs never read the same and long labels fit ("TRAILS").
     val classic = isClassicStyle()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         val timeLabel = NightSettings.timeLabel(time)
-        // Fixed slots (Dec 4, user): LOW LIGHT is wider than the other labels and pushed TIME aside.
+        val timeName = if (motion) "LENGTH" else "TIME"
+        // Fixed slots (Dec 4, user): a wide label must not push the other button aside.
         androidx.compose.foundation.layout.Box(Modifier.width(NightSlotWidth), contentAlignment = Alignment.Center) {
         CompactSidePill(
             icon = Icons.Outlined.Timer,
-            label = if (classic) "$timeLabel\nTIME" else timeLabel,
-            active = time > 0,
+            label = if (classic) "$timeLabel\n$timeName" else timeLabel,
+            active = !motion && time > 0,
             testTag = "capture_x14u_night_time",
-            contentDescription = "Night time ${timeLabel.lowercase()}. Tap to change.",
+            contentDescription = "${if (motion) "Length" else "Night time"} ${timeLabel.lowercase()}. Tap to change.",
             onClick = { if (enabled) NightSettings.cycleTime() },
             minWidth = SidePillWidth,
             modifier = pillModifier.wrapContentWidth(unbounded = true)
@@ -48,11 +52,11 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
         }
         androidx.compose.foundation.layout.Box(Modifier.width(NightSlotWidth), contentAlignment = Alignment.Center) {
         CompactSidePill(
-            icon = X14uIcons.Moon,
-            label = if (classic) (if (plan == NightPlan.LowLight) "LOW LT" else plan.label) + "\nPLAN" else plan.label,
-            active = plan != NightPlan.Auto,
+            icon = if (motion) X14uIcons.Waves else X14uIcons.Moon,
+            label = if (classic) plan.short + if (motion) "\nEFFECT" else "\nPLAN" else plan.short,
+            active = false,
             testTag = "capture_x14u_night_plan",
-            contentDescription = "Night plan ${plan.label.lowercase()}. Tap to change.",
+            contentDescription = "${if (motion) "Effect" else "Night plan"} ${plan.label.lowercase()}. Tap to change.",
             onClick = { if (enabled) NightSettings.cyclePlan() },
             minWidth = SidePillWidth,
             modifier = pillModifier.wrapContentWidth(unbounded = true)

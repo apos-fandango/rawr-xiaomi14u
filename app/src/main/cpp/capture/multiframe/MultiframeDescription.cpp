@@ -48,6 +48,11 @@ std::string buildParametersBlock(const MultiframeTuningView& tuning, const Multi
     if (tuning.mergeAlgorithm == 8u) {
         out << "- Merge: Astro (sky aligned on the stars, ground fixed, median/MAD rejection, hot pixels from the run; "
                "base = middle frame)\n";
+    } else if (tuning.mergeAlgorithm == 9u) {
+        out << "- Merge: Long exposure, Smooth (frames averaged without alignment, hot pixels from the run)\n";
+    } else if (tuning.mergeAlgorithm == 10u) {
+        out << "- Merge: Long exposure, Light trails (each pixel's brightest moment where something passed, else the "
+               "average; no alignment; hot pixels from the run)\n";
     } else if (tuning.mergeAlgorithm == 4u) {
         out << "- Merge: Rexture (kernel-regression merge of the whole burst; base = best of the last 0.25 s)\n";
     } else {
