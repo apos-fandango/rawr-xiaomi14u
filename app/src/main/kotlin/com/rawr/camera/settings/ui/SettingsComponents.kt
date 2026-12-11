@@ -773,6 +773,8 @@ internal fun ToggleSubmenuRow(
 ) {
     // Android Wireless-debugging pattern: row tap navigates, switch tap toggles.
     // Switch consumes its own gesture so the row navigation does not fire.
+    // Rawr 17U fork (iG0Lka_ru on Telegram, Dec 10: nothing showed that Multiframe opens more settings): a divider
+    // between the name, which opens the page, and the switch, as Android's own settings mark these rows.
     SettingsRow(
         title = title,
         value = value,
@@ -781,6 +783,10 @@ internal fun ToggleSubmenuRow(
         testTag = testTag,
         onClick = onOpen,
         trailing = {
+            Box(
+                Modifier.padding(end = 12.dp).width(1.dp).height(28.dp)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) .35f else .15f))
+            )
             CompactSwitch(checked, onCheckedChange, enabled)
         }
     )
