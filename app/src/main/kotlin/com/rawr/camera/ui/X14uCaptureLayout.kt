@@ -4394,7 +4394,7 @@ private fun X14uIdleControlArea(
     // Every mode, in the user's order (long-press one and drag it to move it, as the preset cards).
     val modeContext = LocalContext.current
     remember(modeContext) { X14uModeOrder.init(modeContext) }
-    val stripModes = X14uModeOrder.modes
+    val stripModes = X14uModeOrder.visible
     var dismissed by remember { mutableStateOf<VideoTakeSummary?>(null) }
     val take = video.lastTake
     LaunchedEffect(take) {

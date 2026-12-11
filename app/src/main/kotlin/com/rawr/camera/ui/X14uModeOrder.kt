@@ -18,6 +18,15 @@ internal object X14uModeOrder {
     var modes by mutableStateOf(DEFAULT)
         private set
 
+    /**
+     * Dec 11 (user): Motion is hidden in releases until it is finished; `adb shell setprop debug.rawr.motion 1` (then
+     * restart the app) shows it for testing. Its place in the stored order is kept either way.
+     */
+    val motionEnabled: Boolean by lazy { com.rawr.camera.integration.DebugProps.int("debug.rawr.motion", 0) == 1 }
+
+    /** The modes on the strip: [modes] without the ones a release hides. */
+    val visible: List<X14uMode> get() = if (motionEnabled) modes else modes.filter { it != X14uMode.Motion }
+
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_mode_order", Context.MODE_PRIVATE)
@@ -40,7 +49,15 @@ internal object X14uModeOrder {
     }
 
     fun set(next: List<X14uMode>) {
-        val fixed = decode(next.joinToString(",") { it.name })
+        // A reorder of the visible strip keeps a hidden Motion next to the mode it followed.
+        val hidden = modes.filter { it !in next }
+        val merged = next.toMutableList()
+        hidden.forEach { h ->
+            val before = modes.getOrNull(modes.indexOf(h) - 1)
+            val at = before?.let { merged.indexOf(it) } ?: -1
+            if (at >= 0) merged.add(at + 1, h) else merged.add(0, h)
+        }
+        val fixed = decode(merged.joinToString(",") { it.name })
         modes = fixed
         prefs?.edit()?.putString("order", fixed.joinToString(",") { it.name })?.apply()
     }

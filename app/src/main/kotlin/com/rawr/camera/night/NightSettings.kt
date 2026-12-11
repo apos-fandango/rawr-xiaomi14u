@@ -82,7 +82,9 @@ object NightSettings {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_night", Context.MODE_PRIVATE)
         prefs = p
-        val family = p.getString("family", null)?.let { n -> NightFamily.entries.firstOrNull { it.name == n } } ?: NightFamily.Sky
+        // Dec 11: Motion hidden in releases (X14uModeOrder.motionEnabled): a saved Motion opens Night instead.
+        val family = p.getString("family", null)?.let { n -> NightFamily.entries.firstOrNull { it.name == n } }
+            ?.takeIf { it != NightFamily.Motion || com.rawr.camera.ui.X14uModeOrder.motionEnabled } ?: NightFamily.Sky
         familyFlow.value = family
         familyNow = family
         load()
