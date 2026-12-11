@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.key
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.graphics.Path
@@ -183,6 +184,9 @@ private val X14uReadoutFont: FontFamily = FontFamily(
 /** Text size in dp (immune to the system font scale). */
 @Composable
 internal fun dpText(value: Float): TextUnit = with(LocalDensity.current) { value.dp.toSp() }
+
+/** Dec 11: the viewfinder badge while a hot pixel teach is armed (tap: cancel). */
+internal const val HOT_PIXEL_TEACH_LINE = "HOT PIXELS · COVER LENS · 1/2 s ISO 800 · ✕"
 
 /**
  * The capture modes on the strip (Nov 19: Pro is a mode of its own next to Photo; the order is the user's). Dec 10:
@@ -875,6 +879,7 @@ internal fun X14uCaptureLayout(
     // Dec 11: the hot pixel teach. Armed state from the flag file on start; while armed, the answer of the next photo
     // (written by the native develop) as a short message.
     LaunchedEffect(Unit) { com.rawr.camera.night.HotPixelTeach.refresh(panoContext.filesDir) }
+    X14uHotPixelTeachMode(state, dispatch)
     LaunchedEffect(com.rawr.camera.night.HotPixelTeach.armed) {
         while (com.rawr.camera.night.HotPixelTeach.armed) {
             com.rawr.camera.night.HotPixelTeach.takeResult(panoContext.filesDir)?.let {
@@ -1874,7 +1879,7 @@ internal fun X14uCaptureLayout(
                         if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
                         else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null,
                         // Dec 11: Settings → Hot pixels "Learn from the next photo" is armed.
-                        if (com.rawr.camera.night.HotPixelTeach.armed && !isVideo) "HOT PIXELS · COVER THE LENS" else null
+                        if (com.rawr.camera.night.HotPixelTeach.armed && !isVideo) HOT_PIXEL_TEACH_LINE else null
                     )
                     // Night (Dec 4, user): one line at the top left as held: STEADY first when still, the plan to its
                     // right (the plan alone at the top left otherwise).
@@ -1942,10 +1947,16 @@ internal fun X14uCaptureLayout(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val teachContext = LocalContext.current
                                     Text(
                                         line, fontFamily = CaptureMono, fontSize = dpText(10.5f), color = CaptureColors.Accent,
                                         maxLines = 1, softWrap = false,
                                         modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
+                                            // Dec 11: a tap on the hot pixel badge cancels the teach (settings given back).
+                                            .then(if (line == HOT_PIXEL_TEACH_LINE) Modifier
+                                                .testTag("capture_hot_pixel_teach_cancel")
+                                                .clickable { com.rawr.camera.night.HotPixelTeach.cancel(teachContext.filesDir) }
+                                                else Modifier)
                                             .padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
                                     if (i == lines.lastIndex) lockChips(chips)
@@ -4409,6 +4420,8 @@ private fun X14uIdleControlArea(
     remember(modeContext) { X14uModeOrder.init(modeContext) }
     val stripModes = X14uModeOrder.visible
     var dismissed by remember { mutableStateOf<VideoTakeSummary?>(null) }
+    // Dec 11: the mode stays Pro while a hot pixel teach is armed (cancel with its badge).
+    val stripEnabled = enabled && !com.rawr.camera.night.HotPixelTeach.armed
     val take = video.lastTake
     LaunchedEffect(take) {
         if (take != null) {
@@ -4426,8 +4439,8 @@ private fun X14uIdleControlArea(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .pointerInput(enabled, current, stripModes) {
-                        if (!enabled) return@pointerInput
+                    .pointerInput(stripEnabled, current, stripModes) {
+                        if (!stripEnabled) return@pointerInput
                         detectHorizontalDragGestures(
                             onDragStart = { travel = 0f },
                             onDragEnd = {
@@ -4456,7 +4469,7 @@ private fun X14uIdleControlArea(
                     Box(Modifier.size(20.dp, 3.dp).background(Color.White.copy(alpha = .3f), RoundedCornerShape(2.dp)))
                     Spacer(Modifier.height(10.dp))
                 }
-                X14uModeRow(stripModes, current, enabled, classic) { mode ->
+                X14uModeRow(stripModes, current, stripEnabled, classic) { mode ->
                     haptics.selection()
                     selectX14uMode(mode, state, dispatch, extras)
                 }

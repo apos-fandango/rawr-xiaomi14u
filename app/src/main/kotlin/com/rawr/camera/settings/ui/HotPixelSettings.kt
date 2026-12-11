@@ -22,8 +22,8 @@ internal fun HotPixelSettings() {
     SettingsGroup(
         title = "Hot pixels",
         description = "Photos learn stuck pixels by themselves: one that stands out alone in two photos is fixed in " +
-            "the JPEG and the DNG from then on. To teach a lens at once: cover it completely, then take one photo in " +
-            "Pro at 1/4 s or longer, ISO 800, merge off (a single frame)."
+            "the JPEG and the DNG from then on. To teach a lens at once, tap Learn: the camera switches to Pro at " +
+            "1/2 s, ISO 800, merge off; cover the lens completely and take one photo. Your settings come back after."
     ) {
         maps.forEachIndexed { i, m ->
             if (i > 0) SettingDivider()
@@ -40,7 +40,19 @@ internal fun HotPixelSettings() {
             )
         }
         if (maps.isNotEmpty()) SettingDivider()
-        SettingsRow(
+        // Armed (the camera waits in Pro at 1/2 s, ISO 800): cancel here too, or with the badge in the viewfinder.
+        val armedNow = remember(refresh) { HotPixelTeach.refresh(filesDir); HotPixelTeach.armed }
+        if (armedNow) SettingsRow(
+            title = "Learning from the next photo",
+            value = "The camera waits in Pro at 1/2 s, ISO 800, merge off",
+            testTag = "hot_pixels_armed",
+            trailing = {
+                CompactPill("Cancel", selected = false) {
+                    HotPixelTeach.cancel(filesDir)
+                    refresh++
+                }
+            }
+        ) else SettingsRow(
             title = "Learn from the next photo",
             value = "For the lens selected in the camera",
             testTag = "hot_pixels_learn",
