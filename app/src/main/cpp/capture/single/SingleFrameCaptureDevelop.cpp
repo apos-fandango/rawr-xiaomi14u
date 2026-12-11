@@ -10,6 +10,8 @@
 
 #include "develop/HotPixelConceal.h"
 #include "develop/HotPixelMemory.h"
+#include <cstdio>
+#include <unistd.h>
 #include "develop/render/DenoiseProfile.h"
 #include "geometry/OrientationTransform.h"
 #include "vulkan/VulkanDispatch.h"
@@ -80,8 +82,34 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
                 develop::findStandoutCandidates(captured.raw16, captured.width, captured.height, black, white);
             // Keyed by lens: camera 0 is the 0.5x, 1x and 2x at one RAW size (different sensors / crops).
             const std::string mapKey = camera.lensId.empty() ? camera.cameraId : camera.lensId;
-            const auto learned =
-                develop::HotPixelMemory::learn(filesDir_, mapKey, captured.width, captured.height, candidates);
+            // Dec 11, Settings → Hot pixels "Learn from the next photo": a covered-lens photo counts its stand-outs as
+            // confirmed at once. Only a dark frame (mean under 2% of the range above black); a lit one is refused, so
+            // stars and lamps are never taught.
+            int weight = 1;
+            const std::string teachFlag = develop::HotPixelMemory::teachFlagPath(filesDir_);
+            if (!filesDir_.empty() && ::access(teachFlag.c_str(), F_OK) == 0) {
+                std::remove(teachFlag.c_str());
+                const auto* px = reinterpret_cast<const uint16_t*>(captured.raw16.data());
+                const std::size_t n = std::size_t(captured.width) * captured.height;
+                double sum = 0.0;
+                std::size_t count = 0;
+                for (std::size_t i = 0; i < n; i += 97) {
+                    sum += std::max(0.0, double(px[i]) - black);
+                    ++count;
+                }
+                const double mean = count ? sum / double(count) : 0.0;
+                const bool dark = mean < 0.02 * std::max(1.0, double(white) - black);
+                if (dark) weight = 2;
+                if (FILE* f = std::fopen(develop::HotPixelMemory::teachResultPath(filesDir_).c_str(), "w")) {
+                    std::fprintf(f, "%s %s %zu\n", dark ? "ok" : "bright", mapKey.c_str(),
+                                 dark ? candidates.size() / 2 : std::size_t(0));
+                    std::fclose(f);
+                }
+                emit(std::string("HOT_PIXEL_TEACH ") + (dark ? "ok" : "bright") + " lens=" + mapKey +
+                     " candidates=" + std::to_string(candidates.size() / 2) + " mean=" + std::to_string(mean));
+            }
+            const auto learned = develop::HotPixelMemory::learn(filesDir_, mapKey, captured.width, captured.height,
+                                                                candidates, 2, weight);
             detectedHot.insert(detectedHot.end(), paired.begin(), paired.end());
             detectedHot.insert(detectedHot.end(), learned.begin(), learned.end());
             emit("HOT_PIXEL_DETECT requestId=" + std::to_string(captured.requestId) + " found=" + std::to_string(own) +

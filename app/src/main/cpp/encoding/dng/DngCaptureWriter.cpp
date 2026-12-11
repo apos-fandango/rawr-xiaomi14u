@@ -158,6 +158,9 @@ bool DngCaptureWriter::start(std::shared_ptr<const rawrcam::imaging::RawSnapshot
                     done.error = "metadata_adapter: " + adaptError;
                 } else {
                     params->rebind();
+                    if (params->dngHotPixelsFixed)
+                        CAPTURE_TIMING_LOG("DNG_HOT_PIXELS requestId=%llu fixed=%zu",
+                            static_cast<unsigned long long>(frame->requestId), params->dngHotPixelsFixed);
                     // X14U (Nov 26): embedded JPEG thumbnail (IFD1) so Google Photos / galleries show the shot.
                     std::vector<uint8_t> thumbJpeg;
                     if (thumbnailEnabled()) {

@@ -1,5 +1,6 @@
 #include "encoding/OutputAspect.h"
 #include "encoding/dng/DngMetadataAdapter.h"
+#include "develop/HotPixelMemory.h"
 
 #include <algorithm>
 #include <array>
@@ -487,6 +488,31 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     p.rebind();
 
     if (!bindDngPixelPayload(p, frame, captureContext.compression, error)) return std::nullopt;
+    // Dec 11 (user): hot pixels learned for this lens and RAW size are fixed in the DNG's own RAW data (same-colour
+    // neighbours, as the JPEG conceals them), so every reader shows them fixed. A FixBadPixels list would leave the
+    // data as captured, but Google Photos and Xiaomi Gallery show such a DNG grey (Nov 26). Only learned sites: each
+    // stood out alone in two photos or in a covered-lens teach. debug.rawr.dng_fix_hot 0 keeps the RAW as captured.
+    {
+        bool fixHot = true;
+#ifdef __ANDROID__
+        char value[PROP_VALUE_MAX] = {};
+        if (__system_property_get("debug.rawr.dng_fix_hot", value) > 0 && value[0] == '0') fixHot = false;
+#endif
+        const auto& camera = *frame.metadata.cameraContext;
+        const std::string mapKey = camera.lensId.empty() ? camera.cameraId : camera.lensId;
+        const auto learned =
+            fixHot ? rawrcam::develop::HotPixelMemory::known(mapKey, frame.width, frame.height) : std::vector<int32_t>{};
+        if (!learned.empty()) {
+            const std::size_t bytes = std::size_t(frame.width) * frame.height * 2u;
+            if (p.packedPixels.empty()) p.packedPixels.assign(p.pixelData, p.pixelData + bytes);
+            const std::size_t fixed = rawrcam::develop::concealHotPixelsInPackedRaw16(p.packedPixels, frame.width,
+                                                                                     frame.height, learned);
+            p.pixelData = p.packedPixels.data();
+            p.pixelBytes = p.packedPixels.size();
+            p.image.data = p.pixelData;
+            p.dngHotPixelsFixed = fixed;
+        }
+    }
     return p;
 }
 

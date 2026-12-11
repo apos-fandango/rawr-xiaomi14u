@@ -1,3 +1,6 @@
+#include "develop/HotPixelMemory.h"
+#include <cstdlib>
+#include <cstdio>
 #include "encoding/dng/DngMetadataAdapter.h"
 
 #include "color/DcpProfile.h"
@@ -147,6 +150,33 @@ int main() {
         withoutGps.gps.reset();
         auto params = rawrcam::encoding::dng::makeTinyDngWriteParams(good, withoutGps, &error);
         if (!params || params->gps || params->image.gps) return 80;
+    }
+    {
+        // Dec 11: hot pixels learned for the lens and size are fixed in the DNG's RAW data; the frame stays untouched.
+        char dirTemplate[] = "/tmp/rawr_hot_XXXXXX";
+        const char* dir = mkdtemp(dirTemplate);
+        if (!dir) return 120;
+        namespace hpm = rawrcam::develop::HotPixelMemory;
+        hpm::setFilesDir(dir);
+        auto frame = makeFrame(true);
+        auto* px = reinterpret_cast<uint16_t*>(frame.raw16.data());
+        for (size_t i = 0; i < 48; ++i) px[i] = 200;
+        px[2 * 8 + 4] = 60000;
+        auto params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, capture, &error);
+        if (!params || params->dngHotPixelsFixed != 0) return 121;  // nothing learned yet
+        (void)hpm::learn(dir, "main", 8, 6, {4, 2}, 2, 2);          // a covered-lens teach
+        params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, capture, &error);
+        if (!params || params->dngHotPixelsFixed != 1) return 122;
+        params->rebind();
+        const auto* out = reinterpret_cast<const uint16_t*>(params->pixelData);
+        if (out[2 * 8 + 4] > 1000 || out[0] != 200) return 123;
+        if (px[2 * 8 + 4] != 60000) return 124;  // the captured frame keeps its bytes
+        // Forget (Settings deletes the file): no longer fixed.
+        std::remove((std::string(dir) + "/hot_pixels/main_8x6.bin").c_str());
+        params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, capture, &error);
+        if (!params || params->dngHotPixelsFixed != 0) return 125;
+        hpm::setFilesDir("");
+        std::cout << "DNG_CAPTURE_LEARNED_HOT_PIXELS_PASS\n";
     }
 
     // Lens identity follows the physical module, not the crop or RAW pixel scale.
@@ -666,6 +696,7 @@ int main() {
         tinydng_context_destroy(tctx);
         std::cout << "DNG_CAPTURE_FIX_BAD_PIXELS_PASS\n";
     }
+
 
     auto bad = makeFrame(false);
     error.clear();

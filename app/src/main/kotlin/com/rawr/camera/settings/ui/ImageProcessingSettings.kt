@@ -466,6 +466,7 @@ internal fun LensShadingSettings(state: SettingsUiState, dispatch: SettingsDispa
             )
         }
         AstroFlatSettings()
+        HotPixelSettings()
     }
 }
 

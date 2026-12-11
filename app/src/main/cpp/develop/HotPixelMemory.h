@@ -13,7 +13,21 @@ namespace rawrcam::develop::HotPixelMemory {
 
 // Counts this photo's candidates ([x0, y0, ...]; one sighting per site per call), saves, and returns the sites seen in
 // at least [minHits] photos so far ([x0, y0, ...]), this one included. File: <filesDir>/hot_pixels/<lens>_<W>x<H>.bin.
+// [weight] sightings per candidate: 1 for a normal photo; a covered-lens teach (Dec 11) counts [minHits] at once.
 std::vector<std::int32_t> learn(const std::string& filesDir, const std::string& cameraId, std::uint32_t width,
-                                std::uint32_t height, const std::vector<std::int32_t>& candidates, int minHits = 2);
+                                std::uint32_t height, const std::vector<std::int32_t>& candidates, int minHits = 2,
+                                int weight = 1);
+
+// Dec 11: the files dir for [known] (set once by the session at start).
+void setFilesDir(const std::string& filesDir);
+
+// The sites learned so far for this camera and size (seen in at least [minHits] photos), without counting anything:
+// the DNG writer fixes them in the RAW data. Empty before setFilesDir or with no map.
+std::vector<std::int32_t> known(const std::string& cameraId, std::uint32_t width, std::uint32_t height,
+                                int minHits = 2);
+
+// Dec 11, Settings → Hot pixels "Learn from the next photo": the flag file the app writes, and the result it reads.
+std::string teachFlagPath(const std::string& filesDir);
+std::string teachResultPath(const std::string& filesDir);
 
 }  // namespace rawrcam::develop::HotPixelMemory

@@ -2,6 +2,7 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <iterator>
@@ -19,11 +20,20 @@ constexpr std::size_t kMaxSites = 400000;      // past this, sites seen once are
 
 struct Store {
     bool loaded = false;
+    bool onDisk = false;  // saved or loaded from its file: if the file goes (Settings → Forget), so do the sites
     std::unordered_map<std::uint32_t, std::uint16_t> hits;  // y * width + x -> photos it stood out in
 };
 
 std::mutex gMutex;
 std::map<std::string, Store> gStores;
+std::string gFilesDir;
+
+std::string storePath(const std::string& filesDir, const std::string& cameraId, std::uint32_t w, std::uint32_t h);
+
+bool fileExists(const std::string& path) {
+    struct stat st {};
+    return ::stat(path.c_str(), &st) == 0;
+}
 
 std::string sanitize(const std::string& s) {
     std::string out;
@@ -35,6 +45,7 @@ void load(const std::string& path, std::uint32_t w, std::uint32_t h, Store& st) 
     st.loaded = true;
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return;
+    st.onDisk = true;
     std::uint32_t head[5] = {};
     if (std::fread(head, sizeof(std::uint32_t), 5, f) == 5 && head[0] == kMagic && head[1] == kVersion &&
         head[2] == w && head[3] == h && head[4] <= kMaxSites * 2) {
@@ -63,29 +74,47 @@ void save(const std::string& dir, const std::string& path, std::uint32_t w, std:
     if (!ok || std::rename(tmp.c_str(), path.c_str()) != 0) std::remove(tmp.c_str());
 }
 
+// The store for [path], loaded on first use; emptied when its file was deleted since (Forget in Settings).
+Store& storeFor(const std::string& path, std::uint32_t w, std::uint32_t h) {
+    Store& st = gStores[path];
+    if (st.loaded && st.onDisk && !fileExists(path)) {
+        st.hits.clear();
+        st.onDisk = false;
+    }
+    if (!st.loaded) load(path, w, h, st);
+    return st;
+}
+
+std::string storePath(const std::string& filesDir, const std::string& cameraId, std::uint32_t w, std::uint32_t h) {
+    return filesDir + "/hot_pixels/" + sanitize(cameraId) + "_" + std::to_string(w) + "x" + std::to_string(h) + ".bin";
+}
+
 }  // namespace
 
 std::vector<std::int32_t> learn(const std::string& filesDir, const std::string& cameraId, std::uint32_t width,
-                                std::uint32_t height, const std::vector<std::int32_t>& candidates, int minHits) {
+                                std::uint32_t height, const std::vector<std::int32_t>& candidates, int minHits,
+                                int weight) {
     std::vector<std::int32_t> out;
     if (filesDir.empty() || width == 0 || height == 0) return out;
     const std::string dir = filesDir + "/hot_pixels";
-    const std::string path =
-        dir + "/" + sanitize(cameraId) + "_" + std::to_string(width) + "x" + std::to_string(height) + ".bin";
+    const std::string path = storePath(filesDir, cameraId, width, height);
     std::lock_guard<std::mutex> lock(gMutex);
-    Store& st = gStores[path];
-    if (!st.loaded) load(path, width, height, st);
+    Store& st = storeFor(path, width, height);
+    const int add = std::max(weight, 1);
     bool changed = false;
     for (std::size_t i = 0; i + 1 < candidates.size(); i += 2) {
         const std::int32_t x = candidates[i], y = candidates[i + 1];
         if (x < 0 || y < 0 || std::uint32_t(x) >= width || std::uint32_t(y) >= height) continue;
         auto& n = st.hits[std::uint32_t(y) * width + std::uint32_t(x)];
-        if (n < 0xffff) ++n;
+        n = std::uint16_t(std::min<int>(int(n) + add, 0xffff));
         changed = true;
     }
     if (st.hits.size() > kMaxSites)
         for (auto it = st.hits.begin(); it != st.hits.end();) it = it->second < 2 ? st.hits.erase(it) : std::next(it);
-    if (changed) save(dir, path, width, height, st);
+    if (changed) {
+        save(dir, path, width, height, st);
+        st.onDisk = fileExists(path);
+    }
     for (const auto& [idx, n] : st.hits)
         if (n >= minHits) {
             out.push_back(std::int32_t(idx % width));
@@ -93,5 +122,27 @@ std::vector<std::int32_t> learn(const std::string& filesDir, const std::string& 
         }
     return out;
 }
+
+void setFilesDir(const std::string& filesDir) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    gFilesDir = filesDir;
+}
+
+std::vector<std::int32_t> known(const std::string& cameraId, std::uint32_t width, std::uint32_t height, int minHits) {
+    std::vector<std::int32_t> out;
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (gFilesDir.empty() || width == 0 || height == 0) return out;
+    const std::string path = storePath(gFilesDir, cameraId, width, height);
+    const Store& st = storeFor(path, width, height);
+    for (const auto& [idx, n] : st.hits)
+        if (n >= minHits) {
+            out.push_back(std::int32_t(idx % width));
+            out.push_back(std::int32_t(idx / width));
+        }
+    return out;
+}
+
+std::string teachFlagPath(const std::string& filesDir) { return filesDir + "/hot_pixels/teach"; }
+std::string teachResultPath(const std::string& filesDir) { return filesDir + "/hot_pixels/teach_result"; }
 
 }  // namespace rawrcam::develop::HotPixelMemory

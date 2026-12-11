@@ -27,6 +27,8 @@ struct TinyDngWriteParams {
     const uint8_t* pixelData = nullptr;
     size_t pixelBytes = 0;
     std::vector<uint8_t> packedPixels;
+    // Dec 11: learned hot pixels fixed in the RAW data (for the DNG log line).
+    std::size_t dngHotPixelsFixed = 0;
 
     std::vector<tinydng_opcode> opcodes;
     std::vector<std::vector<uint8_t>> opcodeParams;

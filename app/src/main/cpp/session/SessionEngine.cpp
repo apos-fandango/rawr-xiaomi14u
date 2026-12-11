@@ -31,6 +31,7 @@
 #include "imaging/RawFrameLease.h"
 #include "metadata/MetadataDiagnostics.h"
 #include "session/SessionEngine.h"
+#include "develop/HotPixelMemory.h"
 #include "video/EncoderRamp.h"
 #include "video_pipeline/VideoCrop.h"
 #include "vulkan/VulkanDispatch.h"
@@ -52,6 +53,7 @@ std::string jsonEscape(const std::string& value) {
 }  // namespace
 
 SessionEngine::SessionEngine(std::string filesDir) : filesDir_(std::move(filesDir)) {
+    rawrcam::develop::HotPixelMemory::setFilesDir(filesDir_);  // Dec 11: the DNG writer fixes learned hot pixels
     diagnosticSink_ = std::make_unique<rawrcam::diagnostics::DiagnosticSink>(filesDir_);
     rawrcam::diagnostics::RuntimeTraceRecorder::instance().configureOutputPath(filesDir_ +
                                                                                "/rawrcam_internal_runtime_trace.txt");

@@ -872,6 +872,17 @@ internal fun X14uCaptureLayout(
     val panoExtras = LocalCaptureExtras.current
     val panoState by rememberUpdatedState(state)
     val panoContext = androidx.compose.ui.platform.LocalContext.current
+    // Dec 11: the hot pixel teach. Armed state from the flag file on start; while armed, the answer of the next photo
+    // (written by the native develop) as a short message.
+    LaunchedEffect(Unit) { com.rawr.camera.night.HotPixelTeach.refresh(panoContext.filesDir) }
+    LaunchedEffect(com.rawr.camera.night.HotPixelTeach.armed) {
+        while (com.rawr.camera.night.HotPixelTeach.armed) {
+            com.rawr.camera.night.HotPixelTeach.takeResult(panoContext.filesDir)?.let {
+                android.widget.Toast.makeText(panoContext, it, android.widget.Toast.LENGTH_LONG).show()
+            }
+            kotlinx.coroutines.delay(400)
+        }
+    }
     // A set needs two frames (Nov 18): one stopped after frame 1 drops that frame (it isn't a panorama) and says so.
     val panoDropSingle: () -> Unit = {
         if (panoSet.frames == 1) {
@@ -1861,7 +1872,9 @@ internal fun X14uCaptureLayout(
                             if (stabBadge) "STAB" else null
                         ).joinToString(" · ") else null,
                         if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
-                        else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null
+                        else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null,
+                        // Dec 11: Settings → Hot pixels "Learn from the next photo" is armed.
+                        if (com.rawr.camera.night.HotPixelTeach.armed && !isVideo) "HOT PIXELS · COVER THE LENS" else null
                     )
                     // Night (Dec 4, user): one line at the top left as held: STEADY first when still, the plan to its
                     // right (the plan alone at the top left otherwise).
