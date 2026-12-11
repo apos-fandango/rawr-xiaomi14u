@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -312,26 +313,18 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     // Export video / Stack: the open sheet, and a job running (its progress over the frame, Stop cancels it).
     var sheet by remember { mutableStateOf<String?>(null) }
-    var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    var jobCancel by remember { mutableStateOf(false) }
+    // Dec 11 (user: a 300-frame time-lapse export kept running unseen after turning the phone, three videos saved):
+    // the job lives in BurstJobs (process-wide), so the screen shows it again after a rotation or a return, Stop
+    // reaches it, and a second export can't start while one runs.
+    val job = BurstJobs.state.collectAsState().value
+    fun setJobCancel() { BurstJobs.cancel() }
     val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     val clockSeconds = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     fun frameTime(i: Int): String = if (burst.isTimed) clockSeconds.format(Date(burst.startedAt + i * burst.intervalS * 1000L))
         else "%+.2f s".format(Locale.US, (burst.frames[i].number - burst.pressNumber) / burst.fps.coerceAtLeast(1).toFloat())
     fun runJob(title: String, work: (progress: (Int, Int) -> Boolean) -> String) {
         sheet = null
-        jobCancel = false
-        job = title to 0f
-        scope.launch {
-            val message = withContext(Dispatchers.Default) {
-                work { done, total ->
-                    scope.launch(Dispatchers.Main) { if (job != null) job = title to done / total.coerceAtLeast(1).toFloat() }
-                    !jobCancel
-                }
-            }
-            job = null
-            toast(message)
-        }
+        if (!BurstJobs.start(context.applicationContext, title, work)) toast("Still working on the last one")
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
@@ -450,7 +443,7 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                             ?: "Preparing playback · $prepared / ${burst.frames.size}",
                             color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         if (running != null) Text("Stop", color = CaptureColors.Accent, fontSize = 13.sp,
-                            modifier = Modifier.clickable { jobCancel = true }.padding(start = 8.dp))
+                            modifier = Modifier.clickable { setJobCancel() }.padding(start = 8.dp))
                     }
                     Spacer(Modifier.height(6.dp))
                     Box(Modifier.fillMaxWidth().height(3.dp).background(Line, RoundedCornerShape(2.dp))) {

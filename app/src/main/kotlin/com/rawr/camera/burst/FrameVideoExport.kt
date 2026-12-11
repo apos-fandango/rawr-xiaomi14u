@@ -125,17 +125,31 @@ object FrameVideoExport {
         val gains = if (options.deflicker) deflickerGains(files) else FloatArray(files.size) { 1f }
         val temp = File(context.cacheDir, "export_${System.currentTimeMillis()}.mp4")
         val pixels = w.toLong() * h
-        // About 0.12 bits per pixel per frame at 24-30 fps for HEVC, half as much again for H.264.
-        val bitrate = (pixels * options.fps * (if (options.format == Format.Hevc) .12 else .18)).toLong()
-            .coerceIn(4_000_000L, 120_000_000L).toInt()
+        val codec = MediaCodec.createEncoderByType(mime)
+        val caps = runCatching { codec.codecInfo.getCapabilitiesForType(mime) }.getOrNull()
+        // Dec 11 (user: a 4K 24p H.264 time-lapse sharp for 2 s, then blurry): every frame of a time-lapse is new
+        // (no motion to predict), so it needs far more than a camera video. Was 0.12 / 0.18 bits per pixel per frame
+        // (27 Mbps at 2880x2160 24p H.264, Baseline profile by default); now 0.30 HEVC / 0.45 H.264, High / Main
+        // profile, within what the encoder takes (H.264 2880x2160 24p: ~67 Mbps).
+        val maxBitrate = caps?.videoCapabilities?.bitrateRange?.upper?.toLong() ?: 120_000_000L
+        val bitrate = (pixels * options.fps * (if (options.format == Format.Hevc) .30 else .45)).toLong()
+            .coerceIn(8_000_000L, minOf(200_000_000L, maxBitrate)).toInt()
         val format = MediaFormat.createVideoFormat(mime, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, options.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            if (caps?.encoderCapabilities?.isBitrateModeSupported(
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR) == true)
+                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+            val wanted = if (options.format == Format.Hevc) MediaCodecInfo.CodecProfileLevel.HEVCProfileMain
+                else MediaCodecInfo.CodecProfileLevel.AVCProfileHigh
+            caps?.profileLevels?.filter { it.profile == wanted }?.maxByOrNull { it.level }?.let {
+                setInteger(MediaFormat.KEY_PROFILE, it.profile)
+                setInteger(MediaFormat.KEY_LEVEL, it.level)
+            }
         }
-        val codec = MediaCodec.createEncoderByType(mime)
         var muxer: MediaMuxer? = null
         var track = -1
         var written = 0
@@ -202,7 +216,10 @@ object FrameVideoExport {
         }
         if (written == 0) { temp.delete(); return Result(null, "Video failed: nothing encoded") }
         val seconds = files.size / options.fps.toFloat()
-        val label = "${options.format.label} ${h}p ${options.fps} fps" + if (options.deflicker) ", deflickered" else ""
+        val label = "${options.format.label} ${w}x${h} ${options.fps} fps ${bitrate / 1_000_000} Mbps" +
+            if (options.deflicker) ", deflickered" else ""
+        android.util.Log.i("RawrBurst", "BURST_VIDEO_EXPORT frames=${files.size} size=${w}x$h fps=${options.fps} " +
+            "format=${options.format} bitrate=$bitrate profile=${format.getIntegerOrNull(MediaFormat.KEY_PROFILE)} written=$written")
         val uri = publish(context, info, temp, "video/mp4", MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             "RAWR_${info.folder}_${if (info.isTimed) "TIMELAPSE" else "BURST"}.mp4")
         temp.delete()
@@ -464,3 +481,5 @@ private class GifWriter(private val out: OutputStream, private val w: Int, priva
         out.write(0)
     }
 }
+
+private fun MediaFormat.getIntegerOrNull(key: String): Int? = if (containsKey(key)) getInteger(key) else null
