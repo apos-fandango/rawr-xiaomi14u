@@ -61,6 +61,9 @@ internal fun X14uTimedBurstPanel(
         X14uSheetLabel("Every")
         X14uSegments(intervals.map { "$it s" }, intervals.indexOf(values.intervalS),
             { onChange(values.copy(intervalS = intervals[it], enabled = true)) })
+        X14uSheetLabel("Focus")
+        X14uSegments(listOf("Locked", "Each shot"), if (values.lockFocus) 0 else 1,
+            { onChange(values.copy(lockFocus = it == 0, enabled = true)) })
         X14uSheetLabel("Exposure")
         X14uSegments(listOf("Locked", "Follows the light"), if (values.lockExposure) 0 else 1,
             { onChange(values.copy(lockExposure = it == 0, enabled = true)) })
@@ -134,8 +137,9 @@ internal class TimedRun {
             if (state.exposureControl.mode != ExposureMode.Manual) dispatch(SetExposureMode(ExposureMode.Manual))
             list += "AE"
         }
-        if (state.focus.mode == FocusMode.Af) dispatch(SetFocusMode(FocusMode.AfLock))
-        list += "AF"
+        // Focus "Each shot" leaves AF running (MF stays MF either way).
+        if (settings.lockFocus && state.focus.mode == FocusMode.Af) dispatch(SetFocusMode(FocusMode.AfLock))
+        if (settings.lockFocus || state.focus.mode != FocusMode.Af) list += "AF"
         if (state.whiteBalanceMode != WhiteBalanceMode.ManualTempTint && state.capabilities.manualWhiteBalanceSupported) {
             dispatch(LockWhiteBalance(state.whiteBalanceTemperatureK, state.whiteBalanceTint))
         }

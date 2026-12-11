@@ -17,6 +17,8 @@ object TimedBurstSettings {
         val photos: Int = 300,
         val intervalS: Int = 2,
         val lockExposure: Boolean = true,
+        /** Dec 11: focus held from the press for the whole run (an intervalometer's way); off = AF for each shot. */
+        val lockFocus: Boolean = true,
         /** Merge each shot (HDR+ / Rexture) when on: Auto merges only at intervals of [MERGE_MIN_INTERVAL_S] and up. */
         val mergeAuto: Boolean = true
     ) {
@@ -48,6 +50,7 @@ object TimedBurstSettings {
             photos = p.getInt("photos", 300).takeIf { it in PHOTOS } ?: 300,
             intervalS = p.getInt("intervalS", 2).takeIf { it in INTERVALS } ?: 2,
             lockExposure = p.getBoolean("lockExposure", true),
+            lockFocus = p.getBoolean("lockFocus", true),
             mergeAuto = p.getBoolean("mergeAuto", true)
         )
     }
@@ -59,6 +62,7 @@ object TimedBurstSettings {
             ?.putInt("photos", next.photos)
             ?.putInt("intervalS", next.intervalS)
             ?.putBoolean("lockExposure", next.lockExposure)
+            ?.putBoolean("lockFocus", next.lockFocus)
             ?.putBoolean("mergeAuto", next.mergeAuto)
             ?.apply()
     }

@@ -1489,7 +1489,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
                 captureChanged.notify_all();
                 return;
             }
-            invalidateFocus(control);
+            invalidateFocusKeepingAfLock(control);
             // A failed still must not leave the shutter ring spinning: a
             // pending cue (startMs 0, end -1) would otherwise never expire.
             if (tag == longExposureTag.load(std::memory_order_relaxed)) {
@@ -1511,7 +1511,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             longExposureTag.store(0, std::memory_order_relaxed);
             longExposureStartMs.store(-1, std::memory_order_relaxed);
             longExposureSubmitMs.store(-1, std::memory_order_relaxed);
-            invalidateFocus(control);
+            invalidateFocusKeepingAfLock(control);
             captureChanged.notify_all();
         }
         if (callbacks.acquisitionFailed) callbacks.acquisitionFailed(generation, 0);
@@ -2259,7 +2259,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         }
         if (fullSizeSequence.failed()) return;
         if (fullSizeSequence.expire(nowMs)) {
-            invalidateFocus(control);
+            invalidateFocusKeepingAfLock(control);
             captureChanged.notify_all();
             longExposureTag.store(0, std::memory_order_relaxed);
             longExposureStartMs.store(-1, std::memory_order_relaxed);
