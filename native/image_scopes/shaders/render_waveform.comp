@@ -130,10 +130,15 @@ shared uint levelSums[96];  // up to 32 levels x 3 planes
 // 0, 50 and 100%, and the top 2% of the scale (clipping) in red. Waveform: lines across, clipping at the top.
 // Histogram: lines up, clipping at the right.
 const vec3 kClipRed = vec3(.886, .204, .204);
+// Dec 11 (user: lines not visible): the 0 and 100% lines sit inside the edges (the card's 1 dp border covered
+// them) and all three are drawn brighter than upstream's .16 / .24, which vanished on the X14U card.
+const float kRefLine = .42;
 bool dashedRef(int at, int along, int extent) {
     for (int k = 0; k < 3; ++k) {
-        int ref = clamp(int(round(float(k) * .5 * float(extent - 1))), 0, extent - 1);
-        if (at == ref && (along / 3) % 2 == 0) return true;
+        // 3 px thick, 8 px dashes: the 512 x 384 texture is shown at about a third of its height in the compact box,
+        // where a 1 px line filtered away.
+        int ref = k == 0 ? 3 : (k == 2 ? extent - 4 : (extent - 1) / 2);
+        if (abs(at - ref) <= 1 && (along / 8) % 2 == 0) return true;
     }
     return false;
 }
@@ -192,7 +197,7 @@ void main() {
             col = max(col, clamp(fill + line, 0.0, 1.0) * pc.opacity);
         }
         if ((float(p.x) + .5) / float(sz.x) > .98) col = kClipRed * max(col.r, max(col.g, col.b));
-        if (pc.showGrid != 0u && dashedRef(p.x, p.y, sz.x)) col = max(col, vec3(p.x * 2 == sz.x - 1 || abs(p.x * 2 - (sz.x - 1)) <= 1 ? .16 : .24));
+        if (pc.showGrid != 0u && dashedRef(p.x, p.y, sz.x)) col = max(col, vec3(kRefLine));
         imageStore(dst, p, vec4(clamp(col, 0.0, 1.0), 1.0));
         return;
     }
@@ -213,7 +218,6 @@ void main() {
 
     vec3 col = pc.showBg != 0u ? vec3(.015) : vec3(0.0);
     col = max(col, signal);
-    if (pc.showGrid != 0u && dashedRef(sz.y - 1 - p.y, p.x, sz.y))
-        col = max(col, vec3(abs((sz.y - 1 - p.y) * 2 - (sz.y - 1)) <= 1 ? .16 : .24));
+    if (pc.showGrid != 0u && dashedRef(sz.y - 1 - p.y, p.x, sz.y)) col = max(col, vec3(kRefLine));
     imageStore(dst, p, vec4(clamp(col, 0.0, 1.0), 1.0));
 }
