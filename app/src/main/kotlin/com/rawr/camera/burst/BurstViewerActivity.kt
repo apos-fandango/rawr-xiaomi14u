@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -327,9 +330,13 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
         if (!BurstJobs.start(context.applicationContext, title, work)) toast("Still working on the last one")
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+    // Dec 11 (user, approved mockup): landscape puts the frame on the left (63%) and the header, timeline, strip and
+    // bar in a column on the right; portrait as before. The pieces are shared by both.
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val header: @Composable () -> Unit = {
         // Header: back, the run (kind, start, frames and speed) and a second line with its length and RAW.
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = if (landscape) 4.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", color = Color.White, fontSize = 26.sp,
                 modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp))
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -359,6 +366,7 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
             }
             Spacer(Modifier.width(34.dp))
         }
+    }
         // The frame (tap: select it while selecting). Pinch to zoom, drag to pan, double tap: 3x there / back to fit.
         // The zoom stays while scrubbing, so frames compare at the same spot.
         var zoom by remember(folder) { mutableStateOf(1f) }
@@ -369,8 +377,9 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
             val maxY = viewSize.height * (z - 1f) / 2f
             return Offset(p.x.coerceIn(-maxX, maxX), p.y.coerceIn(-maxY, maxY))
         }
+    val frameView: @Composable (Modifier) -> Unit = { placement ->
         Box(
-            Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp)
+            placement
                 .clipToBounds()
                 .onSizeChanged { viewSize = it }
                 .pointerInput(selecting, frame.number) {
@@ -475,14 +484,16 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                 }
             }
         }
+    }
+    val controls: @Composable () -> Unit = {
         Timeline(burst, index, selected, ready = { playback.getOrNull(it) != null },
             onIndex = { playing = false; position = it })
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(if (landscape) 6.dp else 8.dp))
         LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(burst.frames.size) { i ->
                 val f = burst.frames[i]
                 Box(
-                    Modifier.size(52.dp)
+                    Modifier.size(if (landscape) 48.dp else 52.dp)
                         .border(2.dp, if (i == index) CaptureColors.Accent else Color.Transparent, RoundedCornerShape(8.dp))
                         .padding(2.dp)
                         .combinedClickable(onClick = { playing = false; position = i }, onLongClick = {
@@ -500,7 +511,7 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
         // The bar: Play · Select · Develop · Video · Stack; while selecting, what to do with the ticked frames.
         val busy = job != null
         if (!selecting) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+            Row(Modifier.fillMaxWidth().padding(vertical = if (landscape) 2.dp else 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
                 BarItem(if (playing) "❚❚" else "▶", if (playing) "Pause" else "Play", enabled = (allPrepared || playing) && !busy) {
                     if (!playing && index >= burst.frames.lastIndex) position = 0
                     playing = !playing
@@ -514,9 +525,11 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                 BarItem("≡", "Stack", accent = sheet == "stack", enabled = !busy) { playing = false; sheet = "stack" }
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+            // Six actions: two rows of three in landscape's narrower column, so none is cut off.
+            val selectionItems: List<@Composable () -> Unit> = listOf({
                 BarItem("✓", "Keep ${selected.size}", accent = true,
                     enabled = selected.isNotEmpty() && selected.size < burst.frames.size && !busy) { confirmKeep = true }
+            }, {
                 BarItem("↧", "Export ${selected.size}", enabled = selected.isNotEmpty() && !busy) {
                     val chosen = selected
                     scope.launch {
@@ -524,6 +537,7 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                         toast(if (n > 0) "$n saved to ${BurstStore.exportDir(burst).removeSuffix("/")}" else "Couldn't export")
                     }
                 }
+            }, {
                 BarItem("◎", "+ RAW", enabled = selected.isNotEmpty() && !busy) {
                     val chosen = selected
                     scope.launch {
@@ -531,36 +545,65 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                         toast(if (n > 0) "$n files saved to ${BurstStore.exportDir(burst).removeSuffix("/")}" else "Couldn't export")
                     }
                 }
+            }, {
                 BarItem("★", "Cover", enabled = selected.size == 1) {
                     BurstStore.setCover(context, folder, selected.first())
                     toast("Cover set")
                     reload++
                 }
+            }, {
                 BarItem("All", if (selected.size == burst.frames.size) "None" else "All") {
                     selected = if (selected.size == burst.frames.size) emptySet() else burst.frames.map { it.number }.toSet()
                 }
+            }, {
                 BarItem("✕", "Cancel") { selecting = false; selected = emptySet() }
+            })
+            for (row in if (landscape) selectionItems.chunked(3) else listOf(selectionItems)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = if (landscape) 2.dp else 6.dp),
+                    horizontalArrangement = Arrangement.SpaceAround) { row.forEach { it() } }
             }
         }
         Spacer(Modifier.height(4.dp))
     }
+    if (landscape) {
+        Row(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            frameView(Modifier.weight(.63f).fillMaxHeight())
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(.37f).fillMaxHeight()) {
+                header()
+                Spacer(Modifier.weight(1f, fill = true))
+                controls()
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+            header()
+            frameView(Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp))
+            controls()
+        }
+    }
     // Export video / Stack sheets (the camera's panel style), over the bottom of the viewer.
     val chosenFrames = burst.frames.filter { it.number in selected }
+    // Landscape: the sheets open over the right column (the frame stays in view), scrolling if taller than the screen.
+    val sheetBox = if (landscape) Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(10.dp)
+        else Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp)
+    val sheetAlign = if (landscape) Alignment.BottomEnd else Alignment.BottomCenter
+    val sheetWidth = if (landscape) Modifier.fillMaxWidth(.4f).verticalScroll(rememberScrollState()) else Modifier
     if (sheet == "video") {
-        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp), contentAlignment = Alignment.BottomCenter) {
+        Box(sheetBox, contentAlignment = sheetAlign) { Box(sheetWidth) {
             VideoSheet(burst, chosenFrames.size, onClose = { sheet = null }) { options, onlySelected ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
                 runJob("Making the video") { progress -> FrameVideoExport.export(context, burst, frames, options, progress).message }
             }
-        }
+        } }
     }
     if (sheet == "stack") {
-        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp), contentAlignment = Alignment.BottomCenter) {
+        Box(sheetBox, contentAlignment = sheetAlign) { Box(sheetWidth) {
             StackSheet(burst, chosenFrames.size, onClose = { sheet = null }) { mode, align, onlySelected ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
                 runJob("Stacking (${mode.label})") { progress -> FrameStack.stack(context, burst, frames, mode, align, progress).message }
             }
-        }
+        } }
     }
     if (confirmKeep) {
         val drop = burst.frames.map { it.number }.toSet() - selected
