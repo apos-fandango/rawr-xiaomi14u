@@ -828,6 +828,12 @@ internal fun X14uCaptureLayout(
             // Saves still going from earlier photos: wait a little rather than pile them up.
             if (now >= timedRun.nextAt && timedState.pendingCaptures.count { !it.terminal } < 4) {
                 // Straight to the shutter: a self-timer would delay every photo (and the next press cancel its countdown).
+                // Dec 11 (user: a 25 min 5x time-lapse went soft after ~4 min): each shot's focus in the log, to see
+                // whether and when it moved (focus mode, lens position in diopters, the native readout).
+                android.util.Log.i("RawrTimed", "TIMED_SHOT n=${timedRun.shots + 1} focus=${timedState.focus.mode} " +
+                    "diopters=${timedState.focus.appliedFocusDiopters} readout=${timedState.focus.backendNativeReadout} " +
+                    "lens=${timedState.selectedLensId} iso=${timedState.exposureControl.requestedIsoId} " +
+                    "shutter=${timedState.exposureControl.requestedShutterId}")
                 timedRun.shoot { if (!timedExtras.onFullSizeShot()) dispatch(com.rawr.camera.architecture.TriggerCaptureNow) }
                 if (timedRun.finished) {
                     kotlinx.coroutines.delay(600L)
