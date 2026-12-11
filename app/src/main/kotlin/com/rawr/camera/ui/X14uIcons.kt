@@ -32,6 +32,22 @@ internal object X14uIcons {
         close()
     }
 
+    /**
+     * Intervalometer (Dec 11, user: not the self-timer's icon, it does something else): a clock over a row of three
+     * frames, photos spread over time.
+     */
+    val Intervalometer: ImageVector by lazy {
+        icon("X14u.Intervalometer") {
+            stroke(1.6f) { circle(12f, 7.6f, 5f) }
+            stroke(1.6f) { moveTo(12f, 5f); lineTo(12f, 7.6f); lineTo(13.9f, 8.8f) }
+            stroke(1.5f) {
+                moveTo(2.8f, 15.2f); lineTo(8f, 15.2f); lineTo(8f, 20f); lineTo(2.8f, 20f); close()
+                moveTo(9.4f, 15.2f); lineTo(14.6f, 15.2f); lineTo(14.6f, 20f); lineTo(9.4f, 20f); close()
+                moveTo(16f, 15.2f); lineTo(21.2f, 15.2f); lineTo(21.2f, 20f); lineTo(16f, 20f); close()
+            }
+        }
+    }
+
     /** Look: three overlapping circles (colour filters). */
     val Look: ImageVector by lazy {
         icon("X14u.Look") {

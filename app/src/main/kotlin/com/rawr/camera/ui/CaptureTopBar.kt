@@ -76,7 +76,9 @@ internal fun CaptureTopBar(
     /** X14U video (Nov 19): the items step in by this much a side, clear of the picture's top corner marks. */
     sideInset: androidx.compose.ui.unit.Dp = 0.dp,
     /** X14U flash (Dec 5): the flash (stills) or torch (video) button beside the timer; null: none (Night, Burst, Pano). */
-    flash: TopBarFlash? = null
+    flash: TopBarFlash? = null,
+    /** X14U Burst (Dec 11): the intervalometer button in the timer's place; null outside Burst. */
+    interval: TopBarInterval? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     Row(
@@ -176,6 +178,10 @@ internal fun CaptureTopBar(
                     )
                 }
             }
+        } else if (burstFormat != null && interval?.on == true) {
+            // X14U Burst with the intervalometer on (Dec 11): its photos are Photo's, so Photo's format (DNG / JPEG).
+            TopBarSlot { PhotoFormatButton(state, dispatch) }
+            TopBarSlot { IntervalTopBarButton(interval, state.orientation) }
         } else if (burstFormat != null) {
             // X14U Burst (Dec 2): its file format in the photo format's place, styled the same; speed and PRE are
             // buttons beside the shutter.
@@ -211,8 +217,8 @@ internal fun CaptureTopBar(
                     )
                 }
             }
-            // The timer's place stays (empty: Burst is hold-to-shoot), so the chevron and toggles sit where they do in Photo.
-            TopBarSlot {}
+            // The timer's place: the intervalometer (Dec 11; Burst itself is hold-to-shoot, no self-timer).
+            TopBarSlot { if (interval != null) IntervalTopBarButton(interval, state.orientation) }
         } else if (toolsOpen != null) {
             // X14U (Dec 5, user): the format and the timer (and the flash) share the two slots left of the centred
             // chevron, spaced evenly from the format to the chevron; without a flash the timer sits midway as before.
@@ -471,6 +477,60 @@ private fun VideoTopBarChoice(
                 modifier = if (rotateLabel) Modifier.uprightInLandscape(orientation) else Modifier
             )
         }
+    }
+}
+
+/** X14U Burst (Dec 11): the intervalometer button; [on] lights it, a tap opens its panel. */
+internal data class TopBarInterval(val on: Boolean, val running: Boolean, val onClick: () -> Unit)
+
+@Composable
+private fun IntervalTopBarButton(interval: TopBarInterval, orientation: com.rawr.camera.model.Orientation) {
+    val haptics = LocalCaptureHaptics.current
+    TextButton(
+        onClick = { haptics.selection(); interval.onClick() },
+        enabled = !interval.running,
+        modifier = Modifier.size(48.dp).testTag("capture_x14u_intervalometer")
+            .semantics { contentDescription = if (interval.on) "Intervalometer on. Tap for its settings." else "Intervalometer off. Tap to set it up." },
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Icon(
+            X14uIcons.Intervalometer, contentDescription = null,
+            tint = if (interval.on) CaptureColors.Accent else topBarMuted,
+            modifier = Modifier.size(22.dp).uprightInLandscape(orientation)
+        )
+    }
+}
+
+/** Photo's output format button (DNG / JPEG / both), also Burst's while the intervalometer is on. */
+@Composable
+private fun PhotoFormatButton(state: CaptureUiState, dispatch: CaptureDispatch) {
+    val haptics = LocalCaptureHaptics.current
+    val dngOnly = state.capabilities.dngOnly
+    val format = com.rawr.camera.model.CaptureOutputFormat.from(state.dngEnabled, state.jpegEnabled, dngOnly)
+    TextButton(
+        onClick = { haptics.selection(); dispatch(CycleOutputFormat) },
+        enabled = !dngOnly,
+        modifier = Modifier.size(48.dp).testTag(CaptureTestTags.TOPBAR_JPEG)
+            .semantics {
+                contentDescription = if (dngOnly) "Output format: DNG only on this lens"
+                else "Output format: ${format.label}. Tap to cycle formats"
+            },
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Text(
+            when (format) {
+                com.rawr.camera.model.CaptureOutputFormat.Dng -> "DNG"
+                com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
+                com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
+            },
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            lineHeight = 13.sp,
+            color = CaptureColors.Accent,
+            fontFamily = CaptureMono,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.uprightInLandscape(state.orientation)
+        )
     }
 }
 

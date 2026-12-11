@@ -158,6 +158,10 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         if (burstFlow.value == on) return
         burstFlow.value = on
         if (!on) {
+            // Dec 11 (user): the intervalometer belongs to Burst; another mode turns it off.
+            com.rawr.camera.burst.TimedBurstSettings.values.value.let {
+                if (it.enabled) com.rawr.camera.burst.TimedBurstSettings.update(it.copy(enabled = false))
+            }
             previewCoordinator.armPrecapture(0, 50)
             controller.dispatch(com.rawr.camera.architecture.EndBurstMode)
         } else {
@@ -877,7 +881,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                         // Burst: every frame its own photo (no merge), on a lighter develop. A burst frame took 2.0 s
                         // on the photo path (diagnostics 14 Nov: AMaZE 0.82 s, render 0.67 s of which capture
                         // sharpening 0.21 s, UltraHDR JPEG at 100 0.53 s); RCD, no sharpening, plain JPEG at 95.
-                        burstFlow.value -> s.copy(
+                        // Dec 11: Burst's intervalometer shoots Photo's photos (merge, full develop), 12 MP as Burst.
+                        burstFlow.value && !com.rawr.camera.burst.TimedBurstSettings.values.value.enabled -> s.copy(
                             experimentalMultiframeEnabled = false,
                             demosaicAlgorithm = com.rawr.camera.settings.model.DemosaicAlgorithm.Rcd,
                             photoCaptureSharpeningEnabled = false,
@@ -945,9 +950,11 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope,
             // Burst runs single frames: no multiframe ring, merge-count noise limit or HDR+ Bracketed headroom
             // (that one darkens the viewfinder the burst frames come from) carried over from Photo.
-            kotlinx.coroutines.flow.combine(effectiveValues, burstFlow, panoFlow, nightFlow) { values, burst, pano, night ->
-                // Night (Dec 4) always merges: its frame ring runs whatever the merge setting.
-                val shots = if (burst) values.copy(experimentalMultiframeEnabled = false)
+            kotlinx.coroutines.flow.combine(effectiveValues, burstFlow, panoFlow, nightFlow,
+                com.rawr.camera.burst.TimedBurstSettings.values) { values, burst, pano, night, timed ->
+                // Night (Dec 4) always merges: its frame ring runs whatever the merge setting. Burst's intervalometer
+                // (Dec 11) merges as Photo does.
+                val shots = if (burst && !timed.enabled) values.copy(experimentalMultiframeEnabled = false)
                     else if (night) values.copy(experimentalMultiframeEnabled = true) else values
                 // Pano, Burst and Night shoot 12 MP frames: a "50 mp" pick from Photo is off there (its aperture lock too).
                 if (burst || pano || night) shots.copy(lensProfiles = shots.lensProfiles?.withRunAsRowsOff()) else shots

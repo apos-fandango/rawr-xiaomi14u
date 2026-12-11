@@ -161,14 +161,14 @@ private const val ASTRO_LENS = "1x"
 /** Astro fine focus: one − / + tap (normalized lens travel; 1 = the far end). */
 private const val ASTRO_FOCUS_STEP = .003f
 
-/** The locks in force (timed burst, video lock), as pills: "🔒 AE" … */
+/** The locks in force (timed burst, video lock) as Pano's badges (Dec 11, user: one style): AE-L AF-L WB-L. */
 @Composable
 private fun lockChips(chips: List<String>) {
     chips.forEach { chip ->
         Text(
-            "🔒 $chip", fontFamily = X14uFont, fontSize = dpText(11f), color = Color.White,
+            "$chip-L", fontFamily = X14uFont, fontSize = dpText(11.5f), color = CaptureColors.Accent, maxLines = 1,
             modifier = Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(6.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .padding(horizontal = 7.dp, vertical = 3.dp)
         )
     }
 }
@@ -623,7 +623,11 @@ internal fun X14uCaptureLayout(
     // after); off on leaving Burst or the screen.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val screenStarted by lifecycle.currentStateFlow.collectAsState()
-    val ringOn = burst && burstPre > 0 && !state.burst.running &&
+    // Burst's intervalometer (Dec 11, user: timed bursts belong to Burst): on, the shutter starts a timed run of Photo's
+    // shots (merge and frames as in Photo), so no pre-capture ring.
+    val timedSettings by com.rawr.camera.burst.TimedBurstSettings.values.collectAsState()
+    val burstTimed = burst && timedSettings.enabled
+    val ringOn = burst && !burstTimed && burstPre > 0 && !state.burst.running &&
         screenStarted.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     val extrasForRing = LocalCaptureExtras.current
     LaunchedEffect(ringOn, burstPre, burstFps, state.selectedLensId) {
@@ -814,10 +818,9 @@ internal fun X14uCaptureLayout(
     val panoMotion = rememberPanoMotion(pano)
     // Timed burst (Nov 17): with it on, the shutter in Photo / Pro starts a run (a photo every interval, focus and
     // WB locked, exposure too when asked); the shutter stops it. While it runs the row is locked like a pano set.
-    val timedSettings by com.rawr.camera.burst.TimedBurstSettings.values.collectAsState()
     val timedRun = remember { TimedRun() }
-    // Night runs its own frames: Timed burst sits out (no badge, the shutter / grip start Night) (Dec 6, user).
-    val timedReady = timedSettings.enabled && !isVideo && !pano && !burst && !night
+    // Dec 11: in Burst only (its top bar button); other modes turn it off.
+    val timedReady = burstTimed && !isVideo && !pano && !night
     var timedNow by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val timedState by rememberUpdatedState(state)
     val timedExtras = LocalCaptureExtras.current
@@ -2120,6 +2123,11 @@ internal fun X14uCaptureLayout(
                     cropOpen = open
                 },
                 burstFormat = if (burst) burstFormat else null,
+                interval = if (burst) TopBarInterval(timedSettings.enabled, timedRun.running) {
+                    val open = !timedOpen
+                    closeAll()
+                    timedOpen = open
+                } else null,
                 onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat,
                 togglesFarRight = burst || pano || night,
                 flash = topBarFlash
@@ -2381,6 +2389,7 @@ internal fun X14uCaptureLayout(
                 pano = if (!pano) null else PanoShutter(panoShoot, if (panoSet.frames > 0) panoUndo else null, panoLocked),
                 burst = burst,
                 burstPreFill = burstPreFill,
+                burstTimed = burstTimed,
                 night = night,
                 onNightPress = onNightPress,
                 nightRunning = nightLongRun,
@@ -2472,11 +2481,6 @@ internal fun X14uCaptureLayout(
                         dcp = quick.dcps.firstOrNull { it.lensId == state.selectedLensId },
                         onSelectDcp = { file -> onQuickEvent(CaptureQuickEvent.SelectDcp(state.selectedLensId, file)) },
                         panoSet = if (pano) panoSet else null,
-                        timedBurst = if (!isVideo && !pano && !burst) timedSettings else null,
-                        onTimedBurst = {
-                            openTools(false)
-                            timedOpen = true
-                        },
                         nav = toolsNav
                     )
                 }
@@ -4557,6 +4561,8 @@ private fun X14uShutterRow(
     framesOpen: Boolean = false,
     /** Burst (Dec 2): how full the pre-capture buffer is (0…1), shown on the PRE button. */
     burstPreFill: Float = 0f,
+    /** Burst with the intervalometer on (Dec 11): Photo's shutter and its merge / frames buttons. */
+    burstTimed: Boolean = false,
     /** Night (Dec 4): the plan and TIME buttons; the shutter plans and takes the Night shot. */
     night: Boolean = false,
     /** Night: the press (start, or stop and merge while a run goes). */
@@ -4629,7 +4635,7 @@ private fun X14uShutterRow(
                 onHoldLock = videoHold?.onLock,
                 onHolding = { videoHold?.onHolding?.invoke(it) }
             )
-        } else if (burst) {
+        } else if (burst && !burstTimed) {
             X14uBurstShutter(
                 burst = state.burst,
                 fps = com.rawr.camera.burst.BurstSettings.fps.collectAsState().value,
@@ -4686,7 +4692,7 @@ private fun X14uShutterRow(
                 }
             } else if (night) {
                 X14uNightToggles(enabled = enabled && !nightRunning, pillModifier = turn, running = nightRunning)
-            } else if (burst) {
+            } else if (burst && !burstTimed) {
                 X14uBurstToggles(enabled = !state.burst.running, pillModifier = turn, preFill = burstPreFill)
             } else {
                 // Locked during a pano set: every frame keeps frame 1's merge and look.

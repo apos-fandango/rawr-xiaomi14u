@@ -208,7 +208,8 @@ class MainActivity : ComponentActivity() {
             val night by captureViewModel.night.collectAsStateWithLifecycle()
             val captureModeNow by androidx.compose.runtime.remember { captureViewModel.controller.state.map { it.captureMode } }
                 .collectAsStateWithLifecycle(CaptureMode.Photo)
-            val timedThumb = timedSettings.enabled && captureModeNow != CaptureMode.Video && !pano && !burst
+            // Dec 11: timed runs live in Burst, whose thumbnail already shows the last burst or timed run.
+            val timedThumb = false
             androidx.compose.runtime.LaunchedEffect(timedThumb) { if (timedThumb) captureViewModel.refreshLatestGalleryImage() }
             val panoStatus by captureViewModel.panoStatus.collectAsStateWithLifecycle()
             val fullSizeShot by captureViewModel.fullSizeShot.collectAsStateWithLifecycle()

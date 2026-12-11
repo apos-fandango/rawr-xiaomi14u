@@ -7,9 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * X14U timed burst (intervalometer, Nov 17): with it on, the shutter in Photo / Photo+ starts a run of [photos]
+ * X14U timed burst (intervalometer, Nov 17; Dec 11 in Burst, its top bar button): with it on, the shutter starts a run of [photos]
  * shots (0 = until stopped), one every [intervalS] seconds, focus and white balance locked at the first, exposure
- * too when [lockExposure]. Kept across launches; the Timed burst tile in the tools panel changes it.
+ * too when [lockExposure]. Kept across launches; leaving Burst turns it off.
  */
 object TimedBurstSettings {
     data class Values(
