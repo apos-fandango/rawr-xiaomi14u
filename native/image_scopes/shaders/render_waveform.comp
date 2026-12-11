@@ -135,10 +135,11 @@ const vec3 kClipRed = vec3(.886, .204, .204);
 const float kRefLine = .42;
 bool dashedRef(int at, int along, int extent) {
     for (int k = 0; k < 3; ++k) {
-        // 3 px thick, 8 px dashes: the 512 x 384 texture is shown at about a third of its height in the compact box,
-        // where a 1 px line filtered away.
-        int ref = k == 0 ? 3 : (k == 2 ? extent - 4 : (extent - 1) / 2);
-        if (abs(at - ref) <= 1 && (along / 8) % 2 == 0) return true;
+        // 7 px thick, 24 px dashes (user's pick from a simulation at the card's size): the 512 x 384 texture is
+        // stretched into the 80 x 29 dp box with bilinear sampling and no mips, about a quarter of its height, where
+        // thinner lines are skipped by the samples.
+        int ref = k == 0 ? 4 : (k == 2 ? extent - 5 : (extent - 1) / 2);
+        if (abs(at - ref) <= 3 && (along / 24) % 2 == 0) return true;
     }
     return false;
 }
