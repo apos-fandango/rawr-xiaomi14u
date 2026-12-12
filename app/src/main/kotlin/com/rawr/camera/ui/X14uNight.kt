@@ -42,7 +42,8 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
         CompactSidePill(
             icon = Icons.Outlined.Timer,
             label = if (classic) "$timeLabel\n$timeName" else timeLabel,
-            active = !motion && time > 0,
+            // Dec 12 (user): Long exp.'s length is always in force, so it shows in the accent colour like EFFECT.
+            active = motion || time > 0,
             testTag = "capture_x14u_night_time",
             contentDescription = "${if (motion) "Length" else "Night time"} ${timeLabel.lowercase()}. Tap to change.",
             onClick = { if (enabled) NightSettings.cycleTime() },
