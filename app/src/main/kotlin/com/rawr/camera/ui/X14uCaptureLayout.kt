@@ -1908,7 +1908,9 @@ internal fun X14uCaptureLayout(
                             // Motion (Dec 10): a scene too bright for frames past the viewfinder's 1/5 s says so.
                             // Dec 12 (user: cut off at the screen's edge): the advice goes on a row of its own below.
                             if (shot.tooBright) "${shot.plan.label} · TOO BRIGHT"
-                            else "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
+                            // Dec 12 (user: the time cut off beside TRIPOD NEEDED): the short name (SMOOTH, TRAILS, ASTRO);
+                            // the cards carry the full one.
+                            else "${shot.plan.short} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
                                 com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
                         }
                     )
