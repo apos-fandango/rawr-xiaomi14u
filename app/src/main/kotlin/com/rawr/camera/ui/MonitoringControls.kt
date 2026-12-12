@@ -34,7 +34,13 @@ internal fun ScopeLayer(
     x14u: Boolean = false,
     topInset: androidx.compose.ui.unit.Dp = 16.dp,
     /** X14U: an 80 x 29 dp box (the sound meter) on the compact histogram's top edge as the phone is held. */
-    header: (@Composable () -> Unit)? = null
+    header: (@Composable () -> Unit)? = null,
+    /**
+     * X14U Night (Dec 12, user): the plan line's room. Portrait: already in [topInset]. Landscape: a compact box on the
+     * side where the status lines run (the screen's right with the phone turned that way) moves in by this much, so it
+     * sits below the plan line as held.
+     */
+    statusSpace: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val haptics = LocalCaptureHaptics.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -52,7 +58,10 @@ internal fun ScopeLayer(
                 topInset = if (x14u) topInset + (if (landscape) 0.dp else headerSpace) else 16.dp
             )
             // Room for the header on the side the boxes' top faces (landscape, clockwise: the right).
-            return if (!expanded && landscape && clockwise && headerSpace > 0.dp && g.x > maxWidth / 2) g.copy(x = g.x - headerSpace) else g
+            val h = if (!expanded && landscape && clockwise && headerSpace > 0.dp && g.x > maxWidth / 2) g.copy(x = g.x - headerSpace) else g
+            // The status lines run down the right edge when DeviceLandscapeSide.turnDegrees > 0 (X14uCaptureLayout).
+            return if (!expanded && landscape && statusSpace > 0.dp && DeviceLandscapeSide.turnDegrees > 0f && h.x > maxWidth / 2)
+                h.copy(x = h.x - statusSpace) else h
         }
         if (header != null) {
             val g = geometry(0, false, state.activeScopes.size.coerceAtLeast(1))

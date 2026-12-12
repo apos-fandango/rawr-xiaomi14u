@@ -69,6 +69,8 @@ internal fun CaptureViewfinder(
     slotOffsetY: androidx.compose.ui.unit.Dp = 0.dp,
     /** X14U: the compact histogram's distance from the top of the viewfinder. */
     scopeTopInset: androidx.compose.ui.unit.Dp = 8.dp,
+    /** X14U Night (Dec 12): room for the plan line, so the histogram sits below it in landscape too. */
+    scopeStatusSpace: androidx.compose.ui.unit.Dp = 0.dp,
     /** X14U video: the sound meter, kept on the histogram's top edge as the phone is held. */
     scopeHeader: (@Composable () -> Unit)? = null
 ) {
@@ -179,7 +181,10 @@ internal fun CaptureViewfinder(
                 )
         )
 
-        ScopeLayer(state, dispatch, preview, x14u = x14uClean, topInset = scopeTopInset, header = scopeHeader)
+        ScopeLayer(
+            state, dispatch, preview, x14u = x14uClean, topInset = scopeTopInset + scopeStatusSpace,
+            header = scopeHeader, statusSpace = scopeStatusSpace
+        )
         Box(Modifier.matchParentSize().then(if (popupOpen) Modifier else Modifier.zIndex(2f))) {
             if (preview.nativeContent) preview.faceOverlay() else FaceBoxes(state.faceDetections)
             AfTarget(state, dispatch)

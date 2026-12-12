@@ -1817,6 +1817,8 @@ internal fun X14uCaptureLayout(
                 // Video: below the top bar; photo: just inside the frame. The sound meter sits on the histogram's
                 // top edge as the phone is held (Settings → Video can turn it off).
                 scopeTopInset = if (isVideo) top + 4.dp - videoTop else 8.dp,
+                // Night (Dec 12, user): the histogram on the right, below the plan line (it covered the line's end).
+                scopeStatusSpace = if (night) 26.dp else 0.dp,
                 scopeHeader = if (!audioMeterOn) null else ({
                     AudioMeter(videoControls.audio, recording = videoControls.recording, compact = true)
                 }),
@@ -4319,6 +4321,7 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
             // Labels go down after the ticks, nearest the needle first; one that would touch a label already placed is
             // left out (the Classic drum crowds them toward the ends).
             val labels = ArrayList<Triple<Float, Float, androidx.compose.ui.text.TextLayoutResult>>()
+            val ticks = ArrayList<RulerTick>()
             for (i in (shown - visible).coerceAtLeast(0)..(shown + visible).coerceAtMost(count - 1)) {
                 val along = (i - shown) * stepPx + offset
                 val angle = along / drumRadius
@@ -4330,12 +4333,7 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
                 val fade = if (drum) kotlin.math.cos(angle).coerceIn(.15f, 1f)
                     else 1f - (abs(x - cx) / (size.width / 2f)).coerceIn(0f, 1f) * .8f
                 val thin = if (drum) .45f + .55f * kotlin.math.cos(angle) else 1f
-                drawLine(
-                    Color.White.copy(alpha = (if (enabled) (if (isMajor) .9f else .55f) else .2f) * fade),
-                    Offset(x, tickBottom - h),
-                    Offset(x, tickBottom),
-                    strokeWidth = (if (isMajor) 1.6.dp.toPx() else 1.dp.toPx()) * thin
-                )
+                ticks.add(RulerTick(x, tickBottom - h, isMajor, fade, thin))
                 editor.label(i)?.let { text ->
                     val layout = measurer.measure(text, labelStyle)
                     if (drum && abs(x - cx) + layout.size.width / 2f > drumHalf) return@let
@@ -4343,6 +4341,7 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
                 }
             }
             val placed = ArrayList<Pair<Float, Float>>()
+            var labelBottom = 0f
             val labelGap = 6.dp.toPx()
             labels.sortBy { abs(it.first - cx) }
             for ((x, fade, layout) in labels) {
@@ -4354,6 +4353,24 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
                     layout,
                     color = Color.White.copy(alpha = (if (enabled) .5f else .2f) * fade),
                     topLeft = Offset(x - half, labelY)
+                )
+                labelBottom = maxOf(labelBottom, labelY + layout.size.height)
+            }
+            // Dec 12 (user: in Night's WB editor the value was tangled in the ticks): in a short ruler a tick stops
+            // below the value or a label printed over it instead of running through it; a stub under 3 dp is left out.
+            // Tall rulers are unchanged: their ticks already end below the text.
+            val textGap = 2.dp.toPx()
+            val valueClear = 4.dp.toPx() + valueLayout.size.height + textGap
+            for (t in ticks) {
+                var top = t.top
+                if (abs(t.x - cx) < valueHalf + 3.dp.toPx()) top = maxOf(top, valueClear)
+                if (placed.any { (px, ph) -> abs(t.x - px) < ph + 2.dp.toPx() }) top = maxOf(top, labelBottom + textGap)
+                if (tickBottom - top < 3.dp.toPx()) continue
+                drawLine(
+                    Color.White.copy(alpha = (if (enabled) (if (t.major) .9f else .55f) else .2f) * t.fade),
+                    Offset(t.x, top),
+                    Offset(t.x, tickBottom),
+                    strokeWidth = (if (t.major) 1.6.dp.toPx() else 1.dp.toPx()) * t.thin
                 )
             }
             if (editor.endIcons) {
@@ -4374,6 +4391,9 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
         }
     }
 }
+
+/** One ruler tick, drawn after the labels so it can stop below the text over it. */
+private class RulerTick(val x: Float, val top: Float, val major: Boolean, val fade: Float, val thin: Float)
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlower(center: Offset, color: Color) {
     val r = 2.4.dp.toPx()
