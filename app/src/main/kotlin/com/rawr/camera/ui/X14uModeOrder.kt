@@ -19,10 +19,11 @@ internal object X14uModeOrder {
         private set
 
     /**
-     * Dec 11 (user): Motion is hidden in releases until it is finished; `adb shell setprop debug.rawr.motion 1` (then
-     * restart the app) shows it for testing. Its place in the stored order is kept either way.
+     * Dec 11 (user): Motion was hidden until it was finished. Dec 12 (user): Long exp. is shown;
+     * `adb shell setprop debug.rawr.motion 0` (then restart the app) hides it again. Its place in the stored order is
+     * kept either way.
      */
-    val motionEnabled: Boolean by lazy { com.rawr.camera.integration.DebugProps.int("debug.rawr.motion", 0) == 1 }
+    val motionEnabled: Boolean by lazy { com.rawr.camera.integration.DebugProps.int("debug.rawr.motion", 1) != 0 }
 
     /** The modes on the strip: [modes] without the ones a release hides. */
     val visible: List<X14uMode> get() = if (motionEnabled) modes else modes.filter { it != X14uMode.Motion }
