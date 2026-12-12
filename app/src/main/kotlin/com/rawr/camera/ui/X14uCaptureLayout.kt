@@ -2545,8 +2545,9 @@ internal fun X14uCaptureLayout(
                     )
                 }
             }
-            // Night run (mockup v2): everything dim red over the screen at its lowest brightness (night vision).
-            if (nightLongRun) {
+            // Astro run (mockup v2): everything dim red over the screen at its lowest brightness (night vision).
+            // Dec 12 (user): not for Long exp. runs, which keep the viewfinder as it is.
+            if (nightDimRun) {
                 Box(Modifier.fillMaxSize().zIndex(40f).background(Color(0xFF3A0000).copy(alpha = .55f)))
             }
         }
