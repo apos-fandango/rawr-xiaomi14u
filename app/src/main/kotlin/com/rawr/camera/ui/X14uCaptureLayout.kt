@@ -193,7 +193,7 @@ internal const val HOT_PIXEL_TEACH_LINE = "HOT PIXELS · COVER LENS · 1/2 s ISO
  * Motion (long exposure: SMOOTH, LIGHT TRAILS) runs on Night's machinery (night = true, NightSettings.family Motion).
  */
 internal enum class X14uMode(val label: String) {
-    Night("Night"), Motion("Long exposure"), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
+    Night("Night"), Motion("Long exp."), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
 }
 
 internal fun currentX14uMode(
@@ -1823,7 +1823,8 @@ internal fun X14uCaptureLayout(
                 // top edge as the phone is held (Settings → Video can turn it off).
                 scopeTopInset = if (isVideo) top + 4.dp - videoTop else 8.dp,
                 // Night (Dec 12, user): the histogram on the right, below the plan line (it covered the line's end).
-                scopeStatusSpace = if (night) 26.dp else 0.dp,
+                // Dec 12 (user: still touching): a badge row is about 22 dp under the 8 dp corner padding.
+                scopeStatusSpace = if (!night) 0.dp else if (nightShot?.tooBright == true) 60.dp else 34.dp,
                 scopeHeader = if (!audioMeterOn) null else ({
                     AudioMeter(videoControls.audio, recording = videoControls.recording, compact = true)
                 }),
@@ -1901,7 +1902,8 @@ internal fun X14uCaptureLayout(
                         if (night && !nightRunning) (if (nightSteady) "● STEADY" else "TRIPOD NEEDED") else null,
                         nightShot?.takeIf { !nightRunning }?.let { shot ->
                             // Motion (Dec 10): a scene too bright for frames past the viewfinder's 1/5 s says so.
-                            if (shot.tooBright) "${shot.plan.label} · Too bright: dusk or an ND filter"
+                            // Dec 12 (user: cut off at the screen's edge): the advice goes on a row of its own below.
+                            if (shot.tooBright) "${shot.plan.label} · TOO BRIGHT"
                             else "${shot.plan.label} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
                                 com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
                         }
@@ -1947,6 +1949,12 @@ internal fun X14uCaptureLayout(
                                     )
                                 }
                             }
+                            if (nightShot?.tooBright == true && !nightRunning) Text(
+                                "Wait for dusk or use an ND filter", fontFamily = CaptureMono, fontSize = dpText(10.5f),
+                                color = CaptureColors.Accent, maxLines = 1, softWrap = false,
+                                modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            )
                             // The locks in force sit to the right of the last badge (Dec 9, user: TIMED · n / N, then
                             // AE AF WB, one row), on a line of their own when there is no badge.
                             lines.forEachIndexed { i, line ->
@@ -2366,8 +2374,9 @@ internal fun X14uCaptureLayout(
                         onOff = { dispatch(com.rawr.camera.architecture.ToggleFilmSim) }
                     )
                 }
-            } else if (presetsShown && !effectStripOpen) {
-                Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
+            } else if (presetsShown) {
+                // The effect cards (drawn above) also take the readout row: nothing else here (Dec 12, user).
+                if (!effectStripOpen) Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
                     X14uPresetStrip(
                         presets = presetsUi,
                         changed = presetChanged,
@@ -4961,10 +4970,12 @@ private fun X14uModeRow(
                     // Dec 12 (user: the full name): "Long exposure" on two lines in its slot; the slots stay one
                     // width, which dragging a mode along the strip relies on.
                     val twoLines = mode.label.length > 9 && ' ' in mode.label
+                    // "Long exp." (Dec 12, user): one line, a little smaller so it fits the 62 dp slot.
+                    val longName = !twoLines && mode.label.length > 7
                     Text(
                         if (twoLines) mode.label.replaceFirst(' ', '\n') else mode.label,
                         fontFamily = X14uFont,
-                        fontSize = dpText(if (twoLines) 12.5f else 15f),
+                        fontSize = dpText(if (twoLines) 12.5f else if (longName) 13.5f else 15f),
                         lineHeight = dpText(13.5f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         maxLines = if (twoLines) 2 else 1,
