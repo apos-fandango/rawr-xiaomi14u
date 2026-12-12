@@ -4794,7 +4794,8 @@ private fun X14uShutterRow(
                                 // Classic / Bronze knobs show it on two lines, centred on the cap.
                                 label = (if (capped) "$cap MAX" else "${quick.mergeFrames} FRAMES")
                                     .let { if (isClassicStyle()) it.replace(" ", "\n") else it },
-                                active = state.experimentalMultiframeEnabled && framesOpen,
+                                // Dec 12 (user): lit whenever merge is on (the frames are in use), like the merge button.
+                                active = state.experimentalMultiframeEnabled,
                                 testTag = "x14u_frames",
                                 contentDescription = "Merge frames ${if (capped) cap else quick.mergeFrames}. Tap for the ruler. Long press for settings.",
                                 onClick = onFrames,
