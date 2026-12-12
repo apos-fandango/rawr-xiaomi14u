@@ -225,7 +225,10 @@ inline HandheldFit alignHandheld(const Gray& ref2, const Gray& ref4, const Gray&
     fit.shiftX = float(ox * norm);
     fit.shiftY = float(oy * norm);
     fit.rotationDeg = float(std::atan2(fit.H.h[3], fit.H.h[0]) * 180.0 / 3.14159265358979);
-    fit.aligned = fit.residualPx < 1.0f;
+    // Dec 12, the user's sink test: 11 of 30 real frames came out at 1.0-1.4 px (a close scene at several depths, which
+    // one shift and rotation can't fit exactly, and moving water), and the result was sharp; past 1.5 a frame has
+    // turned or jolted too much (frame 21: 1.75 px, 0.55 deg).
+    fit.aligned = fit.residualPx < 1.5f;
     return fit;
 }
 

@@ -242,12 +242,18 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     std::vector<std::uint8_t> isHot(P, 0);
     float noise = 0;
     {
-        std::vector<float> rmed(P);
+        std::vector<float> rmed(cfg.combine != 3 ? P : 0);
         // The pixel's temporal median code: the local level a spike is judged against.
-        std::vector<std::uint16_t> vmed(P);
+        std::vector<std::uint16_t> vmed(cfg.combine != 3 ? P : 0);
         std::vector<std::vector<float>> diffs(N);
-        for (std::uint32_t y0 = 0; y0 < H; y0 += strip) {
+        // Long exp. handheld (Dec 12, the user's sink test: this pass took 8.8 of 14.6 s): short daylight frames at a
+        // low ISO, shaken between frames, so a hot pixel lands on a different spot of the scene in each frame and
+        // averages away; the learned map (HotPixelMemory) fixes the known ones. Only the noise is measured, on every
+        // eighth strip.
+        const bool hotSearch = cfg.combine != 3;
+        for (std::uint32_t y0 = 0, s = 0; y0 < H; y0 += strip, ++s) {
             const std::uint32_t y1 = std::min(H, y0 + strip);
+            if (!hotSearch && s % 8 != 0) continue;
             for (std::uint32_t i = 0; i < N; ++i) {
                 reader.fill(i, int(y0) - 2, int(y1) + 2, win[i]);
                 for (std::uint32_t y = y0; y < y1; y += 16) {
@@ -255,7 +261,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                     for (std::uint32_t x = 0; x + 2 < W; x += 16) diffs[i].push_back(float(r[x + 2]) - float(r[x]));
                 }
             }
-            parallelRows(y1 - y0, T, [&](std::uint32_t a, std::uint32_t b) {
+            if (hotSearch) parallelRows(y1 - y0, T, [&](std::uint32_t a, std::uint32_t b) {
                 float v[64];
                 for (std::uint32_t y = y0 + a; y < y0 + b; ++y)
                     for (std::uint32_t x = 0; x < W; ++x) {
@@ -287,7 +293,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         // Isolation: a real point of light is spread over its adjacent pixels by the lens, a hot pixel is not. On the
         // X14U a hot pixel often leaks ~30% into one adjacent pixel (seen in the DCG and RAW10 darks and the Dec 6
         // candle test), so the test is on the second-brightest adjacent pixel, and the leak is taken as hot with it.
-        for (std::uint32_t y = 0; y < H; ++y)
+        for (std::uint32_t y = 0; y < (hotSearch ? H : 0u); ++y)
             for (std::uint32_t x = 0; x < W; ++x) {
                 const std::size_t p = std::size_t(y) * W + x;
                 const float m = rmed[p];
@@ -301,7 +307,7 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             }
         // The leaks: an adjacent pixel above the threshold next to a hot pixel, dimmer than it.
         std::vector<std::size_t> grow;
-        for (std::uint32_t y = 0; y < H; ++y)
+        for (std::uint32_t y = 0; y < (hotSearch ? H : 0u); ++y)
             for (std::uint32_t x = 0; x < W; ++x) {
                 const std::size_t p = std::size_t(y) * W + x;
                 if (isHot[p] || rmed[p] <= thr || !spikeStandsOut(p, rmed[p])) continue;
