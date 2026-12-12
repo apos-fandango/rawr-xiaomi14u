@@ -193,7 +193,7 @@ internal const val HOT_PIXEL_TEACH_LINE = "HOT PIXELS · COVER LENS · 1/2 s ISO
  * Motion (long exposure: SMOOTH, LIGHT TRAILS) runs on Night's machinery (night = true, NightSettings.family Motion).
  */
 internal enum class X14uMode(val label: String) {
-    Night("Night"), Motion("Motion"), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
+    Night("Night"), Motion("Long exposure"), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
 }
 
 internal fun currentX14uMode(
@@ -499,6 +499,7 @@ internal fun X14uCaptureLayout(
         selected = null
         filmOpen = false
         filmSheet = null
+        X14uEffectStripState.open = false
         panel = null
         toolsOpen = false
         cropOpen = false
@@ -584,6 +585,8 @@ internal fun X14uCaptureLayout(
     }
     val nightRun by com.rawr.camera.night.NightRun.run.collectAsState()
     val nightRunning = night && nightRun != null
+    // Dec 12: the plan / effect cards close when leaving Night / Long exposure or when a run starts.
+    LaunchedEffect(night, nightRunning) { if (!night || nightRunning) X14uEffectStripState.open = false }
     // A run: the run strip, red-dim, the stop square (every Night plan is a tripod one).
     val nightLongRun = nightRunning
     // Night run: the screen at its lowest brightness until the frames are in.
@@ -1760,7 +1763,9 @@ internal fun X14uCaptureLayout(
         // Presets open: the strip takes the readout row and the slot (the exposure row and lens row hide, as stock).
         // The film recipe strip takes the same place (photo with film on).
         val filmStripOpen = filmOpen && filmAvailable && !filmEditing
-        val presetsShown = (presetsOpen || filmStripOpen) && !recordingLock && !panoLocked
+        // Dec 12: Night's PLAN / Long exposure's EFFECT cards take the same place (closed while a run goes).
+        val effectStripOpen = X14uEffectStripState.open && night && !nightRunning
+        val presetsShown = (presetsOpen || filmStripOpen || effectStripOpen) && !recordingLock && !panoLocked
         // Pano set (Nov 19): the panorama forming takes the readout row and the slot.
         val panoStripShown = (pano && panoSet.frames > 0) || nightLongRun
         // The preset nameplate goes under the shutter row when there's room (Nov 19), else above the Look button.
@@ -2319,6 +2324,22 @@ internal fun X14uCaptureLayout(
                     modifier = Modifier.fillMaxWidth().offset(y = rowY - 40.dp).height(36.dp)
                 )
             }
+            if (presetsShown && effectStripOpen) {
+                Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
+                    val planNow by com.rawr.camera.night.NightSettings.plan.collectAsState()
+                    val family = com.rawr.camera.night.NightSettings.familyNow
+                    val plans = com.rawr.camera.night.NightPlan.of(family)
+                    X14uEffectStrip(
+                        title = if (family == com.rawr.camera.night.NightFamily.Motion) "Long exposure effects" else "Night plans",
+                        effects = plans.map { it.effect() },
+                        selected = planNow.effect(),
+                        enabled = true
+                    ) { picked ->
+                        plans.firstOrNull { it.effect() == picked }?.let(com.rawr.camera.night.NightSettings::selectPlan)
+                        X14uEffectStripState.open = false
+                    }
+                }
+            }
             if (presetsShown && filmStripOpen) {
                 Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
                     X14uFilmRecipeStrip(
@@ -2345,7 +2366,7 @@ internal fun X14uCaptureLayout(
                         onOff = { dispatch(com.rawr.camera.architecture.ToggleFilmSim) }
                     )
                 }
-            } else if (presetsShown) {
+            } else if (presetsShown && !effectStripOpen) {
                 Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
                     X14uPresetStrip(
                         presets = presetsUi,
@@ -4937,11 +4958,16 @@ private fun X14uModeRow(
                         },
                     contentAlignment = Alignment.Center
                 ) {
+                    // Dec 12 (user: the full name): "Long exposure" on two lines in its slot; the slots stay one
+                    // width, which dragging a mode along the strip relies on.
+                    val twoLines = mode.label.length > 9 && ' ' in mode.label
                     Text(
-                        mode.label,
+                        if (twoLines) mode.label.replaceFirst(' ', '\n') else mode.label,
                         fontFamily = X14uFont,
-                        fontSize = dpText(15f),
-                        maxLines = 1,
+                        fontSize = dpText(if (twoLines) 12.5f else 15f),
+                        lineHeight = dpText(13.5f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = if (twoLines) 2 else 1,
                         color = when {
                             isSelected -> if (enabled) CaptureColors.Accent else CaptureColors.Accent.copy(alpha = .4f)
                             classic -> ClassicColors.Engraved.copy(alpha = if (enabled) .85f else .25f)

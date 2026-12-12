@@ -177,7 +177,10 @@ internal class TimedRun {
         TimedBurstSettings.runSingleFrame = false
         // Photos already on their way still go to the run's folder.
         CaptureFileNames.endBurstAfterQueued()
-        context?.let { com.rawr.camera.burst.BurstStore.writeTimedManifest(it, folder, startedAt, intervalS, shots) }
+        context?.let {
+            com.rawr.camera.burst.BurstStore.writeTimedManifest(it, folder, startedAt, intervalS, shots)
+            if (shots < 2) com.rawr.camera.burst.BurstStore.dissolveSingleLater(it, folder)
+        }
         context = null
     }
 }

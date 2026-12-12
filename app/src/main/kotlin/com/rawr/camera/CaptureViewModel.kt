@@ -195,6 +195,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                     .put("rawKept", run.rawKept).put("cover", run.pressNumber)
                     .put("rawKeepDays", if (run.format == "Jpeg") com.rawr.camera.burst.BurstSettings.RAW_KEEP_DAYS else 0)
                 java.io.File(dir, run.folder + ".json").writeText(json.toString(2))
+                if (run.preFrames + run.liveFrames < 2)
+                    com.rawr.camera.burst.BurstStore.dissolveSingleLater(getApplication(), run.folder)
             }
             refreshLatestBurst()
         }

@@ -18,7 +18,7 @@ enum class NightFamily { Sky, Motion }
 enum class NightPlan(val label: String, val family: NightFamily, /** On the button by the shutter. */ val short: String = label) {
     Astro("ASTRO", NightFamily.Sky),
     /** Motion: frames averaged without alignment (water, clouds, traffic smoothed; one long exposure). */
-    Smooth("SMOOTH", NightFamily.Motion),
+    Smooth("SMOOTH MOTION", NightFamily.Motion, "SMOOTH"),
     /** Motion: each pixel's brightest moment where something passed (car lights, trails), else the average. */
     Trails("LIGHT TRAILS", NightFamily.Motion, "TRAILS");
 

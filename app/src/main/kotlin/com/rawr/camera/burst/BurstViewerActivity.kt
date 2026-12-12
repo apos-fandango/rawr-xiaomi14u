@@ -347,7 +347,8 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                 )
                 val days = burst.rawDaysLeft()
                 Text(
-                    if (burst.isTimed) {
+                    if (burst.isTimed && burst.frames.size < 2) "1 frame"
+                    else if (burst.isTimed) {
                         val runS = (burst.frames.size - 1).coerceAtLeast(0) * burst.intervalS
                         val run = if (runS >= 60) "${(runS + 30) / 60} min run" else "$runS s run"
                         "%s · plays as %.1f s at %d fps".format(Locale.US, run, burst.frames.size / burst.fps.coerceAtLeast(1).toFloat(), burst.fps)
@@ -713,7 +714,14 @@ private fun StackSheet(
     var onlySelected by remember { mutableStateOf(false) }
     val frames = if (onlySelected) selectedCount else burst.frames.size
     com.rawr.camera.ui.X14uSheet("STACK INTO ONE PHOTO", onClose) {
-        com.rawr.camera.ui.X14uTiles(modes.size, 3, { modes[it] == mode }, { modes[it].label }, { modes[it].note }, { mode = modes[it] })
+        // Dec 12 (user, mockup approved): the shared effect cards (Long exposure and Night use the same ones).
+        Row(Modifier.fillMaxWidth().height(118.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            modes.forEach { m ->
+                com.rawr.camera.ui.X14uEffectCard(
+                    m.effect, selected = m == mode, enabled = true, width = null, modifier = Modifier.weight(1f)
+                ) { mode = m }
+            }
+        }
         com.rawr.camera.ui.X14uSheetLabel("Frames")
         com.rawr.camera.ui.X14uSegments(listOf("All ${burst.frames.size}", "Selected $selectedCount"), if (onlySelected) 1 else 0,
             { onlySelected = it == 1 }, enabled = { it == 0 || selectedCount >= 2 })
@@ -721,7 +729,7 @@ private fun StackSheet(
         com.rawr.camera.ui.X14uSegments(listOf("Off (tripod)", "On (handheld)"), if (align) 1 else 0, { align = it == 1 })
         com.rawr.camera.ui.X14uSheetDivider()
         Text(
-            when (mode) {
+            if (frames < 2) "Needs 2 frames or more" else when (mode) {
                 FrameStack.Mode.Average -> if (burst.isTimed) "Like one %s exposure".format(
                     ((frames - 1).coerceAtLeast(0) * burst.intervalS).let { if (it >= 60) "${(it + 30) / 60} min" else "$it s" })
                     else "Less noise, motion blurred"

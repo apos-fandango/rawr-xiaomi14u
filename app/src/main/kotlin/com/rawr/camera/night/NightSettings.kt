@@ -90,6 +90,14 @@ object NightSettings {
         load()
     }
 
+    /** Dec 12: a plan picked on its card (Night / Long exposure strips). */
+    fun selectPlan(next: NightPlan) {
+        if (next.family != familyFlow.value) return
+        planFlow.value = next
+        timeFlow.value = storedTime(next)
+        prefs?.edit()?.putString(if (familyFlow.value == NightFamily.Sky) "plan" else "motion_plan", next.name)?.apply()
+    }
+
     fun cyclePlan() {
         val options = NightPlan.of(familyFlow.value)
         val next = options[(options.indexOf(planFlow.value).coerceAtLeast(0) + 1) % options.size]

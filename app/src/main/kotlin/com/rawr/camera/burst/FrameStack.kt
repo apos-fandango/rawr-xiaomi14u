@@ -26,10 +26,12 @@ internal object FrameStackNative {
  * (DCIM/Rawr Timed or DCIM/Rawr Bursts) with the first frame's EXIF and how it was made.
  */
 object FrameStack {
-    enum class Mode(val id: Int, val label: String, val note: String, val suffix: String) {
-        Average(0, "Average", "long exposure", "AVERAGE"),
-        Lighten(1, "Lighten", "star / light trails", "LIGHTEN"),
-        Clean(2, "Clean", "removes movers", "CLEAN")
+    /** Dec 12: shown as the shared effect cards ([effect]); the file suffixes stay as they were. */
+    enum class Mode(val id: Int, val label: String, val note: String, val suffix: String,
+                    internal val effect: com.rawr.camera.ui.FrameEffect) {
+        Average(0, "Smooth motion", "long exposure", "AVERAGE", com.rawr.camera.ui.FrameEffect.SmoothMotion),
+        Lighten(1, "Light and star trails", "star / light trails", "LIGHTEN", com.rawr.camera.ui.FrameEffect.LightAndStarTrails),
+        Clean(2, "Remove movers", "removes movers", "CLEAN", com.rawr.camera.ui.FrameEffect.RemoveMovers)
     }
 
     data class Result(val uri: Uri?, val message: String)

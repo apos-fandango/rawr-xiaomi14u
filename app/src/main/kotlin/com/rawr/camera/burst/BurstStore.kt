@@ -54,7 +54,9 @@ object BurstStore {
     /** Newest first (bursts and timed runs together, by when they started). */
     fun list(context: Context): List<BurstInfo> =
         framesRoot(context).listFiles()?.filter { it.isDirectory }
-            ?.mapNotNull { load(context, it.name) }?.filter { it.frames.isNotEmpty() }
+            // Dec 12 (user): a run or burst of one frame is no burst (it can't play, export as video or stack);
+            // [dissolveSingle] gives its photo to the gallery.
+            ?.mapNotNull { load(context, it.name) }?.filter { it.frames.size >= 2 }
             ?.sortedByDescending { it.startedAt }.orEmpty()
 
     /** "…_041" or, a merged photo, "…_041_MF6": the frame number. */
@@ -122,6 +124,27 @@ object BurstStore {
         if (load(context, folder)?.frames.isNullOrEmpty()) deleteBurst(context, folder)
     }
 
+    /**
+     * Dec 12: a run or burst that ended with one frame: that photo (with its DNG) goes to the run's gallery folder
+     * like an export, and the run is removed. Returns true when it was one. Call once no more frames can arrive.
+     */
+    fun dissolveSingle(context: Context, folder: String): Boolean {
+        val info = load(context, folder) ?: return false
+        if (info.frames.size != 1) return false
+        val exported = export(context, folder, setOf(info.frames[0].number), withDng = true)
+        if (exported > 0) deleteBurst(context, folder)
+        return exported > 0
+    }
+
+    /** [dissolveSingle] a minute after a run ends, when the last photo has been written. */
+    fun dissolveSingleLater(context: Context, folder: String) {
+        val app = context.applicationContext
+        Thread {
+            Thread.sleep(60_000L)
+            runCatching { dissolveSingle(app, folder) }
+        }.apply { isDaemon = true; name = "rawr-burst-single" }.start()
+    }
+
     fun deleteBurst(context: Context, folder: String) {
         File(framesRoot(context), folder).deleteRecursively()
         manifestFile(context, folder).delete()
@@ -162,6 +185,15 @@ object BurstStore {
     fun cleanup(context: Context) {
         File(context.filesDir, "burst_raw").deleteRecursively()
         val now = System.currentTimeMillis()
+        // One-frame runs left from before (or whose end was missed): their photo to the gallery, the entry gone.
+        // Only ended ones: a timed run's manifest says 0 photos until it ends (a long interval can leave one photo for
+        // minutes), a burst's is written at its end.
+        framesRoot(context).listFiles()?.filter { it.isDirectory && now - it.lastModified() > 120_000L }
+            ?.filter { dir ->
+                runCatching { org.json.JSONObject(manifestFile(context, dir.name).readText()).optInt("liveFrames", 0) > 0 }
+                    .getOrDefault(false)
+            }
+            ?.forEach { dissolveSingle(context, it.name) }
         list(context).forEach { info ->
             if (info.rawKeepDays > 0 && now > info.startedAt + info.rawKeepDays * 86_400_000L) {
                 info.frames.forEach { frame -> if (frame.jpeg != null) frame.dng?.delete() }

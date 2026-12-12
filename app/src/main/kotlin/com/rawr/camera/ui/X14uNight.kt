@@ -56,8 +56,9 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
             label = if (classic) plan.short + if (motion) "\nEFFECT" else "\nPLAN" else plan.short,
             active = false,
             testTag = "capture_x14u_night_plan",
-            contentDescription = "${if (motion) "Effect" else "Night plan"} ${plan.label.lowercase()}. Tap to change.",
-            onClick = { if (enabled) NightSettings.cyclePlan() },
+            contentDescription = "${if (motion) "Effect" else "Night plan"} ${plan.label.lowercase()}. Tap to choose.",
+            // Dec 12 (user): the knob opens the plan / effect cards (X14uEffectStrip) instead of cycling.
+            onClick = { if (enabled) X14uEffectStripState.open = !X14uEffectStripState.open },
             minWidth = SidePillWidth,
             modifier = pillModifier.wrapContentWidth(unbounded = true)
         )
