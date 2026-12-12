@@ -36,7 +36,11 @@ data class NightShot(
     /** Motion: too bright for frames longer than the viewfinder's (dusk, night or an ND filter needed). */
     val tooBright: Boolean = false,
 ) {
-    val totalS: Double get() = frameShutterS * frames
+    /**
+     * The time the frames cover. Short frames (Dec 12, daylight Smooth motion) come from the viewfinder's stream, one
+     * every 1/30 s at least, so they cover more than their shutters add up to.
+     */
+    val totalS: Double get() = maxOf(frameShutterS, NightPlanner.VIEWFINDER_FRAME_S) * frames
 }
 
 /**
@@ -89,6 +93,12 @@ object NightPlanner {
     const val MIN_FRAMES = 4
     /** Native burst limit (capture journal). */
     const val MAX_FRAMES = 30
+
+    /** The viewfinder's frame time (30 fps): short frames come one per this at the fastest. */
+    const val VIEWFINDER_FRAME_S = 1.0 / 30.0
+
+    /** Short frames are the viewfinder's own (NativeCaptureScreenController.NIGHT_VIEWFINDER_MAX_S). */
+    const val VIEWFINDER_MAX_S = 0.2
     /** Astro's fixed ISO (see the class comment). */
     const val ASTRO_ISO = 3200
     /** Astro's frame shutter (Dec 9, see the class comment). */
@@ -134,7 +144,15 @@ object NightPlanner {
                 val minFrames = if (asked == NightPlan.Smooth) 4 else 3
                 val longest = exposure / MOTION_ISO_MIN  // the frame at the lowest ISO
                 if (longest < MOTION_SHUTTERS.first()) {
-                    return NightShot(asked, MOTION_SHUTTERS.first(), MOTION_ISO_MIN, 0, tooBright = true)
+                    // Dec 12 (user): daylight Smooth motion stacks short frames from the viewfinder's stream, as stock
+                    // does, at the scene's own exposure (ISO 50, the shutter as long as the light allows up to 1/5 s).
+                    // At 30 fps and 30 frames that covers about a second whatever the LENGTH; tiny gaps between frames
+                    // can step very fast motion. Light trails need the dark: still too bright.
+                    if (asked == NightPlan.Trails) return NightShot(asked, MOTION_SHUTTERS.first(), MOTION_ISO_MIN, 0, tooBright = true)
+                    val shutter = minOf(longest, VIEWFINDER_MAX_S)
+                    val iso = nearestIso(exposure / shutter, MOTION_ISO_MIN, MOTION_ISO_MAX)
+                    val frames = (length / maxOf(shutter, VIEWFINDER_FRAME_S)).roundToInt().coerceIn(minFrames, MAX_FRAMES)
+                    return NightShot(asked, shutter, iso, frames)
                 }
                 val cap = minOf(longest, length / minFrames, MOTION_SHUTTERS.last())
                 val shutter = MOTION_SHUTTERS.lastOrNull { it <= cap + 1e-9 } ?: MOTION_SHUTTERS.first()

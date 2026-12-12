@@ -56,11 +56,26 @@ class NightPlannerTest {
         assertEquals(5, shot.frames)
     }
 
-    @Test fun motionInDaylightIsTooBright() {
+    @Test fun lightTrailsInDaylightIsTooBright() {
         // 1/1000 s at ISO 50: 1/4 s would need ISO 0.2.
-        val shot = NightPlanner.plan(NightPlan.Smooth, 5, 1.63, 0.001, 50)
+        val shot = NightPlanner.plan(NightPlan.Trails, 5, 1.63, 0.001, 50)
         assertTrue(shot.tooBright)
         assertEquals(0, shot.frames)
+    }
+
+    @Test fun smoothInDaylightStacksShortFramesFromTheViewfinder() {
+        // Dec 12: 1/1000 s at ISO 50 stays 1/1000 s at ISO 50, 30 frames over about a second (30 fps).
+        val shot = NightPlanner.plan(NightPlan.Smooth, 5, 1.63, 0.001, 50)
+        assertTrue(!shot.tooBright)
+        assertEquals(0.001, shot.frameShutterS, 1e-9)
+        assertEquals(50, shot.iso)
+        assertEquals(NightPlanner.MAX_FRAMES, shot.frames)
+        assertEquals(1.0, shot.totalS, 1e-6)
+        // Brighter than 1/5 s allows but darker than 1/4 s: frames up to 1/5 s, the count fills the LENGTH.
+        val dim = NightPlanner.plan(NightPlan.Smooth, 2, 1.63, 0.01, 1000)  // longest 0.2 s at ISO 50
+        assertTrue(!dim.tooBright)
+        assertEquals(0.2, dim.frameShutterS, 1e-9)
+        assertEquals(10, dim.frames)
     }
 
     @Test fun longSmoothIsCappedAtTheBurstLimit() {

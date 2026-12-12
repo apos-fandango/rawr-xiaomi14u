@@ -330,6 +330,13 @@ void MfsrCaptureJob::runStages(Published& published) {
         captured->sourceRowStrideBytes = static_cast<int32_t>(packed.rowStrideBytes);
         captured->sourcePixelStrideBytes = static_cast<int32_t>(sizeof(std::uint16_t));
         captured->metadata = job->referenceMetadata;
+        // Long exp. (Dec 12, user): the EXIF exposure time is the time the frames cover (Lightroom and galleries show
+        // e.g. "5 s"), not one frame's shutter; short daylight frames come one per 1/30 s at least. The ISO and the
+        // per-frame shutter stay in the description.
+        if (motionCombine != 0 && !job->frames.empty()) {
+            const std::int64_t frameNs = std::max<std::int64_t>(job->referenceMetadata.exposureTimeNs, 33'333'333);
+            captured->metadata.exposureTimeNs = frameNs * static_cast<std::int64_t>(job->frames.size());
+        }
         captured->colorState = job->referenceColor;
         captured->raw16 = std::move(packed.pixels);
         return captured;
