@@ -154,8 +154,8 @@ internal fun X14uBurstToggles(
             label = "$fps FPS",
             active = true,
             testTag = "capture_x14u_burst_fps",
-            contentDescription = "Burst speed $fps frames a second. Tap to change.",
-            onClick = { if (enabled) com.rawr.camera.burst.BurstSettings.cycleFps() },
+            contentDescription = "Burst speed $fps frames a second. Tap to choose.",
+            onClick = { if (enabled) X14uPickerState.toggle(X14uPickerState.BURST_FPS) },
             minWidth = SidePillWidth,
             modifier = pillModifier
         )
@@ -166,9 +166,9 @@ internal fun X14uBurstToggles(
                 label = if (pre > 0) "PRE ${pre}S" else "PRE OFF",
                 active = pre > 0,
                 testTag = "capture_x14u_burst_pre",
-                contentDescription = if (pre > 0) "Pre-capture $pre seconds before the press. Tap to change."
-                else "Pre-capture off. Tap to keep frames from before the press.",
-                onClick = { if (enabled) com.rawr.camera.burst.BurstSettings.cyclePre() },
+                contentDescription = if (pre > 0) "Pre-capture $pre seconds before the press. Tap to choose."
+                else "Pre-capture off. Tap to choose frames kept from before the press.",
+                onClick = { if (enabled) X14uPickerState.toggle(X14uPickerState.BURST_PRE) },
                 minWidth = SidePillWidth,
                 modifier = pillModifier
             )

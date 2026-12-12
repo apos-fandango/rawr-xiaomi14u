@@ -114,6 +114,22 @@ object NightSettings {
         prefs?.edit()?.putInt(if (plan == NightPlan.Astro) "time" else "time_${plan.name}", next)?.apply()
     }
 
+    /** Dec 12 (user): a choice from the time row above the shutter. */
+    fun setTime(s: Int) {
+        val plan = planFlow.value
+        if (s !in NightPlanner.times(plan)) return
+        timeFlow.value = s
+        prefs?.edit()?.putInt(if (plan == NightPlan.Astro) "time" else "time_${plan.name}", s)?.apply()
+    }
+
+    /** "Auto", "30 s", "4 min": the time row's chips. */
+    fun timeChip(s: Int): String = when {
+        s <= 0 -> "Auto"
+        s < 60 -> "$s s"
+        s % 60 == 0 -> "${s / 60} min"
+        else -> "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+    }
+
     /** "AUTO", "30 S", "4 MIN" as on the TIME button. */
     fun timeLabel(s: Int): String = when {
         s <= 0 -> "AUTO"

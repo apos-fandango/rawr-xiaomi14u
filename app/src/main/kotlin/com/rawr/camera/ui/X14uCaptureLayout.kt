@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -389,6 +390,9 @@ internal fun X14uCaptureLayout(
     }
     val orientation = state.orientation
     var selected by remember { mutableStateOf<String?>(null) }
+    // Dec 12: a readout cell's editor and the time / fps / pre row replace each other.
+    LaunchedEffect(selected) { if (selected != null) X14uPickerState.key = null }
+    LaunchedEffect(X14uPickerState.key) { if (X14uPickerState.key != null) selected = null }
     var panel by remember { mutableStateOf<X14uPanel?>(null) }
     // Look and Exposure panels open where they were last left (kept across launches): the Look tab, and the setting
     // last picked in each tab / in Exposure. First time: Profile, and Rawr / Device AE.
@@ -587,6 +591,17 @@ internal fun X14uCaptureLayout(
     val nightRunning = night && nightRun != null
     // Dec 12: the plan / effect cards close when leaving Night / Long exposure or when a run starts.
     LaunchedEffect(night, nightRunning) { if (!night || nightRunning) X14uEffectStripState.open = false }
+    // Dec 12: the time / fps / pre row closes when the mode changes or a run or burst starts.
+    val pickerMode = if (night) "night" else if (burst) "burst" else null
+    LaunchedEffect(pickerMode, nightRunning, state.burst.running) {
+        val k = X14uPickerState.key
+        val fits = when (k) {
+            X14uPickerState.NIGHT_TIME -> pickerMode == "night"
+            X14uPickerState.BURST_FPS, X14uPickerState.BURST_PRE -> pickerMode == "burst"
+            else -> true
+        }
+        if (!fits || nightRunning || state.burst.running) X14uPickerState.key = null
+    }
     // A run: the run strip, red-dim, the stop square (every Night plan is a tripod one).
     val nightLongRun = nightRunning
     // Astro run: the screen at its lowest brightness until the frames are in (eyes kept dark-adapted, no glow on the
@@ -2426,6 +2441,7 @@ internal fun X14uCaptureLayout(
                 contentAlignment = Alignment.Center
             ) {
                 val key = currentKey
+                val picker = pickerEditor()
                 if (burst && state.burst.running) {
                     // Burst: the count and speed above the finger (the shutter is under it).
                     X14uBurstCounter(state.burst, orientation)
@@ -2433,6 +2449,8 @@ internal fun X14uCaptureLayout(
                     X14uTimedCounter(timedRun, timedNow, orientation)
                 } else if (panoStripShown) {
                     Unit
+                } else if (picker != null) {
+                    X14uEditorView(picker, orientation)
                 } else if (key != null && !presetsShown) {
                     X14uEditorView(editorFor(key), orientation)
                 } else if (panel == null && !presetsShown) {
@@ -4978,12 +4996,13 @@ private fun X14uModeRow(
                     // Dec 12 (user: the full name): "Long exposure" on two lines in its slot; the slots stay one
                     // width, which dragging a mode along the strip relies on.
                     val twoLines = mode.label.length > 9 && ' ' in mode.label
-                    // "Long exp." (Dec 12, user): one line, a little smaller so it fits the 62 dp slot.
-                    val longName = !twoLines && mode.label.length > 7
+                    // "Long exp." (Dec 12, user): one line at the other modes' size; it may reach a little past its slot.
                     Text(
                         if (twoLines) mode.label.replaceFirst(' ', '\n') else mode.label,
+                        modifier = Modifier.wrapContentWidth(unbounded = true),
+                        softWrap = false,
                         fontFamily = X14uFont,
-                        fontSize = dpText(if (twoLines) 12.5f else if (longName) 13.5f else 15f),
+                        fontSize = dpText(if (twoLines) 12.5f else 15f),
                         lineHeight = dpText(13.5f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         maxLines = if (twoLines) 2 else 1,
@@ -5015,4 +5034,38 @@ private fun framesRuler(quick: ViewfinderQuickState, onQuickEvent: (CaptureQuick
         onReset = { onQuickEvent(CaptureQuickEvent.SetMergeFrames(6)) },
         onIndex = { new, _ -> onQuickEvent(CaptureQuickEvent.SetMergeFrames(new + 2)) }
     )
+}
+
+/** Dec 12 (user): the row of choices a button by the shutter opened ([X14uPickerState]); a pick closes it. */
+@Composable
+private fun pickerEditor(): X14uEditor? {
+    val k = X14uPickerState.key ?: return null
+    return when (k) {
+        X14uPickerState.NIGHT_TIME -> {
+            val plan by com.rawr.camera.night.NightSettings.plan.collectAsState()
+            val time by com.rawr.camera.night.NightSettings.timeS.collectAsState()
+            val times = com.rawr.camera.night.NightPlanner.times(plan)
+            X14uEditor.Chips(times.map(com.rawr.camera.night.NightSettings::timeChip), times.indexOf(time)) { i ->
+                com.rawr.camera.night.NightSettings.setTime(times[i])
+                X14uPickerState.key = null
+            }
+        }
+        X14uPickerState.BURST_FPS -> {
+            val fps by com.rawr.camera.burst.BurstSettings.fps.collectAsState()
+            val speeds = com.rawr.camera.burst.BurstSettings.SPEEDS
+            X14uEditor.Chips(speeds.map { "$it fps" }, speeds.indexOf(fps)) { i ->
+                com.rawr.camera.burst.BurstSettings.setFps(speeds[i])
+                X14uPickerState.key = null
+            }
+        }
+        X14uPickerState.BURST_PRE -> {
+            val pre by com.rawr.camera.burst.BurstSettings.pre.collectAsState()
+            val secs = com.rawr.camera.burst.BurstSettings.PRE_SECONDS
+            X14uEditor.Chips(secs.map { if (it == 0) "Off" else "$it s" }, secs.indexOf(pre)) { i ->
+                com.rawr.camera.burst.BurstSettings.setPre(secs[i])
+                X14uPickerState.key = null
+            }
+        }
+        else -> null
+    }
 }

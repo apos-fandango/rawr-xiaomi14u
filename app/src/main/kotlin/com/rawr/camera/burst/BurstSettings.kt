@@ -55,6 +55,19 @@ object BurstSettings {
         prefs?.edit()?.putString("format", next.name)?.apply()
     }
 
+    /** Dec 12 (user): choices from the row above the shutter. */
+    fun setFps(v: Int) {
+        if (v !in SPEEDS) return
+        fpsFlow.value = v
+        prefs?.edit()?.putInt("fps", v)?.apply()
+    }
+
+    fun setPre(v: Int) {
+        if (v !in PRE_SECONDS) return
+        preFlow.value = v
+        prefs?.edit()?.putInt("pre", v)?.apply()
+    }
+
     fun cyclePre() {
         val next = PRE_SECONDS[(PRE_SECONDS.indexOf(preFlow.value) + 1) % PRE_SECONDS.size]
         preFlow.value = next

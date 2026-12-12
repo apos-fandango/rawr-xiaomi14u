@@ -66,6 +66,22 @@ internal object X14uEffectStripState {
     var open by mutableStateOf(false)
 }
 
+/**
+ * Dec 12 (user): the time / length / fps / pre buttons by the shutter open a row of choices above it (the AE speed
+ * row's chips) instead of cycling. One row at a time; it and the effect cards replace each other.
+ */
+internal object X14uPickerState {
+    const val NIGHT_TIME = "pick.night_time"
+    const val BURST_FPS = "pick.burst_fps"
+    const val BURST_PRE = "pick.burst_pre"
+    var key by mutableStateOf<String?>(null)
+
+    fun toggle(k: String) {
+        key = if (key == k) null else k
+        if (key != null) X14uEffectStripState.open = false
+    }
+}
+
 /** One effect card: ribbon, drawing, name, line. The film recipe card's shape and colours. */
 @Composable
 internal fun X14uEffectCard(
