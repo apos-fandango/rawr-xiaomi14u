@@ -1860,7 +1860,7 @@ internal fun X14uCaptureLayout(
                 preview = preview,
                 renderProfiles = renderProfiles.copy(locked = recordingLock),
                 onSelectRenderProfile = onSelectRenderProfile,
-                modifier = if (filmFull) Modifier.align(Alignment.TopCenter).offset(y = editPicY).size(maxWidth, editPicH)
+                modifier = if (filmFull) Modifier.align(Alignment.TopCenter).offset(y = editPicY).size(layoutWidth, editPicH)
                 else Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = if (isVideo) videoTop else top)
