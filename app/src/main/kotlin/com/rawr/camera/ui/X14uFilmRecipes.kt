@@ -65,7 +65,9 @@ data class FilmRecipeItem(
     val film: String,
     val print: String,
     val exposure: String,
-    val format: String
+    val format: String,
+    /** X14U (Dec 13): grain, halation and diffusion in short ("Grain 0.4 · Hal. off · Diff. off"). */
+    val effects: String = ""
 )
 
 data class FilmRecipesUi(
@@ -124,8 +126,14 @@ fun filmRecipeItems(presets: List<FilmPreset>, isUser: (String) -> Boolean): Lis
                 look.process != 0 -> FilmStocks.processes.getOrElse(look.process) { "?" }
                 else -> FilmStocks.papers.getOrElse(look.paper) { "?" }
             },
-            exposure = ev,
-            format = FilmStocks.filmFormats.getOrElse(look.filmFormat) { "?" }
+            exposure = ev + look.filmPushPullStops.takeIf { kotlin.math.abs(it) >= 0.05f }
+                ?.let { " · push ${if (it > 0) "+" else ""}${kotlin.math.round(it * 10) / 10f}" }.orEmpty(),
+            format = FilmStocks.filmFormats.getOrElse(look.filmFormat) { "?" },
+            effects = listOf(
+                if (look.grainEnabled) "Grain ${kotlin.math.round(look.grainAmount * 100) / 100f}" else "Grain off",
+                if (look.halationEnabled) "Hal. on" else "Hal. off",
+                if (look.cameraDiffusionEnabled || look.printDiffusionEnabled) "Diff. on" else "Diff. off"
+            ).joinToString(" · ")
         )
     }
 
@@ -149,7 +157,14 @@ internal fun X14uFilmRecipeStrip(
     onMove: (from: Int, to: Int) -> Unit,
     /** X14U (Nov 29): film on or off; with [onOff], an OFF card leads the strip (the FILM plate is the only film control). */
     filmOn: Boolean = true,
-    onOff: (() -> Unit)? = null
+    onOff: (() -> Unit)? = null,
+    /** X14U (Dec 13): the recipe whose details show (its card widens; the title row holds its actions). */
+    details: String? = null,
+    onCloseDetails: () -> Unit = {},
+    onEdit: (FilmRecipeItem) -> Unit = {},
+    onRename: (FilmRecipeItem, String) -> Unit = { _, _ -> },
+    onDuplicate: (FilmRecipeItem) -> Unit = {},
+    onDelete: (FilmRecipeItem) -> Unit = {}
 ) {
     val haptics = LocalCaptureHaptics.current
     val accent = CaptureColors.Accent
@@ -170,7 +185,9 @@ internal fun X14uFilmRecipeStrip(
     Column(Modifier.fillMaxSize().testTag("x14u_film_strip")) {
         val active = recipes.active
         val filmOnNow by rememberUpdatedState(filmOn)
-        Box(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp)) {
+        val shown = recipes.items.firstOrNull { it.id == details }
+        if (shown != null) FilmDetailsBar(shown, enabled, engraved, onCloseDetails, onEdit, onRename, onDuplicate, onDelete)
+        else Box(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp)) {
             if (filmOn && recipes.modified && active != null) {
                 Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
                     Text("${active.label} changed", fontFamily = X14uFont, fontSize = dpText(13f), color = engraved.copy(alpha = .75f))
@@ -198,11 +215,17 @@ internal fun X14uFilmRecipeStrip(
                 Text("+", fontFamily = X14uFont, fontSize = dpText(24f), color = engraved)
             }
         }
+        val scroll = rememberScrollState()
+        // The widened card comes into view.
+        androidx.compose.runtime.LaunchedEffect(details) {
+            val at = order.indexOf(details ?: return@LaunchedEffect)
+            if (at >= 0) scroll.animateScrollTo(((at + if (onOff != null) 1 else 0) * stepPx - stepPx * .5f).toInt().coerceAtLeast(0))
+        }
         Row(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .horizontalScroll(rememberScrollState(), enabled = dragId == null)
+                .horizontalScroll(scroll, enabled = dragId == null)
                 .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(gap)
         ) {
@@ -240,6 +263,7 @@ internal fun X14uFilmRecipeStrip(
                 key(id) {
                     val selected = filmOn && id == recipes.activeId
                     val dragging = id == dragId
+                    val open = id == details
                     Box(
                         Modifier
                             .zIndex(if (dragging) 1f else 0f)
@@ -254,7 +278,7 @@ internal fun X14uFilmRecipeStrip(
                             .then(with(reorder) {
                                 Modifier.reorderSlot(
                                     key = id,
-                                    enabled = enabled,
+                                    enabled = enabled && details == null,
                                     order = order,
                                     onStart = { haptics.selection() },
                                     onMove = { from, to ->
@@ -278,7 +302,7 @@ internal fun X14uFilmRecipeStrip(
                                 scaleX = k
                                 scaleY = k
                             }
-                            .width(cardWidth)
+                            .width(if (open) cardWidth * 2.25f else cardWidth)
                             .heightIn(max = 92.dp)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(12.dp))
@@ -286,10 +310,11 @@ internal fun X14uFilmRecipeStrip(
                             // X14U (Dec 2): the ribbon is part of the card (clipped to its corners, under its border), not a strip on top.
                             .cardRibbon(filmRibbonColor(item.film).copy(alpha = if (isClassicStyle()) .75f else 1f))
                             .then(
-                                if (selected) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
+                                if (selected || open) Modifier.border(if (open) 2.dp else 1.2.dp, accent, RoundedCornerShape(12.dp))
                                 else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
                             )
                     ) {
+                        if (open) FilmCardDetails(item, "F${order.indexOf(id) + 1}", selected, engraved) else {
                         // X14U (Dec 2, tile design): the stock family's ribbon; the title row (F number, name, ···)
                         // under it; ISO and format; the sprocket strip pinned to the foot (every card the same height).
                         Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON)) {
@@ -325,6 +350,7 @@ internal fun X14uFilmRecipeStrip(
                         // Pinned to the card's foot on its own (Dec 2: with the name on its own line the column ran
                         // past a short card and clipped them).
                         FilmSprockets(engraved.copy(alpha = .16f), Modifier.align(Alignment.BottomStart).padding(start = 9.dp, bottom = 6.dp))
+                        }
                     }
                 }
             }
@@ -358,94 +384,92 @@ internal fun X14uFilmRecipeSaveSheet(
 }
 
 /**
- * A recipe's details (··· or a tap on the active card): film, print, exposure and format as tiles, then Edit (opens
- * the recipe editor on it), Rename and Delete (saved only; Delete asked once more) and Duplicate.
+ * X14U (Dec 13): the strip's title row while a recipe's details show: its number, then Edit (Edit copy for a built-in
+ * one: a new recipe from it), Rename, Duplicate and Delete (saved only; Delete asked once more), and ✕.
  */
 @Composable
-internal fun X14uFilmRecipeDetailsSheet(
+private fun FilmDetailsBar(
     item: FilmRecipeItem,
-    onEdit: () -> Unit,
-    onRename: (String) -> Unit,
-    onDuplicate: () -> Unit,
-    onDelete: () -> Unit,
+    enabled: Boolean,
+    engraved: Color,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    onEdit: (FilmRecipeItem) -> Unit,
+    onRename: (FilmRecipeItem, String) -> Unit,
+    onDuplicate: (FilmRecipeItem) -> Unit,
+    onDelete: (FilmRecipeItem) -> Unit
 ) {
+    val haptics = LocalCaptureHaptics.current
+    val accent = CaptureColors.Accent
     var renaming by remember(item.id) { mutableStateOf(false) }
     var name by remember(item.id) { mutableStateOf(item.name) }
     var confirm by remember(item.id) { mutableStateOf(false) }
-    val rows = listOf("Film" to item.film, "Print" to item.print, "Exposure" to item.exposure, "Format" to item.format)
-    X14uSheet(item.name, onClose, modifier.testTag("x14u_film_details"), lead = item.label) {
-        if (renaming) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                NameField(name, { name = it }, onDone = { onRename(name); renaming = false }, modifier = Modifier.weight(1f))
-            }
-        }
-        X14uTiles(
-            count = rows.size, columns = 2,
-            isOn = { false },
-            title = { rows[it].first },
-            subtitle = { rows[it].second },
-            onTap = null
-        )
-        if (!item.user) X14uSheetLabel("Built-in recipe: Duplicate makes an editable copy.")
-        X14uSheetDivider()
-        when {
-            renaming -> X14uSegments(listOf("Cancel", "Done"), selected = null, emphasis = 1, large = true, onSelect = {
-                if (it == 1) onRename(name) else name = item.name
-                renaming = false
-            })
-            confirm -> {
-                X14uSheetLabel("Delete ${item.label} ${item.name}?")
-                X14uSegments(listOf("Cancel", "Delete"), selected = null, emphasis = 1, large = true, onSelect = {
-                    if (it == 1) onDelete()
+    Row(
+        Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 10.dp).testTag("x14u_film_details"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(item.label, fontFamily = FilmMono, fontSize = dpText(13f), color = accent, modifier = Modifier.padding(end = 8.dp))
+        Box(Modifier.weight(1f)) {
+            when {
+                renaming -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    NameField(name, { name = it }, onDone = { onRename(item, name); renaming = false }, modifier = Modifier.weight(1f))
+                    Text("Done", fontFamily = X14uFont, fontSize = dpText(13.5f), color = accent,
+                        modifier = Modifier.clickable { haptics.selection(); onRename(item, name); renaming = false }
+                            .padding(horizontal = 8.dp, vertical = 8.dp))
+                }
+                confirm -> X14uSegments(listOf("Keep", "Delete ${item.label}"), selected = null, emphasis = 1, onSelect = {
+                    if (it == 1) onDelete(item)
                     confirm = false
                 })
-            }
-            else -> X14uSegments(
-                labels = listOf("Edit", "Rename", "Duplicate", "Delete"),
-                selected = null, emphasis = null, large = true,
-                enabled = { i -> i == 2 || item.user },
-                onSelect = { i ->
-                    when (i) {
-                        0 -> onEdit()
-                        1 -> renaming = true
-                        2 -> onDuplicate()
-                        else -> confirm = true
+                else -> X14uSegments(
+                    labels = listOf(if (item.user) "Edit" else "Edit copy", "Rename", "Duplicate", "Delete"),
+                    selected = null,
+                    enabled = { i -> enabled && (i == 0 || i == 2 || item.user) },
+                    onSelect = { i ->
+                        when (i) {
+                            0 -> onEdit(item)
+                            1 -> renaming = true
+                            2 -> onDuplicate(item)
+                            else -> confirm = true
+                        }
                     }
-                }
-            )
+                )
+            }
+        }
+        Box(
+            Modifier.size(36.dp).clickable { haptics.selection(); onClose() }
+                .semantics { contentDescription = "Close the details" },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("✕", fontSize = dpText(15f), color = engraved.copy(alpha = .85f))
         }
     }
 }
 
-/**
- * The recipe editor's header (over the film cells): Cancel, what is edited ("New recipe" or "F3 · Name"), and Save
- * (new) or Update (a saved recipe).
- */
+/** X14U (Dec 13): a widened card's details: film and format, print, exposure, effects. */
 @Composable
-internal fun X14uFilmEditHeader(
-    title: String,
-    saveLabel: String,
-    onCancel: () -> Unit,
-    onSave: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptics = LocalCaptureHaptics.current
-    Box(
-        modifier
-            .padding(horizontal = 10.dp)
-            .background(X14uPanelStyle.Panel, RoundedCornerShape(12.dp))
-            .testTag("x14u_film_edit_header")
-    ) {
-        Text("Cancel", fontFamily = X14uFont, fontSize = dpText(13.5f), color = Color.White.copy(alpha = .75f),
-            modifier = Modifier.align(Alignment.CenterStart).clickable { haptics.selection(); onCancel() }
-                .padding(horizontal = 12.dp, vertical = 8.dp))
-        Text(title, fontFamily = X14uFont, fontSize = dpText(14f), color = Color.White, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.Center).padding(horizontal = 80.dp))
-        Text(saveLabel, fontFamily = X14uFont, fontSize = dpText(13.5f), color = CaptureColors.Accent,
-            modifier = Modifier.align(Alignment.CenterEnd).clickable { haptics.selection(); onSave() }
-                .padding(horizontal = 12.dp, vertical = 8.dp))
+private fun FilmCardDetails(item: FilmRecipeItem, number: String, selected: Boolean, engraved: Color) {
+    val accent = CaptureColors.Accent
+    val dim = engraved.copy(alpha = .55f)
+    Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON + 4.dp, start = 9.dp, end = 9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(number, fontFamily = FilmMono, fontSize = dpText(12f), color = if (selected) accent else engraved.copy(alpha = .7f))
+            Spacer(Modifier.width(6.dp))
+            Text(item.name, fontFamily = X14uFont, fontSize = dpText(12.5f), color = engraved, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (!item.user) Text("built-in", fontFamily = FilmMono, fontSize = dpText(10f), color = dim)
+        }
+        listOf(
+            "Film" to "${item.film} · ${filmFormatShort(item.format)}",
+            "Print" to item.print,
+            "Exp." to item.exposure,
+            "FX" to item.effects
+        ).forEach { (k, v) ->
+            Row(Modifier.fillMaxWidth().padding(top = 1.dp)) {
+                Text(k, fontFamily = X14uFont, fontSize = dpText(10.5f), color = dim, modifier = Modifier.width(36.dp))
+                Text(v, fontFamily = X14uFont, fontSize = dpText(10.5f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (k == "FX" && !v.startsWith("Grain off")) accent else engraved.copy(alpha = .9f))
+            }
+        }
     }
 }
 

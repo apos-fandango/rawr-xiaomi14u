@@ -265,7 +265,7 @@ private data class X14uCell(
 )
 
 /** What the control area shows for the selected cell. */
-private sealed interface X14uEditor {
+internal sealed interface X14uEditor {
     data class Ruler(
         val count: Int,
         val index: Int,
@@ -542,6 +542,21 @@ internal fun X14uCaptureLayout(
     val lutStrengths by com.rawr.camera.settings.model.LutStrengthSettings.strengths.collectAsState()
     // The recipe editor takes the exposure row (film cells) and the slot (their editors), its header above.
     val filmEditing = filmEdit != null && film
+    // X14U (Dec 13): the recipe editor takes the screen: a full-width live picture (cropped top and bottom) over the
+    // editor panel; the status bar, top bar and shutter row go meanwhile.
+    val filmFull = filmEditing
+    androidx.compose.runtime.DisposableEffect(filmFull) {
+        var context = hostView.context
+        while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
+        val window = (context as? android.app.Activity)?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, hostView) }
+        val statusBars = androidx.core.view.WindowInsetsCompat.Type.statusBars()
+        if (filmFull) {
+            bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(statusBars)
+        }
+        onDispose { if (filmFull && !isVideo) bars?.show(statusBars) }
+    }
     // Photo (not Pro): the AMSI row instead of the full exposure row.
     // Pano runs Photo's simpler row; its set locks the controls that must match frame to frame.
     val pano = !isVideo && LocalCaptureExtras.current.pano
@@ -1805,6 +1820,11 @@ internal fun X14uCaptureLayout(
         val slotY = rowY + rowHeight
         val slotHeight = 76.dp * s
         val layoutWidth = maxWidth
+        // X14U (Dec 13) recipe editor: the picture at full width (4:3), its middle in the band above the panel.
+        val editPicH = maxWidth * 4f / 3f
+        val editPanelH = maxOf(minOf(maxHeight * .5f, 470.dp), 400.dp, maxHeight - editPicH).coerceAtMost(maxHeight - 160.dp)
+        val editBand = maxHeight - editPanelH + 14.dp
+        val editPicY = minOf((editBand - editPicH) / 2, 0.dp)
         // Recording: what can't be used meanwhile (lens row, Look / AE, badge, modes, top bar, the shutter row's side
         // buttons) dims so the picture and the exposure readouts stand out (Nov 18).
         val recordingDim = if (isVideo && videoControls.recording) .3f else 1f
@@ -1840,7 +1860,8 @@ internal fun X14uCaptureLayout(
                 preview = preview,
                 renderProfiles = renderProfiles.copy(locked = recordingLock),
                 onSelectRenderProfile = onSelectRenderProfile,
-                modifier = Modifier
+                modifier = if (filmFull) Modifier.align(Alignment.TopCenter).offset(y = editPicY).size(maxWidth, editPicH)
+                else Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = if (isVideo) videoTop else top)
                     .size(if (isVideo) videoRect else frame),
@@ -1874,6 +1895,7 @@ internal fun X14uCaptureLayout(
                 },
                 onViewfinderSwipe = { direction ->
                     when {
+                        filmFull -> Unit
                         direction > 0 -> openTools(true)
                         toolsOpen -> openTools(false)
                     }
@@ -1885,7 +1907,8 @@ internal fun X14uCaptureLayout(
             // bottom ones instead: slotInset).
             if (isVideo) FrameBrackets(Modifier.align(Alignment.TopCenter).offset(y = videoTop).size(videoRect))
 
-            Box(Modifier.align(Alignment.TopCenter).offset(y = top).size(frame)) {
+            // Recipe editor: the picture moved and runs edge to edge (no brackets, scopes or badges over it).
+            if (!filmFull) Box(Modifier.align(Alignment.TopCenter).offset(y = top).size(frame)) {
                 if (!isVideo) FrameBrackets(Modifier.fillMaxSize())
                 val tools = LocalCaptureExtras.current.tools
                 if (!isVideo && !pano) X14uAspectMask(tools.photoAspect, Modifier.fillMaxSize())
@@ -2173,7 +2196,7 @@ internal fun X14uCaptureLayout(
                     )
                 }
             }
-            CaptureTopBar(
+            if (!filmFull) CaptureTopBar(
                 state, dispatch, onOpenSettings, videoLocked = recordingLock, showLog = false,
                 // Night run: the top bar goes (mockup v2).
                 modifier = Modifier.padding(top = cutoutTop).alpha(if (nightLongRun) 0f else recordingDim),
@@ -2274,58 +2297,80 @@ internal fun X14uCaptureLayout(
                     )
                 }
             }
-            filmSheet?.let { sheet ->
-                val sheetModifier = if (orientation == Orientation.Landscape) Modifier.zIndex(30f).align(Alignment.Center)
-                    .uprightLayoutInLandscape(orientation).width(minOf(fullHeight - top * 2, 560.dp))
-                else Modifier.zIndex(30f).align(Alignment.TopCenter).offset(y = top + 6.dp).padding(horizontal = 12.dp).fillMaxWidth()
-                if (sheet == FILM_SAVE) {
-                    X14uFilmRecipeSaveSheet(
-                        label = "F${filmRecipes.items.size + 1}",
-                        onSave = { name ->
-                            filmRecipeActions.save(name)
-                            filmSheet = null
-                            if (filmEdit != null) {
-                                filmRecipeActions.finishEdit()
-                                filmEdit = null
-                                selected = null
-                                filmOpen = true
-                            }
-                        },
-                        onClose = { filmSheet = null },
-                        modifier = sheetModifier
-                    )
+            // X14U (Dec 13): a recipe's details open in the strip itself (the card widens); only the save sheet is a sheet.
+            val beginFilmEdit: (FilmRecipeItem) -> Unit = { item ->
+                filmSheet = null
+                // With film off, Edit turns film on with this recipe first (Cancel turns it off again).
+                filmEditTurnedOn = !state.filmSimEnabled
+                if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+                if (item.user) {
+                    if (filmEditTurnedOn) filmRecipeActions.apply(item.id)
+                    filmRecipeActions.beginEdit(item.id)
+                    filmEdit = item.id
                 } else {
-                    val item = filmRecipes.items.firstOrNull { it.id == sheet }
-                    if (item == null) filmSheet = null
-                    else X14uFilmRecipeDetailsSheet(
-                        item = item,
-                        onEdit = {
-                            filmSheet = null
-                            // X14U (Dec 2): with film off, Edit turns film on with this recipe first (the editor needs
-                            // film on; it did nothing before).
-                            filmEditTurnedOn = !state.filmSimEnabled
-                            if (!state.filmSimEnabled) {
-                                dispatch(com.rawr.camera.architecture.ToggleFilmSim)
-                                filmRecipeActions.apply(item.id)
-                            }
-                            filmRecipeActions.beginEdit(item.id)
-                            filmOpen = false
-                            selected = null
-                            filmEdit = item.id
-                        },
-                        onRename = { filmRecipeActions.rename(item.id, it) },
-                        onDuplicate = {
-                            filmRecipeActions.duplicate(item.id)
-                            filmSheet = null
-                        },
-                        onDelete = {
-                            filmRecipeActions.delete(item.id)
-                            filmSheet = null
-                        },
-                        onClose = { filmSheet = null },
-                        modifier = sheetModifier
-                    )
+                    // A built-in recipe: "Edit copy" starts a new recipe from it (✓ names and saves the copy).
+                    filmRecipeActions.apply(item.id)
+                    filmRecipeActions.beginEdit(null)
+                    filmEdit = FILM_NEW
                 }
+                filmOpen = false
+                selected = null
+            }
+            val cancelFilmEdit: () -> Unit = {
+                filmRecipeActions.cancelEdit()
+                filmEdit = null
+                if (filmEditTurnedOn && state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+                filmEditTurnedOn = false
+                selected = null
+                filmOpen = true
+            }
+            val editingRecipe = filmRecipes.items.firstOrNull { it.id == filmEdit }
+            val saveFilmEdit: () -> Unit = {
+                if (editingRecipe != null) {
+                    filmRecipeActions.update(editingRecipe.id)
+                    filmRecipeActions.finishEdit()
+                    filmEdit = null
+                    filmEditTurnedOn = false
+                    selected = null
+                    filmOpen = true
+                } else filmSheet = FILM_SAVE
+            }
+            androidx.activity.compose.BackHandler(enabled = filmFull) {
+                if (filmSheet == FILM_SAVE) filmSheet = null else cancelFilmEdit()
+            }
+            if (filmFull) {
+                val q = filmQuick
+                if (q != null) X14uFilmEditorPanel(
+                    q = q,
+                    actions = filmActions(onFilmEvent),
+                    label = editingRecipe?.label ?: "F${filmRecipes.items.size + 1}",
+                    title = editingRecipe?.name ?: "New recipe",
+                    orientation = orientation,
+                    onCancel = cancelFilmEdit,
+                    onSave = saveFilmEdit,
+                    modifier = Modifier.zIndex(40f).align(Alignment.BottomCenter).fillMaxWidth().height(editPanelH)
+                )
+            }
+            if (filmSheet == FILM_SAVE) {
+                val sheetModifier = if (orientation == Orientation.Landscape) Modifier.zIndex(50f).align(Alignment.Center)
+                    .uprightLayoutInLandscape(orientation).width(minOf(fullHeight - top * 2, 560.dp))
+                else Modifier.zIndex(50f).align(Alignment.TopCenter).offset(y = top + 6.dp).padding(horizontal = 12.dp).fillMaxWidth()
+                X14uFilmRecipeSaveSheet(
+                    label = "F${filmRecipes.items.size + 1}",
+                    onSave = { name ->
+                        filmRecipeActions.save(name)
+                        filmSheet = null
+                        if (filmEdit != null) {
+                            filmRecipeActions.finishEdit()
+                            filmEdit = null
+                            filmEditTurnedOn = false
+                            selected = null
+                            filmOpen = true
+                        }
+                    },
+                    onClose = { filmSheet = null },
+                    modifier = sheetModifier
+                )
             }
             val onCellTap: (String) -> Unit = { key ->
                 presetsOpen = false
@@ -2341,31 +2386,6 @@ internal fun X14uCaptureLayout(
             }
             // Classic video: the readouts dim while recording, so the picture stands out (the shutter row stays bright).
             val rowModifier = Modifier.fillMaxWidth().offset(y = rowY).height(rowHeight)
-            if (panel == null && filmEditing && !presetsShown) {
-                val editing = filmRecipes.items.firstOrNull { it.id == filmEdit }
-                X14uFilmEditHeader(
-                    title = editing?.let { "${it.label} · ${it.name}" } ?: "New recipe",
-                    saveLabel = if (editing != null) "Update" else "Save",
-                    onCancel = {
-                        filmRecipeActions.cancelEdit()
-                        filmEdit = null
-                        if (filmEditTurnedOn && state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
-                        filmEditTurnedOn = false
-                        selected = null
-                        filmOpen = true
-                    },
-                    onSave = {
-                        if (editing != null) {
-                            filmRecipeActions.update(editing.id)
-                            filmRecipeActions.finishEdit()
-                            filmEdit = null
-                            selected = null
-                            filmOpen = true
-                        } else filmSheet = FILM_SAVE
-                    },
-                    modifier = Modifier.fillMaxWidth().offset(y = rowY - 40.dp).height(36.dp)
-                )
-            }
             if (presetsShown && effectStripOpen) {
                 Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
                     val planNow by com.rawr.camera.night.NightSettings.plan.collectAsState()
@@ -2391,7 +2411,13 @@ internal fun X14uCaptureLayout(
                             if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
                             filmRecipeActions.apply(it.id)
                         },
-                        onDetails = { filmSheet = it.id },
+                        onDetails = { filmSheet = if (filmSheet == it.id) null else it.id },
+                        details = filmSheet?.takeIf { it != FILM_SAVE },
+                        onCloseDetails = { filmSheet = null },
+                        onEdit = beginFilmEdit,
+                        onRename = { item, name -> filmRecipeActions.rename(item.id, name) },
+                        onDuplicate = { item -> filmRecipeActions.duplicate(item.id); filmSheet = null },
+                        onDelete = { item -> filmRecipeActions.delete(item.id); filmSheet = null },
                         onSaveNew = {
                             // + opens the recipe editor from the live film settings (Save names it).
                             // X14U (Dec 12): with film off, + turns film on (last recipe) and opens the editor at once;
@@ -3910,7 +3936,7 @@ private fun aeEditor(key: String, quick: ViewfinderQuickState, onQuickEvent: (Ca
 
 // ---- Tone / AgX / film controls (one structure: FilmSimQuickState sections) ------------------------------------
 
-private class ConfigActions(
+internal class ConfigActions(
     val set: (String, Float) -> Unit,
     val reset: (String) -> Unit,
     val discrete: (String, Int) -> Unit = { _, _ -> },
@@ -3959,7 +3985,7 @@ private fun agxActions(dispatch: CaptureDispatch) = ConfigActions(
     reset = { key -> dispatchAgx(dispatch, key, null) }
 )
 
-private fun filmActions(onFilmEvent: (CaptureFilmEvent) -> Unit) = ConfigActions(
+internal fun filmActions(onFilmEvent: (CaptureFilmEvent) -> Unit) = ConfigActions(
     set = { key, value ->
         onFilmEvent(CaptureFilmEvent.ScrubNumeric(com.rawr.camera.settings.model.FilmSimNumericParameter.valueOf(key), value))
     },
@@ -3999,20 +4025,20 @@ private fun configCells(q: FilmSimQuickState): List<X14uCell> = buildList {
 // While an effect is off its settings are dimmed; picking one turns the effect on.
 
 /** Effect switches: each governs the settings after it in its section (until the next switch). */
-private val FilmMasterFlags = setOf(
+internal val FilmMasterFlags = setOf(
     "GrainEnabled", "HalationEnabled", "ScannerEnabled", "CameraDiffusionEnabled", "PrintDiffusionEnabled"
 )
 private const val FILM_SECTION_PREFIX = "sec:"
 private val FilmSectionShortLabels = mapOf("diffusion" to "DIFFUS.", "halation" to "HALAT.", "scanner" to "SCAN")
 
-private fun FilmStripItem.itemKey(): String = when (this) {
+internal fun FilmStripItem.itemKey(): String = when (this) {
     is FilmStripItem.Numeric -> key
     is FilmStripItem.Discrete -> key
     is FilmStripItem.Flag -> key
 }
 
 /** The section's items, each with the switch that governs it (null: none, or it is a switch). */
-private fun filmSectionItems(section: com.rawr.camera.model.FilmSimQuickSection): List<Pair<FilmStripItem, String?>> {
+internal fun filmSectionItems(section: com.rawr.camera.model.FilmSimQuickSection): List<Pair<FilmStripItem, String?>> {
     var master: String? = null
     return section.items.map { item ->
         if (item is FilmStripItem.Flag && item.key in FilmMasterFlags) {
@@ -4022,13 +4048,13 @@ private fun filmSectionItems(section: com.rawr.camera.model.FilmSimQuickSection)
     }
 }
 
-private fun filmItemValue(q: FilmSimQuickState, item: FilmStripItem): String? = when (item) {
+internal fun filmItemValue(q: FilmSimQuickState, item: FilmStripItem): String? = when (item) {
     is FilmStripItem.Numeric -> q.params[item.key]?.displayValue
     is FilmStripItem.Discrete -> q.discretes[item.key]?.displayValue
     is FilmStripItem.Flag -> q.flags[item.key]?.let { if (it.enabled) "On" else "Off" }
 }
 
-private fun filmItemLabel(q: FilmSimQuickState, item: FilmStripItem, section: com.rawr.camera.model.FilmSimQuickSection): String {
+internal fun filmItemLabel(q: FilmSimQuickState, item: FilmStripItem, section: com.rawr.camera.model.FilmSimQuickSection): String {
     val short = when (item) {
         is FilmStripItem.Numeric -> q.params[item.key]?.shortLabel
         is FilmStripItem.Discrete -> q.discretes[item.key]?.shortLabel
@@ -4096,7 +4122,7 @@ private fun filmSectionEditor(
     return X14uEditor.Stacked(top, below)
 }
 
-private fun configEditor(key: String, q: FilmSimQuickState, actions: ConfigActions): X14uEditor {
+internal fun configEditor(key: String, q: FilmSimQuickState, actions: ConfigActions): X14uEditor {
     q.params[key]?.let { p ->
         val step = if (p.step > 0f) p.step else .01f
         val count = (((p.maximum - p.minimum) / step).roundToInt() + 1).coerceIn(2, 2001)
@@ -4126,7 +4152,7 @@ private fun configEditor(key: String, q: FilmSimQuickState, actions: ConfigActio
 // ---- Editor views ----------------------------------------------------------------------------------------------
 
 @Composable
-private fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
+internal fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
     when (editor) {
         is X14uEditor.Ruler -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             val classic = isClassicStyle()
@@ -4159,7 +4185,7 @@ private fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
 }
 
 @Composable
-private fun X14uTextRoundButton(text: String, active: Boolean, orientation: Orientation, onClick: () -> Unit) {
+internal fun X14uTextRoundButton(text: String, active: Boolean, orientation: Orientation, onClick: () -> Unit) {
     val haptics = LocalCaptureHaptics.current
     val classic = isClassicStyle()
     Box(
