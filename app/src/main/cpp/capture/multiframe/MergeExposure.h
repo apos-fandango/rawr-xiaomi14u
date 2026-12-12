@@ -25,9 +25,13 @@ inline constexpr std::uint32_t kMergeAlgorithmAstro = 8u;
 // Average = SMOOTH (one long exposure), Lighten = LIGHT TRAILS (brightest moment where something passed).
 inline constexpr std::uint32_t kMergeAlgorithmMotionAverage = 9u;
 inline constexpr std::uint32_t kMergeAlgorithmMotionLighten = 10u;
+// Long exp. Smooth motion handheld (Dec 12): daylight's short viewfinder frames, each aligned to the middle one
+// (shift and rotation from the picture) and averaged; frames that don't line up are left out.
+inline constexpr std::uint32_t kMergeAlgorithmMotionAligned = 11u;
 // Merges done by native/astro_stack from the journal (never live, no GPU merge).
 inline constexpr bool isStackerMerge(std::uint32_t a) noexcept {
-    return a == kMergeAlgorithmAstro || a == kMergeAlgorithmMotionAverage || a == kMergeAlgorithmMotionLighten;
+    return a == kMergeAlgorithmAstro || a == kMergeAlgorithmMotionAverage || a == kMergeAlgorithmMotionLighten ||
+           a == kMergeAlgorithmMotionAligned;
 }
 
 inline constexpr double kRextureLongFrameMinRatio = 1.4142135623730951;  // +0.5 EV

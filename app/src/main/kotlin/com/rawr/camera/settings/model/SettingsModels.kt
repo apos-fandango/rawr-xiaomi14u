@@ -483,11 +483,13 @@ enum class MultiframeMergeAlgorithm(val nativeId: Int, val label: String) {
     /** X14U Motion SMOOTH (Dec 10, native/astro_stack): frames averaged without alignment; never a merge setting. */
     MotionAverage(9, "Long exposure, Smooth"),
     /** X14U Motion LIGHT TRAILS (Dec 10, native/astro_stack): brightest moments; never a merge setting. */
-    MotionLighten(10, "Long exposure, Light trails");
+    MotionLighten(10, "Long exposure, Light trails"),
+    /** Long exp. Smooth motion handheld (Dec 12, native/astro_stack): daylight frames aligned, then averaged. */
+    MotionAligned(11, "Long exposure, Smooth handheld");
 
     companion object {
         /** The merges the settings offer. */
-        val selectable: List<MultiframeMergeAlgorithm> get() = entries.filter { it != Astro && it != MotionAverage && it != MotionLighten }
+        val selectable: List<MultiframeMergeAlgorithm> get() = entries.filter { it != Astro && it != MotionAverage && it != MotionLighten && it != MotionAligned }
     }
 }
 

@@ -76,6 +76,9 @@ class NightPlannerTest {
         assertTrue(!dim.tooBright)
         assertEquals(0.2, dim.frameShutterS, 1e-9)
         assertEquals(10, dim.frames)
+        // Both are taken in the hand (lined up before averaging); a tripod Smooth's longer frames are not.
+        assertTrue(shot.handheld && dim.handheld)
+        assertTrue(!NightPlanner.plan(NightPlan.Smooth, 5, 1.63, 1.0 / 30, 800).handheld)
     }
 
     @Test fun longSmoothIsCappedAtTheBurstLimit() {

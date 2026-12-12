@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <stdexcept>
 
+#include "Align.h"
 #include "Geometry.h"
 #include "ImageOps.h"
 #include "Look.h"
@@ -319,6 +320,145 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     }
     const float range = std::max(1.0f, cfg.white - 0.25f * (cfg.black[0] + cfg.black[1] + cfg.black[2] + cfg.black[3]));
     result.frameNoise = noise / range;
+
+    // ---- Long exp. handheld (Dec 12): each frame aligned to the middle one, then averaged.
+    if (cfg.combine == 3) {
+        const std::uint32_t ref = std::min(cfg.reference, N - 1);
+        const float b4 = 0.25f * (cfg.black[0] + cfg.black[1] + cfg.black[2] + cfg.black[3]);
+        // Half-size luma: one value per 2 x 2 CFA group, relative to the range.
+        auto half = [&](std::uint32_t i) {
+            Rows full;
+            reader.fill(i, 0, int(H), full);
+            Gray g;
+            g.w = int(W / 2);
+            g.h = int(H / 2);
+            g.v.resize(std::size_t(g.w) * g.h);
+            parallelRows(std::uint32_t(g.h), T, [&](std::uint32_t a, std::uint32_t b) {
+                for (std::uint32_t y = a; y < b; ++y) {
+                    const std::uint16_t* r0 = full.row(int(2 * y), W);
+                    const std::uint16_t* r1 = full.row(int(2 * y + 1), W);
+                    for (int x = 0; x < g.w; ++x)
+                        g.v[std::size_t(y) * g.w + x] =
+                            ((float(r0[2 * x]) + r0[2 * x + 1] + r1[2 * x] + r1[2 * x + 1]) * 0.25f - b4) / range;
+                }
+            });
+            return g;
+        };
+        const Gray ref2 = half(ref);
+        const Gray ref4 = halve(ref2);
+        const Gray ref8 = halve(ref4);
+        std::vector<WarpGrid> warps(N);
+        std::vector<std::uint32_t> used{ref};
+        result.frames[ref].aligned = true;
+        const double cxN = W / 2.0, cyN = H / 2.0, norm = double(W);
+        for (std::uint32_t i = 0; i < N; ++i) {
+            if (i == ref) continue;
+            const Gray f2 = half(i);
+            const auto fit = alignHandheld(ref2, ref4, ref8, f2, W, H);
+            auto& rep = result.frames[i];
+            rep.aligned = fit.aligned;
+            rep.inliers = fit.inliers;
+            rep.residualPx = fit.residualPx;
+            rep.rotationDeg = fit.rotationDeg;
+            rep.shiftX = fit.shiftX;
+            rep.shiftY = fit.shiftY;
+            say(fmt("HANDHELD_ALIGN frame=%u tiles=%u inliers=%u aligned=%d residualPx=%.2f rotDeg=%.3f shift=%.1f,%.1f", i,
+                    fit.tiles, fit.inliers, fit.aligned ? 1 : 0, double(fit.residualPx), double(fit.rotationDeg),
+                    double(fit.shiftX), double(fit.shiftY)));
+            if (!fit.aligned) continue;
+            const Homography Hm = fit.H;
+            warps[i].build(W, H, [&](double x, double y, double& ox, double& oy) {
+                double X, Y;
+                if (!Hm.apply((x - cxN) / norm, (y - cyN) / norm, X, Y)) {
+                    ox = x;
+                    oy = y;
+                    return;
+                }
+                ox = X * norm + cxN;
+                oy = Y * norm + cyN;
+            });
+            used.push_back(i);
+        }
+        result.alignedFrames = std::uint32_t(used.size());
+        const float clipCode = cfg.clipFraction > 0 ? cfg.clipFraction * cfg.white : 1e30f;
+        const std::uint16_t fullScale = std::uint16_t(std::clamp(std::lround(cfg.white * cfg.outputScale), 0L, 65535L));
+        result.cfa.assign(P, 0);
+        std::atomic<std::uint32_t> clippedCount{0};
+        std::vector<Rows> fw(N);
+        for (std::uint32_t y0 = 0; y0 < H; y0 += strip) {
+            const std::uint32_t y1 = std::min(H, y0 + strip);
+            for (std::uint32_t i : used) {
+                if (i == ref) {
+                    reader.fill(i, int(y0) - 2, int(y1) + 2, fw[i]);
+                    conceal(fw[i], W, H, isHot, int(y0), int(y1));
+                    continue;
+                }
+                double lo, hi;
+                warps[i].rowRange(y0, y1, lo, hi);
+                const int ya = std::max(0, int(std::floor(lo)) - 8), yb = std::min(int(H), int(std::ceil(hi)) + 9);
+                if (yb <= ya) {
+                    fw[i] = Rows{};
+                    continue;
+                }
+                reader.fill(i, ya - 2, yb + 2, fw[i]);
+                conceal(fw[i], W, H, isHot, ya, yb);
+            }
+            const std::uint32_t quadRows = (y1 - y0 + 1) / 2;
+            parallelRows(quadRows, T, [&](std::uint32_t a, std::uint32_t b) {
+                for (std::uint32_t qy = a; qy < b; ++qy) {
+                    const std::uint32_t y = y0 + 2 * qy;
+                    for (std::uint32_t x = 0; x < W; x += 2) {
+                        float out[4];
+                        std::size_t px[4];
+                        int n = 0;
+                        bool clipped = false;
+                        for (std::uint32_t dy = 0; dy < 2; ++dy)
+                            for (std::uint32_t dx = 0; dx < 2; ++dx) {
+                                if (x + dx >= W || y + dy >= H) continue;
+                                const int xx = int(x + dx), yy = int(y + dy);
+                                px[n] = std::size_t(yy) * W + std::size_t(xx);
+                                const float bl = blackAt(xx, yy);
+                                double sum = 0;
+                                int m = 0, nClip = 0;
+                                for (std::uint32_t i : used) {
+                                    float s;
+                                    bool c = false;
+                                    if (i == ref) {
+                                        s = float(fw[i].row(yy, W)[xx]);
+                                        c = s >= clipCode;
+                                    } else if (!sampleWarped(fw[i], W, warps[i], xx, yy, s, cfg.resample, clipCode, c)) {
+                                        continue;
+                                    }
+                                    if (c) ++nClip;
+                                    sum += s - bl;
+                                    ++m;
+                                }
+                                out[n] = m ? float(sum / m) : 0.0f;
+                                // Clipped in enough of the samples: the whole 2 x 2 group goes to full scale (white,
+                                // not green: green clips first).
+                                if (nClip >= 2 && float(nClip) >= cfg.clipMinShare * float(m)) clipped = true;
+                                out[n] += bl;
+                                ++n;
+                            }
+                        for (int j = 0; j < n; ++j) {
+                            if (clipped) {
+                                result.cfa[px[j]] = fullScale;
+                                clippedCount.fetch_add(1, std::memory_order_relaxed);
+                            } else {
+                                result.cfa[px[j]] = std::uint16_t(std::clamp(std::lround(out[j] * cfg.outputScale), 0L, 65535L));
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        result.clippedOut = clippedCount.load();
+        result.bytesRead = reader.bytes;
+        result.totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        say(fmt("MOTION_STACK combine=handheld frames=%u aligned=%u hot=%u clippedOut=%u noise=%.5f totalMs=%.0f", N,
+                result.alignedFrames, result.hotPixels, result.clippedOut, double(result.frameNoise), result.totalMs));
+        return result;
+    }
 
     // ---- Motion (Dec 10): average or lighten, no alignment (tripod), hot pixels concealed.
     if (cfg.combine == 1 || cfg.combine == 2) {

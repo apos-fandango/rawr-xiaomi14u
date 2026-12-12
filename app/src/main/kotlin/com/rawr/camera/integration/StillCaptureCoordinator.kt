@@ -180,7 +180,10 @@ class StillCaptureCoordinator(
                         // Dec 10: Motion's SMOOTH / LIGHT TRAILS go to the same stacker, averaged / lightened.
                         mergeAlgorithm = when (nightShot.plan) {
                             com.rawr.camera.night.NightPlan.Astro -> com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Astro
-                            com.rawr.camera.night.NightPlan.Smooth -> com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionAverage
+                            // Dec 12: daylight's short frames are handheld, lined up before averaging.
+                            com.rawr.camera.night.NightPlan.Smooth ->
+                                if (nightShot.handheld) com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionAligned
+                                else com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionAverage
                             com.rawr.camera.night.NightPlan.Trails -> com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionLighten
                         }))
             }

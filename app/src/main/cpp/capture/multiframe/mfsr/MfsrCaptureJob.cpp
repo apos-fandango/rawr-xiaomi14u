@@ -193,6 +193,7 @@ void MfsrCaptureJob::runStages(Published& published) {
     // Motion (Dec 10): the stacker without alignment; no look, no flat, the JPEG at the viewfinder's exposure.
     const int motionCombine = work->tuning.mergeAlgorithm == kMergeAlgorithmMotionAverage   ? 1
                               : work->tuning.mergeAlgorithm == kMergeAlgorithmMotionLighten ? 2
+                              : work->tuning.mergeAlgorithm == kMergeAlgorithmMotionAligned ? 3
                                                                                             : 0;
     const auto strips = job && job->setRowWindow && !astro
                             ? stripWindows(ctx.rawWidth, ctx.rawHeight, stripPixels, 256, 128,
@@ -496,6 +497,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                                          : "single-frame demosaic on the stitched merge";
         outputInfo.jpegInput = astro ? (motionCombine == 1   ? "long-exposure stack CFA (Smooth: frames averaged)"
                                         : motionCombine == 2 ? "long-exposure stack CFA (Light trails: brightest moments)"
+                                        : motionCombine == 3 ? "long-exposure stack CFA (Smooth handheld: frames aligned, then averaged)"
                                                              : "astro stack CFA (sky aligned on the stars, ground fixed; Astro look when applied)")
                                      : "stitched strip merge CFA";
         {

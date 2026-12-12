@@ -25,7 +25,9 @@ struct Config {
     // rest of this Config); 1 average without alignment (Motion SMOOTH: water, clouds, traffic smoothed, as one long
     // exposure); 2 lighten without alignment (Motion LIGHT TRAILS: where something bright passed, its brightest
     // moment; elsewhere the average, so the background isn't lifted by the noise as a plain maximum would). Hot
-    // pixels are concealed in all three; 1 and 2 skip stars, alignment, the sky mask and the look.
+    // pixels are concealed in all three; 1 and 2 skip stars, alignment, the sky mask and the look. 3 (Dec 12, Long
+    // exp. handheld Smooth motion): average with each frame aligned to the reference by its handheld shake (tile phase
+    // correlation, an affine fit); frames that don't fit are left out.
     int combine = 0;
     std::uint32_t width = 0;   // CFA size; both even
     std::uint32_t height = 0;

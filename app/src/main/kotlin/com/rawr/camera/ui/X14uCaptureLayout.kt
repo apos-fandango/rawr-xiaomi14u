@@ -1899,7 +1899,9 @@ internal fun X14uCaptureLayout(
                             "frame ${done.coerceIn(0, run.shot.frames)} of ${run.shot.frames}"
                         },
                         // Night is for a tripod (Dec 4, user): STEADY when still, else a reminder.
-                        if (night && !nightRunning) (if (nightSteady) "● STEADY" else "TRIPOD NEEDED") else null,
+                        // Dec 12: daylight Smooth motion is taken in the hand (frames lined up in the stack).
+                        if (night && !nightRunning) (if (nightSteady) "● STEADY" else if (nightShot?.handheld == true) "HOLD STILL"
+                            else "TRIPOD NEEDED") else null,
                         nightShot?.takeIf { !nightRunning }?.let { shot ->
                             // Motion (Dec 10): a scene too bright for frames past the viewfinder's 1/5 s says so.
                             // Dec 12 (user: cut off at the screen's edge): the advice goes on a row of its own below.
@@ -1939,7 +1941,7 @@ internal fun X14uCaptureLayout(
                                         line, fontFamily = CaptureMono, fontSize = dpText(10.5f),
                                         color = when {
                                             line == "● STEADY" -> Color(0xFF5BD16A)
-                                            line == "TRIPOD NEEDED" -> Color(0xFFE08A3C)
+                                            line == "TRIPOD NEEDED" || line == "HOLD STILL" -> Color(0xFFE08A3C)
                                             line.startsWith("frame ") -> NightRed
                                             else -> CaptureColors.Accent
                                         },

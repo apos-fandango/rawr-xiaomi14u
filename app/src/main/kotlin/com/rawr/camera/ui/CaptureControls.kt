@@ -238,7 +238,8 @@ internal fun PhotoLookToggles(
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.HdrPlusQuality -> "HDR+ Q"
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Rexture -> "REXTURE"
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.Astro -> "ASTRO"
-                com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionAverage -> "SMOOTH"
+                com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionAverage,
+                com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionAligned -> "SMOOTH"
                 com.rawr.camera.settings.model.MultiframeMergeAlgorithm.MotionLighten -> "TRAILS"
             },
             active = state.experimentalMultiframeEnabled,

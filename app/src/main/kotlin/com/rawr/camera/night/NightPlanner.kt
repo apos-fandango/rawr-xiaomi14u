@@ -41,6 +41,12 @@ data class NightShot(
      * every 1/30 s at least, so they cover more than their shutters add up to.
      */
     val totalS: Double get() = maxOf(frameShutterS, NightPlanner.VIEWFINDER_FRAME_S) * frames
+
+    /**
+     * Dec 12: daylight Smooth motion's short viewfinder frames are taken in the hand; the stacker lines each up with the
+     * middle one before averaging (a tripod run's frames are averaged as they are).
+     */
+    val handheld: Boolean get() = plan == NightPlan.Smooth && !tooBright && frameShutterS <= NightPlanner.VIEWFINDER_MAX_S + 1e-9
 }
 
 /**
