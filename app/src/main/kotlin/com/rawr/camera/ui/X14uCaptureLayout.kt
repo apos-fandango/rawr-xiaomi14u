@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -4930,7 +4929,11 @@ private fun X14uModeRow(
     // last mode was cut off): the slots narrow to fit, down to 62 dp (Dec 10: 54 dp squeezed "Motion" with seven modes);
     // past that the strip scrolls (about six in view), the current mode kept in view.
     androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
-    val fitSlot = maxWidth / modes.size.coerceAtLeast(1)
+    // Dec 12 (user: "Long exp." at full size crowded Burst and Pano): a long name gets a slot half again as wide, so the
+    // gaps between names stay even.
+    fun wide(m: X14uMode) = m.label.length > 7 && ' ' in m.label && m.label.length <= 9
+    val extra = modes.count(::wide) * 0.45f
+    val fitSlot = maxWidth / (modes.size + extra).coerceAtLeast(1f)
     val slot = fitSlot.coerceIn(62.dp, 66.dp)
     val scrolls = fitSlot < 62.dp
     val scroll = androidx.compose.foundation.rememberScrollState()
@@ -4984,7 +4987,7 @@ private fun X14uModeRow(
                             scaleX = k
                             scaleY = k
                         }
-                        .width(slot)
+                        .width(if (wide(mode)) slot * 1.45f else slot)
                         .height(36.dp)
                         .semantics {
                             role = Role.Tab
@@ -4996,10 +4999,9 @@ private fun X14uModeRow(
                     // Dec 12 (user: the full name): "Long exposure" on two lines in its slot; the slots stay one
                     // width, which dragging a mode along the strip relies on.
                     val twoLines = mode.label.length > 9 && ' ' in mode.label
-                    // "Long exp." (Dec 12, user): one line at the other modes' size; it may reach a little past its slot.
+                    // "Long exp." (Dec 12, user): one line at the other modes' size, in its wider slot.
                     Text(
                         if (twoLines) mode.label.replaceFirst(' ', '\n') else mode.label,
-                        modifier = Modifier.wrapContentWidth(unbounded = true),
                         softWrap = false,
                         fontFamily = X14uFont,
                         fontSize = dpText(if (twoLines) 12.5f else 15f),
