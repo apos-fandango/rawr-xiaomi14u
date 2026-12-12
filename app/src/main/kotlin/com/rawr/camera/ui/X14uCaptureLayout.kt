@@ -491,6 +491,14 @@ internal fun X14uCaptureLayout(
     var presetSheet by remember { mutableStateOf<String?>(null) }
     // X14U (Nov 26): the film recipe strip (FILM plate) and its sheets (FILM_SAVE or a recipe id).
     var filmOpen by remember { mutableStateOf(false) }
+    // Dec 12 (user: the time row drew over the preset and film cards): the row and the card strips replace each other.
+    LaunchedEffect(X14uPickerState.key) {
+        if (X14uPickerState.key != null) {
+            presetsOpen = false
+            filmOpen = false
+        }
+    }
+    LaunchedEffect(presetsOpen, filmOpen) { if (presetsOpen || filmOpen) X14uPickerState.key = null }
     var filmSheet by remember { mutableStateOf<String?>(null) }
     // The recipe editor (+ in the strip, or Edit in a recipe's details): FILM_NEW or the edited recipe's id.
     var filmEdit by remember { mutableStateOf<String?>(null) }
