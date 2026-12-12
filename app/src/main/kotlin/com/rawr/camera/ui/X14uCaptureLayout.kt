@@ -589,16 +589,18 @@ internal fun X14uCaptureLayout(
     LaunchedEffect(night, nightRunning) { if (!night || nightRunning) X14uEffectStripState.open = false }
     // A run: the run strip, red-dim, the stop square (every Night plan is a tripod one).
     val nightLongRun = nightRunning
-    // Night run: the screen at its lowest brightness until the frames are in.
-    androidx.compose.runtime.DisposableEffect(nightLongRun) {
+    // Astro run: the screen at its lowest brightness until the frames are in (eyes kept dark-adapted, no glow on the
+    // scene). Dec 12 (user): Long exp. runs, in the hand or on a tripod, keep the screen as it is.
+    val nightDimRun = nightLongRun && nightRun?.shot?.plan == com.rawr.camera.night.NightPlan.Astro
+    androidx.compose.runtime.DisposableEffect(nightDimRun) {
         var context = hostView.context
         while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
         val window = (context as? android.app.Activity)?.window
-        if (nightLongRun && window != null) {
+        if (nightDimRun && window != null) {
             window.attributes = window.attributes.apply { screenBrightness = 0.01f }
         }
         onDispose {
-            if (nightLongRun && window != null) window.attributes = window.attributes.apply {
+            if (nightDimRun && window != null) window.attributes = window.attributes.apply {
                 screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
         }

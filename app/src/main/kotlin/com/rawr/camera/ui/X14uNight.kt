@@ -54,7 +54,8 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
         CompactSidePill(
             icon = if (motion) X14uIcons.Waves else X14uIcons.Moon,
             label = if (classic) plan.short + if (motion) "\nEFFECT" else "\nPLAN" else plan.short,
-            active = false,
+            // Dec 12 (user): the chosen effect / plan is always in force, so its button shows in the accent colour.
+            active = true,
             testTag = "capture_x14u_night_plan",
             contentDescription = "${if (motion) "Effect" else "Night plan"} ${plan.label.lowercase()}. Tap to choose.",
             // Dec 12 (user): the knob opens the plan / effect cards (X14uEffectStrip) instead of cycling.
