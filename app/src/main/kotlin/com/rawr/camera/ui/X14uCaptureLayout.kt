@@ -2339,9 +2339,8 @@ internal fun X14uCaptureLayout(
                 if (filmSheet == FILM_SAVE) filmSheet = null else cancelFilmEdit()
             }
             if (filmFull) {
-                val q = filmQuick
-                if (q != null) X14uFilmEditorPanel(
-                    q = q,
+                X14uFilmEditorPanel(
+                    q = filmQuick,
                     actions = filmActions(onFilmEvent),
                     label = editingRecipe?.label ?: "F${filmRecipes.items.size + 1}",
                     title = editingRecipe?.name ?: "New recipe",
