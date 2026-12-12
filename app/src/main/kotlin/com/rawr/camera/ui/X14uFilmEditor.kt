@@ -17,6 +17,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -138,6 +144,8 @@ internal fun X14uFilmEditorPanel(
     orientation: Orientation,
     onCancel: () -> Unit,
     onSave: () -> Unit,
+    /** Hold to compare: true while the before settings should show. */
+    onCompare: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val classic = isClassicStyle()
@@ -205,6 +213,8 @@ internal fun X14uFilmEditorPanel(
                 Text(title, fontFamily = X14uFont, fontSize = dpText(14f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (classic) ClassicColors.Copper else Color.White)
             }
+            FilmCompareKnob(onCompare)
+            Spacer(Modifier.width(8.dp))
             X14uTextRoundButton("✓", true, orientation, onSave)
         }
         Spacer(Modifier.height(6.dp))
@@ -307,6 +317,46 @@ private fun tripletOf(q: FilmSimQuickState, key: String): String? {
     if (key.length < 2 || key.last() !in "RGB" || key.startsWith("PrinterLights")) return null
     val base = key.dropLast(1)
     return base.takeIf { listOf("R", "G", "B").all { q.params[base + it] != null } }
+}
+
+/**
+ * Hold to compare (the picture itself can't: a long press there is the AE / AF point): the settings from before the
+ * editor opened show while held.
+ */
+@Composable
+private fun FilmCompareKnob(onCompare: (Boolean) -> Unit) {
+    val classic = isClassicStyle()
+    val haptics = LocalCaptureHaptics.current
+    var held by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .size(if (classic) 44.dp else 36.dp)
+            .then(
+                if (classic) Modifier.drawBehind { drawMetalKnob(center, size.minDimension / 2f, pressed = held) }
+                else Modifier.background(if (held) CaptureColors.Accent.copy(alpha = .22f) else Color.White.copy(alpha = .12f), CircleShape)
+            )
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    haptics.selection()
+                    held = true
+                    onCompare(true)
+                    try { tryAwaitRelease() } finally {
+                        held = false
+                        onCompare(false)
+                    }
+                })
+            }
+            .semantics { contentDescription = "Hold to see the recipe before your changes" }
+            .testTag("x14u_film_compare"),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(if (held) "A" else "A|B", fontFamily = X14uFont, fontSize = dpText(if (held) 12f else 9.5f), maxLines = 1,
+            color = when {
+                held -> CaptureColors.Accent
+                classic -> ClassicColors.KnobText.copy(alpha = .9f)
+                else -> Color.White.copy(alpha = .85f)
+            })
+    }
 }
 
 @Composable

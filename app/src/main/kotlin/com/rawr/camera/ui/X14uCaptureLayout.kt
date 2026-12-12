@@ -2348,6 +2348,7 @@ internal fun X14uCaptureLayout(
                     orientation = orientation,
                     onCancel = cancelFilmEdit,
                     onSave = saveFilmEdit,
+                    onCompare = filmRecipeActions::peekBefore,
                     modifier = Modifier.zIndex(40f).align(Alignment.BottomCenter).fillMaxWidth().height(editPanelH)
                 )
             }

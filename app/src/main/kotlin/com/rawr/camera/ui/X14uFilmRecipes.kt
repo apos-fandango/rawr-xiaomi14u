@@ -98,6 +98,8 @@ interface FilmRecipeActions {
     fun cancelEdit() {}
     /** Editor saved: forget what was remembered. */
     fun finishEdit() {}
+    /** X14U (Dec 13): while held, the film settings from before the editor opened show (released: the edit again). */
+    fun peekBefore(on: Boolean) {}
 
     companion object {
         val None = object : FilmRecipeActions {}
@@ -302,7 +304,7 @@ internal fun X14uFilmRecipeStrip(
                                 scaleX = k
                                 scaleY = k
                             }
-                            .width(if (open) cardWidth * 1.75f else cardWidth)
+                            .width(if (open) cardWidth * 1.45f else cardWidth)
                             .heightIn(max = 92.dp)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(12.dp))
@@ -480,13 +482,34 @@ private fun FilmCardDetails(item: FilmRecipeItem, number: String, selected: Bool
             Text(number, fontFamily = FilmMono, fontSize = dpText(12f), color = if (selected) accent else engraved.copy(alpha = .7f))
             Spacer(Modifier.width(6.dp))
             Text(item.name, fontFamily = X14uFont, fontSize = dpText(12.5f), color = engraved, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            // Built-in: a small padlock (it can't be renamed, updated or deleted).
+            if (!item.user) {
+                Spacer(Modifier.width(4.dp))
+                FilmLockIcon(engraved.copy(alpha = .55f))
+            }
         }
         DetailLine("${item.film} · ${filmFormatShort(item.format)}", engraved.copy(alpha = .9f))
         DetailLine(item.print, engraved.copy(alpha = .9f))
         val on = item.effects.split(" · ").filterNot { it.endsWith(" off") }
             .map { it.replace("Hal. on", "Halation").replace("Diff. on", "Diffusion") }
         DetailLine((listOf(item.exposure) + on).joinToString(" · "), if (on.isEmpty()) engraved.copy(alpha = .6f) else accent)
+    }
+}
+
+/** A small padlock drawn in place (no icon set needed). */
+@Composable
+private fun FilmLockIcon(color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(9.dp, 11.dp).semantics { contentDescription = "Built-in recipe" }) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.3.dp.toPx()
+        drawArc(color, 180f, 180f, false, androidx.compose.ui.geometry.Offset(w * .18f, stroke / 2),
+            androidx.compose.ui.geometry.Size(w * .64f, h * .62f), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+        drawRect(color, androidx.compose.ui.geometry.Offset(w * .18f, h * .3f), androidx.compose.ui.geometry.Size(stroke, h * .2f))
+        drawRect(color, androidx.compose.ui.geometry.Offset(w * .82f - stroke, h * .3f), androidx.compose.ui.geometry.Size(stroke, h * .2f))
+        drawRoundRect(color, androidx.compose.ui.geometry.Offset(0f, h * .45f), androidx.compose.ui.geometry.Size(w, h * .55f),
+            androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()))
     }
 }
 

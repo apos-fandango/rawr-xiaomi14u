@@ -614,9 +614,25 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         override fun cancelEdit() {
             val (look, selected) = beforeEdit ?: return
             beforeEdit = null
+            peekSaved = null
             settingsEditor.update { it.copy(filmSimLook = look, selectedFilmPresetId = selected) }
         }
-        override fun finishEdit() { beforeEdit = null }
+        override fun finishEdit() { beforeEdit = null; peekSaved = null }
+        // X14U (Dec 13): hold-to-compare in the recipe editor: the edit is kept aside while the before settings show.
+        private var peekSaved: Pair<com.rawr.camera.settings.model.FilmSimLook, String?>? = null
+        override fun peekBefore(on: Boolean) {
+            if (on) {
+                val (look, selected) = beforeEdit ?: return
+                if (peekSaved != null) return
+                val v = settingsEditor.state.value
+                peekSaved = v.filmSimLook to v.selectedFilmPresetId
+                settingsEditor.update { it.copy(filmSimLook = look, selectedFilmPresetId = selected) }
+            } else {
+                val (look, selected) = peekSaved ?: return
+                peekSaved = null
+                settingsEditor.update { it.copy(filmSimLook = look, selectedFilmPresetId = selected) }
+            }
+        }
     }
 
     private fun editPresets(edit: (SettingsValues, MutableList<com.rawr.camera.settings.model.CapturePreset>) -> String?) {
