@@ -502,6 +502,8 @@ internal fun X14uCaptureLayout(
     var filmSheet by remember { mutableStateOf<String?>(null) }
     // The recipe editor (+ in the strip, or Edit in a recipe's details): FILM_NEW or the edited recipe's id.
     var filmEdit by remember { mutableStateOf<String?>(null) }
+    // X14U (Dec 12): the editor turned film on (+ or Edit with film off): Cancel turns it off again.
+    var filmEditTurnedOn by remember { mutableStateOf(false) }
     // The chosen setting inside a film section (its chip; Nov 26 sections editor).
     var filmItem by remember { mutableStateOf<String?>(null) }
     val closeAll: () -> Boolean = {
@@ -1098,6 +1100,7 @@ internal fun X14uCaptureLayout(
         if (!film && filmEdit != null) {
             filmRecipeActions.finishEdit()
             filmEdit = null
+            filmEditTurnedOn = false
         }
     }
     val presetActions = LocalCaptureExtras.current.presetActions
@@ -2300,6 +2303,7 @@ internal fun X14uCaptureLayout(
                             filmSheet = null
                             // X14U (Dec 2): with film off, Edit turns film on with this recipe first (the editor needs
                             // film on; it did nothing before).
+                            filmEditTurnedOn = !state.filmSimEnabled
                             if (!state.filmSimEnabled) {
                                 dispatch(com.rawr.camera.architecture.ToggleFilmSim)
                                 filmRecipeActions.apply(item.id)
@@ -2345,6 +2349,8 @@ internal fun X14uCaptureLayout(
                     onCancel = {
                         filmRecipeActions.cancelEdit()
                         filmEdit = null
+                        if (filmEditTurnedOn && state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+                        filmEditTurnedOn = false
                         selected = null
                         filmOpen = true
                     },
@@ -2388,6 +2394,10 @@ internal fun X14uCaptureLayout(
                         onDetails = { filmSheet = it.id },
                         onSaveNew = {
                             // + opens the recipe editor from the live film settings (Save names it).
+                            // X14U (Dec 12): with film off, + turns film on (last recipe) and opens the editor at once;
+                            // before, the press waited (editor hidden while film is off) and the next recipe tap opened it.
+                            filmEditTurnedOn = !state.filmSimEnabled
+                            if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
                             filmRecipeActions.beginEdit(null)
                             filmOpen = false
                             selected = null
