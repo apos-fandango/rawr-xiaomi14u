@@ -423,16 +423,16 @@ internal fun DrawScope.drawHueWheel(center: Offset, radius: Float, dim: Boolean)
  * Classic / Bronze sheets over the body (the swipe-down tools panel, Nov 19): smoked glass in a thin brushed rim, a
  * shadow under the rim's top edge; the content draws over it.
  */
-internal fun Modifier.classicPanel(): Modifier = drawWithContent {
+internal fun Modifier.classicPanel(corner: Dp = 14.dp): Modifier = drawWithContent {
     val rim = 3.dp.toPx()
     drawRoundRect(
         Brush.verticalGradient(listOf(0x4A, 0x2A, 0x16).map { ClassicColors.metal(it) }),
-        cornerRadius = CornerRadius(14.dp.toPx())
+        cornerRadius = CornerRadius(corner.toPx())
     )
     val pane = Size(size.width - rim * 2, size.height - rim * 2)
     drawRoundRect(
         if (ClassicColors.bronze) Color(0xEB0C0906) else Color(0xEB090908),
-        Offset(rim, rim), pane, CornerRadius(11.dp.toPx())
+        Offset(rim, rim), pane, CornerRadius((corner - 3.dp).coerceAtLeast(0.dp).toPx())
     )
     drawRect(
         Brush.verticalGradient(listOf(Color.Black.copy(alpha = .55f), Color.Transparent), rim, rim + 10.dp.toPx()),

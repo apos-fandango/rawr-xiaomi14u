@@ -185,10 +185,10 @@ internal fun X14uFilmEditorPanel(
         picking = if (item is FilmStripItem.Discrete) item.key else null
     }
 
-    val shape = RoundedCornerShape(14.dp)
+    // Square, edge to edge under the picture (rounded corners showed the picture around them on a curved screen).
     Column(
         modifier
-            .then(if (classic) Modifier.classicPanel() else Modifier.background(X14uPanelStyle.Panel, shape))
+            .then(if (classic) Modifier.classicPanel(corner = 0.dp) else Modifier.background(X14uPanelStyle.Panel))
             // Taps on the panel's background stay here (the controls under it don't get them).
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .windowInsetsPadding(WindowInsets.navigationBars)

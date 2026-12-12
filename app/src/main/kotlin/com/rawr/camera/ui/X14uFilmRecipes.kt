@@ -302,7 +302,7 @@ internal fun X14uFilmRecipeStrip(
                                 scaleX = k
                                 scaleY = k
                             }
-                            .width(if (open) cardWidth * 2.25f else cardWidth)
+                            .width(if (open) cardWidth * 1.75f else cardWidth)
                             .heightIn(max = 92.dp)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(12.dp))
@@ -404,7 +404,8 @@ private fun FilmDetailsBar(
     var name by remember(item.id) { mutableStateOf(item.name) }
     var confirm by remember(item.id) { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 10.dp).testTag("x14u_film_details"),
+        // The title row's own height (36 dp): a taller row made every card shorter.
+        Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 10.dp).testTag("x14u_film_details"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(item.label, fontFamily = FilmMono, fontSize = dpText(13f), color = accent, modifier = Modifier.padding(end = 8.dp))
@@ -416,23 +417,27 @@ private fun FilmDetailsBar(
                         modifier = Modifier.clickable { haptics.selection(); onRename(item, name); renaming = false }
                             .padding(horizontal = 8.dp, vertical = 8.dp))
                 }
-                confirm -> X14uSegments(listOf("Keep", "Delete ${item.label}"), selected = null, emphasis = 1, onSelect = {
+                // Text actions like the row's "Update · Revert" (a button track is taller than the row).
+                confirm -> FilmTextActions(listOf("Keep" to true, "Delete ${item.label}" to true), accentAt = 1, engraved = engraved) {
                     if (it == 1) onDelete(item)
                     confirm = false
-                })
-                else -> X14uSegments(
-                    labels = listOf(if (item.user) "Edit" else "Edit copy", "Rename", "Duplicate", "Delete"),
-                    selected = null,
-                    enabled = { i -> enabled && (i == 0 || i == 2 || item.user) },
-                    onSelect = { i ->
-                        when (i) {
-                            0 -> onEdit(item)
-                            1 -> renaming = true
-                            2 -> onDuplicate(item)
-                            else -> confirm = true
-                        }
+                }
+                else -> FilmTextActions(
+                    listOf(
+                        (if (item.user) "Edit" else "Edit copy") to enabled,
+                        "Rename" to (enabled && item.user),
+                        "Duplicate" to enabled,
+                        "Delete" to (enabled && item.user)
+                    ),
+                    accentAt = 0, engraved = engraved
+                ) { i ->
+                    when (i) {
+                        0 -> onEdit(item)
+                        1 -> renaming = true
+                        2 -> onDuplicate(item)
+                        else -> confirm = true
                     }
-                )
+                }
             }
         }
         Box(
@@ -445,32 +450,49 @@ private fun FilmDetailsBar(
     }
 }
 
-/** X14U (Dec 13): a widened card's details: film and format, print, exposure, effects. */
+/** Text actions spread over the row; disabled ones dim. */
+@Composable
+private fun FilmTextActions(actions: List<Pair<String, Boolean>>, accentAt: Int, engraved: Color, onTap: (Int) -> Unit) {
+    val haptics = LocalCaptureHaptics.current
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        actions.forEachIndexed { i, (label, on) ->
+            Text(label, fontFamily = X14uFont, fontSize = dpText(13.5f), maxLines = 1,
+                color = when {
+                    !on -> engraved.copy(alpha = .3f)
+                    i == accentAt -> CaptureColors.Accent
+                    else -> engraved.copy(alpha = .9f)
+                },
+                modifier = Modifier.clickable(enabled = on) { haptics.selection(); onTap(i) }.padding(horizontal = 4.dp, vertical = 6.dp))
+        }
+    }
+}
+
+/**
+ * X14U (Dec 13): a widened card's details in the card's own four lines (no sprockets): number and name, film and
+ * format, print, exposure and the effects that are on.
+ */
 @Composable
 private fun FilmCardDetails(item: FilmRecipeItem, number: String, selected: Boolean, engraved: Color) {
     val accent = CaptureColors.Accent
-    val dim = engraved.copy(alpha = .55f)
-    Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON + 4.dp, start = 9.dp, end = 9.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON + 4.dp, start = 9.dp, end = 9.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.SpaceBetween) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(number, fontFamily = FilmMono, fontSize = dpText(12f), color = if (selected) accent else engraved.copy(alpha = .7f))
             Spacer(Modifier.width(6.dp))
             Text(item.name, fontFamily = X14uFont, fontSize = dpText(12.5f), color = engraved, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (!item.user) Text("built-in", fontFamily = FilmMono, fontSize = dpText(10f), color = dim)
+                overflow = TextOverflow.Ellipsis)
         }
-        listOf(
-            "Film" to "${item.film} · ${filmFormatShort(item.format)}",
-            "Print" to item.print,
-            "Exp." to item.exposure,
-            "FX" to item.effects
-        ).forEach { (k, v) ->
-            Row(Modifier.fillMaxWidth().padding(top = 1.dp)) {
-                Text(k, fontFamily = X14uFont, fontSize = dpText(10.5f), color = dim, modifier = Modifier.width(36.dp))
-                Text(v, fontFamily = X14uFont, fontSize = dpText(10.5f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (k == "FX" && !v.startsWith("Grain off")) accent else engraved.copy(alpha = .9f))
-            }
-        }
+        DetailLine("${item.film} · ${filmFormatShort(item.format)}", engraved.copy(alpha = .9f))
+        DetailLine(item.print, engraved.copy(alpha = .9f))
+        val on = item.effects.split(" · ").filterNot { it.endsWith(" off") }
+            .map { it.replace("Hal. on", "Halation").replace("Diff. on", "Diffusion") }
+        DetailLine((listOf(item.exposure) + on).joinToString(" · "), if (on.isEmpty()) engraved.copy(alpha = .6f) else accent)
     }
+}
+
+@Composable
+private fun DetailLine(text: String, color: Color) {
+    Text(text, fontFamily = X14uFont, fontSize = dpText(11f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = color)
 }
 
 /** X14U (Dec 2, tile design): the colour ribbon of a film card, by stock family. */

@@ -1823,7 +1823,7 @@ internal fun X14uCaptureLayout(
         // X14U (Dec 13) recipe editor: the picture at full width (4:3), its middle in the band above the panel.
         val editPicH = maxWidth * 4f / 3f
         val editPanelH = maxOf(minOf(maxHeight * .5f, 470.dp), 400.dp, maxHeight - editPicH).coerceAtMost(maxHeight - 160.dp)
-        val editBand = maxHeight - editPanelH + 14.dp
+        val editBand = maxHeight - editPanelH
         val editPicY = minOf((editBand - editPicH) / 2, 0.dp)
         // Recording: what can't be used meanwhile (lens row, Look / AE, badge, modes, top bar, the shutter row's side
         // buttons) dims so the picture and the exposure readouts stand out (Nov 18).
@@ -1869,7 +1869,8 @@ internal fun X14uCaptureLayout(
                 slotOffsetY = if (isVideo) top - videoTop else 0.dp,
                 // Video: below the top bar; photo: just inside the frame. The sound meter sits on the histogram's
                 // top edge as the phone is held (Settings → Video can turn it off).
-                scopeTopInset = if (isVideo) top + 4.dp - videoTop else 8.dp,
+                // Recipe editor: the picture starts above the screen's top edge; the histogram clears the curved corner.
+                scopeTopInset = if (filmFull) -editPicY + 44.dp else if (isVideo) top + 4.dp - videoTop else 8.dp,
                 // Night (Dec 12, user): the histogram on the right, below the plan line (it covered the line's end).
                 // Dec 12 (user: still touching): a badge row is about 22 dp under the 8 dp corner padding.
                 scopeStatusSpace = if (!night) 0.dp else if (nightShot?.tooBright == true) 60.dp else 34.dp,
