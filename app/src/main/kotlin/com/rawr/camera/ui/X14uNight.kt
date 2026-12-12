@@ -52,7 +52,9 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
         }
         androidx.compose.foundation.layout.Box(Modifier.width(NightSlotWidth), contentAlignment = Alignment.Center) {
         CompactSidePill(
-            icon = if (motion) X14uIcons.Waves else X14uIcons.Moon,
+            // Dec 12 (user): each effect its own icon.
+            icon = if (!motion) X14uIcons.Moon
+                else if (plan == com.rawr.camera.night.NightPlan.Trails) X14uIcons.LightTrails else X14uIcons.Waves,
             label = if (classic) plan.short + if (motion) "\nEFFECT" else "\nPLAN" else plan.short,
             // Dec 12 (user): the chosen effect / plan is always in force, so its button shows in the accent colour.
             active = true,

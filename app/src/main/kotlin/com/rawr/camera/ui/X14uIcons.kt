@@ -170,6 +170,22 @@ internal object X14uIcons {
         }
     }
 
+    /** Long exp. Light trails (Dec 12, user: not Smooth motion's waves): three curved streaks with their lights. */
+    val LightTrails: ImageVector by lazy {
+        icon("X14u.LightTrails") {
+            stroke(1.6f) {
+                moveTo(3.5f, 20f); quadTo(10f, 20f, 20.5f, 9.5f)
+                moveTo(3.5f, 15.5f); quadTo(9f, 15.5f, 17f, 6.5f)
+                moveTo(3.5f, 11f); quadTo(7.5f, 11f, 12.5f, 4.5f)
+            }
+            stroke(2.2f) {
+                circle(20.5f, 9.5f, 0.6f)
+                circle(17f, 6.5f, 0.6f)
+                circle(12.5f, 4.5f, 0.6f)
+            }
+        }
+    }
+
     /** Flash (Dec 5): a bolt. */
     val Bolt: ImageVector by lazy {
         icon("X14u.Bolt") {
