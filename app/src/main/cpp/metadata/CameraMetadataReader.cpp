@@ -1,10 +1,12 @@
 #include "metadata/CameraMetadataReader.h"
 
 #include <camera/NdkCameraMetadataTags.h>
+#include <sys/system_properties.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 
 #include "metadata/MetadataValidation.h"
@@ -217,6 +219,20 @@ std::optional<CameraContextMetadata> readCameraContextMetadata(const ACameraMeta
     return out;
 }
 
+namespace {
+double teleNoiseScale() {
+    static const double value = [] {
+        char text[PROP_VALUE_MAX] = {};
+        if (__system_property_get("debug.rawr.tele_noise_scale", text) > 0) {
+            const double v = std::atof(text);
+            if (v >= 0.5 && v <= 8.0) return v;
+        }
+        return 2.0;
+    }();
+    return value;
+}
+}  // namespace
+
 std::optional<FrameMetadataSnapshot> readFrameMetadataSnapshot(const ACameraMetadata* result,
                                                                CameraContextMetadataPtr cameraContext,
                                                                uint64_t frameOrdinal, std::string* error,
@@ -317,8 +333,17 @@ std::optional<FrameMetadataSnapshot> readFrameMetadataSnapshot(const ACameraMeta
         const size_t count = std::min<size_t>(hotPixels->count, kMaxHotPixelInts) & ~size_t{1};
         if (count >= 2) out.hotPixelMap.assign(hotPixels->data.i32, hotPixels->data.i32 + count);
     }
-    if (const auto noise = entry(result, ACAMERA_SENSOR_NOISE_PROFILE); noise && noise->data.d && noise->count)
+    if (const auto noise = entry(result, ACAMERA_SENSOR_NOISE_PROFILE); noise && noise->data.d && noise->count) {
         out.sensorNoiseProfile.assign(noise->data.d, noise->data.d + noise->count);
+        // X14U (Dec 13, user: the single-frame denoiser barely works on 3.2x): the teles (cameras 4 = 3.2x, 5 = 5x)
+        // report a noise profile about half their real noise (measured on the user's DNGs at ISO 1118: green sigma
+        // 1.9-2.3x the profile on both, 0.75-0.87x on 1x), so the denoiser, the merges and the DNG's NoiseProfile
+        // under-estimate it. Their S and O are scaled by k^2 (sigma by k). adb: debug.rawr.tele_noise_scale (k,
+        // default 2; 1 = off); read once.
+        const double k = teleNoiseScale();
+        if (k != 1.0 && (out.cameraContext->cameraId == "4" || out.cameraContext->cameraId == "5"))
+            for (double& v : out.sensorNoiseProfile) v *= k * k;
+    }
     if (const auto shading = entry(result, ACAMERA_STATISTICS_LENS_SHADING_MAP);
         shading && shading->data.f && shading->count && out.cameraContext->lensShadingMapWidth > 0 &&
         out.cameraContext->lensShadingMapHeight > 0) {
