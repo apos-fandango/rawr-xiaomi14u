@@ -671,21 +671,14 @@ private fun VideoSheet(
     onExport: (FrameVideoExport.Options, onlySelected: Boolean) -> Unit
 ) {
     val formats = FrameVideoExport.Format.entries
-    // Dec 13 (user: a steadied export came out 1.5 MP after a 6.2 MP one; the sheet always opened on 1080p): the last
-    // choices come back (format and size always; speed, deflicker and steady per kind: timed runs / bursts).
-    val prefs = LocalContext.current.getSharedPreferences("x14u_video_export", android.content.Context.MODE_PRIVATE)
-    val kind = if (burst.isTimed) "timed" else "burst"
-    var format by remember {
-        mutableStateOf(FrameVideoExport.Format.entries.firstOrNull { it.name == prefs.getString("format", null) }
-            ?: FrameVideoExport.Format.Hevc)
-    }
+    var format by remember { mutableStateOf(FrameVideoExport.Format.Hevc) }
     // A burst plays in real time (its own fps) or slowed; a timed run as a time lapse.
     val speeds = if (burst.isTimed) listOf(24, 30, 60) else listOf(burst.fps.coerceIn(1, 60), 10, 24).distinct()
-    var fps by remember { mutableStateOf(prefs.getInt("fps.$kind", speeds.first()).takeIf { it in speeds } ?: speeds.first()) }
-    var uhd by remember { mutableStateOf(prefs.getBoolean("uhd", false)) }
-    var deflicker by remember { mutableStateOf(prefs.getBoolean("deflicker.$kind", burst.isTimed)) }
+    var fps by remember { mutableStateOf(speeds.first()) }
+    var uhd by remember { mutableStateOf(false) }
+    var deflicker by remember { mutableStateOf(burst.isTimed) }
     // Dec 13: a timed run (tripod) is steadied by default.
-    var steady by remember { mutableStateOf(prefs.getBoolean("steady.$kind", burst.isTimed)) }
+    var steady by remember { mutableStateOf(burst.isTimed) }
     var onlySelected by remember { mutableStateOf(false) }
     val frames = if (onlySelected) selectedCount else burst.frames.size
     com.rawr.camera.ui.X14uSheet("EXPORT VIDEO", onClose) {
@@ -716,11 +709,7 @@ private fun VideoSheet(
         )
         com.rawr.camera.ui.X14uSegments(listOf("Cancel", "Export"), null, { i ->
             if (i == 0) onClose()
-            else {
-                prefs.edit().putString("format", format.name).putBoolean("uhd", uhd).putInt("fps.$kind", fps)
-                    .putBoolean("deflicker.$kind", deflicker).putBoolean("steady.$kind", steady).apply()
-                onExport(FrameVideoExport.Options(format, fps, if (uhd) 2160 else 1080, deflicker, steady), onlySelected)
-            }
+            else onExport(FrameVideoExport.Options(format, fps, if (uhd) 2160 else 1080, deflicker, steady), onlySelected)
         }, enabled = { it == 0 || frames >= 2 }, emphasis = 1)
     }
 }
