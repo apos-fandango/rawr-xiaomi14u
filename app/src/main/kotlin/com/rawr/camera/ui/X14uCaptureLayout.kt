@@ -2710,16 +2710,17 @@ private fun x14uOptionToggleCount(
         // The same rules as X14uOptionToggles: video keeps only rows the lens has; video, Burst and Pano hide 50 MP.
         val runsAsLens = row >= 0 && options!!.options[row].choices.any { !it.runAs.isNullOrBlank() }
         val available = options != null && row >= 0 && row !in options.unavailable && !((burst || video) && runsAsLens)
-        !((video && !available) || (burst && runsAsLens) || (burst && burstHides(slot, row)))
+        !((video && !available) || (burst && runsAsLens) || (burst && burstHides(slot, row, options)))
     }
 
 /**
  * Dec 13 (user: 46 / 120 mm showed 50MP and DCG in Burst): Burst / Pano show no 50 MP slot at all (a row that runs
  * the shot as another lens on any lens), and only the toggles the lens has (DCG on 1x and its crops), not the greyed
- * placeholders Photo keeps for a steady bar.
+ * placeholders Photo keeps for a steady bar; user: the 46 mm is ISZ, no DCG there). A row the lens reports as
+ * unavailable goes too.
  */
-private fun burstHides(slot: com.rawr.camera.settings.model.LensOption, row: Int): Boolean =
-    row < 0 || slot.choices.any { !it.runAs.isNullOrBlank() }
+private fun burstHides(slot: com.rawr.camera.settings.model.LensOption, row: Int, options: LensOptionsQuickState?): Boolean =
+    row < 0 || slot.choices.any { !it.runAs.isNullOrBlank() } || (options != null && row in options.unavailable)
 
 /** DCG and 50 MP (every on/off option row) as plain text: accent when on, struck through when off or absent. */
 @Composable
@@ -2740,7 +2741,7 @@ private fun RowScope.X14uOptionToggles(
     val classic = isClassicStyle()
     lensOptionSlots(quick.lensOptions).filter { it.second.toggle }.forEach { (name, slot) ->
         val row = options?.options?.indexOfFirst { it.name.trim().equals(name, ignoreCase = true) } ?: -1
-        if (burst && burstHides(slot, row)) return@forEach
+        if (burst && burstHides(slot, row, options)) return@forEach
         val runsAsLens = row >= 0 && options!!.options[row].choices.any { !it.runAs.isNullOrBlank() }
         // A 50 MP choice that locks Aperture (to f/2) greys the chip at another aperture, and a tap turns 50 MP on at
         // f/2 (the chosen aperture comes back when 50 MP goes off). One without the lock (the 1x with its "Rawr view"
