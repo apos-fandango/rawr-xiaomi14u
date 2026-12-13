@@ -743,10 +743,6 @@ private fun StackSheet(
         com.rawr.camera.ui.X14uSheetLabel("Align")
         val aligns = FrameStack.Align.entries
         com.rawr.camera.ui.X14uSegments(aligns.map { it.label }, aligns.indexOf(align), { align = aligns[it] })
-        com.rawr.camera.ui.X14uSheetLabel("Strength (less = the 0 EV frame's contrast)")
-        val strengths = HdrStrength.CHOICES
-        com.rawr.camera.ui.X14uSegments(strengths.map { "${(it * 100).toInt()}%" }, strengths.indexOf(strength),
-            { strength = strengths[it]; HdrStrength.save(ctx, strength) })
         com.rawr.camera.ui.X14uSheetDivider()
         Text(
             if (frames < 2) "Needs 2 frames or more" else when (mode) {
@@ -790,6 +786,10 @@ private fun HdrSheet(
         com.rawr.camera.ui.X14uSheetLabel("Align")
         val aligns = FrameStack.Align.entries
         com.rawr.camera.ui.X14uSegments(aligns.map { it.label }, aligns.indexOf(align), { align = aligns[it] })
+        com.rawr.camera.ui.X14uSheetLabel("Strength (less = the 0 EV frame's contrast)")
+        val strengths = HdrStrength.CHOICES
+        com.rawr.camera.ui.X14uSegments(strengths.map { "${(it * 100).toInt()}%" }, strengths.indexOf(strength),
+            { strength = strengths[it]; HdrStrength.save(ctx, strength) })
         com.rawr.camera.ui.X14uSheetDivider()
         Text(
             (if (frames < 2) "Needs 2 frames or more" else
