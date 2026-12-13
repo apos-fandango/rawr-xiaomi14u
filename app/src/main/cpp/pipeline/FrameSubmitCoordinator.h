@@ -311,6 +311,9 @@ class FrameSubmitCoordinator final {
     uint64_t lastRawContentStatsNs_ = 0;
     double lastRepeatingExposure_ = 0.0;  // exposure time x sensitivity of the last untagged frame
     float lastRepeatingGain_ = 1.0f;      // its preview post-gain
+    // X14U bracket preview: the repeating exposure and gain at the press (0 = not previewing).
+    double bracketPreviewRefExposure_ = 0.0;
+    float bracketPreviewRefGain_ = 1.0f;
     std::string lastSubmitFailure_;
     uint64_t repeatedSubmitFailures_ = 0;
     RawCpuUploadPool cpuUpload_;

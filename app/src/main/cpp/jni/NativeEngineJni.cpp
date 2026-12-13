@@ -1,3 +1,4 @@
+#include "pipeline/BracketPreview.h"
 #include "geometry/HorizonLock.h"
 #include "geometry/Stabilizer.h"
 #include "video/VideoRate.h"
@@ -1305,4 +1306,10 @@ Java_com_rawr_camera_integration_NativePreviewEngine_installVendorCameraGate(JNI
 extern "C" JNIEXPORT void JNICALL
 Java_com_rawr_camera_integration_NativePreviewEngine_installJavaCameraBackend(JNIEnv* env, jobject, jobject backend) {
     rawrcam::camera::installJavaCameraBackend(env, backend);
+}
+
+// X14U bracket preview (Dec 13): the held frame's EV from the meter (NaN = off); see pipeline/BracketPreview.h.
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setBracketPreviewEv(
+    JNIEnv*, jobject, jfloat ev) {
+    x14u::bracketPreviewEv().store(float(ev), std::memory_order_relaxed);
 }

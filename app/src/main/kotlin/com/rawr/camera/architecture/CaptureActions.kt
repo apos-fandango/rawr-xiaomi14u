@@ -190,6 +190,12 @@ data class StartBurst(
     val bracketEvs: List<Double>? = null
 ) : ApplicationCaptureAction
 
+/**
+ * X14U exposure bracket preview (Dec 13, Oleg Seknin: see the darkest / brightest frame): the viewfinder at [ev] from
+ * the meter (frozen at the first call) while a frame is held on the bracket ruler; null = back to normal.
+ */
+data class PreviewBracketFrame(val ev: Double?) : ApplicationCaptureAction
+
 /** X14U Night (Dec 4): the shutter in Night: plan the shot from the viewfinder's exposure and take it. */
 data class StartNight(val plan: com.rawr.camera.night.NightPlan, val timeS: Int) : ApplicationCaptureAction
 

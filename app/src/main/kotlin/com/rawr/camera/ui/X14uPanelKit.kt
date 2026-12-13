@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,16 +51,18 @@ internal fun X14uSheet(
     icon: ImageVector? = null,
     /** Shown before the title (a preset's number). */
     lead: String? = null,
+    /** X14U (Dec 13, bracket preview): see-through: no panel, no header (the content fades its own parts). */
+    clear: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier
-            .background(X14uPanelStyle.Panel, RoundedCornerShape(14.dp))
+            .background(if (clear) Color.Transparent else X14uPanelStyle.Panel, RoundedCornerShape(14.dp))
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.alpha(if (clear) 0f else 1f), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))

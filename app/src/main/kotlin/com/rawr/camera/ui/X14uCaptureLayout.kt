@@ -1969,7 +1969,13 @@ internal fun X14uCaptureLayout(
                         if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
                         else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null,
                         // Dec 13: exposure bracketing: the set the shutter takes (shutter span around the meter, ISO fixed).
-                        if (bracketOn) {
+                        // Dec 13: a frame held on the bracket ruler: what the viewfinder now runs.
+                        if (BracketPreviewUi.ev != null) BracketPreviewUi.ev?.let { ev ->
+                            "PREVIEW " + com.rawr.camera.burst.BracketSettings.evLabel(Math.round(ev * 3).toInt()) + " EV · " +
+                                (state.exposureApplied.shutter?.displayLabel ?: "") + " · ISO " +
+                                (state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() } ?: "")
+                        }
+                        else if (bracketOn) {
                             if (state.burst.running) "BRACKET · ${state.burst.shots} / ${state.burst.limit}"
                             else bracketBadge(bracketSettings,
                                 com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel),
@@ -2296,6 +2302,8 @@ internal fun X14uCaptureLayout(
                 val landscape = orientation == Orientation.Landscape
                 X14uBracketPanel(
                     onClose = { X14uPickerState.key = null },
+                    // Dec 13 (Oleg Seknin): a held frame on the ruler shows in the viewfinder.
+                    onPreview = { ev -> dispatch(com.rawr.camera.architecture.PreviewBracketFrame(ev)) },
                     wide = landscape,
                     modifier = if (landscape) Modifier.zIndex(30f).align(Alignment.Center).uprightLayoutInLandscape(orientation)
                         .width(minOf(fullHeight - top * 2, 680.dp))

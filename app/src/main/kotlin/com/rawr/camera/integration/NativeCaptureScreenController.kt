@@ -294,6 +294,7 @@ class NativeCaptureScreenController(
             }
 
             is StartBurst -> startBurst(action)
+            is com.rawr.camera.architecture.PreviewBracketFrame -> previewBracket(action.ev)
             is StartNight -> startNight(action)
             StopNight -> stopNight()
             is SetFlashMode -> {
@@ -779,8 +780,40 @@ class NativeCaptureScreenController(
     // for when the last has left the camera. The set is saved as a burst (viewer, Develop), numbered in EV order.
     private var bracketJob: Job? = null
 
+    // X14U bracket preview (Dec 13): the meter at the press (the viewfinder's own exposure changes while previewing).
+    private var previewMeter: Pair<Long, Int>? = null
+
+    private fun previewBracket(ev: Double?) {
+        if (ev == null || bracketJob?.isActive == true) {
+            if (previewMeter != null) {
+                previewMeter = null
+                coordinator.setBracketPreviewEv(Float.NaN)
+                coordinator.setBracketViewfinder(0L, 0)
+                coordinator.setAutoKeyHold(false)
+                android.util.Log.i("RawrBracket", "BRACKET_PREVIEW_END")
+            }
+            return
+        }
+        val meter = previewMeter ?: run {
+            val current = state.value
+            if (current.fullSizeCapture) return
+            val p = snapshotPresentation.exposureProjectionFor(current)
+            val ns = current.exposureApplied.shutter?.sourceCandidateId?.let { p?.shutterValuesNs?.get(it) } ?: return
+            val iso = current.exposureApplied.iso?.sourceCandidateId?.let { p?.isoValues?.get(it) } ?: return
+            if (ns <= 0L || iso <= 0) return
+            (ns to iso).also {
+                previewMeter = it
+                coordinator.setAutoKeyHold(true)
+            }
+        }
+        coordinator.setBracketPreviewEv(ev.toFloat())
+        coordinator.setBracketViewfinder(com.rawr.camera.burst.BracketSettings.shutterNs(meter.first, ev), meter.second)
+        android.util.Log.i("RawrBracket", "BRACKET_PREVIEW ev=${"%.2f".format(java.util.Locale.ROOT, ev)} meter=${meter.first}ns iso${meter.second}")
+    }
+
     private fun startBracket(action: StartBurst, evs: List<Double>) {
         if (bracketJob?.isActive == true || burstJob?.isActive == true || evs.isEmpty()) return
+        previewBracket(null)
         val token = foregroundToken() ?: return
         val current = state.value
         // Not on the 50 MP routes: exposure can't change during those sessions.

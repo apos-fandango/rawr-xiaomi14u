@@ -3,8 +3,10 @@ package com.rawr.camera.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,40 +83,60 @@ internal fun bracketBadge(v: BracketSettings.Values, meterS: Double?, meterIso: 
  * frames fall: a drag or tap slides the whole set (an extra: left at 0, nothing changes). A step too wide for the
  * frame count (past ±4 EV) is dimmed. Landscape: two columns, the ruler on the right at full height.
  */
+/** X14U bracket preview (Dec 13): the frame held on the ruler (its EV from the meter), for the badge and the panel. */
+internal object BracketPreviewUi {
+    var ev by mutableStateOf<Double?>(null)
+}
+
 @Composable
-internal fun X14uBracketPanel(onClose: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false) {
+internal fun X14uBracketPanel(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    wide: Boolean = false,
+    /** Dec 13 (Oleg Seknin): a held frame's EV for the viewfinder preview; null = released. */
+    onPreview: (Double?) -> Unit = {}
+) {
     val v by BracketSettings.values.collectAsState()
     val frames = BracketSettings.FRAMES
     val steps = BracketSettings.STEPS
+    // While a frame is held the panel clears away but for the ruler (left in place under the finger), so the picture
+    // shows that frame's exposure.
+    val previewing = BracketPreviewUi.ev != null
+    val fade = Modifier.alpha(if (previewing) 0f else 1f)
     val chips: @Composable () -> Unit = {
-        X14uSheetLabel("Frames")
-        X14uSegments(frames.map { "$it" }, frames.indexOf(v.frames), { BracketSettings.update(v.copy(frames = frames[it])) })
-        X14uSheetLabel("Step EV")
-        X14uSegments(steps.map { BracketSettings.stepLabel(it) }, steps.indexOf(v.stepThirds),
-            { BracketSettings.update(v.copy(stepThirds = steps[it])) },
-            enabled = { BracketSettings.fits(v.frames, steps[it]) })
-        X14uSheetLabel("Held")
-        X14uSegments(listOf("Tripod", "Handheld"), if (v.tripod) 0 else 1, { BracketSettings.update(v.copy(tripod = it == 0)) })
+        Column(fade, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            X14uSheetLabel("Frames")
+            X14uSegments(frames.map { "$it" }, frames.indexOf(v.frames), { BracketSettings.update(v.copy(frames = frames[it])) })
+            X14uSheetLabel("Step EV")
+            X14uSegments(steps.map { BracketSettings.stepLabel(it) }, steps.indexOf(v.stepThirds),
+                { BracketSettings.update(v.copy(stepThirds = steps[it])) },
+                enabled = { BracketSettings.fits(v.frames, steps[it]) })
+            X14uSheetLabel("Held")
+            X14uSegments(listOf("Tripod", "Handheld"), if (v.tripod) 0 else 1, { BracketSettings.update(v.copy(tripod = it == 0)) })
+        }
     }
-    X14uSheet("EXPOSURE BRACKET", onClose, modifier.testTag("x14u_bracket_panel"), icon = X14uIcons.Bracket) {
-        X14uSegments(listOf("Off", "On"), if (v.enabled) 1 else 0, { BracketSettings.setEnabled(it == 1) })
+    val rulerLabel: @Composable () -> Unit = { Box(fade) { X14uSheetLabel("Set · hold a frame to see it") } }
+    X14uSheet("EXPOSURE BRACKET", onClose, modifier.testTag("x14u_bracket_panel"), icon = X14uIcons.Bracket, clear = previewing) {
+        Box(fade) {
+            X14uSegments(listOf("Off", "On"), if (v.enabled) 1 else 0, { BracketSettings.setEnabled(it == 1) })
+        }
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+                Column(Modifier.weight(1f)) { chips() }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    X14uSheetLabel("Set")
-                    X14uBracketRuler(v, Modifier.fillMaxWidth().height(120.dp))
+                    rulerLabel()
+                    X14uBracketRuler(v, Modifier.fillMaxWidth().height(120.dp), onPreview)
                 }
             }
         } else {
             chips()
-            X14uSheetLabel("Set")
-            X14uBracketRuler(v, Modifier.fillMaxWidth().height(96.dp))
+            rulerLabel()
+            X14uBracketRuler(v, Modifier.fillMaxWidth().height(96.dp), onPreview)
         }
-        X14uSheetDivider()
+        Box(fade) { X14uSheetDivider() }
         Text(
             if (v.tripod) "Tripod: OIS off and a short settle before the first frame." else "Handheld: OIS as set; merge with Align Handheld.",
-            color = Color.White.copy(alpha = .45f), fontFamily = X14uFont, fontSize = dpText(11f)
+            color = Color.White.copy(alpha = .45f), fontFamily = X14uFont, fontSize = dpText(11f), modifier = fade
         )
     }
 }
@@ -123,14 +145,19 @@ internal fun X14uBracketPanel(onClose: () -> Unit, modifier: Modifier = Modifier
  * The scale −4..+4 EV in thirds, all in view (it doesn't scroll), in the WB / exposure rulers' style (Classic and
  * Bronze: behind the glass window with knurled ends): the range written at the top, the stop labels under it, the
  * ticks at the bottom with an accent mark per frame (the middle one taller). Dec 13 (user): taller than the first
- * panel's so it reads easily. A drag slides the whole set by thirds; a tap centres it there; a double tap puts it back.
+ * panel's so it reads easily.
+ * Touch: a tap centres the set there, a double tap puts it back on the meter, a drag slides it. Dec 13 (Oleg Seknin:
+ * see the extremes): press and hold (~0.3 s) previews the nearest frame in the viewfinder ([onPreview]); dragging
+ * while held slides the set and the preview follows; release ends it.
  */
 @Composable
-private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
+private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPreview: (Double?) -> Unit) {
     val haptics = LocalCaptureHaptics.current
     val measurer = rememberTextMeasurer()
     val latest by rememberUpdatedState(v)
+    val preview by rememberUpdatedState(onPreview)
     var dragging by remember { mutableStateOf(false) }
+    var heldIndex by remember { mutableStateOf<Int?>(null) }
     val labelStyle = TextStyle(fontFamily = X14uFont, fontSize = dpText(11f))
     val max = BracketSettings.MAX_THIRDS
     val count = 2 * max + 1
@@ -145,6 +172,21 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
             BracketSettings.update(now.copy(centerThirds = c))
         }
     }
+    fun showHeld() {
+        val i = heldIndex ?: return
+        val ev = latest.evs().getOrNull(i) ?: return
+        BracketPreviewUi.ev = ev
+        preview(ev)
+    }
+    // Released, closed or gone: the viewfinder goes back to normal.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (BracketPreviewUi.ev != null) {
+                BracketPreviewUi.ev = null
+                preview(null)
+            }
+        }
+    }
     Box(
         modifier.then(
             if (classic) Modifier.classicWindow()
@@ -153,7 +195,8 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
     ) {
         Text(
             "${BracketSettings.evLabel(v.lowThirds)} … ${BracketSettings.evLabel(v.highThirds)} EV" +
-                if (v.centerThirds != 0) " · set at ${BracketSettings.evLabel(v.centerThirds)}" else "",
+                (if (v.centerThirds != 0) " · set at ${BracketSettings.evLabel(v.centerThirds)}" else "") +
+                (heldIndex?.let { i -> v.evs().getOrNull(i)?.let { " · seeing %+.1f".format(java.util.Locale.US, it).replace("-", "−") } } ?: ""),
             fontFamily = X14uFont, fontSize = dpText(13f), maxLines = 1, color = CaptureColors.Accent,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
         )
@@ -167,32 +210,68 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
                         val step = (size.width - 2 * inset) / (count - 1)
                         return ((x - inset) / step).roundToInt().coerceIn(0, count - 1) - max
                     }
-                    detectTapGestures(
-                        onDoubleTap = { haptics.selection(); BracketSettings.update(latest.copy(centerThirds = 0)) },
-                        onTap = { pos -> slideTo(thirdsAt(pos.x)) }
-                    )
-                }
-                .pointerInput(Unit) {
-                    val inset = 14.dp.toPx()
-                    var grabOffset = 0
-                    fun thirdsAt(x: Float): Int {
-                        val step = (size.width - 2 * inset) / (count - 1)
-                        return ((x - inset) / step).roundToInt().coerceIn(0, count - 1) - max
+                    var lastTapMs = 0L
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slop = viewConfiguration.touchSlop
+                        // Up, a move past the slop, or (null) still held after 300 ms.
+                        val first: String? = withTimeoutOrNull(300L) {
+                            var outcome: String? = null
+                            while (outcome == null) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                outcome = when {
+                                    c == null || !c.pressed -> "up"
+                                    (c.position - down.position).getDistance() > slop -> "move"
+                                    else -> null
+                                }
+                            }
+                            outcome
+                        }
+                        when (first) {
+                            "up" -> {
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (now - lastTapMs < 300L) {
+                                    haptics.selection()
+                                    BracketSettings.update(latest.copy(centerThirds = 0))
+                                    lastTapMs = 0L
+                                } else {
+                                    slideTo(thirdsAt(down.position.x))
+                                    lastTapMs = now
+                                }
+                            }
+                            else -> {
+                                val held = first == null
+                                val grabOffset = latest.centerThirds - thirdsAt(down.position.x)
+                                if (held) {
+                                    // The frame nearest the finger.
+                                    val at = thirdsAt(down.position.x)
+                                    heldIndex = latest.evs().withIndex().minByOrNull { kotlin.math.abs(it.value * 3 - at) }?.index
+                                    haptics.detent()
+                                    showHeld()
+                                }
+                                dragging = true
+                                try {
+                                    while (true) {
+                                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!c.pressed) break
+                                        c.consume()
+                                        val before = latest.centerThirds
+                                        slideTo(thirdsAt(c.position.x) + grabOffset)
+                                        if (held && latest.centerThirds != before) showHeld()
+                                    }
+                                } finally {
+                                    dragging = false
+                                    if (heldIndex != null) {
+                                        heldIndex = null
+                                        BracketPreviewUi.ev = null
+                                        preview(null)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    detectHorizontalDragGestures(
-                        onDragStart = { pos ->
-                            dragging = true
-                            // The set keeps its place under the finger (grabbed anywhere, not jumping to it).
-                            grabOffset = latest.centerThirds - thirdsAt(pos.x)
-                        },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false }
-                    ) { change, _ ->
-                        change.consume()
-                        slideTo(thirdsAt(change.position.x) + grabOffset)
-                    }
                 }
-                .semantics { contentDescription = "Bracket set from ${BracketSettings.evLabel(v.lowThirds)} to ${BracketSettings.evLabel(v.highThirds)} EV" }
+                .semantics { contentDescription = "Bracket set from ${BracketSettings.evLabel(v.lowThirds)} to ${BracketSettings.evLabel(v.highThirds)} EV. Hold a frame to see it." }
         ) {
             val inset = 14.dp.toPx()
             val step = (size.width - 2 * inset) / (count - 1)
@@ -215,20 +294,23 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
                     Offset(x, tickBottom - h), Offset(x, tickBottom),
                     strokeWidth = if (major) 1.5.dp.toPx() else 1.dp.toPx()
                 )
-                // Stop labels (−4 … +4) under the range text, above the ticks.
                 if (major) {
                     val layout = measurer.measure(BracketSettings.evLabel(t), labelStyle)
                     drawText(layout, color = Color.White.copy(alpha = if (t == 0) .85f else .5f),
                         topLeft = Offset(x - layout.size.width / 2f, labelTop))
                 }
             }
-            // An accent mark where each frame falls, the middle frame's taller (the needle of the other rulers).
+            // An accent mark where each frame falls, the middle frame's taller; the held one thick, the rest dimmed.
             val evs = v.evs()
+            val held = heldIndex
             evs.forEachIndexed { i, ev ->
                 val x = xOf((ev * 3).toFloat())
                 val mid = i == evs.size / 2
-                drawLine(accent, Offset(x, tickBottom - (if (mid) 26.dp else 20.dp).toPx()), Offset(x, tickBottom),
-                    strokeWidth = (if (mid) 3.dp else 2.dp).toPx(), cap = StrokeCap.Round)
+                val isHeld = held == i
+                if (isHeld) drawCircle(accent.copy(alpha = .3f), 11.dp.toPx(), Offset(x, tickBottom - 13.dp.toPx()))
+                drawLine(accent.copy(alpha = if (held == null || isHeld) 1f else .4f),
+                    Offset(x, tickBottom - (if (mid || isHeld) 26.dp else 20.dp).toPx()), Offset(x, tickBottom),
+                    strokeWidth = (if (isHeld) 4.dp else if (mid) 3.dp else 2.dp).toPx(), cap = StrokeCap.Round)
             }
         }
     }
