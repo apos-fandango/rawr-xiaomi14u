@@ -164,7 +164,14 @@ internal fun X14uFilmEditorPanel(
     val allItems = q.sections.flatMap { s -> filmSectionItems(s).map { Triple(it.first, it.second, s) } }
     val groups: List<Pair<String?, List<FilmTile>>> = if (sectionKey == FILM_BASICS) {
         val picked = FilmBasicKeys.mapNotNull { k -> allItems.firstOrNull { it.first.itemKey() == k } }
-        listOf(null to picked.flatMap { (item, master, s) -> tilesFor(q, listOf(item to master), s, linked) })
+        listOf(null to picked.flatMap { (item, master, s) ->
+            tilesFor(q, listOf(item to master), s, linked).map { t ->
+                // Out of their section, "Amount" / "Strength" say whose: Grain amount, Halation amount, Diffusion strength.
+                if (t.label.lowercase() in setOf("amount", "strength"))
+                    t.copy(label = s.label.lowercase().replaceFirstChar { it.uppercase() } + " " + t.label.lowercase())
+                else t
+            }
+        })
     } else {
         val section = q.sections.firstOrNull { it.key == sectionKey }
         if (section == null) emptyList() else {
@@ -178,13 +185,15 @@ internal fun X14uFilmEditorPanel(
         }
     }
     val tiles = groups.flatMap { it.second }
-    val current = tiles.firstOrNull { it.key == chosen }
-        ?: tiles.firstOrNull { it.item !is FilmStripItem.Discrete && !(it.item is FilmStripItem.Flag && it.item.key in FilmMasterFlags) }
+    val current = tiles.firstOrNull { it.key == chosen && it.item !is FilmStripItem.Flag }
+        ?: tiles.firstOrNull { it.item is FilmStripItem.Numeric }
     val masterOff = { m: String? -> m != null && q.flags[m]?.enabled != true }
 
     fun pick(t: FilmTile) {
         val item = t.item
-        if (item is FilmStripItem.Flag && item.key in FilmMasterFlags) {
+        // Every switch (an effect's, UV / IR cut, sublayers, animate…) toggles on its tile; no Off / On choice below.
+        if (item is FilmStripItem.Flag) {
+            if (item.key !in FilmMasterFlags && masterOff(t.master)) actions.flag(t.master!!, true)
             actions.flag(item.key, q.flags[item.key]?.enabled != true)
             return
         }
@@ -196,7 +205,7 @@ internal fun X14uFilmEditorPanel(
     // Square, edge to edge under the picture (rounded corners showed the picture around them on a curved screen).
     Column(
         modifier
-            .then(if (classic) Modifier.classicPanel(corner = 0.dp) else Modifier.background(X14uPanelStyle.Panel))
+            .then(if (classic) Modifier.classicPanel(corner = 0.dp, opaque = true) else Modifier.background(X14uPanelStyle.Panel.copy(alpha = 1f)))
             // Taps on the panel's background stay here (the controls under it don't get them).
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .windowInsetsPadding(WindowInsets.navigationBars)
