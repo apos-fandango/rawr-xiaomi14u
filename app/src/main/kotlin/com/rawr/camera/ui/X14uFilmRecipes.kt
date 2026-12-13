@@ -241,7 +241,9 @@ internal fun X14uFilmRecipeStrip(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(12.dp))
                         .background(cardFill)
-                        .cardRibbon(engraved.copy(alpha = .12f))
+                        // On: the active recipe's ribbon (Dec 13, user).
+                        .cardRibbon(recipes.active?.takeIf { !off }?.let { filmRibbonColor(it.film).copy(alpha = if (isClassicStyle()) .75f else 1f) }
+                            ?: engraved.copy(alpha = .12f))
                         // X14U (Dec 13, user): the card shows film's state; outlined while film is on.
                         .then(
                             if (!off) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
@@ -255,7 +257,13 @@ internal fun X14uFilmRecipeStrip(
                     Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON)) {
                         Text(if (off) "OFF" else "ON", fontFamily = FilmMono, fontSize = dpText(13f),
                             color = if (off) engraved else accent, modifier = Modifier.padding(start = 9.dp, top = 6.dp))
-                        Text(if (off) "Film off" else "Film on", fontFamily = X14uFont, fontSize = dpText(11f), color = engraved.copy(alpha = .55f),
+                        // On: the active recipe's number and name, then "Film on" (or "changed" while it differs).
+                        val now = recipes.active?.takeIf { !off }
+                        if (now != null) Text("${now.label} ${now.name}", fontFamily = X14uFont, fontSize = dpText(12f),
+                            color = engraved, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 9.dp, end = 6.dp, top = 3.dp))
+                        Text(if (off) "No film" else if (recipes.modified) "changed" else "Film on", fontFamily = X14uFont, fontSize = dpText(11f),
+                            color = if (!off && recipes.modified) accent else engraved.copy(alpha = .55f),
                             modifier = Modifier.padding(start = 9.dp, top = 2.dp))
                     }
                 }
