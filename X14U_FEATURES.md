@@ -75,6 +75,8 @@ git cherry-pick <first> <next> ...
 | Feature | What it does | Main files | Commits |
 |---|---|---|---|
 | **X14U capture screen** | Stock proportions; Photo / Pro / Video (plus Burst and Pano); each mode keeps its own Look, exposure and WB. | `X14uCaptureLayout.kt` | 92f8e34, 36fcbd9, 6cb8e8e, beabc62, 8292b2d, 3ef8c3a |
+| **Modes panel** (swipe up, Dec 13) | Every mode as an icon with its name (own line icons: light trails for Long exp., aperture blades for Pro); tap = open it, ✓ / + puts it on the mode strip or takes it off (Photo always stays, two at least; kept across launches), the mode strip itself at the foot as the live preview (hold and drag to move). ? opens Settings → Help. Minimal plates / Classic glass dials; upright in landscape. | `X14uModesPanel.kt`, `X14uModeOrder.kt` | wip/film-editor |
+| **Help** (Dec 13) | Settings → Help: 41 entries by topic with their own search; the settings search lists Help results as a second group; an entry shows its tags, text, where its settings are and Open setting. Every new setting or mode gets an entry (`help/HelpEntries.kt`). | `help/HelpEntries.kt`, `settings/ui/HelpSettings.kt`, `SettingsSearch.kt` | wip/film-editor |
 | **Tools panel** (swipe down) | Grids, aspect crop, level, histogram / waveform, overlays, WB presets, location, DCP. | `X14uToolsPanel.kt` | b123eda, 0df1ad6, 2096b83, 41e26c7 |
 | **Focus aids** | Focus loupe with a GPU focus meter; MF ruler on a diopter scale; peaking that ignores sensor specks. | `X14uFocusLoupe.kt`, `focus_peaking.comp` | 1bbd356, 0734974, bc97dbb |
 | **Level** | Floating horizon line, steadier lock, smooth change to the bubble. | `X14uToolsPanel.kt` | 6f5f8bf, b757f3c |
