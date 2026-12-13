@@ -140,8 +140,6 @@ git cherry-pick <first> <next> ...
 
 ## Known issues and open ends
 
-- **Film simulation on 50 / 25 MP shots** develops only part of the image. Suspected: the film's full-frame source and destination buffers (16 B/px, ~805 MB each at 8192x6144) are beyond the GPU's storage-buffer range (Adreno reports 128 MiB; 12 MP at ~200 MB still works). The planned fix reads and writes each film tile straight from and to the images.
-
 - **One camera frame at record start:** with YUV, 5 of 7 takes lost one camera frame in the first quarter second (`INGRESS_QUEUE_PRESSURE rawDropped=1`). It's not the YUV setup time (moved outside the lock in 46015fb, and it still happened). Next step: per-frame GPU and import timing for the first 2 s of a take.
 - **24 fps on the 1x video lens:** the 1x's video lens (1xV, the 16:9 4096x2304 stream) kills the camera a second after a fixed 24 fps range (diagnostics 20261125_112228 and _131228: `Device error received, code 1`, then `encoder output format missing csd-0`, since no frame ever reaches the encoder). Worked around in ab2f3a7: at 24 fps a lens records on its own 4:3 stream. The cause in the camera HAL is unknown.
 - **Idle viewfinder at 60 fps:** drops about one camera frame a second; not investigated yet.
