@@ -2435,7 +2435,12 @@ internal fun X14uCaptureLayout(
             // Dec 13 (user): the bracket panel takes the exposure row's place too (the row hides while it is open).
             val bracketPanelOpen = bracketOn && X14uPickerState.key == X14uPickerState.BURST_BRACKET && !state.burst.running
             if (bracketPanelOpen) {
-                Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY).padding(horizontal = slotInset)) {
+                // Dec 13 (user's screenshot: the exposure row showed through the panel): a solid panel card, on top.
+                Box(Modifier.zIndex(5f).fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)
+                    .padding(horizontal = 6.dp)
+                    .background(X14uPanelStyle.Panel, RoundedCornerShape(14.dp))
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)) {
                     X14uBracketPanel(orientation, Modifier.fillMaxSize())
                 }
             } else if (presetsShown && effectStripOpen) {
@@ -2700,13 +2705,21 @@ private fun FrameBrackets(modifier: Modifier) {
 private fun x14uOptionToggleCount(
     quick: ViewfinderQuickState, options: LensOptionsQuickState?, video: Boolean, burst: Boolean = false
 ): Int =
-    lensOptionSlots(quick.lensOptions).filter { it.second.toggle }.count { (name, _) ->
+    lensOptionSlots(quick.lensOptions).filter { it.second.toggle }.count { (name, slot) ->
         val row = options?.options?.indexOfFirst { it.name.trim().equals(name, ignoreCase = true) } ?: -1
         // The same rules as X14uOptionToggles: video keeps only rows the lens has; video, Burst and Pano hide 50 MP.
         val runsAsLens = row >= 0 && options!!.options[row].choices.any { !it.runAs.isNullOrBlank() }
         val available = options != null && row >= 0 && row !in options.unavailable && !((burst || video) && runsAsLens)
-        !((video && !available) || (burst && runsAsLens))
+        !((video && !available) || (burst && runsAsLens) || (burst && burstHides(slot, row)))
     }
+
+/**
+ * Dec 13 (user: 46 / 120 mm showed 50MP and DCG in Burst): Burst / Pano show no 50 MP slot at all (a row that runs
+ * the shot as another lens on any lens), and only the toggles the lens has (DCG on 1x and its crops), not the greyed
+ * placeholders Photo keeps for a steady bar.
+ */
+private fun burstHides(slot: com.rawr.camera.settings.model.LensOption, row: Int): Boolean =
+    row < 0 || slot.choices.any { !it.runAs.isNullOrBlank() }
 
 /** DCG and 50 MP (every on/off option row) as plain text: accent when on, struck through when off or absent. */
 @Composable
@@ -2725,8 +2738,9 @@ private fun RowScope.X14uOptionToggles(
     val halfLenses by com.rawr.camera.settings.model.FullSizeJpegSettings.halfLenses.collectAsState()
     val haptics = LocalCaptureHaptics.current
     val classic = isClassicStyle()
-    lensOptionSlots(quick.lensOptions).filter { it.second.toggle }.forEach { (name, _) ->
+    lensOptionSlots(quick.lensOptions).filter { it.second.toggle }.forEach { (name, slot) ->
         val row = options?.options?.indexOfFirst { it.name.trim().equals(name, ignoreCase = true) } ?: -1
+        if (burst && burstHides(slot, row)) return@forEach
         val runsAsLens = row >= 0 && options!!.options[row].choices.any { !it.runAs.isNullOrBlank() }
         // A 50 MP choice that locks Aperture (to f/2) greys the chip at another aperture, and a tap turns 50 MP on at
         // f/2 (the chosen aperture comes back when 50 MP goes off). One without the lock (the 1x with its "Rawr view"

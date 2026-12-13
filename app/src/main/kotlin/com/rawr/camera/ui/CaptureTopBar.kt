@@ -83,6 +83,10 @@ internal fun CaptureTopBar(
     bracket: TopBarBracket? = null
 ) {
     val haptics = LocalCaptureHaptics.current
+    // Dec 13: in Burst the right side holds BKT plus the toggles (at least one slot): 1 + max(1, toggles). The left
+    // has format and timer, plus the bar's own padding past two toggles (below); BKT needs one more when there are
+    // two or more toggles, so the chevron stays centred.
+    val burstLeftPad = if (burstFormat != null && bracket != null && toggleCount >= 2) 1 else 0
     Row(
         modifier
             .fillMaxWidth()
@@ -184,6 +188,7 @@ internal fun CaptureTopBar(
             // X14U Burst with the intervalometer on (Dec 11): its photos are Photo's, so Photo's format (DNG / JPEG).
             TopBarSlot { PhotoFormatButton(state, dispatch) }
             TopBarSlot { IntervalTopBarButton(interval, state.orientation) }
+            repeat(burstLeftPad) { TopBarSlot {} }
         } else if (burstFormat != null) {
             // X14U Burst (Dec 2): its file format in the photo format's place, styled the same; speed and PRE are
             // buttons beside the shutter.
@@ -221,6 +226,7 @@ internal fun CaptureTopBar(
             }
             // The timer's place: the intervalometer (Dec 11; Burst itself is hold-to-shoot, no self-timer).
             TopBarSlot { if (interval != null) IntervalTopBarButton(interval, state.orientation) }
+            repeat(burstLeftPad) { TopBarSlot {} }
         } else if (toolsOpen != null) {
             // X14U (Dec 5, user): the format and the timer (and the flash) share the two slots left of the centred
             // chevron, spaced evenly from the format to the chevron; without a flash the timer sits midway as before.
@@ -396,8 +402,10 @@ internal fun CaptureTopBar(
         // X14U (Dec 2): in Burst the empty slots come first, so its toggle (DCG) sits at the far right, mirroring the
         // format button at the far left. Dec 3: Pano too.
         if (stills && (burstFormat != null || togglesFarRight)) {
-            val free = (2 - toggleCount).coerceAtLeast(0)
-            repeat(free) { i -> TopBarSlot { if (i == 0 && bracket != null) BracketTopBarButton(bracket, state.orientation) } }
+            // Dec 13 (user: on 120 mm the 50MP toggle took BKT's slot, so bracketing couldn't be turned off): BKT always
+            // right of the chevron; the toggles after it (empty slots before them as before).
+            if (bracket != null) TopBarSlot { BracketTopBarButton(bracket, state.orientation) }
+            repeat(((if (bracket != null) 1 else 2) - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
             toggles()
         } else if (!(state.captureMode == CaptureMode.Video && toolsOpen != null)) {
             toggles()
