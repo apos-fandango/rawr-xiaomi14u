@@ -242,8 +242,9 @@ internal fun X14uFilmRecipeStrip(
                         .clip(RoundedCornerShape(12.dp))
                         .background(cardFill)
                         .cardRibbon(engraved.copy(alpha = .12f))
+                        // X14U (Dec 13, user): the card shows film's state; outlined while film is on.
                         .then(
-                            if (off) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
+                            if (!off) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
                             else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
                         )
                         .clickable(enabled = enabled) { haptics.selection(); onOff() }
@@ -252,9 +253,9 @@ internal fun X14uFilmRecipeStrip(
                 ) {
                     // X14U (Dec 2, tile design): the same shape as the recipe cards (ribbon, title row, foot).
                     Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON)) {
-                        Text("OFF", fontFamily = FilmMono, fontSize = dpText(13f),
-                            color = if (off) accent else engraved, modifier = Modifier.padding(start = 9.dp, top = 6.dp))
-                        Text("No film", fontFamily = X14uFont, fontSize = dpText(11f), color = engraved.copy(alpha = .55f),
+                        Text(if (off) "OFF" else "ON", fontFamily = FilmMono, fontSize = dpText(13f),
+                            color = if (off) engraved else accent, modifier = Modifier.padding(start = 9.dp, top = 6.dp))
+                        Text(if (off) "Film off" else "Film on", fontFamily = X14uFont, fontSize = dpText(11f), color = engraved.copy(alpha = .55f),
                             modifier = Modifier.padding(start = 9.dp, top = 2.dp))
                     }
                 }
