@@ -183,8 +183,8 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
     return requestId;
 }
 
-void SessionEngine::setViewfinderHold(int64_t meterExposureNs, int32_t meterSensitivity) {
-    if (auto* camera = cameraControls_.controller()) camera->setViewfinderHold(meterExposureNs, meterSensitivity);
+void SessionEngine::setBracketViewfinder(int64_t meterExposureNs, int32_t meterSensitivity) {
+    if (auto* camera = cameraControls_.controller()) camera->setBracketViewfinder(meterExposureNs, meterSensitivity);
 }
 void SessionEngine::setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity) {
     if (auto* camera = cameraControls_.controller()) camera->setStillExposureOverride(exposureTimeNs, sensitivity);

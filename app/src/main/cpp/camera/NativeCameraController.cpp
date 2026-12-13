@@ -846,7 +846,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     }
     // X14U bracket set (Dec 13): the viewfinder on a short frame with the meter's light (the same shutter x ISO
     // product where ISO allows, so its brightness and the render's gain don't move); 0 = back to normal.
-    void setViewfinderHold(int64_t meterExposureNs, int32_t meterSensitivity) {
+    void setBracketViewfinder(int64_t meterExposureNs, int32_t meterSensitivity) {
         std::lock_guard<std::mutex> lock(mutex);
         if (meterExposureNs <= 0 || meterSensitivity <= 0) {
             if (control.viewfinderHoldExposureNs == 0) return;
@@ -2538,8 +2538,8 @@ bool NativeCameraController::abortLongExposure() { return impl_->abortLongExposu
 void NativeCameraController::setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity) {
     impl_->setStillExposureOverride(exposureTimeNs, sensitivity);
 }
-void NativeCameraController::setViewfinderHold(int64_t meterExposureNs, int32_t meterSensitivity) {
-    impl_->setViewfinderHold(meterExposureNs, meterSensitivity);
+void NativeCameraController::setBracketViewfinder(int64_t meterExposureNs, int32_t meterSensitivity) {
+    impl_->setBracketViewfinder(meterExposureNs, meterSensitivity);
 }
 std::optional<NativeCameraController::LongExposure> NativeCameraController::takeStillExposureOverride() {
     return impl_->takeStillExposureOverride();

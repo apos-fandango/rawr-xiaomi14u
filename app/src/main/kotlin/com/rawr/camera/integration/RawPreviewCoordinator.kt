@@ -41,8 +41,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         if (nativeHandle != 0L) native.setStillExposureOverride(nativeHandle, exposureTimeNs, sensitivity)
     }
     /** X14U bracket set (Dec 13): the viewfinder on a short frame with the meter's light while a set runs; 0 = off. */
-    fun setViewfinderHold(meterExposureNs: Long, meterSensitivity: Int) {
-        if (nativeHandle != 0L) native.setViewfinderHold(nativeHandle, meterExposureNs, meterSensitivity)
+    fun setBracketViewfinder(meterExposureNs: Long, meterSensitivity: Int) {
+        if (nativeHandle != 0L) native.setBracketViewfinder(nativeHandle, meterExposureNs, meterSensitivity)
     }
     fun setNightProbeActive(on: Boolean) {
         if (nativeHandle != 0L) native.setNightProbeActive(nativeHandle, on)

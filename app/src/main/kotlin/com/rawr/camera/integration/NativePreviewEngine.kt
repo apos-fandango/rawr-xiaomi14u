@@ -85,7 +85,7 @@ class NativePreviewEngine {
     external fun setNightProbeActive(handle: Long, on: Boolean)
     /** X14U exposure bracket (Dec 13): the next still's own shutter and ISO (one shot); 0 clears. */
     external fun setStillExposureOverride(handle: Long, exposureTimeNs: Long, sensitivity: Int)
-    external fun setViewfinderHold(handle: Long, meterExposureNs: Long, meterSensitivity: Int)
+    external fun setBracketViewfinder(handle: Long, meterExposureNs: Long, meterSensitivity: Int)
     /** Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture. */
     external fun astroFlatCommand(handle: Long, command: Int)
     external fun astroFlatStatus(handle: Long): String
