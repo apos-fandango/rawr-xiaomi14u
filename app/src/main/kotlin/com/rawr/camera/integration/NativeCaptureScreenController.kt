@@ -820,6 +820,9 @@ class NativeCaptureScreenController(
             coordinator.setAutoKeyHold(true)
             if (lockWb) lockWhiteBalance(current.whiteBalanceTemperatureK, current.whiteBalanceTint)
             if (tripod) com.rawr.camera.burst.TripodHold.acquire()
+            // Dec 13 (user's set-timing log): the viewfinder on 1/30 s frames during the set, so each still doesn't
+            // wait behind its long frames (dim light: ~1.3 s a frame).
+            coordinator.setViewfinderHold(meterNs, meterIso)
             try {
                 // OIS off and the WB lock reach the camera before the first frame (the lens settles centred).
                 delay(if (tripod) BRACKET_SETTLE_MS else 150L)
@@ -853,6 +856,7 @@ class NativeCaptureScreenController(
                     coordinator.setStillExposureOverride(0L, 0)
                     while (burstWaiting.get() > 0) delay(20L)
                     coordinator.setAutoKeyHold(false)
+                    coordinator.setViewfinderHold(0L, 0)
                     if (tripod) com.rawr.camera.burst.TripodHold.release()
                     if (lockWb) setWhiteBalanceMode(priorWb)
                     val liveMs = android.os.SystemClock.uptimeMillis() - state.value.burst.startedAtMs

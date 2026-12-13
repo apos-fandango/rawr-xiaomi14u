@@ -74,6 +74,7 @@ class SessionEngine {
     void setNightProbeActive(bool on) { pipelineCallbacks_.setNightProbeActive(on); }
     // X14U exposure bracket (Dec 13): the next still's own (shutter, ISO); <= 0 clears.
     void setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity);
+    void setViewfinderHold(int64_t meterExposureNs, int32_t meterSensitivity);
     // Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture (average and save).
     void astroFlatCommand(int command) {
         if (command == 1) astroFlat_.start();

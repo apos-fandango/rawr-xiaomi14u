@@ -844,6 +844,33 @@ struct NativeCameraController::Impl final : CameraEventSink {
         diag("CAMERA_BRACKET_EXPOSURE_SET asked=" + std::to_string(exposureTimeNs) + "ns@" + std::to_string(sensitivity) +
              " set=" + std::to_string(shutter) + "ns@" + std::to_string(iso));
     }
+    // X14U bracket set (Dec 13): the viewfinder on a short frame with the meter's light (the same shutter x ISO
+    // product where ISO allows, so its brightness and the render's gain don't move); 0 = back to normal.
+    void setViewfinderHold(int64_t meterExposureNs, int32_t meterSensitivity) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (meterExposureNs <= 0 || meterSensitivity <= 0) {
+            if (control.viewfinderHoldExposureNs == 0) return;
+            control.viewfinderHoldExposureNs = 0;
+            control.viewfinderHoldSensitivity = 0;
+            diag("CAMERA_VIEWFINDER_HOLD off");
+            submitRepeatingLocked();
+            return;
+        }
+        const auto& caps = control.capabilities;
+        constexpr int64_t kShortNs = 33'000'000;
+        const int32_t isoMin = std::max(1, caps.sensitivityMin);
+        const int32_t isoMax = std::max(isoMin, caps.sensitivityMax);
+        const double light = double(meterExposureNs) * double(meterSensitivity);
+        // Shortest shutter (down to 1/30 s) whose ISO stays within the lens's range.
+        int64_t shutter = std::max(std::min(meterExposureNs, kShortNs), int64_t(std::ceil(light / double(isoMax))));
+        shutter = std::clamp(shutter, caps.exposureTimeMinNs, std::max(caps.exposureTimeMinNs, caps.exposureTimeMaxNs));
+        const int32_t iso = std::clamp(int32_t(std::lround(light / double(shutter))), isoMin, isoMax);
+        control.viewfinderHoldExposureNs = shutter;
+        control.viewfinderHoldSensitivity = iso;
+        diag("CAMERA_VIEWFINDER_HOLD meter=" + std::to_string(meterExposureNs) + "ns@" + std::to_string(meterSensitivity) +
+             " hold=" + std::to_string(shutter) + "ns@" + std::to_string(iso));
+        submitRepeatingLocked();
+    }
     std::optional<NativeCameraController::LongExposure> takeStillExposureOverride() {
         std::lock_guard<std::mutex> lock(mutex);
         auto out = stillExposureOverride;
@@ -2510,6 +2537,9 @@ bool NativeCameraController::captureLongExposure(uint64_t requestId, LongExposur
 bool NativeCameraController::abortLongExposure() { return impl_->abortLongExposure(); }
 void NativeCameraController::setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity) {
     impl_->setStillExposureOverride(exposureTimeNs, sensitivity);
+}
+void NativeCameraController::setViewfinderHold(int64_t meterExposureNs, int32_t meterSensitivity) {
+    impl_->setViewfinderHold(meterExposureNs, meterSensitivity);
 }
 std::optional<NativeCameraController::LongExposure> NativeCameraController::takeStillExposureOverride() {
     return impl_->takeStillExposureOverride();

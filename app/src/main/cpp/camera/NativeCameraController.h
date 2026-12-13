@@ -82,6 +82,8 @@ class NativeCameraController {
     // request, which then submits it with captureBracketStill (its JPEG keeps that exposure).
     void setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity);
     std::optional<LongExposure> takeStillExposureOverride();
+    // X14U bracket set (Dec 13): the viewfinder on a short frame with the meter's light; 0 = back to normal.
+    void setViewfinderHold(int64_t meterExposureNs, int32_t meterSensitivity);
     bool captureBracketStill(uint64_t requestId, LongExposure exposure);
     // X14U flash (Dec 5): 0 off, 1 auto, 2 on, 3 torch; whether a still fires it; the flash still itself.
     void setFlashMode(int mode);

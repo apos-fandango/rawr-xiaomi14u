@@ -182,6 +182,11 @@ struct CameraControlState {
     // Auto / On run the camera's flash AE only from the press to the still (Dec 5 test: with it on the repeating
     // request the 0.5x and 3x viewfinders hunted).
     bool flashSequence = false;
+    // X14U exposure bracket (Dec 13, user's set-timing log: in dim light every still waited ~1.3 s behind the
+    // viewfinder's own long frames already queued in the camera): while a set runs the viewfinder holds this pair
+    // (AE off, the meter's light at <= 1/30 s, ISO raised for the rest) and a 1/30 s frame. 0 = off.
+    int64_t viewfinderHoldExposureNs = 0;
+    int32_t viewfinderHoldSensitivity = 0;
     FocusControlMode focusMode = FocusControlMode::Continuous;
     bool tapAfActive = false;
     uint64_t focusRequestId = 0;

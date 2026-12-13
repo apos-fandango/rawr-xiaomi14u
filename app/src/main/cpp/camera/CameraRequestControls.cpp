@@ -214,6 +214,27 @@ CameraControlApplyResult applyCameraControlState(CameraRequest* request, const C
         }
     }
 
+    // X14U bracket set: the viewfinder's short hold (CameraControlState::viewfinderHoldExposureNs).
+    if (state.viewfinderHoldExposureNs > 0 && state.viewfinderHoldSensitivity > 0 && state.capabilities.manualExposureSupported) {
+        const uint8_t aeOff = ACAMERA_CONTROL_AE_MODE_OFF;
+        (void)request->setU8(ACAMERA_CONTROL_AE_MODE, 1, &aeOff);
+        if (state.capabilities.aePriorityTagAvailable) {
+            const uint8_t off = camera2_priority::kOff;
+            (void)request->setU8(camera2_priority::kAePriorityModeTag, 1, &off);
+        }
+        (void)request->setI32(ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 0, nullptr);
+        const int64_t holdExposure = state.viewfinderHoldExposureNs;
+        const int32_t holdSensitivity = state.viewfinderHoldSensitivity;
+        (void)request->setI64(ACAMERA_SENSOR_EXPOSURE_TIME, 1, &holdExposure);
+        (void)request->setI32(ACAMERA_SENSOR_SENSITIVITY, 1, &holdSensitivity);
+        if (state.capabilities.maxFrameDurationNs > 0) {
+            constexpr int64_t kThirtyFpsFrameNs = 33333333LL;
+            const int64_t frameDuration =
+                std::min(state.capabilities.maxFrameDurationNs, std::max(kThirtyFpsFrameNs, holdExposure));
+            (void)request->setI64(ACAMERA_SENSOR_FRAME_DURATION, 1, &frameDuration);
+        }
+    }
+
     // AE antibanding. The repeating request is reused so normalize every
     // time; unsupported values fall back to AUTO (or the first advertised).
     // No effect in Manual (AE OFF) per Camera2 docs, but harmless to write.
