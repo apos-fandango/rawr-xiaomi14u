@@ -30,7 +30,7 @@ internal object FrameStackNative {
      * Dec 13: an exposure bracket set (EV order) fused into one photo (exposure fusion), [ref] = the frame nearest the
      * meter; [alignMode] as [FrameStack.Align.id]. "OK|…" or why not.
      */
-    external fun fuseHdr(paths: Array<String>, ref: Int, alignMode: Int, outPath: String, quality: Int, progress: Progress?): String
+    external fun fuseHdr(paths: Array<String>, ref: Int, alignMode: Int, outPath: String, quality: Int, strength: Float, progress: Progress?): String
 }
 
 /**
@@ -99,7 +99,7 @@ object FrameStack {
      * photo, saved with the set's exports as RAWR_<folder>_HDR.jpg with the reference frame's EXIF. The reference is
      * the frame nearest the meter (from the set's manifest; the middle one otherwise).
      */
-    fun mergeHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, progress: (Int, Int) -> Boolean): Result {
+    fun mergeHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, strength: Float, progress: (Int, Int) -> Boolean): Result {
         if (!FrameStackNative.available) return Result(null, "HDR merge isn't available on this build")
         val chosen = frames.sortedBy { it.number }.filter { it.jpeg?.takeIf { f -> f.length() > 0 } != null }
         if (chosen.size < 2) return Result(null, "Needs at least 2 JPEG frames")
@@ -111,7 +111,7 @@ object FrameStack {
         val temp = File(context.cacheDir, "hdr_${System.currentTimeMillis()}.jpg")
         try {
             val summary = FrameStackNative.fuseHdr(
-                files.map { it.absolutePath }.toTypedArray(), ref, align.id, temp.absolutePath, 95,
+                files.map { it.absolutePath }.toTypedArray(), ref, align.id, temp.absolutePath, 95, strength,
                 object : FrameStackNative.Progress {
                     override fun onProgress(done: Int, total: Int) = progress(done, total)
                 }
@@ -120,7 +120,7 @@ object FrameStack {
             val range = evs.filterNotNull().takeIf { it.size == evs.size }?.let { e ->
                 " (%+.1f … %+.1f EV)".format(java.util.Locale.US, e.first(), e.last())
             } ?: ""
-            val how = "HDR merge of ${summary.removePrefix("OK|")}$range (exposure fusion)"
+            val how = "HDR merge of ${summary.removePrefix("OK|")}$range (exposure fusion, strength ${(strength * 100).toInt()}%)"
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "RAWR_${info.folder}_HDR.jpg")
@@ -161,5 +161,18 @@ object FrameStack {
                 target.saveAttributes()
             }
         }
+    }
+}
+
+/** Dec 13: the HDR sheet's Strength (the fusion blended toward the 0 EV frame), remembered between merges. */
+internal object HdrStrength {
+    val CHOICES = listOf(.25f, .5f, .75f, 1f)
+    private const val KEY = "hdrStrength"
+    fun load(context: Context): Float =
+        context.getSharedPreferences("x14u_bracket", Context.MODE_PRIVATE).getFloat(KEY, .5f).let { v ->
+            CHOICES.minByOrNull { kotlin.math.abs(it - v) } ?: .5f
+        }
+    fun save(context: Context, value: Float) {
+        context.getSharedPreferences("x14u_bracket", Context.MODE_PRIVATE).edit().putFloat(KEY, value).apply()
     }
 }

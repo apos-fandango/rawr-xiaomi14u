@@ -512,7 +512,7 @@ private fun IntervalTopBarButton(interval: TopBarInterval, orientation: com.rawr
     }
 }
 
-/** X14U Burst (Dec 13): exposure bracketing; [on] lights it, a tap turns it on or off. */
+/** X14U Burst (Dec 13): exposure bracketing; [on] lights it, a tap opens the bracket panel (On / Off is in it). */
 internal data class TopBarBracket(val on: Boolean, val running: Boolean, val onClick: () -> Unit)
 
 @Composable
@@ -522,16 +522,14 @@ private fun BracketTopBarButton(bracket: TopBarBracket, orientation: com.rawr.ca
         onClick = { haptics.selection(); bracket.onClick() },
         enabled = !bracket.running,
         modifier = Modifier.size(48.dp).testTag("capture_x14u_bracket")
-            .semantics { contentDescription = if (bracket.on) "Exposure bracketing on. Tap to turn it off." else "Exposure bracketing off. Tap to turn it on." },
+            .semantics { contentDescription = if (bracket.on) "Exposure bracketing on. Tap for its settings." else "Exposure bracketing off. Tap to set it up." },
         contentPadding = PaddingValues(0.dp)
     ) {
-        Text(
-            "BKT",
-            color = if (bracket.on) CaptureColors.Accent else topBarMuted,
-            fontFamily = CaptureMono,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.uprightInLandscape(orientation)
+        // Dec 13 (user's mockup): an icon like the timed burst clock.
+        Icon(
+            X14uIcons.Bracket, contentDescription = null,
+            tint = if (bracket.on) CaptureColors.Accent else topBarMuted,
+            modifier = Modifier.size(22.dp).uprightInLandscape(orientation)
         )
     }
 }

@@ -811,16 +811,18 @@ class NativeCaptureScreenController(
         // every frame has the same colour, OIS off for the set (TripodHold, as timed runs); both given back after.
         val priorWb = current.whiteBalanceMode
         val lockWb = priorWb != WhiteBalanceMode.ManualTempTint && current.capabilities.manualWhiteBalanceSupported
+        // Dec 13 (user: handheld sets with OIS on had no ghosting): Tripod = OIS off and a settle; Handheld = OIS as set.
+        val tripod = com.rawr.camera.burst.BracketSettings.values.value.tripod
         bracketJob = scope.launch {
             var taken = 0
             // The offsets of the frames native accepted, in file order (a refused one leaves no file).
             val accepted = ArrayList<Double>(evs.size)
             coordinator.setAutoKeyHold(true)
             if (lockWb) lockWhiteBalance(current.whiteBalanceTemperatureK, current.whiteBalanceTint)
-            com.rawr.camera.burst.TripodHold.acquire()
+            if (tripod) com.rawr.camera.burst.TripodHold.acquire()
             try {
                 // OIS off and the WB lock reach the camera before the first frame (the lens settles centred).
-                delay(BRACKET_SETTLE_MS)
+                delay(if (tripod) BRACKET_SETTLE_MS else 150L)
                 for (ev in evs) {
                     if (!isActive || burstRefused.get()) break
                     val ns = com.rawr.camera.burst.BracketSettings.shutterNs(meterNs, ev)
@@ -851,7 +853,7 @@ class NativeCaptureScreenController(
                     coordinator.setStillExposureOverride(0L, 0)
                     while (burstWaiting.get() > 0) delay(20L)
                     coordinator.setAutoKeyHold(false)
-                    com.rawr.camera.burst.TripodHold.release()
+                    if (tripod) com.rawr.camera.burst.TripodHold.release()
                     if (lockWb) setWhiteBalanceMode(priorWb)
                     val liveMs = android.os.SystemClock.uptimeMillis() - state.value.burst.startedAtMs
                     val live = state.value.burst.shots
@@ -859,7 +861,7 @@ class NativeCaptureScreenController(
                     // The cover: the frame nearest the metered exposure.
                     val cover = accepted.withIndex().minByOrNull { kotlin.math.abs(it.value) }?.index ?: 0
                     onBurstFinished(BurstRun(folder, tag, action.fps, startedWall, liveMs, 0, cover + 1, live,
-                        action.burstFormat, rawKept = false, bracketEvs = accepted.toList(), bracketMeter = meterNs to meterIso))
+                        action.burstFormat, rawKept = false, bracketEvs = accepted.toList(), bracketMeter = meterNs to meterIso, bracketTripod = tripod))
                     update { it.copy(burst = it.burst.copy(running = false, lastCount = it.burst.shots,
                         stoppedFull = burstRefused.get(), preFrames = 0)) }
                 }
@@ -948,5 +950,7 @@ data class BurstRun(
     /** X14U exposure bracket (Dec 13): each frame's EV from the meter, in file order (null: a burst). */
     val bracketEvs: List<Double>? = null,
     /** The metered shutter (ns) and ISO the set was spread around. */
-    val bracketMeter: Pair<Long, Int>? = null
+    val bracketMeter: Pair<Long, Int>? = null,
+    /** Dec 13: the set was taken as Tripod (OIS off) or Handheld; the HDR sheet's Align starts from it. */
+    val bracketTripod: Boolean = true
 )

@@ -602,9 +602,9 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     }
     if (sheet == "hdr") {
         Box(sheetBox, contentAlignment = sheetAlign) { Box(sheetWidth) {
-            HdrSheet(burst, chosenFrames.size, onClose = { sheet = null }) { align, onlySelected ->
+            HdrSheet(burst, chosenFrames.size, onClose = { sheet = null }) { align, onlySelected, strength ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
-                runJob("Merging HDR") { progress -> FrameStack.mergeHdr(context, burst, frames, align, progress).message }
+                runJob("Merging HDR") { progress -> FrameStack.mergeHdr(context, burst, frames, align, strength, progress).message }
             }
         } }
     }
@@ -743,6 +743,10 @@ private fun StackSheet(
         com.rawr.camera.ui.X14uSheetLabel("Align")
         val aligns = FrameStack.Align.entries
         com.rawr.camera.ui.X14uSegments(aligns.map { it.label }, aligns.indexOf(align), { align = aligns[it] })
+        com.rawr.camera.ui.X14uSheetLabel("Strength (less = the 0 EV frame's contrast)")
+        val strengths = HdrStrength.CHOICES
+        com.rawr.camera.ui.X14uSegments(strengths.map { "${(it * 100).toInt()}%" }, strengths.indexOf(strength),
+            { strength = strengths[it]; HdrStrength.save(ctx, strength) })
         com.rawr.camera.ui.X14uSheetDivider()
         Text(
             if (frames < 2) "Needs 2 frames or more" else when (mode) {
@@ -769,9 +773,13 @@ private fun HdrSheet(
     burst: BurstInfo,
     selectedCount: Int,
     onClose: () -> Unit,
-    onMerge: (FrameStack.Align, onlySelected: Boolean) -> Unit
+    onMerge: (FrameStack.Align, onlySelected: Boolean, strength: Float) -> Unit
 ) {
-    var align by remember { mutableStateOf(FrameStack.Align.Tripod) }
+    // Dec 13: Align starts from how the set was taken (the bracket panel's Tripod | Handheld).
+    var align by remember { mutableStateOf(if (burst.bracketTripod) FrameStack.Align.Tripod else FrameStack.Align.Handheld) }
+    // Dec 13 (user: many frames looked flat): Strength, the fusion blended back toward the 0 EV frame.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var strength by remember { mutableStateOf(HdrStrength.load(ctx)) }
     var onlySelected by remember { mutableStateOf(false) }
     val frames = if (onlySelected) selectedCount else burst.frames.size
     val evs = burst.bracketEvs.orEmpty()
@@ -791,7 +799,7 @@ private fun HdrSheet(
             color = Color.White.copy(alpha = .7f), fontSize = 12.sp
         )
         com.rawr.camera.ui.X14uSegments(listOf("Cancel", "Merge"), null, { i ->
-            if (i == 0) onClose() else onMerge(align, onlySelected)
+            if (i == 0) onClose() else onMerge(align, onlySelected, strength)
         }, enabled = { it == 0 || frames >= 2 }, emphasis = 1)
     }
 }

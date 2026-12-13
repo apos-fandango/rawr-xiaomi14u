@@ -10,9 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,7 +54,8 @@ import kotlin.math.roundToInt
 // ---- X14U exposure bracketing in Burst (Dec 13) ----------------------------------------------------------------------
 // Idea from Oleg Seknin (lower / upper exposure limit, a burst spread between them). Our change (user liked
 // the mockup): the limits are two handles on one ruler, not buttons under the EV control. On, the Burst shutter takes
-// one set per tap; FPS / PRE beside it give way to the frames and the range, both opening the panel above the shutter.
+// one set per tap; FPS / PRE beside it give way to the frames and the step, both opening the panel (Dec 13: a sheet
+// like Timed burst, also opened by the top-bar icon).
 
 /** The metered shutter as the badge shows it ("1/500", "0.5"). */
 internal fun bracketShutterLabel(ns: Long): String {
@@ -76,41 +76,54 @@ internal fun bracketBadge(v: BracketSettings.Values, meterS: Double?, meterIso: 
 }
 
 /**
- * The bracket panel (Dec 13, user's second mockup): it takes the exposure row and the slot above the shutter (the row
- * is hidden while it is open). FRAMES and STEP chips set the set; the ruler below shows where the frames fall, and a
- * drag or tap on it slides the whole set (an extra: left at 0, nothing changes). A step too wide for the frame count
- * (past ±4 EV) is dimmed. A tap on the picture closes the panel.
+ * The bracket panel (Dec 13, user's third mockup): the same sheet as Timed burst, opened by the top-bar icon or the
+ * FR / EV pills beside the shutter. Off / On, FRAMES and STEP chips, Tripod | Handheld (OIS), and the ruler where the
+ * frames fall: a drag or tap slides the whole set (an extra: left at 0, nothing changes). A step too wide for the
+ * frame count (past ±4 EV) is dimmed. Landscape: two columns, the ruler on the right at full height.
  */
 @Composable
-internal fun X14uBracketPanel(orientation: Orientation, modifier: Modifier = Modifier) {
+internal fun X14uBracketPanel(onClose: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false) {
     val v by BracketSettings.values.collectAsState()
     val frames = BracketSettings.FRAMES
     val steps = BracketSettings.STEPS
-    val labelColor = Color.White.copy(alpha = .55f)
-    Column(modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("FRAMES", color = labelColor, fontFamily = X14uFont, fontSize = dpText(10f), maxLines = 1,
-                modifier = Modifier.width(52.dp))
-            X14uChoiceChips(frames.map { "$it" }, frames.indexOf(v.frames), true, orientation,
-                Modifier.weight(1f).height(32.dp), { i -> BracketSettings.update(v.copy(frames = frames[i])) })
+    val chips: @Composable () -> Unit = {
+        X14uSheetLabel("Frames")
+        X14uSegments(frames.map { "$it" }, frames.indexOf(v.frames), { BracketSettings.update(v.copy(frames = frames[it])) })
+        X14uSheetLabel("Step EV")
+        X14uSegments(steps.map { BracketSettings.stepLabel(it) }, steps.indexOf(v.stepThirds),
+            { BracketSettings.update(v.copy(stepThirds = steps[it])) },
+            enabled = { BracketSettings.fits(v.frames, steps[it]) })
+        X14uSheetLabel("Held")
+        X14uSegments(listOf("Tripod", "Handheld"), if (v.tripod) 0 else 1, { BracketSettings.update(v.copy(tripod = it == 0)) })
+    }
+    X14uSheet("EXPOSURE BRACKET", onClose, modifier.testTag("x14u_bracket_panel"), icon = X14uIcons.Bracket) {
+        X14uSegments(listOf("Off", "On"), if (v.enabled) 1 else 0, { BracketSettings.setEnabled(it == 1) })
+        if (wide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    X14uSheetLabel("Set")
+                    X14uBracketRuler(v, Modifier.fillMaxWidth().height(120.dp))
+                }
+            }
+        } else {
+            chips()
+            X14uSheetLabel("Set")
+            X14uBracketRuler(v, Modifier.fillMaxWidth().height(96.dp))
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("STEP EV", color = labelColor, fontFamily = X14uFont, fontSize = dpText(10f), maxLines = 1,
-                modifier = Modifier.width(52.dp))
-            val tooWide = steps.indices.filter { !BracketSettings.fits(v.frames, steps[it]) }.toSet()
-            X14uChoiceChips(steps.map { BracketSettings.stepLabel(it) }, steps.indexOf(v.stepThirds), true, orientation,
-                Modifier.weight(1f).height(32.dp), { i ->
-                    if (i !in tooWide) BracketSettings.update(v.copy(stepThirds = steps[i]))
-                }, dim = tooWide)
-        }
-        X14uBracketRuler(v, Modifier.fillMaxWidth().weight(1f))
+        X14uSheetDivider()
+        Text(
+            if (v.tripod) "Tripod: OIS off and a short settle before the first frame." else "Handheld: OIS as set; merge with Align Handheld.",
+            color = Color.White.copy(alpha = .45f), fontFamily = X14uFont, fontSize = dpText(11f)
+        )
     }
 }
 
 /**
- * The scale −4..+4 EV in thirds, all in view (it doesn't scroll), drawn like [X14uRuler]'s ticks and labels: the set's
- * range lit, a dot per frame, a taller tick at the meter, the range written above the scale (clear of the labels).
- * A drag slides the whole set by thirds; a tap centres it there; a double tap puts it back on the meter.
+ * The scale −4..+4 EV in thirds, all in view (it doesn't scroll), in the WB / exposure rulers' style (Classic and
+ * Bronze: behind the glass window with knurled ends): the range written at the top, the stop labels under it, the
+ * ticks at the bottom with an accent mark per frame (the middle one taller). Dec 13 (user): taller than the first
+ * panel's so it reads easily. A drag slides the whole set by thirds; a tap centres it there; a double tap puts it back.
  */
 @Composable
 private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
@@ -118,10 +131,11 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val latest by rememberUpdatedState(v)
     var dragging by remember { mutableStateOf(false) }
-    val labelStyle = TextStyle(fontFamily = X14uFont, fontSize = dpText(10f))
+    val labelStyle = TextStyle(fontFamily = X14uFont, fontSize = dpText(11f))
     val max = BracketSettings.MAX_THIRDS
     val count = 2 * max + 1
     val classic = isClassicStyle()
+    val knurl = if (classic) 30.dp else 0.dp
     fun slideTo(center: Int) {
         val now = latest
         val room = max - now.halfSpanThirds
@@ -131,18 +145,22 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
             BracketSettings.update(now.copy(centerThirds = c))
         }
     }
-    Column(modifier) {
+    Box(
+        modifier.then(
+            if (classic) Modifier.classicWindow()
+            else Modifier.background(X14uPanelStyle.Track, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+        )
+    ) {
         Text(
             "${BracketSettings.evLabel(v.lowThirds)} … ${BracketSettings.evLabel(v.highThirds)} EV" +
                 if (v.centerThirds != 0) " · set at ${BracketSettings.evLabel(v.centerThirds)}" else "",
-            fontFamily = X14uFont, fontSize = dpText(12f), maxLines = 1,
-            color = if (classic) CaptureColors.Accent else Color.White,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
+            fontFamily = X14uFont, fontSize = dpText(13f), maxLines = 1, color = CaptureColors.Accent,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
         )
         Canvas(
             Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
+                .padding(horizontal = knurl)
                 .pointerInput(Unit) {
                     val inset = 14.dp.toPx()
                     fun thirdsAt(x: Float): Int {
@@ -179,33 +197,39 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
             val inset = 14.dp.toPx()
             val step = (size.width - 2 * inset) / (count - 1)
             fun xOf(thirds: Float) = inset + (thirds + max) * step
-            val tickBottom = size.height - 16.dp.toPx()
             val accent = CaptureColors.Accent
-            val bandTop = tickBottom - 16.dp.toPx()
+            val tickBottom = size.height - 8.dp.toPx()
+            val labelTop = 28.dp.toPx()
             val lo = xOf(v.lowThirds.toFloat())
             val hi = xOf(v.highThirds.toFloat())
-            drawRoundRect(accent.copy(alpha = if (dragging) .3f else .18f), Offset(lo - 5.dp.toPx(), bandTop),
-                Size(hi - lo + 10.dp.toPx(), tickBottom - bandTop),
+            val bandTop = tickBottom - 26.dp.toPx()
+            drawRoundRect(accent.copy(alpha = if (dragging) .26f else .14f), Offset(lo - 6.dp.toPx(), bandTop),
+                Size(hi - lo + 12.dp.toPx(), tickBottom - bandTop),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx()))
             for (t in -max..max) {
                 val x = xOf(t.toFloat())
                 val major = t % 3 == 0
-                val center = t == 0
-                val h = when { center -> 18.dp.toPx(); major -> 12.dp.toPx(); else -> 7.dp.toPx() }
+                val h = if (major) 14.dp.toPx() else 8.dp.toPx()
                 drawLine(
-                    Color.White.copy(alpha = if (center) 1f else if (major) .85f else .45f),
+                    Color.White.copy(alpha = if (major) .8f else .4f),
                     Offset(x, tickBottom - h), Offset(x, tickBottom),
-                    strokeWidth = if (major || center) 1.6.dp.toPx() else 1.dp.toPx()
+                    strokeWidth = if (major) 1.5.dp.toPx() else 1.dp.toPx()
                 )
-                // Labels under the scale every whole stop (−4 … +4): clear of the range text above.
+                // Stop labels (−4 … +4) under the range text, above the ticks.
                 if (major) {
                     val layout = measurer.measure(BracketSettings.evLabel(t), labelStyle)
-                    drawText(layout, color = Color.White.copy(alpha = .5f),
-                        topLeft = Offset(x - layout.size.width / 2f, tickBottom + 3.dp.toPx()))
+                    drawText(layout, color = Color.White.copy(alpha = if (t == 0) .85f else .5f),
+                        topLeft = Offset(x - layout.size.width / 2f, labelTop))
                 }
             }
-            // A dot on the scale where each frame falls.
-            for (ev in v.evs()) drawCircle(accent, 4.dp.toPx(), Offset(xOf((ev * 3).toFloat()), bandTop + 4.dp.toPx()))
+            // An accent mark where each frame falls, the middle frame's taller (the needle of the other rulers).
+            val evs = v.evs()
+            evs.forEachIndexed { i, ev ->
+                val x = xOf((ev * 3).toFloat())
+                val mid = i == evs.size / 2
+                drawLine(accent, Offset(x, tickBottom - (if (mid) 26.dp else 20.dp).toPx()), Offset(x, tickBottom),
+                    strokeWidth = (if (mid) 3.dp else 2.dp).toPx(), cap = StrokeCap.Round)
+            }
         }
     }
 }

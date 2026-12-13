@@ -48,6 +48,20 @@ internal object X14uIcons {
         }
     }
 
+    /** Exposure bracket (Dec 13, user's mockup): three stacked frames, a + on the front one. */
+    val Bracket: ImageVector by lazy {
+        icon("X14u.Bracket") {
+            stroke(1.6f) {
+                moveTo(9f, 3f); lineTo(21f, 3f); lineTo(21f, 15f); lineTo(9f, 15f); close()
+                moveTo(15f, 6.6f); lineTo(15f, 11.4f); moveTo(12.6f, 9f); lineTo(17.4f, 9f)
+            }
+            stroke(1.4f) {
+                moveTo(9f, 6f); lineTo(6f, 6f); lineTo(6f, 18f); lineTo(18f, 18f); lineTo(18f, 15f)
+                moveTo(6f, 9f); lineTo(3f, 9f); lineTo(3f, 21f); lineTo(15f, 21f); lineTo(15f, 18f)
+            }
+        }
+    }
+
     /** Look: three overlapping circles (colour filters). */
     val Look: ImageVector by lazy {
         icon("X14u.Look") {

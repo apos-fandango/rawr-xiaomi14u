@@ -539,6 +539,8 @@ internal fun X14uCaptureLayout(
             filmOpen = false
             filmSheet = null
             timedOpen = false
+            // Dec 13 (user: the bracket panel and the tools menu overlapped): one closes the other.
+            if (X14uPickerState.key == X14uPickerState.BURST_BRACKET) X14uPickerState.key = null
         }
         toolsOpen = open
         toolsChoice = null
@@ -629,12 +631,25 @@ internal fun X14uCaptureLayout(
     val bracketTimedOn = com.rawr.camera.burst.TimedBurstSettings.values.collectAsState().value.enabled
     val bracketOn = burst && !bracketTimedOn && bracketSettings.enabled
     val pickerMode = if (night) "night" else if (burst) "burst" else null
+    // Dec 13 (user's third mockup): the bracket panel is a sheet like Timed burst; the exposure row stays.
+    val bracketPanelOpen = burst && X14uPickerState.key == X14uPickerState.BURST_BRACKET && !state.burst.running
+    // Dec 13 (user): the panel and the tools menu (or the timed panel) close each other, the FR / EV pills included.
+    LaunchedEffect(bracketPanelOpen) {
+        if (bracketPanelOpen) {
+            if (toolsOpen) openTools(false)
+            timedOpen = false
+        }
+    }
+    // Dec 13 (user: one design in every mode): the status badges at the top, the histogram below them (portrait right,
+    // landscape on the badges' side as held). The badge block writes how many rows it shows.
+    var statusRows by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(pickerMode, nightRunning, state.burst.running, bracketOn) {
         val k = X14uPickerState.key
         val fits = when (k) {
             X14uPickerState.NIGHT_TIME -> pickerMode == "night"
             X14uPickerState.BURST_FPS, X14uPickerState.BURST_PRE -> pickerMode == "burst" && !bracketOn
-            X14uPickerState.BURST_BRACKET -> pickerMode == "burst" && bracketOn
+            // Dec 13: the panel holds On / Off itself, so it stays open with bracketing off.
+            X14uPickerState.BURST_BRACKET -> pickerMode == "burst"
             else -> true
         }
         if (!fits || nightRunning || state.burst.running) X14uPickerState.key = null
@@ -1886,7 +1901,8 @@ internal fun X14uCaptureLayout(
                 scopeTopInset = if (filmFull) -editPicY + 44.dp else if (isVideo) top + 4.dp - videoTop else 8.dp,
                 // Night (Dec 12, user): the histogram on the right, below the plan line (it covered the line's end).
                 // Dec 12 (user: still touching): a badge row is about 22 dp under the 8 dp corner padding.
-                scopeStatusSpace = if (!night) 0.dp else if (nightShot?.tooBright == true) 60.dp else 34.dp,
+                // Dec 13 (user): every mode (Burst's BRACKET / TIMED badge too): 8 dp + a 26 dp row per badge row.
+                scopeStatusSpace = if (filmFull || statusRows == 0) 0.dp else 8.dp + 26.dp * statusRows,
                 scopeHeader = if (!audioMeterOn) null else ({
                     AudioMeter(videoControls.audio, recording = videoControls.recording, compact = true)
                 }),
@@ -1992,6 +2008,10 @@ internal fun X14uCaptureLayout(
                     }
                     // 3x 50 MP: the viewfinder is the camera's own processing; the look applies to the photo.
                     val cameraPreview = state.companionViewfinder && !isVideo
+                    val rowsNow = (if (cameraPreview) 1 else 0) + (if (nightLine.isNotEmpty()) 1 else 0) +
+                        (if (nightShot?.tooBright == true && !nightRunning) 1 else 0) +
+                        maxOf(lines.size, if (chips.isNotEmpty()) 1 else 0)
+                    androidx.compose.runtime.SideEffect { if (statusRows != rowsNow) statusRows = rowsNow }
                     if (lines.isNotEmpty() || chips.isNotEmpty() || cameraPreview || nightLine.isNotEmpty()) {
                         Column(
                             (if (orientation == Orientation.Landscape) {
@@ -2245,7 +2265,10 @@ internal fun X14uCaptureLayout(
                     timedOpen = open
                 } else null,
                 bracket = if (burst) TopBarBracket(bracketSettings.enabled && !timedSettings.enabled, state.burst.running) {
-                    com.rawr.camera.burst.BracketSettings.setEnabled(!bracketSettings.enabled || timedSettings.enabled)
+                    // Dec 13 (user's mockup): the icon opens the panel (On / Off is in it), like the timed burst clock.
+                    val open = X14uPickerState.key != X14uPickerState.BURST_BRACKET
+                    closeAll()
+                    if (open) X14uPickerState.key = X14uPickerState.BURST_BRACKET
                 } else null,
                 onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat,
                 togglesFarRight = burst || pano || night,
@@ -2263,6 +2286,16 @@ internal fun X14uCaptureLayout(
                     values = timedSettings,
                     onChange = com.rawr.camera.burst.TimedBurstSettings::update,
                     onClose = { timedOpen = false },
+                    wide = landscape,
+                    modifier = if (landscape) Modifier.zIndex(30f).align(Alignment.Center).uprightLayoutInLandscape(orientation)
+                        .width(minOf(fullHeight - top * 2, 680.dp))
+                    else Modifier.zIndex(30f).align(Alignment.TopCenter).offset(y = top + 6.dp).padding(horizontal = 12.dp).fillMaxWidth()
+                )
+            }
+            if (bracketPanelOpen) {
+                val landscape = orientation == Orientation.Landscape
+                X14uBracketPanel(
+                    onClose = { X14uPickerState.key = null },
                     wide = landscape,
                     modifier = if (landscape) Modifier.zIndex(30f).align(Alignment.Center).uprightLayoutInLandscape(orientation)
                         .width(minOf(fullHeight - top * 2, 680.dp))
@@ -2432,18 +2465,7 @@ internal fun X14uCaptureLayout(
             }
             // Classic video: the readouts dim while recording, so the picture stands out (the shutter row stays bright).
             val rowModifier = Modifier.fillMaxWidth().offset(y = rowY).height(rowHeight)
-            // Dec 13 (user): the bracket panel takes the exposure row's place too (the row hides while it is open).
-            val bracketPanelOpen = bracketOn && X14uPickerState.key == X14uPickerState.BURST_BRACKET && !state.burst.running
-            if (bracketPanelOpen) {
-                // Dec 13 (user's screenshot: the exposure row showed through the panel): a solid panel card, on top.
-                Box(Modifier.zIndex(5f).fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)
-                    .padding(horizontal = 6.dp)
-                    .background(X14uPanelStyle.Panel, RoundedCornerShape(14.dp))
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    X14uBracketPanel(orientation, Modifier.fillMaxSize())
-                }
-            } else if (presetsShown && effectStripOpen) {
+            if (presetsShown && effectStripOpen) {
                 Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
                     val planNow by com.rawr.camera.night.NightSettings.plan.collectAsState()
                     val family = com.rawr.camera.night.NightSettings.familyNow
@@ -2547,7 +2569,7 @@ internal fun X14uCaptureLayout(
                     X14uBurstCounter(state.burst, orientation, bracket = bracketOn)
                 } else if (timedRun.running) {
                     X14uTimedCounter(timedRun, timedNow, orientation)
-                } else if (panoStripShown || bracketPanelOpen) {
+                } else if (panoStripShown) {
                     Unit
                 } else if (picker != null) {
                     X14uEditorView(picker, orientation)

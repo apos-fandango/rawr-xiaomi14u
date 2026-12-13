@@ -32,7 +32,9 @@ data class BurstInfo(
     /** A timed burst (intervalometer) run: seconds between its photos; 0 for a burst. */
     val intervalS: Int = 0,
     /** Dec 13: an exposure bracket set: each frame's EV from the meter, in file order (null: not a bracket set). */
-    val bracketEvs: List<Double>? = null
+    val bracketEvs: List<Double>? = null,
+    /** Dec 13: a bracket set taken as Tripod (OIS off), else Handheld. */
+    val bracketTripod: Boolean = true
 ) {
     val isTimed: Boolean get() = intervalS > 0
     val isBracket: Boolean get() = bracketEvs != null
@@ -95,7 +97,8 @@ object BurstStore {
             rawKeepDays = json?.optInt("rawKeepDays", 0) ?: 0,
             frames = frames,
             intervalS = json?.optInt("intervalS", 0) ?: 0,
-            bracketEvs = json?.optJSONArray("bracketEv")?.let { a -> List(a.length()) { a.optDouble(it) } }
+            bracketEvs = json?.optJSONArray("bracketEv")?.let { a -> List(a.length()) { a.optDouble(it) } },
+            bracketTripod = json?.optBoolean("bracketTripod", true) ?: true
         )
     }
 

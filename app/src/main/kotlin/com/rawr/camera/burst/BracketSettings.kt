@@ -23,7 +23,9 @@ object BracketSettings {
         val enabled: Boolean = false,
         val frames: Int = 5,
         val stepThirds: Int = 3,
-        val centerThirds: Int = 0
+        val centerThirds: Int = 0,
+        /** Dec 13 (user: handheld sets with OIS on came out fine): Tripod = OIS off and a settle; Handheld = OIS as set. */
+        val tripod: Boolean = true
     ) {
         /** Half the set's span (frames are odd, so a whole number of thirds). */
         val halfSpanThirds: Int get() = stepThirds * (frames - 1) / 2
@@ -55,7 +57,8 @@ object BracketSettings {
             enabled = p.getBoolean("enabled", false),
             frames = p.getInt("frames", 5),
             stepThirds = p.getInt("stepThirds", 3),
-            centerThirds = p.getInt("centerThirds", 0)
+            centerThirds = p.getInt("centerThirds", 0),
+            tripod = p.getBoolean("tripod", true)
         ))
     }
 
@@ -76,6 +79,7 @@ object BracketSettings {
             ?.putInt("frames", v.frames)
             ?.putInt("stepThirds", v.stepThirds)
             ?.putInt("centerThirds", v.centerThirds)
+            ?.putBoolean("tripod", v.tripod)
             ?.apply()
     }
 

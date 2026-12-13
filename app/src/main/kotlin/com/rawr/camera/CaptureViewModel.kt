@@ -198,6 +198,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 run.bracketEvs?.let { evs ->
                     json.put("bracketEv", org.json.JSONArray(evs.map { Math.round(it * 1000) / 1000.0 }))
                     run.bracketMeter?.let { (ns, iso) -> json.put("bracketMeterNs", ns).put("bracketMeterIso", iso) }
+                    json.put("bracketTripod", run.bracketTripod)
                 }
                 java.io.File(dir, run.folder + ".json").writeText(json.toString(2))
                 if (run.preFrames + run.liveFrames < 2)

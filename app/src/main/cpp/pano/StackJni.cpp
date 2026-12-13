@@ -558,7 +558,8 @@ cv::Mat fusionWeight(const cv::Mat& f) {  // f: CV_32FC3 in [0, 1]
 // paths: the set in EV order; ref: the frame nearest the meter; alignMode 0 off, 1 handheld, 2 tripod.
 // progress.onProgress(done, total) false = stop. Returns "OK|<frames> frames[, <n> aligned]" or why not.
 extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative_fuseHdr(
-    JNIEnv* env, jobject, jobjectArray jpaths, jint jref, jint alignMode, jstring jout, jint quality, jobject progress) {
+    JNIEnv* env, jobject, jobjectArray jpaths, jint jref, jint alignMode, jstring jout, jint quality, jfloat jstrength,
+    jobject progress) {
     std::vector<std::string> paths;
     const jsize n = env->GetArrayLength(jpaths);
     for (jsize i = 0; i < n; ++i) {
@@ -698,11 +699,18 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
         result.clear();
         cv::Mat out8;
         fused.convertTo(out8, CV_8UC3, 255.0);
+        // Dec 13 (user: many frames looked flat, "HDR-ish"): Strength blends the fusion back toward the reference
+        // frame (the one nearest the meter, never warped), which keeps the scene's own contrast.
+        const double strength = std::clamp(double(jstrength), 0.0, 1.0);
+        if (strength < 0.999) {
+            cv::Mat refImg = cv::imread(paths[ref], cv::IMREAD_COLOR);
+            if (!refImg.empty() && refImg.size() == out8.size()) cv::addWeighted(out8, strength, refImg, 1.0 - strength, 0.0, out8);
+        }
         std::vector<int> params = {cv::IMWRITE_JPEG_QUALITY, std::clamp(int(quality), 50, 100)};
         if (!cv::imwrite(out, out8, params)) return env->NewStringUTF("Can't write the photo");
         std::string summary = "OK|" + std::to_string(used) + " frames";
         if (alignMode != 0) summary += ", " + std::to_string(aligned) + " of " + std::to_string(count - 1) + " aligned";
-        STACK_LOG("HDR_FUSE %s levels=%d ref=%d mode=%d", summary.c_str(), levels, int(ref), int(alignMode));
+        STACK_LOG("HDR_FUSE %s levels=%d ref=%d mode=%d strength=%.2f", summary.c_str(), levels, int(ref), int(alignMode), strength);
         return env->NewStringUTF(summary.c_str());
     } catch (const cv::Exception& e) {
         STACK_LOG("HDR_FUSE_FAIL %s", e.what());
