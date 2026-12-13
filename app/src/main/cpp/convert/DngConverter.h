@@ -75,7 +75,11 @@ struct BracketMergeResult {
 BracketMergeResult mergeBracketDng(const std::vector<std::string>& paths, const std::vector<double>& exposures,
                                    const std::vector<std::array<double, 9>>& refToFrame, size_t ref,
                                    const std::string& destination, const ConvertProgress& progress = {},
-                                   const ConvertCancelled& cancelled = {}, const ConvertOptions& options = {});
+                                   const ConvertCancelled& cancelled = {}, const ConvertOptions& options = {},
+                                   // Dec 13: per frame, a half-size (ghostWidth x ghostHeight) mask in the reference's
+                                   // place, 1 = moved there: that frame's weight goes (empty / null: none).
+                                   const std::vector<std::vector<float>>* ghost = nullptr, uint32_t ghostWidth = 0,
+                                   uint32_t ghostHeight = 0);
 
 // Raw metadata of a downscaled image. Owns the rewritten opcode parameters.
 class BinnedRaw {

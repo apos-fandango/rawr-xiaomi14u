@@ -33,7 +33,9 @@ internal object FrameStackNative {
     external fun fuseHdr(
         paths: Array<String>, ref: Int, alignMode: Int, outPath: String, quality: Int, strength: Float,
         /** Dec 13: the frames' EVs and where to write the UltraHDR gain map (null: none); "…\tGAIN=<max>" when written. */
-        evs: DoubleArray?, gainPath: String?, progress: Progress?
+        evs: DoubleArray?, gainPath: String?,
+        /** Dec 13: leave out frames where something moved against the 0 EV frame (needs [evs]). */
+        deghost: Boolean, progress: Progress?
     ): String
 
     /**
@@ -43,7 +45,7 @@ internal object FrameStackNative {
     /** Dec 13: Settings' chroma subsampling for this library's JPEGs (Stack, HDR, Pano): 0 = 4:4:4, 1 = 4:2:2, 2 = 4:2:0. */
     external fun setJpegSampling(sampling: Int)
 
-    external fun mergeRawHdr(paths: Array<String>, evs: DoubleArray, ref: Int, alignMode: Int, outPath: String, progress: Progress?): String
+    external fun mergeRawHdr(paths: Array<String>, evs: DoubleArray, ref: Int, alignMode: Int, outPath: String, deghost: Boolean, progress: Progress?): String
 }
 
 /**
@@ -113,7 +115,7 @@ object FrameStack {
      * photo, saved with the set's exports as RAWR_<folder>_HDR.jpg with the reference frame's EXIF. The reference is
      * the frame nearest the meter (from the set's manifest; the middle one otherwise).
      */
-    fun mergeHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, strength: Float, progress: (Int, Int) -> Boolean): Result {
+    fun mergeHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, strength: Float, deghost: Boolean, progress: (Int, Int) -> Boolean): Result {
         if (!FrameStackNative.available) return Result(null, "HDR merge isn't available on this build")
         FrameStackNative.setJpegSampling(OutputPrefs.jpegSampling(context))
         val chosen = frames.sortedBy { it.number }.filter { it.jpeg?.takeIf { f -> f.length() > 0 } != null }
@@ -131,7 +133,9 @@ object FrameStack {
         try {
             val raw = FrameStackNative.fuseHdr(
                 files.map { it.absolutePath }.toTypedArray(), ref, align.id, temp.absolutePath, quality, strength,
-                if (wantGain) evs.map { it ?: 0.0 }.toDoubleArray() else null, if (wantGain) gainFile.absolutePath else null,
+                // The EVs go whenever known (deghosting and the gain map both need them).
+                if (evs.all { it != null }) evs.map { it ?: 0.0 }.toDoubleArray() else null, if (wantGain) gainFile.absolutePath else null,
+                deghost,
                 object : FrameStackNative.Progress {
                     override fun onProgress(done: Int, total: Int) = progress(done, total)
                 }
@@ -175,7 +179,7 @@ object FrameStack {
      * set's exports): the reference frame's look and metadata, the darker frames' highlights and the brighter frames'
      * clean shadows, BaselineExposure set so an editor opens it at the 0 EV frame's brightness.
      */
-    fun mergeRawHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, progress: (Int, Int) -> Boolean): Result {
+    fun mergeRawHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, deghost: Boolean, progress: (Int, Int) -> Boolean): Result {
         if (!FrameStackNative.available) return Result(null, "RAW merge isn't available on this build")
         val chosen = frames.sortedBy { it.number }.filter { it.dng?.takeIf { f -> f.length() > 0 } != null }
         if (chosen.size < 2) return Result(null, "Needs at least 2 DNG frames (a JPEG + DNG set's DNGs are kept for a few days)")
@@ -186,7 +190,7 @@ object FrameStack {
         try {
             val summary = FrameStackNative.mergeRawHdr(
                 chosen.map { it.dng!!.absolutePath }.toTypedArray(), evs.map { it ?: 0.0 }.toDoubleArray(), ref, align.id,
-                temp.absolutePath,
+                temp.absolutePath, deghost,
                 object : FrameStackNative.Progress {
                     override fun onProgress(done: Int, total: Int) = progress(done, total)
                 }
@@ -288,4 +292,13 @@ internal object UltraHdr {
         val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
         android.graphics.BitmapFactory.decodeFile(jpeg.path, o)?.hasGainmap() == true
     }.getOrDefault(false)
+}
+
+/** Dec 13: the HDR sheet's Deghost choice, remembered. */
+internal object HdrDeghost {
+    fun load(context: Context): Boolean =
+        context.getSharedPreferences("x14u_bracket", Context.MODE_PRIVATE).getBoolean("hdrDeghost", true)
+    fun save(context: Context, on: Boolean) {
+        context.getSharedPreferences("x14u_bracket", Context.MODE_PRIVATE).edit().putBoolean("hdrDeghost", on).apply()
+    }
 }

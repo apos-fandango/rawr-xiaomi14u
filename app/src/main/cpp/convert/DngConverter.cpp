@@ -802,7 +802,9 @@ bool readBracketGreen(const std::string& path, BracketGreen* out, std::string* e
 BracketMergeResult mergeBracketDng(const std::vector<std::string>& paths, const std::vector<double>& exposures,
                                    const std::vector<std::array<double, 9>>& refToFrame, size_t ref,
                                    const std::string& destination, const ConvertProgress& progress,
-                                   const ConvertCancelled& cancelled, const ConvertOptions& options) {
+                                   const ConvertCancelled& cancelled, const ConvertOptions& options,
+                                   const std::vector<std::vector<float>>* ghost, uint32_t ghostWidth,
+                                   uint32_t ghostHeight) {
     BracketMergeResult result;
     const size_t count = paths.size();
     if (count < 2 || exposures.size() != count || refToFrame.size() != count || ref >= count) {
@@ -844,6 +846,9 @@ BracketMergeResult mergeBracketDng(const std::vector<std::string>& paths, const 
         const double base = ratio;                             // shadows: the brighter, the cleaner
         const double floorWeight = k == darkestIndex ? 1e-4 : 0.0;
         const auto& m = refToFrame[k];
+        const std::vector<float>* moved =
+            ghost && k < ghost->size() && (*ghost)[k].size() == size_t(ghostWidth) * ghostHeight && ghostWidth && ghostHeight
+                ? &(*ghost)[k] : nullptr;
         const bool identity = m[0] == 1 && m[1] == 0 && m[2] == 0 && m[3] == 0 && m[4] == 1 && m[5] == 0 &&
                               m[6] == 0 && m[7] == 0 && m[8] == 1;
         std::vector<std::thread> threads;
@@ -886,7 +891,12 @@ BracketMergeResult mergeBracketDng(const std::vector<std::string>& paths, const 
                             peak = (peak - black) / range;
                         }
                         double fade = peak <= 0.85 ? 1.0 : peak >= 0.95 ? 0.0 : (0.95 - peak) / 0.10;
-                        const double wgt = base * fade + floorWeight;
+                        double keep = 1.0;
+                        if (moved) {
+                            const uint32_t gx = std::min(x / 2, ghostWidth - 1), gy = std::min(y / 2, ghostHeight - 1);
+                            keep = 1.0 - double((*moved)[size_t(gy) * ghostWidth + gx]);
+                        }
+                        const double wgt = base * fade * keep + floorWeight;
                         if (wgt <= 0) continue;
                         const size_t at = size_t(y) * w + x;
                         sum[at] += float(wgt * value / ratio);

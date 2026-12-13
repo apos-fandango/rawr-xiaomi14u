@@ -602,15 +602,15 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     }
     if (sheet == "hdr") {
         Box(sheetBox, contentAlignment = sheetAlign) { Box(sheetWidth) {
-            HdrSheet(burst, chosenFrames.size, onClose = { sheet = null }) { align, onlySelected, strength, output ->
+            HdrSheet(burst, chosenFrames.size, onClose = { sheet = null }) { align, onlySelected, strength, output, deghost ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
                 // Dec 13: JPEG (exposure fusion), DNG (the RAW merge) or both, one job.
                 runJob(if (output == HdrOutput.Dng) "Merging the DNGs" else "Merging HDR") { progress ->
                     val parts = mutableListOf<String>()
                     val both = output == HdrOutput.Both
-                    if (output != HdrOutput.Dng) parts += FrameStack.mergeHdr(context, burst, frames, align, strength) { d, t ->
+                    if (output != HdrOutput.Dng) parts += FrameStack.mergeHdr(context, burst, frames, align, strength, deghost) { d, t ->
                         progress(d, if (both) t * 2 else t) }.message
-                    if (output != HdrOutput.Jpeg) parts += FrameStack.mergeRawHdr(context, burst, frames, align) { d, t ->
+                    if (output != HdrOutput.Jpeg) parts += FrameStack.mergeRawHdr(context, burst, frames, align, deghost) { d, t ->
                         if (both) progress(t + d, t * 2) else progress(d, t) }.message
                     parts.joinToString("\n")
                 }
@@ -778,7 +778,7 @@ private fun HdrSheet(
     burst: BurstInfo,
     selectedCount: Int,
     onClose: () -> Unit,
-    onMerge: (FrameStack.Align, onlySelected: Boolean, strength: Float, output: HdrOutput) -> Unit
+    onMerge: (FrameStack.Align, onlySelected: Boolean, strength: Float, output: HdrOutput, deghost: Boolean) -> Unit
 ) {
     var output by remember { mutableStateOf(HdrOutput.Jpeg) }
     // Dec 13: Align starts from how the set was taken (the bracket panel's Tripod | Handheld).
@@ -800,6 +800,10 @@ private fun HdrSheet(
         val strengths = HdrStrength.CHOICES
         com.rawr.camera.ui.X14uSegments(strengths.map { "${(it * 100).toInt()}%" }, strengths.indexOf(strength),
             { strength = strengths[it]; HdrStrength.save(ctx, strength) }, enabled = { output != HdrOutput.Dng })
+        // Dec 13 (user): deghosting: where something moved (leaves, people, water), the 0 EV frame alone.
+        var deghost by remember { mutableStateOf(HdrDeghost.load(ctx)) }
+        com.rawr.camera.ui.X14uSheetLabel("Deghost (moving things from the 0 EV frame only)")
+        com.rawr.camera.ui.X14uSegments(listOf("On", "Off"), if (deghost) 0 else 1, { deghost = it == 0; HdrDeghost.save(ctx, deghost) })
         // Dec 13 (user: "DNG later in post"): the RAW merge, a linear DNG with the whole set's range to edit.
         com.rawr.camera.ui.X14uSheetLabel("Save")
         val outputs = HdrOutput.entries
@@ -815,7 +819,7 @@ private fun HdrSheet(
             color = Color.White.copy(alpha = .7f), fontSize = 12.sp
         )
         com.rawr.camera.ui.X14uSegments(listOf("Cancel", "Merge"), null, { i ->
-            if (i == 0) onClose() else onMerge(align, onlySelected, strength, output)
+            if (i == 0) onClose() else onMerge(align, onlySelected, strength, output, deghost)
         }, enabled = { it == 0 || frames >= 2 }, emphasis = 1)
     }
 }

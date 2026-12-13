@@ -110,6 +110,13 @@ develop::rendered::RenderedStillContext makeSingleFrameRenderContext(
                      std::to_string(rendered.denoiseStrength) + " detail=" + std::to_string(rendered.denoiseDetail) +
                      " a=" + std::to_string(rendered.denoiseNoiseA) + " b=" + std::to_string(rendered.denoiseNoiseB));
             } else {
+                // X14U (Dec 13, user: the denoiser seems not to work on some lenses, e.g. 3.2x): say when the
+                // frame's noise profile turns it off, and what the profile was.
+                std::string profile;
+                for (double v : captured.metadata.sensorNoiseProfile) profile += (profile.empty() ? "" : ",") + std::to_string(v);
+                emit("DENOISE_PROFILE_MISSING requestId=" + std::to_string(captured.requestId) + " strength=" +
+                     std::to_string(rendered.denoiseStrength) + " profile=[" + profile + "] white=" +
+                     std::to_string(captured.metadata.effectiveWhiteLevel) + " -> denoise off");
                 rendered.denoiseStrength = 0.0f;
             }
         }
