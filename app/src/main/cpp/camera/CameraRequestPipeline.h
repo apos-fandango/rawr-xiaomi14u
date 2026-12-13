@@ -24,8 +24,10 @@ class CameraRequestPipeline final {
     // prepare (optional) adjusts each copy before submit, e.g. full-size still
     // targets and keys; false aborts the burst.
     using PrepareRequest = std::function<bool(CameraRequest*)>;
+    // keepsOwnExposure (X14U bracket, Dec 13): the frames keep their own exposure in the JPEG (not matched to the
+    // viewfinder's brightness).
     bool captureBracket(CameraSessionDriver*, const CameraRequest* repeating, const CameraControlState&, const std::vector<BracketExposure>&, uint64_t tagId,
-                        const PrepareRequest& prepare = {});
+                        const PrepareRequest& prepare = {}, bool keepsOwnExposure = false);
     // The same AE-off copy (one exposure) as the new repeating request, tagged
     // tagId. The caller restores the normal repeating request with submit().
     bool repeatBracket(CameraSessionDriver*, const CameraRequest* repeating, const CameraControlState&, const BracketExposure&, uint64_t tagId,
@@ -47,7 +49,7 @@ class CameraRequestPipeline final {
    private:
     const CameraRequestProvenance* attach(CameraRequest*, const CameraControlState&, bool focusStart = false);
     bool prepareBracketRequest(CameraRequest*, const CameraControlState&, const BracketExposure&, uint64_t tagId,
-                               const PrepareRequest&);
+                               const PrepareRequest&, bool keepsOwnExposure = false);
     void diag(const std::string& line) const {
         if (diagnostic_) diagnostic_(line);
     }

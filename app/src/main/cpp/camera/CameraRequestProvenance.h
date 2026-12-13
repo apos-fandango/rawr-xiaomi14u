@@ -18,6 +18,8 @@ struct CameraRequestProvenance {
     int32_t targetFpsMin = 0;
     int32_t targetFpsMax = 0;
     uint64_t optimizedStillRequestId = 0;
+    // X14U bracket (Dec 13): a bracket still renders at its own exposure.
+    bool keepsOwnExposure = false;
     uint64_t focusEpoch = 0;
     bool focusTriggerStart = false;
     std::optional<float> stillFocusDistance;

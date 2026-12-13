@@ -369,6 +369,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_integration_NativePrev
                                                                                                      jobject, jlong h) {
     return env->NewStringUTF(rawrcam::session::videoStats(handle(h)).c_str());
 }
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setStillExposureOverride(
+    JNIEnv*, jobject, jlong h, jlong exposureTimeNs, jint sensitivity) {
+    rawrcam::session::setStillExposureOverride(handle(h), int64_t(exposureTimeNs), int32_t(sensitivity));
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setNightProbeActive(JNIEnv*,
                                                                                                           jobject, jlong h,
                                                                                                           jboolean on) {

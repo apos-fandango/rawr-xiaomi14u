@@ -56,6 +56,9 @@ object TimedBurstSettings {
     }
 
     fun update(next: Values) {
+        // Dec 13: the timed burst and exposure bracketing both take over the Burst shutter: one at a time.
+        if (next.enabled && !flow.value.enabled && BracketSettings.values.value.enabled)
+            BracketSettings.update(BracketSettings.values.value.copy(enabled = false))
         flow.value = next
         prefs?.edit()
             ?.putBoolean("enabled", next.enabled)

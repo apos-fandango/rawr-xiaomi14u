@@ -56,7 +56,15 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
     const bool fullSize = camera->hasFullSizeCapture();
     // X14U flash (Dec 5): its own fresh frame (precapture + still, or M's single flash); it covers a long M shutter too.
     const bool flash = !fullSize && camera->flashStillArmed();
-    const auto longExposure = fullSize || flash ? std::nullopt : camera->deferredCaptureExposure();
+    // X14U exposure bracket (Dec 13): a set's frame asks for its own exposure (one shot, taken here). Not on the
+    // full-size routes or with the flash (the app doesn't offer bracketing there; dropped if it ever arrives).
+    auto bracket = camera->takeStillExposureOverride();
+    if (bracket && (fullSize || flash)) {
+        appendDiagnostic("RAW_STILL_BRACKET_DROPPED fullSize=" + std::to_string(fullSize ? 1 : 0) +
+                         " flash=" + std::to_string(flash ? 1 : 0));
+        bracket.reset();
+    }
+    const auto longExposure = fullSize || flash || bracket ? std::nullopt : camera->deferredCaptureExposure();
     // A press while earlier stills still hold the capture budget (a 200 MP
     // frame is 382 MiB until saved) waits for it instead of being refused.
     // Presses run on the capture queue; the session lock isn't held.
@@ -101,6 +109,9 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
     if (longExposure)
         capture_.single().expectOptimizedFrameForNextRequest(
             std::chrono::milliseconds(longExposure->exposureTimeNs / 1'000'000 + 1000));
+    if (bracket)
+        capture_.single().expectOptimizedFrameForNextRequest(
+            std::chrono::milliseconds(bracket->exposureTimeNs / 1'000'000 + 1000));
     const auto requestStart = std::chrono::steady_clock::now();
     const uint64_t requestId = capture_.requestSingle(std::move(dngContext), std::move(jpegContext), [this] {
         return ingressQueue_.latestTimestamp(realtime_.generation());
@@ -159,8 +170,21 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
             appendDiagnostic("RAW_STILL_LONG_EXPOSURE_SUBMIT_FAILED requestId=" + std::to_string(requestId));
         }
     }
+    if (requestId != 0 && bracket) {
+        const auto waitMs = std::chrono::milliseconds(bracket->exposureTimeNs / 1'000'000 + 1000);
+        capture_.single().expectOptimizedFrame(requestId, waitMs);
+        if (!camera->captureBracketStill(requestId, *bracket)) {
+            // A viewfinder frame would be the wrong exposure for the set: this frame fails instead.
+            capture_.single().failAcquisition(requestId, "bracket_submit_failed");
+            appendDiagnostic("RAW_STILL_BRACKET_SUBMIT_FAILED requestId=" + std::to_string(requestId));
+        }
+    }
     finalizeDeferredSurfaceDetach();
     return requestId;
+}
+
+void SessionEngine::setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity) {
+    if (auto* camera = cameraControls_.controller()) camera->setStillExposureOverride(exposureTimeNs, sensitivity);
 }
 
 void SessionEngine::prewarmStillBuffers(int count) {

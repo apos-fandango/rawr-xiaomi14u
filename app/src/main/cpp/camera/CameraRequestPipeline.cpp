@@ -85,7 +85,7 @@ bool CameraRequestPipeline::submit(CameraSessionDriver* session, CameraRequest* 
 bool CameraRequestPipeline::captureBracket(CameraSessionDriver* session, const CameraRequest* repeating,
                                            const CameraControlState& control,
                                            const std::vector<BracketExposure>& exposures, uint64_t tagId,
-                                           const PrepareRequest& prepare) {
+                                           const PrepareRequest& prepare, bool keepsOwnExposure) {
     if (!session || !repeating || exposures.empty() || tagId == 0) return false;
     std::vector<std::unique_ptr<CameraRequest>> owned;
     std::vector<CameraRequest*> requests;
@@ -97,7 +97,7 @@ bool CameraRequestPipeline::captureBracket(CameraSessionDriver* session, const C
         }
         requests.push_back(request.get());
         owned.push_back(std::move(request));
-        if (!prepareBracketRequest(requests.back(), control, e, tagId, prepare)) return false;
+        if (!prepareBracketRequest(requests.back(), control, e, tagId, prepare, keepsOwnExposure)) return false;
     }
     int sequenceId = 0;
     const RequestStatus s = session->capture(requests, &sequenceId);
@@ -171,7 +171,7 @@ bool CameraRequestPipeline::repeatBracket(CameraSessionDriver* session, const Ca
 }
 bool CameraRequestPipeline::prepareBracketRequest(CameraRequest* request, const CameraControlState& control,
                                                   const BracketExposure& e, uint64_t tagId,
-                                                  const PrepareRequest& prepare) {
+                                                  const PrepareRequest& prepare, bool keepsOwnExposure) {
     const uint8_t aeOff = ACAMERA_CONTROL_AE_MODE_OFF;
     // Bracket frames run at their own exposure but at least the preview
     // cadence, so the repeating stream keeps its timing around them.
@@ -199,6 +199,7 @@ bool CameraRequestPipeline::prepareBracketRequest(CameraRequest* request, const 
     provenance->requestedExposureTimeNs = e.exposureTimeNs;
     provenance->requestedSensitivity = e.sensitivity;
     provenance->optimizedStillRequestId = tagId;
+    provenance->keepsOwnExposure = keepsOwnExposure;
     if (request->setUserContext(provenance.get()) != ACAMERA_OK) {
         diag("CAMERA_REQUEST_PROVENANCE_FAIL");
         return false;

@@ -298,6 +298,25 @@ internal sealed interface X14uEditor {
 
     data class Message(val text: String) : X14uEditor
 
+    /**
+     * X14U exposure bracket (Dec 13): a fixed scale (all of it in view) with two handles, the range between them
+     * lit and a dot where each frame falls. [low] / [high] are indices; [marks] fractional indices (the frames).
+     */
+    data class RangeRuler(
+        val count: Int,
+        val low: Int,
+        val high: Int,
+        val valueText: String,
+        val label: (Int) -> String?,
+        val major: (Int) -> Boolean,
+        /** The metered exposure's index (a taller white tick); -1 for none. */
+        val center: Int = -1,
+        val marks: List<Float> = emptyList(),
+        val enabled: Boolean = true,
+        val onReset: () -> Unit = {},
+        val onRange: (low: Int, high: Int) -> Unit
+    ) : X14uEditor
+
     /** Chips on top and, when present, another editor under them (Photo focus: AF · AF-L · MF, ruler in MF). */
     data class Stacked(val top: Chips, val below: X14uEditor?) : X14uEditor
 }
@@ -509,8 +528,11 @@ internal fun X14uCaptureLayout(
     // The chosen setting inside a film section (its chip; Nov 26 sections editor).
     var filmItem by remember { mutableStateOf<String?>(null) }
     val closeAll: () -> Boolean = {
+        // Dec 13 (the friend's idea): a tap on the picture closes the bracket panel too.
+        val bracketPanel = X14uPickerState.key == X14uPickerState.BURST_BRACKET
+        if (bracketPanel) X14uPickerState.key = null
         val open = selected != null || panel != null || toolsOpen || cropOpen || presetsOpen || presetSheet != null || timedOpen ||
-            filmOpen || filmSheet != null || modesOpen
+            filmOpen || filmSheet != null || modesOpen || bracketPanel
         modesOpen = false
         selected = null
         filmOpen = false
@@ -619,12 +641,18 @@ internal fun X14uCaptureLayout(
     // Dec 12: the plan / effect cards close when leaving Night / Long exposure or when a run starts.
     LaunchedEffect(night, nightRunning) { if (!night || nightRunning) X14uEffectStripState.open = false }
     // Dec 12: the time / fps / pre row closes when the mode changes or a run or burst starts.
+    // Exposure bracketing (Dec 13): on, the Burst shutter takes one set per tap (timed burst is off then).
+    remember(LocalContext.current) { com.rawr.camera.burst.BracketSettings.init(hostView.context) }
+    val bracketSettings by com.rawr.camera.burst.BracketSettings.values.collectAsState()
+    val bracketTimedOn = com.rawr.camera.burst.TimedBurstSettings.values.collectAsState().value.enabled
+    val bracketOn = burst && !bracketTimedOn && bracketSettings.enabled
     val pickerMode = if (night) "night" else if (burst) "burst" else null
-    LaunchedEffect(pickerMode, nightRunning, state.burst.running) {
+    LaunchedEffect(pickerMode, nightRunning, state.burst.running, bracketOn) {
         val k = X14uPickerState.key
         val fits = when (k) {
             X14uPickerState.NIGHT_TIME -> pickerMode == "night"
-            X14uPickerState.BURST_FPS, X14uPickerState.BURST_PRE -> pickerMode == "burst"
+            X14uPickerState.BURST_FPS, X14uPickerState.BURST_PRE -> pickerMode == "burst" && !bracketOn
+            X14uPickerState.BURST_BRACKET -> pickerMode == "burst" && bracketOn
             else -> true
         }
         if (!fits || nightRunning || state.burst.running) X14uPickerState.key = null
@@ -678,7 +706,7 @@ internal fun X14uCaptureLayout(
     // shots (merge and frames as in Photo), so no pre-capture ring.
     val timedSettings by com.rawr.camera.burst.TimedBurstSettings.values.collectAsState()
     val burstTimed = burst && timedSettings.enabled
-    val ringOn = burst && !burstTimed && burstPre > 0 && !state.burst.running &&
+    val ringOn = burst && !burstTimed && !bracketOn && burstPre > 0 && !state.burst.running &&
         screenStarted.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     val extrasForRing = LocalCaptureExtras.current
     LaunchedEffect(ringOn, burstPre, burstFps, state.selectedLensId) {
@@ -1942,6 +1970,13 @@ internal fun X14uCaptureLayout(
                         ).joinToString(" · ") else null,
                         if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
                         else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null,
+                        // Dec 13: exposure bracketing: the set the shutter takes (shutter span around the meter, ISO fixed).
+                        if (bracketOn) {
+                            if (state.burst.running) "BRACKET · ${state.burst.shots} / ${state.burst.limit}"
+                            else bracketBadge(bracketSettings,
+                                com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel),
+                                state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() }?.toIntOrNull())
+                        } else null,
                         // Dec 11: Settings → Hot pixels "Learn from the next photo" is armed.
                         if (com.rawr.camera.night.HotPixelTeach.armed && !isVideo) HOT_PIXEL_TEACH_LINE else null
                     )
@@ -2226,6 +2261,9 @@ internal fun X14uCaptureLayout(
                     val open = !timedOpen
                     closeAll()
                     timedOpen = open
+                } else null,
+                bracket = if (burst) TopBarBracket(bracketSettings.enabled && !timedSettings.enabled, state.burst.running) {
+                    com.rawr.camera.burst.BracketSettings.setEnabled(!bracketSettings.enabled || timedSettings.enabled)
                 } else null,
                 onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat,
                 togglesFarRight = burst || pano || night,
@@ -2512,7 +2550,7 @@ internal fun X14uCaptureLayout(
                 val picker = pickerEditor()
                 if (burst && state.burst.running) {
                     // Burst: the count and speed above the finger (the shutter is under it).
-                    X14uBurstCounter(state.burst, orientation)
+                    X14uBurstCounter(state.burst, orientation, bracket = bracketOn)
                 } else if (timedRun.running) {
                     X14uTimedCounter(timedRun, timedNow, orientation)
                 } else if (panoStripShown) {
@@ -2538,6 +2576,7 @@ internal fun X14uCaptureLayout(
                 burst = burst,
                 burstPreFill = burstPreFill,
                 burstTimed = burstTimed,
+                bracket = bracketOn,
                 night = night,
                 onNightPress = onNightPress,
                 nightRunning = nightLongRun,
@@ -4197,6 +4236,11 @@ internal fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
             }
         }
         is X14uEditor.Chips -> X14uChoiceChips(editor.labels, editor.selected, editor.enabled, orientation, Modifier.fillMaxWidth(), editor.onPick, editor.dim)
+        is X14uEditor.RangeRuler -> {
+            val classic = isClassicStyle()
+            X14uRangeRuler(editor,
+                if (classic) Modifier.fillMaxSize().padding(vertical = 6.dp).classicWindow() else Modifier.fillMaxSize())
+        }
         is X14uEditor.Message -> Text(
             editor.text, fontFamily = X14uFont, fontSize = dpText(12f), color = CaptureColors.Muted,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
@@ -4732,6 +4776,8 @@ private fun X14uShutterRow(
     burstPreFill: Float = 0f,
     /** Burst with the intervalometer on (Dec 11): Photo's shutter and its merge / frames buttons. */
     burstTimed: Boolean = false,
+    /** Dec 13: exposure bracketing on in Burst (tap = one set; frames and range beside the shutter). */
+    bracket: Boolean = false,
     /** Night (Dec 4): the plan and TIME buttons; the shutter plans and takes the Night shot. */
     night: Boolean = false,
     /** Night: the press (start, or stop and merge while a run goes). */
@@ -4804,6 +4850,13 @@ private fun X14uShutterRow(
                 onHoldLock = videoHold?.onLock,
                 onHolding = { videoHold?.onHolding?.invoke(it) }
             )
+        } else if (burst && !burstTimed && bracket) {
+            X14uBracketShutter(
+                burst = state.burst,
+                frames = com.rawr.camera.burst.BracketSettings.values.collectAsState().value.frames,
+                orientation = state.orientation,
+                onShoot = { dispatch(com.rawr.camera.burst.BurstControl.start()) }
+            )
         } else if (burst && !burstTimed) {
             X14uBurstShutter(
                 burst = state.burst,
@@ -4861,6 +4914,8 @@ private fun X14uShutterRow(
                 }
             } else if (night) {
                 X14uNightToggles(enabled = enabled && !nightRunning, pillModifier = turn, running = nightRunning)
+            } else if (burst && !burstTimed && bracket) {
+                X14uBracketToggles(enabled = !state.burst.running, pillModifier = turn)
             } else if (burst && !burstTimed) {
                 X14uBurstToggles(enabled = !state.burst.running, pillModifier = turn, preFill = burstPreFill)
             } else {
@@ -5129,6 +5184,7 @@ private fun pickerEditor(): X14uEditor? {
                 X14uPickerState.key = null
             }
         }
+        X14uPickerState.BURST_BRACKET -> bracketEditor()
         X14uPickerState.BURST_PRE -> {
             val pre by com.rawr.camera.burst.BurstSettings.pre.collectAsState()
             val secs = com.rawr.camera.burst.BurstSettings.PRE_SECONDS

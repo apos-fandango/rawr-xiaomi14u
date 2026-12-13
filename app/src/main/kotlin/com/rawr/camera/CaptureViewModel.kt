@@ -194,6 +194,11 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                     .put("liveFrames", run.liveFrames).put("format", run.format)
                     .put("rawKept", run.rawKept).put("cover", run.pressNumber)
                     .put("rawKeepDays", if (run.format == "Jpeg") com.rawr.camera.burst.BurstSettings.RAW_KEEP_DAYS else 0)
+                // X14U exposure bracket (Dec 13): each frame's EV from the meter (file order) and the meter itself.
+                run.bracketEvs?.let { evs ->
+                    json.put("bracketEv", org.json.JSONArray(evs.map { Math.round(it * 1000) / 1000.0 }))
+                    run.bracketMeter?.let { (ns, iso) -> json.put("bracketMeterNs", ns).put("bracketMeterIso", iso) }
+                }
                 java.io.File(dir, run.folder + ".json").writeText(json.toString(2))
                 if (run.preFrames + run.liveFrames < 2)
                     com.rawr.camera.burst.BurstStore.dissolveSingleLater(getApplication(), run.folder)

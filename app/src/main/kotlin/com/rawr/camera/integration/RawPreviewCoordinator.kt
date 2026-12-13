@@ -36,6 +36,10 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
     fun videoStats(): String = native.videoStats(nativeHandle)
     fun nightProbe(): String = if (nativeHandle != 0L) native.nightProbe(nativeHandle) else "{\"valid\":false}"
+    /** X14U exposure bracket (Dec 13): called on the capture queue right before the still it is for. */
+    fun setStillExposureOverride(exposureTimeNs: Long, sensitivity: Int) {
+        if (nativeHandle != 0L) native.setStillExposureOverride(nativeHandle, exposureTimeNs, sensitivity)
+    }
     fun setNightProbeActive(on: Boolean) {
         if (nativeHandle != 0L) native.setNightProbeActive(nativeHandle, on)
     }

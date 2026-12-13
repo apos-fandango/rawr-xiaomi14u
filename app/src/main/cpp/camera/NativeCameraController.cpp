@@ -826,6 +826,44 @@ struct NativeCameraController::Impl final : CameraEventSink {
              " sawPrecapture=" + std::to_string(sawPrecapture ? 1 : 0) + " waitedMs=" + std::to_string(waitedMs));
         return sent;
     }
+    // X14U exposure bracket (Dec 13): the (shutter, ISO) the next still takes as its own one-shot frame, whatever the
+    // viewfinder runs; taken (cleared) by the still request. Request coordinate, clamped to the lens's limits.
+    std::optional<NativeCameraController::LongExposure> stillExposureOverride;
+    void setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (exposureTimeNs <= 0 || sensitivity <= 0) {
+            stillExposureOverride.reset();
+            return;
+        }
+        const auto& caps = control.capabilities;
+        const int64_t shutter = std::clamp(exposureTimeNs, caps.exposureTimeMinNs,
+                                           std::max(caps.exposureTimeMinNs, caps.exposureTimeMaxNs));
+        const int32_t isoMin = std::max(1, caps.sensitivityMin);
+        const int32_t iso = std::clamp(sensitivity, isoMin, std::max(isoMin, caps.sensitivityMax));
+        stillExposureOverride = NativeCameraController::LongExposure{shutter, iso};
+        diag("CAMERA_BRACKET_EXPOSURE_SET asked=" + std::to_string(exposureTimeNs) + "ns@" + std::to_string(sensitivity) +
+             " set=" + std::to_string(shutter) + "ns@" + std::to_string(iso));
+    }
+    std::optional<NativeCameraController::LongExposure> takeStillExposureOverride() {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto out = stillExposureOverride;
+        stillExposureOverride.reset();
+        return out;
+    }
+    // One AE-off frame at [e], tagged requestId, that keeps its own exposure in the JPEG. Unlike captureLongExposure
+    // it leaves the long-exposure ring and the viewfinder alone (the frames are short).
+    bool captureBracketStill(uint64_t requestId, NativeCameraController::LongExposure e) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (requestId == 0 || !deviceSession.session() || !deviceSession.request() || e.exposureTimeNs <= 0 ||
+            e.sensitivity <= 0)
+            return false;
+        const std::vector<CameraRequestPipeline::BracketExposure> exposures{{e.exposureTimeNs, e.sensitivity}};
+        const bool sent = requests.captureBracket(deviceSession.session(), deviceSession.request(), control, exposures,
+                                                  requestId, {}, /*keepsOwnExposure=*/true);
+        diag("CAMERA_BRACKET_STILL_SUBMIT sent=" + std::to_string(sent ? 1 : 0) + " tag=" + std::to_string(requestId) +
+             " exposureNs=" + std::to_string(e.exposureTimeNs) + " iso=" + std::to_string(e.sensitivity));
+        return sent;
+    }
     // X14U Night (Dec 4): stop early. Drops the long frames still exposing / queued and restarts the viewfinder.
     bool abortLongExposure() {
         std::lock_guard<std::mutex> lock(mutex);
@@ -2470,6 +2508,15 @@ bool NativeCameraController::captureLongExposure(uint64_t requestId, LongExposur
     return impl_->captureLongExposure(requestId, submitted, count);
 }
 bool NativeCameraController::abortLongExposure() { return impl_->abortLongExposure(); }
+void NativeCameraController::setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity) {
+    impl_->setStillExposureOverride(exposureTimeNs, sensitivity);
+}
+std::optional<NativeCameraController::LongExposure> NativeCameraController::takeStillExposureOverride() {
+    return impl_->takeStillExposureOverride();
+}
+bool NativeCameraController::captureBracketStill(uint64_t requestId, LongExposure exposure) {
+    return impl_->captureBracketStill(requestId, exposure);
+}
 void NativeCameraController::setFlashMode(int mode) { impl_->setFlashMode(mode); }
 bool NativeCameraController::flashStillArmed() const { return impl_->flashStillArmed(); }
 bool NativeCameraController::captureFlash(uint64_t requestId) { return impl_->captureFlash(requestId); }

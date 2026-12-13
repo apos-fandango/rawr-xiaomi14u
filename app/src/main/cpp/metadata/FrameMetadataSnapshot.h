@@ -104,6 +104,8 @@ struct FrameMetadataSnapshot {
     std::optional<int32_t> requestedSensitivity;
     // Non-zero only for the tagged one-shot request issued for this app capture.
     std::optional<uint64_t> optimizedStillRequestId;
+    // X14U bracket (Dec 13): this tagged still keeps its own exposure (no brightness match to the viewfinder).
+    bool stillKeepsExposure = false;
     // Full-size stills on vivo: how the HAL served the frame
     // (vcf.parameter.seamlessMode); nullopt when the camera has no such tag.
     std::optional<int64_t> vendorSeamlessMode;

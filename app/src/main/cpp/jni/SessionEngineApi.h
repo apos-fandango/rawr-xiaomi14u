@@ -29,6 +29,7 @@ void releaseVideoProcessing(EngineHandle handle) noexcept;
 std::string videoStats(EngineHandle handle);
 std::string nightProbe(EngineHandle handle);
 void setNightProbeActive(EngineHandle handle, bool on);
+void setStillExposureOverride(EngineHandle handle, int64_t exposureTimeNs, int32_t sensitivity);
 void astroFlatCommand(EngineHandle handle, int command);
 std::string astroFlatStatus(EngineHandle handle);
 void setVideoImageSettings(EngineHandle handle, const rawrcam::video::VideoProcessingConfig& config) noexcept;

@@ -48,6 +48,7 @@ CameraResultActions CameraResultProcessor::process(const CameraRequest* requestC
         frame->requestedSensitivity = requestObservation.sensitivity;
         if (provenance && provenance->optimizedStillRequestId != 0) {
             frame->optimizedStillRequestId = provenance->optimizedStillRequestId;
+            frame->stillKeepsExposure = provenance->keepsOwnExposure;
             actions.expectedStillFocus = provenance->stillFocusDistance;
         }
     }

@@ -688,7 +688,11 @@ class NativeCaptureScreenController(
     private val burstRefused = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun startBurst(action: StartBurst) {
-        if (burstJob?.isActive == true) return
+        if (action.bracketEvs != null) {
+            startBracket(action, action.bracketEvs)
+            return
+        }
+        if (burstJob?.isActive == true || bracketJob?.isActive == true) return
         val token = foregroundToken() ?: return
         burstRefused.set(false)
         val now = java.util.Date()
@@ -763,6 +767,92 @@ class NativeCaptureScreenController(
 
     private fun stopBurst() {
         burstJob?.cancel()
+    }
+
+    // ---- X14U exposure bracket (Dec 13) ----------------------------------------------------------------------
+    // One set per press (user's choice): a frame per offset from the meter, darkest first. ISO stays at the metered
+    // value, the shutter changes. Each frame is its own one-shot request at its own exposure (native
+    // setStillExposureOverride → captureBracketStill) and keeps that exposure in its JPEG; the adaptive tone curve is
+    // held for the set (as in Pano), so the JPEGs differ only in exposure. Frames go one at a time: the next is asked
+    // for when the last has left the camera. The set is saved as a burst (viewer, Develop), numbered in EV order.
+    private var bracketJob: Job? = null
+
+    private fun startBracket(action: StartBurst, evs: List<Double>) {
+        if (bracketJob?.isActive == true || burstJob?.isActive == true || evs.isEmpty()) return
+        val token = foregroundToken() ?: return
+        val current = state.value
+        // Not on the 50 MP routes: exposure can't change during those sessions.
+        if (current.fullSizeCapture) {
+            android.util.Log.i("RawrBracket", "BRACKET_REFUSED full-size route")
+            capturePresentation.rejected(current.jpegEnabled)
+            return
+        }
+        val p = snapshotPresentation.exposureProjectionFor(current)
+        val meterNs = current.exposureApplied.shutter?.sourceCandidateId?.let { p?.shutterValuesNs?.get(it) }
+        val meterIso = current.exposureApplied.iso?.sourceCandidateId?.let { p?.isoValues?.get(it) }
+        if (meterNs == null || meterIso == null || meterNs <= 0L || meterIso <= 0) {
+            android.util.Log.w("RawrBracket", "BRACKET_NO_METER shutter=${current.exposureApplied.shutter} iso=${current.exposureApplied.iso}")
+            capturePresentation.rejected(current.jpegEnabled)
+            return
+        }
+        burstRefused.set(false)
+        val now = java.util.Date()
+        val tag = "_BURST" + java.text.SimpleDateFormat("yyyyMMddHHmmssSSS", java.util.Locale.US).format(now)
+        val folder = "BURST_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(now)
+        com.rawr.camera.storage.CaptureFileNames.startBurst(tag, folder, firstLive = 1)
+        update { it.copy(burst = it.burst.copy(running = true, shots = 0, fps = action.fps, limit = evs.size,
+            stoppedFull = false, startedAtMs = android.os.SystemClock.uptimeMillis(), preFrames = 0)) }
+        val startedWall = System.currentTimeMillis()
+        android.util.Log.i("RawrBracket", "BRACKET_START frames=${evs.size} meter=${meterNs}ns iso$meterIso evs=" +
+            evs.joinToString(",") { "%.2f".format(java.util.Locale.ROOT, it) })
+        bracketJob = scope.launch {
+            var taken = 0
+            // The offsets of the frames native accepted, in file order (a refused one leaves no file).
+            val accepted = ArrayList<Double>(evs.size)
+            coordinator.setAutoKeyHold(true)
+            try {
+                for (ev in evs) {
+                    if (!isActive || burstRefused.get()) break
+                    val ns = com.rawr.camera.burst.BracketSettings.shutterNs(meterNs, ev)
+                    // Right before this frame's still (the only one in flight): native takes it with the request.
+                    coordinator.setStillExposureOverride(ns, meterIso)
+                    com.rawr.camera.storage.CaptureFileNames.burstFrameQueued()
+                    burstWaiting.incrementAndGet()
+                    if (!captureQueue.enqueue(action.format) { foregroundToken() === token }) {
+                        burstWaiting.decrementAndGet()
+                        coordinator.setStillExposureOverride(0L, 0)
+                        com.rawr.camera.storage.CaptureFileNames.burstFrameDropped()
+                        break
+                    }
+                    taken++
+                    val shotsBefore = state.value.burst.shots
+                    // Accepted (or refused), then out of the camera: only then the next exposure.
+                    val waited = withTimeoutOrNull(ns / 1_000_000L + 6_000L) {
+                        while (burstWaiting.get() > 0) delay(5L)
+                        while (coordinator.stillCaptureHoldsCamera()) delay(10L)
+                    }
+                    android.util.Log.i("RawrBracket", "BRACKET_FRAME n=$taken ev=${"%.2f".format(java.util.Locale.ROOT, ev)} " +
+                        "shutter=${ns}ns iso$meterIso done=${waited != null}")
+                    if (state.value.burst.shots > shotsBefore) accepted.add(ev)
+                    if (waited == null) break
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    coordinator.setStillExposureOverride(0L, 0)
+                    while (burstWaiting.get() > 0) delay(20L)
+                    coordinator.setAutoKeyHold(false)
+                    val liveMs = android.os.SystemClock.uptimeMillis() - state.value.burst.startedAtMs
+                    val live = state.value.burst.shots
+                    android.util.Log.i("RawrBracket", "BRACKET_DONE asked=${evs.size} queued=$taken accepted=$live ms=$liveMs")
+                    // The cover: the frame nearest the metered exposure.
+                    val cover = accepted.withIndex().minByOrNull { kotlin.math.abs(it.value) }?.index ?: 0
+                    onBurstFinished(BurstRun(folder, tag, action.fps, startedWall, liveMs, 0, cover + 1, live,
+                        action.burstFormat, rawKept = false, bracketEvs = accepted.toList(), bracketMeter = meterNs to meterIso))
+                    update { it.copy(burst = it.burst.copy(running = false, lastCount = it.burst.shots,
+                        stoppedFull = burstRefused.get(), preFrames = 0)) }
+                }
+            }
+        }
     }
 
     // Native has armed (or skipped) this press's bracket: hand the hold over to
@@ -842,5 +932,9 @@ data class BurstRun(
     val pressNumber: Int,
     val liveFrames: Int,
     val format: String,
-    val rawKept: Boolean
+    val rawKept: Boolean,
+    /** X14U exposure bracket (Dec 13): each frame's EV from the meter, in file order (null: a burst). */
+    val bracketEvs: List<Double>? = null,
+    /** The metered shutter (ns) and ISO the set was spread around. */
+    val bracketMeter: Pair<Long, Int>? = null
 )

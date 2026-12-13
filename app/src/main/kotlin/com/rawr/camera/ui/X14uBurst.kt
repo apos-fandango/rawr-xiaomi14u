@@ -203,7 +203,7 @@ internal fun X14uBurstToggles(
 
 /** Burst running: the count and the speed reached, large, in the control area above the shutter. */
 @Composable
-internal fun X14uBurstCounter(burst: BurstUiState, orientation: Orientation) {
+internal fun X14uBurstCounter(burst: BurstUiState, orientation: Orientation, bracket: Boolean = false) {
     val elapsed = android.os.SystemClock.uptimeMillis() - burst.startedAtMs
     val rate = if (elapsed > 700L && burst.shots > 1) (burst.shots * 1000f / elapsed).toInt() else burst.fps
     Row(
@@ -217,7 +217,8 @@ internal fun X14uBurstCounter(burst: BurstUiState, orientation: Orientation) {
             fontSize = dpText(30f), maxLines = 1)
         Column {
             Text("of ${burst.limit}", color = Color.White.copy(alpha = .75f), fontFamily = X14uFont, fontSize = dpText(12f), maxLines = 1)
-            Text("$rate fps", color = Color.White, fontFamily = X14uFont, fontSize = dpText(12f), maxLines = 1)
+            // Dec 13: an exposure bracket set goes frame by frame (no speed to show).
+            Text(if (bracket) "bracket" else "$rate fps", color = Color.White, fontFamily = X14uFont, fontSize = dpText(12f), maxLines = 1)
         }
     }
 }

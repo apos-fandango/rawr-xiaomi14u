@@ -78,6 +78,11 @@ class NativeCameraController {
     bool captureLongExposure(uint64_t requestId, LongExposure* submitted, uint32_t count = 1);
     // X14U Night (Dec 4): drops a long-exposure burst's frames still to come (stop and merge).
     bool abortLongExposure();
+    // X14U exposure bracket (Dec 13): the next still's own (shutter, ISO), one shot; <= 0 clears. Taken by the still
+    // request, which then submits it with captureBracketStill (its JPEG keeps that exposure).
+    void setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity);
+    std::optional<LongExposure> takeStillExposureOverride();
+    bool captureBracketStill(uint64_t requestId, LongExposure exposure);
     // X14U flash (Dec 5): 0 off, 1 auto, 2 on, 3 torch; whether a still fires it; the flash still itself.
     void setFlashMode(int mode);
     bool flashStillArmed() const;

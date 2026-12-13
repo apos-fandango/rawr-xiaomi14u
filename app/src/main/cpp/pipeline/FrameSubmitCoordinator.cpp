@@ -1077,6 +1077,14 @@ float FrameSubmitCoordinator::previewPostGain(const rawrcam::metadata::FrameMeta
              double(lastRepeatingGain_), double(lastRepeatingGain_ * float(lastRepeatingExposure_ / exposure)));
         return 1.0f;
     }
+    // X14U bracket (Dec 13): a bracket frame is darker or brighter on purpose; it keeps the viewfinder's gain, so the
+    // JPEG shows its own exposure (matching it would make every frame of the set look the same).
+    if (metadata.stillKeepsExposure) {
+        LOGI("BRACKET_STILL_GAIN stillExposureNs=%lld stillIso=%d previewExposureIso=%.0f gain=%.3f",
+             (long long)metadata.exposureTimeNs, (int)metadata.sensitivity, lastRepeatingExposure_ / 1000.0,
+             double(lastRepeatingGain_));
+        return std::min(tonemap::kMaxAePostGain, lastRepeatingGain_);
+    }
     // Interior-ISO calibration probes and HDR+ long frames can also be
     // brighter than preview. Match the repeating frames' rendered brightness
     // (their gain includes any HDR+ headroom lift) without changing the

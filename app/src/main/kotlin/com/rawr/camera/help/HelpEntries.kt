@@ -71,6 +71,11 @@ object HelpEntries {
         e("timed-burst", HelpTopic.Shooting, "Timed burst", listOf("BURST"), listOf(
             "Takes frames at a set interval, for time-lapses and slow changes. In Burst mode, tap the Timed burst button in the top bar, left of the chevron."
         ), null, listOf("intervalometer", "timelapse", "time-lapse", "interval")),
+        e("exposure-bracket", HelpTopic.Shooting, "Exposure bracketing", listOf("BURST"), listOf(
+            "Takes a set of 3, 5, 7 or 9 photos from darker to brighter, for scenes one photo can't hold, like a sunset or a room with a bright window. Merge them later in an HDR editor (Lightroom, Photomatix, darktable). Each set is saved as a JPEG + DNG burst, numbered from the darkest photo.",
+            "The limits are set around the metered exposure, so they follow the scene. ISO stays fixed and only the shutter changes, so every photo has the same noise. A tap on the shutter takes one set. Use a tripod: the photos are taken one after another, and anything that moves will show twice when merged. Not with 50 MP."
+        ), "In Burst mode, BKT in the top bar turns it on. The frames and range buttons beside the shutter open the panel: frame count, and a ruler with two handles for the lower and upper limit (−3 to +3 EV). Double-tap the ruler for −2 to +2. Tap the picture to close the panel.",
+            listOf("bracket", "bracketing", "aeb", "hdr", "exposure bracket", "ev", "merge", "sunset", "backlight", "high dynamic range")),
         e("pano", HelpTopic.Shooting, "Pano", listOf("MODE"), listOf(
             "Guided frame sets stitched on the phone. Turn the phone through the marks; Rawr aligns the frames with the gyro, matches them, evens out exposure and blends the seams. 3x3 sets give tall, wide scenes."
         ), "Auto projection (Rectilinear up to 120°, Mercator for 3x3). Settings → Capture → Fill the pano's edges.",

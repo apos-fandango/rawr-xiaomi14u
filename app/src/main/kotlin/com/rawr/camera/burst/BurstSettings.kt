@@ -80,7 +80,18 @@ object BurstSettings {
 
 /** The run a Burst shutter press starts, from the saved settings. */
 object BurstControl {
-    fun start(): com.rawr.camera.architecture.StartBurst = com.rawr.camera.architecture.StartBurst(
+    fun start(): com.rawr.camera.architecture.StartBurst = BracketSettings.values.value.takeIf { it.enabled }?.let { b ->
+        // Exposure bracket (Dec 13): a numbered JPEG + DNG set for merging (RAW only when Burst is set to RAW).
+        val raw = BurstSettings.format.value == BurstFormat.Raw
+        com.rawr.camera.architecture.StartBurst(
+            fps = BurstSettings.fps.value,
+            format = if (raw) com.rawr.camera.model.CaptureOutputFormat.Dng else com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg,
+            limit = b.frames,
+            pre = false,
+            burstFormat = if (raw) BurstFormat.Raw.name else BurstFormat.JpegDng.name,
+            bracketEvs = b.evs()
+        )
+    } ?: com.rawr.camera.architecture.StartBurst(
         fps = BurstSettings.fps.value,
         // Every frame keeps a (private) DNG so the viewer can develop it in full quality; a JPEG burst's DNGs go
         // after RAW_KEEP_DAYS, JPEG+DNG keeps them.

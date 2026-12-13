@@ -185,7 +185,9 @@ data class StartBurst(
     /** Pre-capture on: the frames held from before the press are saved too. */
     val pre: Boolean = false,
     /** BurstFormat name (manifest). */
-    val burstFormat: String = "Jpeg"
+    val burstFormat: String = "Jpeg",
+    /** X14U exposure bracket (Dec 13): one set per press, a frame per offset (EV from the meter); null = a burst. */
+    val bracketEvs: List<Double>? = null
 ) : ApplicationCaptureAction
 
 /** X14U Night (Dec 4): the shutter in Night: plan the shot from the viewfinder's exposure and take it. */

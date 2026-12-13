@@ -78,7 +78,9 @@ internal fun CaptureTopBar(
     /** X14U flash (Dec 5): the flash (stills) or torch (video) button beside the timer; null: none (Night, Burst, Pano). */
     flash: TopBarFlash? = null,
     /** X14U Burst (Dec 11): the intervalometer button in the timer's place; null outside Burst. */
-    interval: TopBarInterval? = null
+    interval: TopBarInterval? = null,
+    /** X14U Burst (Dec 13): exposure bracketing on / off, right of the chevron in a free slot; null outside Burst. */
+    bracket: TopBarBracket? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     Row(
@@ -394,7 +396,8 @@ internal fun CaptureTopBar(
         // X14U (Dec 2): in Burst the empty slots come first, so its toggle (DCG) sits at the far right, mirroring the
         // format button at the far left. Dec 3: Pano too.
         if (stills && (burstFormat != null || togglesFarRight)) {
-            repeat((2 - toggleCount).coerceAtLeast(0)) { TopBarSlot {} }
+            val free = (2 - toggleCount).coerceAtLeast(0)
+            repeat(free) { i -> TopBarSlot { if (i == 0 && bracket != null) BracketTopBarButton(bracket, state.orientation) } }
             toggles()
         } else if (!(state.captureMode == CaptureMode.Video && toolsOpen != null)) {
             toggles()
@@ -497,6 +500,30 @@ private fun IntervalTopBarButton(interval: TopBarInterval, orientation: com.rawr
             X14uIcons.Intervalometer, contentDescription = null,
             tint = if (interval.on) CaptureColors.Accent else topBarMuted,
             modifier = Modifier.size(22.dp).uprightInLandscape(orientation)
+        )
+    }
+}
+
+/** X14U Burst (Dec 13): exposure bracketing; [on] lights it, a tap turns it on or off. */
+internal data class TopBarBracket(val on: Boolean, val running: Boolean, val onClick: () -> Unit)
+
+@Composable
+private fun BracketTopBarButton(bracket: TopBarBracket, orientation: com.rawr.camera.model.Orientation) {
+    val haptics = LocalCaptureHaptics.current
+    TextButton(
+        onClick = { haptics.selection(); bracket.onClick() },
+        enabled = !bracket.running,
+        modifier = Modifier.size(48.dp).testTag("capture_x14u_bracket")
+            .semantics { contentDescription = if (bracket.on) "Exposure bracketing on. Tap to turn it off." else "Exposure bracketing off. Tap to turn it on." },
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Text(
+            "BKT",
+            color = if (bracket.on) CaptureColors.Accent else topBarMuted,
+            fontFamily = CaptureMono,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.uprightInLandscape(orientation)
         )
     }
 }
