@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -19,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,7 +50,6 @@ import com.rawr.camera.model.BurstUiState
 import com.rawr.camera.model.Orientation
 import com.rawr.camera.ui.icons.Icons
 import com.rawr.camera.ui.icons.outlined.Layers
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // ---- X14U exposure bracketing in Burst (Dec 13) ----------------------------------------------------------------------
@@ -64,187 +64,157 @@ internal fun bracketShutterLabel(ns: Long): String {
     else "1/" + (1.0 / s).roundToInt()
 }
 
-/** The badge at the top left in Burst with bracketing on: frames, the shutter span around the meter, the fixed ISO. */
+/** The badge at the top left in Burst with bracketing on: frames, step, the shutter span around the meter, ISO. */
 internal fun bracketBadge(v: BracketSettings.Values, meterS: Double?, meterIso: Int?): String {
-    val head = "BRACKET ${v.frames}"
+    val head = "BRACKET ${v.frames} · ${BracketSettings.stepLabel(v.stepThirds)} EV" +
+        if (v.centerThirds != 0) " · ${BracketSettings.evLabel(v.centerThirds)}" else ""
     if (meterS == null || meterS <= 0.0 || meterIso == null) return head
     val ns = (meterS * 1e9).toLong()
-    val lo = bracketShutterLabel(BracketSettings.shutterNs(ns, v.lowEv))
-    val hi = bracketShutterLabel(BracketSettings.shutterNs(ns, v.highEv))
+    val lo = bracketShutterLabel(BracketSettings.shutterNs(ns, v.lowThirds / 3.0))
+    val hi = bracketShutterLabel(BracketSettings.shutterNs(ns, v.highThirds / 3.0))
     return "$head · $lo–$hi · ISO $meterIso"
 }
 
-/** The panel above the shutter: the frame count chips over the two-handle ruler (-3..+3 EV in thirds). */
+/**
+ * The bracket panel (Dec 13, user's second mockup): it takes the exposure row and the slot above the shutter (the row
+ * is hidden while it is open). FRAMES and STEP chips set the set; the ruler below shows where the frames fall, and a
+ * drag or tap on it slides the whole set (an extra: left at 0, nothing changes). A step too wide for the frame count
+ * (past ±4 EV) is dimmed. A tap on the picture closes the panel.
+ */
 @Composable
-internal fun bracketEditor(): X14uEditor {
+internal fun X14uBracketPanel(orientation: Orientation, modifier: Modifier = Modifier) {
     val v by BracketSettings.values.collectAsState()
     val frames = BracketSettings.FRAMES
-    val span = BracketSettings.MAX_THIRDS - BracketSettings.MIN_THIRDS
-    val low = v.lowThirds - BracketSettings.MIN_THIRDS
-    val high = v.highThirds - BracketSettings.MIN_THIRDS
-    val marks = v.evs().map { (it * 3.0 - BracketSettings.MIN_THIRDS).toFloat() }
-    val value = "${BracketSettings.evLabel(v.lowThirds)} … ${BracketSettings.evLabel(v.highThirds)} EV · step " +
-        BracketSettings.stepLabel(v.stepEv)
-    return X14uEditor.Stacked(
-        top = X14uEditor.Chips(frames.map { "$it" }, frames.indexOf(v.frames)) { i ->
-            BracketSettings.update(v.copy(frames = frames[i]))
-        },
-        below = X14uEditor.RangeRuler(
-            count = span + 1,
-            low = low,
-            high = high,
-            valueText = value,
-            label = { i -> (i + BracketSettings.MIN_THIRDS).takeIf { it % 3 == 0 }?.let { BracketSettings.evLabel(it) } },
-            major = { i -> (i + BracketSettings.MIN_THIRDS) % 3 == 0 },
-            center = -BracketSettings.MIN_THIRDS,
-            marks = marks,
-            onReset = { BracketSettings.update(v.copy(lowThirds = -6, highThirds = 6)) },
-            onRange = { lo, hi ->
-                BracketSettings.update(BracketSettings.values.value.copy(
-                    lowThirds = lo + BracketSettings.MIN_THIRDS, highThirds = hi + BracketSettings.MIN_THIRDS))
-            }
-        )
-    )
+    val steps = BracketSettings.STEPS
+    val labelColor = Color.White.copy(alpha = .55f)
+    Column(modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("FRAMES", color = labelColor, fontFamily = X14uFont, fontSize = dpText(10f), maxLines = 1,
+                modifier = Modifier.width(52.dp))
+            X14uChoiceChips(frames.map { "$it" }, frames.indexOf(v.frames), true, orientation,
+                Modifier.weight(1f).height(32.dp), { i -> BracketSettings.update(v.copy(frames = frames[i])) })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("STEP EV", color = labelColor, fontFamily = X14uFont, fontSize = dpText(10f), maxLines = 1,
+                modifier = Modifier.width(52.dp))
+            val tooWide = steps.indices.filter { !BracketSettings.fits(v.frames, steps[it]) }.toSet()
+            X14uChoiceChips(steps.map { BracketSettings.stepLabel(it) }, steps.indexOf(v.stepThirds), true, orientation,
+                Modifier.weight(1f).height(32.dp), { i ->
+                    if (i !in tooWide) BracketSettings.update(v.copy(stepThirds = steps[i]))
+                }, dim = tooWide)
+        }
+        X14uBracketRuler(v, Modifier.fillMaxWidth().weight(1f))
+    }
 }
 
 /**
- * The two-handle ruler: the whole scale in view (it doesn't scroll), drawn like [X14uRuler] (ticks, labels, the value
- * over the middle). A drag moves the handle nearer the finger; a tap brings the nearer handle there; a double tap
- * puts the default back. The handles can meet (a set at one exposure) but not cross.
+ * The scale −4..+4 EV in thirds, all in view (it doesn't scroll), drawn like [X14uRuler]'s ticks and labels: the set's
+ * range lit, a dot per frame, a taller tick at the meter, the range written above the scale (clear of the labels).
+ * A drag slides the whole set by thirds; a tap centres it there; a double tap puts it back on the meter.
  */
 @Composable
-internal fun X14uRangeRuler(editor: X14uEditor.RangeRuler, modifier: Modifier) {
-    val count = editor.count
-    if (count < 2) return
+private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier) {
     val haptics = LocalCaptureHaptics.current
     val measurer = rememberTextMeasurer()
-    val latest by rememberUpdatedState(editor)
-    // 0 = low, 1 = high while dragging; -1 none.
-    var grabbed by remember { mutableIntStateOf(-1) }
+    val latest by rememberUpdatedState(v)
+    var dragging by remember { mutableStateOf(false) }
     val labelStyle = TextStyle(fontFamily = X14uFont, fontSize = dpText(10f))
-    val enabled = editor.enabled
+    val max = BracketSettings.MAX_THIRDS
+    val count = 2 * max + 1
     val classic = isClassicStyle()
-    Box(modifier.fillMaxHeight()) {
+    fun slideTo(center: Int) {
+        val now = latest
+        val room = max - now.halfSpanThirds
+        val c = center.coerceIn(-room, room)
+        if (c != now.centerThirds) {
+            if (c % 3 == 0) haptics.detent() else haptics.sliderTick()
+            BracketSettings.update(now.copy(centerThirds = c))
+        }
+    }
+    Column(modifier) {
         Text(
-            editor.valueText,
-            fontFamily = X14uFont,
-            fontSize = dpText(13f),
-            color = when {
-                !enabled -> Color.White.copy(alpha = .4f)
-                classic -> CaptureColors.Accent
-                else -> Color.White
-            },
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 2.dp)
+            "${BracketSettings.evLabel(v.lowThirds)} … ${BracketSettings.evLabel(v.highThirds)} EV" +
+                if (v.centerThirds != 0) " · set at ${BracketSettings.evLabel(v.centerThirds)}" else "",
+            fontFamily = X14uFont, fontSize = dpText(12f), maxLines = 1,
+            color = if (classic) CaptureColors.Accent else Color.White,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
         )
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .fillMaxHeight()
-                .pointerInput(enabled, count) {
-                    if (!enabled) return@pointerInput
+                .weight(1f)
+                .pointerInput(Unit) {
                     val inset = 14.dp.toPx()
-                    fun indexAt(x: Float): Int {
+                    fun thirdsAt(x: Float): Int {
                         val step = (size.width - 2 * inset) / (count - 1)
-                        return ((x - inset) / step).roundToInt().coerceIn(0, count - 1)
+                        return ((x - inset) / step).roundToInt().coerceIn(0, count - 1) - max
                     }
                     detectTapGestures(
-                        onDoubleTap = { haptics.selection(); latest.onReset() },
-                        onTap = { pos ->
-                            val i = indexAt(pos.x)
-                            val r = latest
-                            // The nearer handle comes to the tap (the low one when they meet and the tap is left of them).
-                            val moveLow = abs(i - r.low) < abs(i - r.high) || (r.low == r.high && i < r.low)
-                            val lo = if (moveLow) minOf(i, r.high) else r.low
-                            val hi = if (moveLow) r.high else maxOf(i, r.low)
-                            if (lo != r.low || hi != r.high) {
-                                haptics.detent()
-                                r.onRange(lo, hi)
-                            }
-                        }
+                        onDoubleTap = { haptics.selection(); BracketSettings.update(latest.copy(centerThirds = 0)) },
+                        onTap = { pos -> slideTo(thirdsAt(pos.x)) }
                     )
                 }
-                .pointerInput(enabled, count) {
-                    if (!enabled) return@pointerInput
+                .pointerInput(Unit) {
                     val inset = 14.dp.toPx()
-                    fun indexAt(x: Float): Int {
+                    var grabOffset = 0
+                    fun thirdsAt(x: Float): Int {
                         val step = (size.width - 2 * inset) / (count - 1)
-                        return ((x - inset) / step).roundToInt().coerceIn(0, count - 1)
+                        return ((x - inset) / step).roundToInt().coerceIn(0, count - 1) - max
                     }
                     detectHorizontalDragGestures(
                         onDragStart = { pos ->
-                            val i = indexAt(pos.x)
-                            val r = latest
-                            grabbed = when {
-                                r.low == r.high -> if (i < r.low) 0 else 1
-                                abs(i - r.low) <= abs(i - r.high) -> 0
-                                else -> 1
-                            }
+                            dragging = true
+                            // The set keeps its place under the finger (grabbed anywhere, not jumping to it).
+                            grabOffset = latest.centerThirds - thirdsAt(pos.x)
                         },
-                        onDragEnd = { grabbed = -1 },
-                        onDragCancel = { grabbed = -1 }
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false }
                     ) { change, _ ->
                         change.consume()
-                        val i = indexAt(change.position.x)
-                        val r = latest
-                        val lo = if (grabbed == 0) minOf(i, r.high) else r.low
-                        val hi = if (grabbed == 1) maxOf(i, r.low) else r.high
-                        if (lo != r.low || hi != r.high) {
-                            val moved = if (grabbed == 0) lo else hi
-                            if (r.major(moved)) haptics.detent() else haptics.sliderTick()
-                            r.onRange(lo, hi)
-                        }
+                        slideTo(thirdsAt(change.position.x) + grabOffset)
                     }
                 }
-                .semantics { contentDescription = "Bracket range ${editor.valueText}" }
+                .semantics { contentDescription = "Bracket set from ${BracketSettings.evLabel(v.lowThirds)} to ${BracketSettings.evLabel(v.highThirds)} EV" }
         ) {
             val inset = 14.dp.toPx()
             val step = (size.width - 2 * inset) / (count - 1)
-            fun xOf(i: Float) = inset + i * step
-            val tickBottom = size.height - 12.dp.toPx()
-            val labelY = tickBottom - 30.dp.toPx()
-            val dim = if (enabled) 1f else .4f
+            fun xOf(thirds: Float) = inset + (thirds + max) * step
+            val tickBottom = size.height - 16.dp.toPx()
             val accent = CaptureColors.Accent
-            // The range between the handles.
             val bandTop = tickBottom - 16.dp.toPx()
-            drawRect(accent.copy(alpha = .18f * dim), Offset(xOf(editor.low.toFloat()), bandTop),
-                Size(xOf(editor.high.toFloat()) - xOf(editor.low.toFloat()), tickBottom - bandTop))
-            for (i in 0 until count) {
-                val x = xOf(i.toFloat())
-                val isMajor = editor.major(i)
-                val isCenter = i == editor.center
-                val h = when { isCenter -> 18.dp.toPx(); isMajor -> 13.dp.toPx(); else -> 8.dp.toPx() }
+            val lo = xOf(v.lowThirds.toFloat())
+            val hi = xOf(v.highThirds.toFloat())
+            drawRoundRect(accent.copy(alpha = if (dragging) .3f else .18f), Offset(lo - 5.dp.toPx(), bandTop),
+                Size(hi - lo + 10.dp.toPx(), tickBottom - bandTop),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx()))
+            for (t in -max..max) {
+                val x = xOf(t.toFloat())
+                val major = t % 3 == 0
+                val center = t == 0
+                val h = when { center -> 18.dp.toPx(); major -> 12.dp.toPx(); else -> 7.dp.toPx() }
                 drawLine(
-                    Color.White.copy(alpha = (if (isCenter) 1f else if (isMajor) .9f else .5f) * dim),
+                    Color.White.copy(alpha = if (center) 1f else if (major) .85f else .45f),
                     Offset(x, tickBottom - h), Offset(x, tickBottom),
-                    strokeWidth = if (isMajor || isCenter) 1.6.dp.toPx() else 1.dp.toPx()
+                    strokeWidth = if (major || center) 1.6.dp.toPx() else 1.dp.toPx()
                 )
-                editor.label(i)?.let { text ->
-                    val layout = measurer.measure(text, labelStyle)
-                    drawText(layout, color = Color.White.copy(alpha = .5f * dim),
-                        topLeft = Offset(x - layout.size.width / 2f, labelY))
+                // Labels under the scale every whole stop (−4 … +4): clear of the range text above.
+                if (major) {
+                    val layout = measurer.measure(BracketSettings.evLabel(t), labelStyle)
+                    drawText(layout, color = Color.White.copy(alpha = .5f),
+                        topLeft = Offset(x - layout.size.width / 2f, tickBottom + 3.dp.toPx()))
                 }
             }
-            // A dot under the scale where each frame falls.
-            for (m in editor.marks) drawCircle(accent.copy(alpha = dim), 2.6.dp.toPx(), Offset(xOf(m), tickBottom + 6.dp.toPx()))
-            // The handles: rounded bars over the scale, the one in hand a little wider.
-            for ((k, i) in listOf(editor.low, editor.high).withIndex()) {
-                val w = (if (grabbed == k) 8.dp else 6.dp).toPx()
-                val top = tickBottom - 22.dp.toPx()
-                drawRoundRect(accent.copy(alpha = dim), Offset(xOf(i.toFloat()) - w / 2f, top), Size(w, tickBottom + 2.dp.toPx() - top),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2f, w / 2f))
-            }
+            // A dot on the scale where each frame falls.
+            for (ev in v.evs()) drawCircle(accent, 4.dp.toPx(), Offset(xOf((ev * 3).toFloat()), bandTop + 4.dp.toPx()))
         }
     }
 }
 
-/** Beside the shutter while bracketing is on (FPS / PRE give way): the frame count and the range; both open the panel. */
+/** Beside the shutter while bracketing is on (FPS / PRE give way): the frame count and the step; both open the panel. */
 @Composable
 internal fun X14uBracketToggles(enabled: Boolean, pillModifier: Modifier) {
     val v by BracketSettings.values.collectAsState()
     val open = { if (enabled) X14uPickerState.toggle(X14uPickerState.BURST_BRACKET) }
-    val range = if (v.lowThirds == -v.highThirds) "±${BracketSettings.evLabel(v.highThirds).removePrefix("+")}"
-        else "${BracketSettings.evLabel(v.lowThirds)}/${BracketSettings.evLabel(v.highThirds)}"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         CompactSidePill(
             icon = Icons.Outlined.Layers,
@@ -258,10 +228,10 @@ internal fun X14uBracketToggles(enabled: Boolean, pillModifier: Modifier) {
         )
         CompactSidePill(
             icon = X14uIcons.Sun,
-            label = "$range EV",
+            label = "${BracketSettings.stepLabel(v.stepThirds)} EV",
             active = true,
-            testTag = "capture_x14u_bracket_range",
-            contentDescription = "Bracket from ${BracketSettings.evLabel(v.lowThirds)} to ${BracketSettings.evLabel(v.highThirds)} EV. Tap for the bracket panel.",
+            testTag = "capture_x14u_bracket_step",
+            contentDescription = "Bracket steps of ${BracketSettings.stepLabel(v.stepThirds)} EV. Tap for the bracket panel.",
             onClick = open,
             minWidth = SidePillWidth,
             modifier = pillModifier

@@ -298,24 +298,6 @@ internal sealed interface X14uEditor {
 
     data class Message(val text: String) : X14uEditor
 
-    /**
-     * X14U exposure bracket (Dec 13): a fixed scale (all of it in view) with two handles, the range between them
-     * lit and a dot where each frame falls. [low] / [high] are indices; [marks] fractional indices (the frames).
-     */
-    data class RangeRuler(
-        val count: Int,
-        val low: Int,
-        val high: Int,
-        val valueText: String,
-        val label: (Int) -> String?,
-        val major: (Int) -> Boolean,
-        /** The metered exposure's index (a taller white tick); -1 for none. */
-        val center: Int = -1,
-        val marks: List<Float> = emptyList(),
-        val enabled: Boolean = true,
-        val onReset: () -> Unit = {},
-        val onRange: (low: Int, high: Int) -> Unit
-    ) : X14uEditor
 
     /** Chips on top and, when present, another editor under them (Photo focus: AF · AF-L · MF, ruler in MF). */
     data class Stacked(val top: Chips, val below: X14uEditor?) : X14uEditor
@@ -2450,7 +2432,13 @@ internal fun X14uCaptureLayout(
             }
             // Classic video: the readouts dim while recording, so the picture stands out (the shutter row stays bright).
             val rowModifier = Modifier.fillMaxWidth().offset(y = rowY).height(rowHeight)
-            if (presetsShown && effectStripOpen) {
+            // Dec 13 (user): the bracket panel takes the exposure row's place too (the row hides while it is open).
+            val bracketPanelOpen = bracketOn && X14uPickerState.key == X14uPickerState.BURST_BRACKET && !state.burst.running
+            if (bracketPanelOpen) {
+                Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY).padding(horizontal = slotInset)) {
+                    X14uBracketPanel(orientation, Modifier.fillMaxSize())
+                }
+            } else if (presetsShown && effectStripOpen) {
                 Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
                     val planNow by com.rawr.camera.night.NightSettings.plan.collectAsState()
                     val family = com.rawr.camera.night.NightSettings.familyNow
@@ -2554,7 +2542,7 @@ internal fun X14uCaptureLayout(
                     X14uBurstCounter(state.burst, orientation, bracket = bracketOn)
                 } else if (timedRun.running) {
                     X14uTimedCounter(timedRun, timedNow, orientation)
-                } else if (panoStripShown) {
+                } else if (panoStripShown || bracketPanelOpen) {
                     Unit
                 } else if (picker != null) {
                     X14uEditorView(picker, orientation)
@@ -4237,11 +4225,6 @@ internal fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
             }
         }
         is X14uEditor.Chips -> X14uChoiceChips(editor.labels, editor.selected, editor.enabled, orientation, Modifier.fillMaxWidth(), editor.onPick, editor.dim)
-        is X14uEditor.RangeRuler -> {
-            val classic = isClassicStyle()
-            X14uRangeRuler(editor,
-                if (classic) Modifier.fillMaxSize().padding(vertical = 6.dp).classicWindow() else Modifier.fillMaxSize())
-        }
         is X14uEditor.Message -> Text(
             editor.text, fontFamily = X14uFont, fontSize = dpText(12f), color = CaptureColors.Muted,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
@@ -4317,7 +4300,7 @@ private fun X14uAutoButton(active: Boolean, enabled: Boolean, orientation: Orien
 }
 
 @Composable
-private fun X14uChoiceChips(
+internal fun X14uChoiceChips(
     labels: List<String>,
     selected: Int,
     enabled: Boolean,
@@ -5185,7 +5168,8 @@ private fun pickerEditor(): X14uEditor? {
                 X14uPickerState.key = null
             }
         }
-        X14uPickerState.BURST_BRACKET -> bracketEditor()
+        // Dec 13: the bracket panel takes the exposure row and this slot (X14uBracketPanel).
+        X14uPickerState.BURST_BRACKET -> null
         X14uPickerState.BURST_PRE -> {
             val pre by com.rawr.camera.burst.BurstSettings.pre.collectAsState()
             val secs = com.rawr.camera.burst.BurstSettings.PRE_SECONDS
