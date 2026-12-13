@@ -37,13 +37,13 @@ internal class CaptureSettingsSync(
         previewCoordinator.setPersistentDiagnosticsEnabled(true)
         previewCoordinator.setInternalTraceCaptureEnabled(true)
         syncSetting({ it.controlSurfaceStyle }) { controller.dispatch(SetControlSurfaceStyle(it)) }
-        // Dec 13: OIS off while a timed burst runs (tripod: the stabilised lens settled differently for each shot).
+        // Dec 13: OIS off while a timed burst run or a bracket set goes (TripodHold).
         syncSetting({ it.oisEnabledPreference }) {
-            previewCoordinator.setOisEnabled(it && !com.rawr.camera.burst.TimedBurstSettings.runActive.value)
+            previewCoordinator.setOisEnabled(it && !com.rawr.camera.burst.TripodHold.active.value)
         }
         scope.launch {
             // Changes only: the starting value is the preference's own sync above.
-            com.rawr.camera.burst.TimedBurstSettings.runActive.drop(1).collect { active ->
+            com.rawr.camera.burst.TripodHold.active.drop(1).collect { active ->
                 val ois = !active && latestSettings().oisEnabledPreference
                 android.util.Log.i("RawrTimed", "TIMED_OIS run=$active ois=$ois")
                 previewCoordinator.setOisEnabled(ois)

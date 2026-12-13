@@ -51,6 +51,8 @@ class NativeCaptureScreenController(
         /** The 1x at its widest (camera 0, f/1.63 in EXIF). */
         const val NIGHT_F_NUMBER = 1.63
         const val NIGHT_SETTLE_MS = 600L
+        /** Dec 13: OIS off and the WB lock settle before a bracket set's first frame. */
+        const val BRACKET_SETTLE_MS = 400L
         /** Shutters up to the viewfinder cap run in the viewfinder (no deferred long-exposure burst). */
         const val NIGHT_VIEWFINDER_MAX_S = 0.2
     }
@@ -805,12 +807,20 @@ class NativeCaptureScreenController(
         val startedWall = System.currentTimeMillis()
         android.util.Log.i("RawrBracket", "BRACKET_START frames=${evs.size} meter=${meterNs}ns iso$meterIso evs=" +
             evs.joinToString(",") { "%.2f".format(java.util.Locale.ROOT, it) })
+        // Dec 13 (user: tripod sets, and the HDR merge needs matching frames): white balance locked at the press so
+        // every frame has the same colour, OIS off for the set (TripodHold, as timed runs); both given back after.
+        val priorWb = current.whiteBalanceMode
+        val lockWb = priorWb != WhiteBalanceMode.ManualTempTint && current.capabilities.manualWhiteBalanceSupported
         bracketJob = scope.launch {
             var taken = 0
             // The offsets of the frames native accepted, in file order (a refused one leaves no file).
             val accepted = ArrayList<Double>(evs.size)
             coordinator.setAutoKeyHold(true)
+            if (lockWb) lockWhiteBalance(current.whiteBalanceTemperatureK, current.whiteBalanceTint)
+            com.rawr.camera.burst.TripodHold.acquire()
             try {
+                // OIS off and the WB lock reach the camera before the first frame (the lens settles centred).
+                delay(BRACKET_SETTLE_MS)
                 for (ev in evs) {
                     if (!isActive || burstRefused.get()) break
                     val ns = com.rawr.camera.burst.BracketSettings.shutterNs(meterNs, ev)
@@ -841,6 +851,8 @@ class NativeCaptureScreenController(
                     coordinator.setStillExposureOverride(0L, 0)
                     while (burstWaiting.get() > 0) delay(20L)
                     coordinator.setAutoKeyHold(false)
+                    com.rawr.camera.burst.TripodHold.release()
+                    if (lockWb) setWhiteBalanceMode(priorWb)
                     val liveMs = android.os.SystemClock.uptimeMillis() - state.value.burst.startedAtMs
                     val live = state.value.burst.shots
                     android.util.Log.i("RawrBracket", "BRACKET_DONE asked=${evs.size} queued=$taken accepted=$live ms=$liveMs")

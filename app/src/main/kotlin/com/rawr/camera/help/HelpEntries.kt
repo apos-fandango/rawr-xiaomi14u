@@ -78,9 +78,11 @@ object HelpEntries {
         e("exposure-bracket", HelpTopic.Shooting, "Exposure bracketing", listOf("BURST"), listOf(
             "Takes a set of 3, 5, 7 or 9 photos from darker to brighter, for scenes one photo can't hold, like a sunset or a room with a bright window. Merge them later in an HDR editor (Lightroom, Photomatix, darktable). Each set is saved as a JPEG + DNG burst, numbered from the darkest photo.",
             "You choose how many photos and the step between them, as on a camera: 5 photos at 1 EV are −2, −1, 0, +1 and +2. The set is centred on the metered exposure, so it follows the scene. ISO stays fixed and only the shutter changes, so every photo has the same noise. A tap on the shutter takes one set. Use a tripod: the photos are taken one after another, and anything that moves will show twice when merged. Not with 50 MP.",
-            "Optional: drag the set along the ruler to move it darker or brighter, for example −3 to +1 for a bright sky. Double-tap the ruler to centre it again."
+            "Optional: drag the set along the ruler to move it darker or brighter, for example −3 to +1 for a bright sky. Double-tap the ruler to centre it again.",
+            "To make one photo from a set, open it in the burst viewer and tap HDR. Rawr merges it on the phone (exposure fusion): shadows come from the brighter photos and highlights from the darker ones, with a natural look. Align Tripod suits a tripod; Handheld lines up photos taken by hand. The photo is saved with the set's exports. While a set is taken, OIS is off and white balance is locked, so the photos line up and match in colour."
         ), "In Burst mode, BKT in the top bar turns it on. The frames and EV buttons beside the shutter open the panel (it takes the exposure row's place): Frames 3 · 5 · 7 · 9, Step ⅓ to 3 EV (a step too wide for the frames is dimmed), and the ruler (−4 to +4 EV). Tap the picture to close the panel.",
-            listOf("bracket", "bracketing", "aeb", "hdr", "exposure bracket", "ev", "merge", "sunset", "backlight", "high dynamic range")),
+            listOf("bracket", "bracketing", "aeb", "hdr", "exposure bracket", "ev", "merge", "sunset", "backlight", "high dynamic range",
+                "exposure fusion", "hdr merge", "merge hdr")),
         e("pano", HelpTopic.Shooting, "Pano", listOf("MODE"), listOf(
             "Guided frame sets stitched on the phone. Turn the phone through the marks; Rawr aligns the frames with the gyro, matches them, evens out exposure and blends the seams. 3x3 sets give tall, wide scenes."
         ), "Auto projection (Rectilinear up to 120°, Mercator for 3x3). Settings → Capture → Fill the pano's edges.",

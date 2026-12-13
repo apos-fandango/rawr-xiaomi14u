@@ -25,6 +25,12 @@ internal object FrameStackNative {
      * when the scene has too few still patches to measure.
      */
     external fun shifts(paths: Array<String>, progress: Progress?): FloatArray
+
+    /**
+     * Dec 13: an exposure bracket set (EV order) fused into one photo (exposure fusion), [ref] = the frame nearest the
+     * meter; [alignMode] as [FrameStack.Align.id]. "OK|…" or why not.
+     */
+    external fun fuseHdr(paths: Array<String>, ref: Int, alignMode: Int, outPath: String, quality: Int, progress: Progress?): String
 }
 
 /**
@@ -81,6 +87,51 @@ object FrameStack {
                 ?: return Result(null, "Can't save the photo")
             resolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } }
             copyExif(context, files.first(), uri, how)
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            return Result(uri, "Saved: $how")
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /**
+     * Dec 13 (user: no desktop HDR software): the bracket set [frames] (file order = darkest first) fused into one
+     * photo, saved with the set's exports as RAWR_<folder>_HDR.jpg with the reference frame's EXIF. The reference is
+     * the frame nearest the meter (from the set's manifest; the middle one otherwise).
+     */
+    fun mergeHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, progress: (Int, Int) -> Boolean): Result {
+        if (!FrameStackNative.available) return Result(null, "HDR merge isn't available on this build")
+        val chosen = frames.sortedBy { it.number }.filter { it.jpeg?.takeIf { f -> f.length() > 0 } != null }
+        if (chosen.size < 2) return Result(null, "Needs at least 2 JPEG frames")
+        val files = chosen.map { it.jpeg!! }
+        // Each frame's EV by its place in the whole set (numbers start at 1, darkest first).
+        val evOf = { f: BurstFrame -> info.bracketEvs?.getOrNull(info.frames.indexOfFirst { it.number == f.number }) }
+        val evs = chosen.map(evOf)
+        val ref = evs.withIndex().filter { it.value != null }.minByOrNull { kotlin.math.abs(it.value!!) }?.index ?: (chosen.size / 2)
+        val temp = File(context.cacheDir, "hdr_${System.currentTimeMillis()}.jpg")
+        try {
+            val summary = FrameStackNative.fuseHdr(
+                files.map { it.absolutePath }.toTypedArray(), ref, align.id, temp.absolutePath, 95,
+                object : FrameStackNative.Progress {
+                    override fun onProgress(done: Int, total: Int) = progress(done, total)
+                }
+            )
+            if (!summary.startsWith("OK|")) return Result(null, summary)
+            val range = evs.filterNotNull().takeIf { it.size == evs.size }?.let { e ->
+                " (%+.1f … %+.1f EV)".format(java.util.Locale.US, e.first(), e.last())
+            } ?: ""
+            val how = "HDR merge of ${summary.removePrefix("OK|")}$range (exposure fusion)"
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "RAWR_${info.folder}_HDR.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, BurstStore.exportDir(info))
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return Result(null, "Can't save the photo")
+            resolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } }
+            copyExif(context, files[ref], uri, how)
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             return Result(uri, "Saved: $how")
         } finally {

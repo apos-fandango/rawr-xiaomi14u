@@ -4,7 +4,8 @@
 //   Clean    the mean of each pixel without the frames where it strays (> 2.5 sigma in luma from its own mean):
 //            people and cars that pass go, the empty scene stays. Two passes, memory independent of frame count.
 // Align (handheld runs): each frame is matched to the middle one (ORB features, RANSAC homography on a ~1.5 MP
-// copy) and warped onto it; a frame that can't be matched is left out. Built into librawrcam_pano (OpenCV).
+// copy; 4 MP since Dec 13), refined at full size on textured patches (Dec 13) and warped onto it (Lanczos); a frame that can't be
+// matched is left out. Built into librawrcam_pano (OpenCV).
 // Align tripod (Dec 13, user's timed runs: OIS jitter and a tripod head's settle of 1-4 px left the average soft,
 // and the handheld warp softened it more): each frame is only shifted, by a sub-pixel amount measured on 256 px
 // patches of the scene that stay put (patches whose content still matches between the first, middle and last
@@ -29,13 +30,39 @@
 
 namespace {
 
+// The [n] most textured kPatch-sized cells of a CV_32F gray (texture measured on an 1/8 copy, where grain averages
+// out), top-left corners, at least [margin] from the edges.
+std::vector<cv::Point> texturedCells(const cv::Mat& gray, int patch, int margin, size_t n) {
+    std::vector<std::pair<double, cv::Point>> scored;
+    if (gray.cols < patch + 2 * margin || gray.rows < patch + 2 * margin) return {};
+    cv::Mat small, gx, gy;
+    cv::resize(gray, small, cv::Size(gray.cols / 8, gray.rows / 8), 0, 0, cv::INTER_AREA);
+    cv::Sobel(small, gx, CV_32F, 1, 0);
+    cv::Sobel(small, gy, CV_32F, 0, 1);
+    const cv::Mat energy = gx.mul(gx) + gy.mul(gy);
+    for (int y = margin; y + patch + margin <= gray.rows; y += patch)
+        for (int x = margin; x + patch + margin <= gray.cols; x += patch)
+            scored.push_back({cv::mean(energy(cv::Rect(x / 8, y / 8, patch / 8, patch / 8)))[0], cv::Point(x, y)});
+    std::sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<cv::Point> out;
+    for (size_t i = 0; i < scored.size() && i < n; ++i) out.push_back(scored[i].second);
+    return out;
+}
+
 struct Aligner {
-    cv::Ptr<cv::ORB> orb = cv::ORB::create(3000);
+    // Dec 13: 6000 features on a 4 MP copy (was 3000 on 1.5 MP): ~0.07 px on detail vs ~0.36 in a test on the
+    // user's frame (0.35° turn + shift).
+    cv::Ptr<cv::ORB> orb = cv::ORB::create(6000);
     cv::BFMatcher matcher{cv::NORM_HAMMING};
     double scale = 1.0;
     std::vector<cv::KeyPoint> refPoints;
     cv::Mat refDescriptors;
     cv::Size size;
+    // Dec 13 refine: the reference at full size and its most textured patches.
+    static constexpr int kPatch = 256;
+    cv::Mat refGray;
+    std::vector<cv::Point> cells;
+    cv::Mat window;
 
     static cv::Mat small(const cv::Mat& bgr, double scale) {
         cv::Mat gray;
@@ -46,17 +73,52 @@ struct Aligner {
 
     void reference(const cv::Mat& bgr) {
         size = bgr.size();
-        scale = std::min(1.0, std::sqrt(1.5e6 / double(bgr.total())));
+        scale = std::min(1.0, std::sqrt(4.0e6 / double(bgr.total())));
         orb->detectAndCompute(small(bgr, scale), cv::noArray(), refPoints, refDescriptors);
+        cv::Mat g;
+        cv::cvtColor(bgr, g, cv::COLOR_BGR2GRAY);
+        g.convertTo(refGray, CV_32F);
+        cells = texturedCells(refGray, kPatch, 64, 24);
+        cv::createHanningWindow(window, cv::Size(kPatch, kPatch), CV_32F);
     }
 
-    // [bgr] warped onto the reference; false when it can't be matched well.
-    bool align(cv::Mat& bgr) const {
-        if (refDescriptors.empty() || bgr.size() != size) return false;
+    // Dec 13 (user: a handheld-aligned stack came out softer than none): the 1.5 MP homography leaves sub-pixel to
+    // pixel errors at full size. The frame's gray is warped with [h], each textured patch's leftover shift against
+    // the reference is measured (phase correlation), and an affine correction fitted to them (RANSAC, 0.5 px: patches
+    // on moving clouds or water drop out) is folded into [h]. Unchanged when too few patches agree.
+    cv::Mat refine(const cv::Mat& bgr, const cv::Mat& h) const {
+        if (cells.size() < 6) return h;
+        cv::Mat g, g32, warped;
+        cv::cvtColor(bgr, g, cv::COLOR_BGR2GRAY);
+        g.convertTo(g32, CV_32F);
+        cv::warpPerspective(g32, warped, h, size, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+        std::vector<cv::Point2f> from, to;
+        for (const auto& c : cells) {
+            const cv::Rect r(c.x, c.y, kPatch, kPatch);
+            double response = 0.0;
+            const cv::Point2d d = cv::phaseCorrelate(refGray(r), warped(r), window, &response);
+            if (response < 0.2 || std::abs(d.x) > 24 || std::abs(d.y) > 24) continue;
+            const cv::Point2f centre(float(c.x + kPatch / 2), float(c.y + kPatch / 2));
+            // The patch's content sits at centre + d in the warped frame; it belongs at centre.
+            from.push_back(centre + cv::Point2f(float(d.x), float(d.y)));
+            to.push_back(centre);
+        }
+        if (from.size() < 6) return h;
+        std::vector<unsigned char> inliers;
+        cv::Mat a = cv::estimateAffine2D(from, to, inliers, cv::RANSAC, 0.5);
+        if (a.empty() || cv::countNonZero(inliers) < 5) return h;
+        cv::Mat a3 = cv::Mat::eye(3, 3, CV_64F);
+        a.copyTo(a3(cv::Rect(0, 0, 3, 2)));
+        return a3 * h;
+    }
+
+    // The full-size homography that puts [bgr] onto the reference; empty when it can't be matched well.
+    cv::Mat transform(const cv::Mat& bgr) const {
+        if (refDescriptors.empty() || bgr.size() != size) return {};
         std::vector<cv::KeyPoint> points;
         cv::Mat descriptors;
         orb->detectAndCompute(small(bgr, scale), cv::noArray(), points, descriptors);
-        if (descriptors.empty()) return false;
+        if (descriptors.empty()) return {};
         std::vector<std::vector<cv::DMatch>> knn;
         matcher.knnMatch(descriptors, refDescriptors, knn, 2);
         std::vector<cv::Point2f> from, to;
@@ -66,15 +128,22 @@ struct Aligner {
                 to.push_back(refPoints[m[0].trainIdx].pt);
             }
         }
-        if (from.size() < 30) return false;
+        if (from.size() < 30) return {};
         std::vector<unsigned char> inliers;
         cv::Mat h = cv::findHomography(from, to, cv::RANSAC, 3.0, inliers);
-        if (h.empty() || cv::countNonZero(inliers) < 25) return false;
-        // To full size: S^-1 H S.
+        if (h.empty() || cv::countNonZero(inliers) < 25) return {};
+        // To full size: S^-1 H S, then refined at full size.
         cv::Mat s = (cv::Mat_<double>(3, 3) << scale, 0, 0, 0, scale, 0, 0, 0, 1);
-        cv::Mat full = s.inv() * h * s;
+        return refine(bgr, s.inv() * h * s);
+    }
+
+    // [bgr] warped onto the reference; false when it can't be matched well.
+    bool align(cv::Mat& bgr) const {
+        const cv::Mat full = transform(bgr);
+        if (full.empty()) return false;
         cv::Mat warped;
-        cv::warpPerspective(bgr, warped, full, size, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+        // Lanczos (Dec 13): linear resampling softened fine detail in the stack.
+        cv::warpPerspective(bgr, warped, full, size, cv::INTER_LANCZOS4, cv::BORDER_REPLICATE);
         bgr = warped;
         return true;
     }
@@ -443,5 +512,202 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_rawr_camera_burst_FrameStackNa
     } catch (const cv::Exception& e) {
         STACK_LOG("STACK_VIDEO_SHIFTS_FAIL %s", e.what());
         return empty();
+    }
+}
+
+// ---- X14U HDR merge of an exposure bracket set (Dec 13) --------------------------------------------------------------
+// User: no desktop HDR software, so the phone merges the set. Exposure fusion (T. Mertens, J. Kautz, F. Van Reeth,
+// "Exposure Fusion", Pacific Graphics 2007): each frame's pixels weighted by contrast (|Laplacian| of luma),
+// saturation (spread of R, G, B) and well-exposedness (closeness to mid grey, sigma 0.2, per channel), the weights
+// normalised over the set and blended in a Laplacian pyramid. The result needs no tone mapping. Checked against
+// OpenCV's MergeMertens (1, 1, 1): mean difference 0.0004. Two changes: the pyramid stops when its top level is
+// ~24 px (to 1 px it left dark halos around big tonal edges: a test's shadows came out darker than any frame), and it
+// streams: weights summed in a first pass, then each frame's pyramid added in a second, so a 9-frame 12 MP set
+// never holds every frame (about 0.6 GB at most).
+// Alignment: each frame to its neighbour (one step apart, so the measurement isn't thrown by the change of
+// exposure), chained back to the reference (the frame nearest the meter). Tripod = shift only; Handheld = the
+// homography above; Off = none. A frame that can't be measured keeps its neighbour's place (logged).
+namespace {
+
+cv::Mat fusionWeight(const cv::Mat& f) {  // f: CV_32FC3 in [0, 1]
+    cv::Mat gray, lap, contrast;
+    cv::cvtColor(f, gray, cv::COLOR_BGR2GRAY);
+    cv::Laplacian(gray, lap, CV_32F);
+    contrast = cv::abs(lap);
+    std::vector<cv::Mat> c;
+    cv::split(f, c);
+    const cv::Mat mean = (c[0] + c[1] + c[2]) / 3.0;
+    cv::Mat saturation = cv::Mat::zeros(f.size(), CV_32F);
+    cv::Mat well = cv::Mat::ones(f.size(), CV_32F);
+    for (const auto& ch : c) {
+        cv::Mat d = ch - mean;
+        saturation += d.mul(d);
+        cv::Mat e = ch - 0.5;
+        e = e.mul(e) * (-1.0 / 0.08);
+        cv::exp(e, e);
+        well = well.mul(e);
+    }
+    cv::sqrt(saturation, saturation);
+    cv::Mat w = contrast.mul(saturation).mul(well);
+    w += 1e-12;
+    return w;
+}
+
+}  // namespace
+
+// paths: the set in EV order; ref: the frame nearest the meter; alignMode 0 off, 1 handheld, 2 tripod.
+// progress.onProgress(done, total) false = stop. Returns "OK|<frames> frames[, <n> aligned]" or why not.
+extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative_fuseHdr(
+    JNIEnv* env, jobject, jobjectArray jpaths, jint jref, jint alignMode, jstring jout, jint quality, jobject progress) {
+    std::vector<std::string> paths;
+    const jsize n = env->GetArrayLength(jpaths);
+    for (jsize i = 0; i < n; ++i) {
+        auto s = static_cast<jstring>(env->GetObjectArrayElement(jpaths, i));
+        paths.push_back(jstr(env, s));
+        env->DeleteLocalRef(s);
+    }
+    const std::string out = jstr(env, jout);
+    if (paths.size() < 2) return env->NewStringUTF("Needs at least 2 frames");
+    const size_t count = paths.size();
+    const size_t ref = size_t(std::clamp(int(jref), 0, int(count) - 1));
+    jmethodID onProgress = nullptr;
+    if (progress) {
+        jclass cls = env->GetObjectClass(progress);
+        onProgress = env->GetMethodID(cls, "onProgress", "(II)Z");
+        env->DeleteLocalRef(cls);
+    }
+    const int total = int(count) * 3;
+    int done = 0;
+    auto tick = [&]() -> bool {
+        ++done;
+        return !onProgress || env->CallBooleanMethod(progress, onProgress, done, total) == JNI_TRUE;
+    };
+    try {
+        const cv::Mat first = cv::imread(paths[ref], cv::IMREAD_COLOR);
+        if (first.empty()) return env->NewStringUTF("Can't read the frames");
+        const cv::Size size = first.size();
+        // 1. Each frame's transform onto the reference, chained through its neighbours.
+        std::vector<cv::Mat> toRef(count);
+        toRef[ref] = cv::Mat::eye(3, 3, CV_64F);
+        int aligned = 0;
+        auto step = [&](size_t i, size_t towards) {
+            cv::Mat m = cv::Mat::eye(3, 3, CV_64F);
+            if (alignMode != 0) {
+                cv::Mat neighbour = cv::imread(paths[towards], cv::IMREAD_COLOR);
+                cv::Mat frame = cv::imread(paths[i], cv::IMREAD_COLOR);
+                bool ok = false;
+                if (!neighbour.empty() && !frame.empty() && frame.size() == size && neighbour.size() == size) {
+                    if (alignMode == 2) {
+                        ShiftAligner shifter;
+                        if (shifter.reference(ShiftAligner::gray32(neighbour), {})) {
+                            cv::Point2d d;
+                            if (shifter.measure(ShiftAligner::gray32(frame), d)) {
+                                m.at<double>(0, 2) = d.x;
+                                m.at<double>(1, 2) = d.y;
+                                ok = true;
+                            }
+                        }
+                    } else {
+                        Aligner aligner;
+                        aligner.reference(neighbour);
+                        const cv::Mat h = aligner.transform(frame);
+                        if (!h.empty()) { m = h; ok = true; }
+                    }
+                }
+                if (ok) ++aligned;
+                STACK_LOG("HDR_ALIGN frame=%d onto=%d ok=%d dx=%.2f dy=%.2f", int(i), int(towards), ok ? 1 : 0,
+                          m.at<double>(0, 2), m.at<double>(1, 2));
+            }
+            toRef[i] = toRef[towards] * m;
+        };
+        for (size_t i = ref; i-- > 0;) {
+            step(i, i + 1);
+            if (!tick()) return env->NewStringUTF("Stopped");
+        }
+        for (size_t i = ref + 1; i < count; ++i) {
+            step(i, i - 1);
+            if (!tick()) return env->NewStringUTF("Stopped");
+        }
+        if (!tick()) return env->NewStringUTF("Stopped");  // the reference's own step
+        // The frame onto the reference, as floats in [0, 1].
+        auto load = [&](size_t i) -> cv::Mat {
+            cv::Mat f = cv::imread(paths[i], cv::IMREAD_COLOR);
+            if (f.empty() || f.size() != size) return {};
+            if (i != ref && alignMode != 0) {
+                cv::Mat moved;
+                cv::warpPerspective(f, moved, toRef[i], size, cv::INTER_LANCZOS4, cv::BORDER_REPLICATE);
+                f = moved;
+            }
+            cv::Mat out32;
+            f.convertTo(out32, CV_32FC3, 1.0 / 255.0);
+            return out32;
+        };
+        // 2. The weights' sum.
+        cv::Mat sum = cv::Mat::zeros(size, CV_32F);
+        std::vector<bool> usable(count, false);
+        for (size_t i = 0; i < count; ++i) {
+            const cv::Mat f = load(i);
+            if (!f.empty()) {
+                sum += fusionWeight(f);
+                usable[i] = true;
+            }
+            if (!tick()) return env->NewStringUTF("Stopped");
+        }
+        const int used = int(std::count(usable.begin(), usable.end(), true));
+        if (used < 2) return env->NewStringUTF("Fewer than 2 frames could be read");
+        // 3. Each frame's Laplacian pyramid, weighted by its normalised weight's Gaussian pyramid, into the result.
+        const int levels = std::max(1, int(std::floor(std::log2(std::min(size.width, size.height) / 24.0))) + 1);
+        std::vector<cv::Mat> result;
+        for (size_t i = 0; i < count; ++i) {
+            if (usable[i]) {
+                cv::Mat f = load(i);
+                cv::Mat w = fusionWeight(f) / sum;
+                std::vector<cv::Mat> lap;
+                std::vector<cv::Mat> gw{w};
+                cv::Mat cur = f;
+                f.release();
+                for (int l = 0; l < levels - 1; ++l) {
+                    cv::Mat down, up, wDown;
+                    cv::pyrDown(cur, down);
+                    cv::pyrUp(down, up, cur.size());
+                    lap.push_back(cur - up);
+                    cur = down;
+                    cv::pyrDown(gw.back(), wDown);
+                    gw.push_back(wDown);
+                }
+                lap.push_back(cur);
+                if (result.empty()) {
+                    for (const auto& l : lap) result.push_back(cv::Mat::zeros(l.size(), CV_32FC3));
+                }
+                for (int l = 0; l < levels; ++l) {
+                    cv::Mat w3;
+                    cv::Mat ws[] = {gw[size_t(l)], gw[size_t(l)], gw[size_t(l)]};
+                    cv::merge(ws, 3, w3);
+                    result[size_t(l)] += lap[size_t(l)].mul(w3);
+                }
+            }
+            if (!tick()) return env->NewStringUTF("Stopped");
+        }
+        sum.release();
+        cv::Mat fused = result.back();
+        for (int l = levels - 2; l >= 0; --l) {
+            cv::Mat up;
+            cv::pyrUp(fused, up, result[size_t(l)].size());
+            fused = up + result[size_t(l)];
+        }
+        result.clear();
+        cv::Mat out8;
+        fused.convertTo(out8, CV_8UC3, 255.0);
+        std::vector<int> params = {cv::IMWRITE_JPEG_QUALITY, std::clamp(int(quality), 50, 100)};
+        if (!cv::imwrite(out, out8, params)) return env->NewStringUTF("Can't write the photo");
+        std::string summary = "OK|" + std::to_string(used) + " frames";
+        if (alignMode != 0) summary += ", " + std::to_string(aligned) + " of " + std::to_string(count - 1) + " aligned";
+        STACK_LOG("HDR_FUSE %s levels=%d ref=%d mode=%d", summary.c_str(), levels, int(ref), int(alignMode));
+        return env->NewStringUTF(summary.c_str());
+    } catch (const cv::Exception& e) {
+        STACK_LOG("HDR_FUSE_FAIL %s", e.what());
+        return env->NewStringUTF((std::string("HDR merge failed: ") + e.what()).c_str());
+    } catch (const std::exception& e) {
+        return env->NewStringUTF((std::string("HDR merge failed: ") + e.what()).c_str());
     }
 }

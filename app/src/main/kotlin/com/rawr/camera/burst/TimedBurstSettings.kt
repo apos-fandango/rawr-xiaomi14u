@@ -37,14 +37,6 @@ object TimedBurstSettings {
     /** A merge takes a few seconds: shorter intervals shoot single frames under Auto. */
     const val MERGE_MIN_INTERVAL_S = 5
 
-    /**
-     * Dec 13 (user's tripod tests: with OIS on the land jumped up to ~4 px between shots, ~0.8 px with it off): true
-     * while a run goes; the settings sync turns OIS off meanwhile and gives the user's setting back after.
-     */
-    private val runFlow = MutableStateFlow(false)
-    val runActive: StateFlow<Boolean> = runFlow.asStateFlow()
-    fun setRunActive(active: Boolean) { runFlow.value = active }
-
     /** Set while a run goes that shoots single frames (the capture settings turn the merge off for it). */
     @Volatile var runSingleFrame = false
 

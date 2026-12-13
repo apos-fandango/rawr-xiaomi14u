@@ -173,7 +173,7 @@ internal class TimedRun {
         // The first photo after the locks settle, and the start delay (Dec 13) if one is set.
         nextAt = android.os.SystemClock.uptimeMillis() + 400L + settings.startDelayS * 1_000L
         // OIS off for the run (the settings sync puts the user's setting back at the end).
-        TimedBurstSettings.setRunActive(true)
+        com.rawr.camera.burst.TripodHold.acquire()
         running = true
     }
 
@@ -200,7 +200,7 @@ internal class TimedRun {
         }
         saved = null
         running = false
-        TimedBurstSettings.setRunActive(false)
+        com.rawr.camera.burst.TripodHold.release()
         locks = emptyList()
         TimedBurstSettings.runSingleFrame = false
         // Photos already on their way still go to the run's folder.

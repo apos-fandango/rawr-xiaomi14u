@@ -524,6 +524,8 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                 }
                 BarItem("▣", "Video", accent = sheet == "video", enabled = !busy) { playing = false; sheet = "video" }
                 BarItem("≡", "Stack", accent = sheet == "stack", enabled = !busy) { playing = false; sheet = "stack" }
+                // Dec 13: an exposure bracket set merges into one HDR photo.
+                if (burst.isBracket) BarItem("◐", "HDR", accent = sheet == "hdr", enabled = !busy) { playing = false; sheet = "hdr" }
             }
         } else {
             // Six actions: two rows of three in landscape's narrower column, so none is cut off.
@@ -595,6 +597,14 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
             VideoSheet(burst, chosenFrames.size, onClose = { sheet = null }) { options, onlySelected ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
                 runJob("Making the video") { progress -> FrameVideoExport.export(context, burst, frames, options, progress).message }
+            }
+        } }
+    }
+    if (sheet == "hdr") {
+        Box(sheetBox, contentAlignment = sheetAlign) { Box(sheetWidth) {
+            HdrSheet(burst, chosenFrames.size, onClose = { sheet = null }) { align, onlySelected ->
+                val frames = if (onlySelected) chosenFrames else burst.frames
+                runJob("Merging HDR") { progress -> FrameStack.mergeHdr(context, burst, frames, align, progress).message }
             }
         } }
     }
@@ -746,6 +756,42 @@ private fun StackSheet(
         )
         com.rawr.camera.ui.X14uSegments(listOf("Cancel", "Stack"), null, { i ->
             if (i == 0) onClose() else onStack(mode, align, onlySelected)
+        }, enabled = { it == 0 || frames >= 2 }, emphasis = 1)
+    }
+}
+
+/**
+ * Dec 13 (user: no desktop HDR software): merge an exposure bracket set into one photo (exposure fusion): shadows
+ * from the brighter frames, highlights from the darker ones, no tone mapping. Align Tripod (shift) by default.
+ */
+@Composable
+private fun HdrSheet(
+    burst: BurstInfo,
+    selectedCount: Int,
+    onClose: () -> Unit,
+    onMerge: (FrameStack.Align, onlySelected: Boolean) -> Unit
+) {
+    var align by remember { mutableStateOf(FrameStack.Align.Tripod) }
+    var onlySelected by remember { mutableStateOf(false) }
+    val frames = if (onlySelected) selectedCount else burst.frames.size
+    val evs = burst.bracketEvs.orEmpty()
+    com.rawr.camera.ui.X14uSheet("MERGE HDR", onClose) {
+        com.rawr.camera.ui.X14uSheetLabel("Frames")
+        com.rawr.camera.ui.X14uSegments(listOf("All ${burst.frames.size}", "Selected $selectedCount"), if (onlySelected) 1 else 0,
+            { onlySelected = it == 1 }, enabled = { it == 0 || selectedCount >= 2 })
+        com.rawr.camera.ui.X14uSheetLabel("Align")
+        val aligns = FrameStack.Align.entries
+        com.rawr.camera.ui.X14uSegments(aligns.map { it.label }, aligns.indexOf(align), { align = aligns[it] })
+        com.rawr.camera.ui.X14uSheetDivider()
+        Text(
+            (if (frames < 2) "Needs 2 frames or more" else
+                "Shadows from the bright frames, highlights from the dark ones" +
+                    (if (evs.size >= 2 && !onlySelected) " · %+.1f … %+.1f EV".format(Locale.US, evs.first(), evs.last()) else "")) +
+                " · to " + BurstStore.exportDir(burst).removeSuffix("/"),
+            color = Color.White.copy(alpha = .7f), fontSize = 12.sp
+        )
+        com.rawr.camera.ui.X14uSegments(listOf("Cancel", "Merge"), null, { i ->
+            if (i == 0) onClose() else onMerge(align, onlySelected)
         }, enabled = { it == 0 || frames >= 2 }, emphasis = 1)
     }
 }
