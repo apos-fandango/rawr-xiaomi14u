@@ -214,7 +214,8 @@ internal class PanoMerger(private val context: Context) {
                 readable.map { rotations[it] }.toIntArray(),
                 composeMp,
                 outFd,
-                quality = 92,
+                // Dec 13 (user): the app's JPEG quality setting.
+                quality = com.rawr.camera.burst.OutputPrefs.jpegQuality(context),
                 crop = if (fillEdges) 2 else 1,
                 projection = projection,
                 spanDegrees = spanDegrees,

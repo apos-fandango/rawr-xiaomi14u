@@ -49,6 +49,10 @@ internal class CaptureSettingsSync(
                 previewCoordinator.setOisEnabled(ois)
             }
         }
+        // Dec 13 (user): one JPEG quality / UltraHDR choice for every JPEG Rawr writes (burst viewer, Pano too).
+        syncSetting({ it.imageTone.jpegQuality.toInt() to it.ultraHdrEnabled }) { (q, u) ->
+            com.rawr.camera.burst.OutputPrefs.set(q, u)
+        }
         // Per-lens overrides change settings, not the lens the camera runs (no restart when one changes).
         syncSetting({ it.lensProfiles?.map { lens -> lens.copy(overrides = emptyMap()) } }) { previewCoordinator.setLensProfiles(it) }
         // Start on the last used lens. Startup only: later values come from

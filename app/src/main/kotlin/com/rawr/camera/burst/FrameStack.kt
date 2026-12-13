@@ -69,7 +69,7 @@ object FrameStack {
         val temp = File(context.cacheDir, "stack_${System.currentTimeMillis()}.jpg")
         try {
             val summary = FrameStackNative.stack(
-                files.map { it.absolutePath }.toTypedArray(), mode.id, align.id, temp.absolutePath, 95,
+                files.map { it.absolutePath }.toTypedArray(), mode.id, align.id, temp.absolutePath, OutputPrefs.jpegQuality(context),
                 object : FrameStackNative.Progress {
                     override fun onProgress(done: Int, total: Int) = progress(done, total)
                 }
@@ -111,7 +111,7 @@ object FrameStack {
         val temp = File(context.cacheDir, "hdr_${System.currentTimeMillis()}.jpg")
         try {
             val summary = FrameStackNative.fuseHdr(
-                files.map { it.absolutePath }.toTypedArray(), ref, align.id, temp.absolutePath, 95, strength,
+                files.map { it.absolutePath }.toTypedArray(), ref, align.id, temp.absolutePath, OutputPrefs.jpegQuality(context), strength,
                 object : FrameStackNative.Progress {
                     override fun onProgress(done: Int, total: Int) = progress(done, total)
                 }
@@ -166,7 +166,8 @@ object FrameStack {
 
 /** Dec 13: the HDR sheet's Strength (the fusion blended toward the 0 EV frame), remembered between merges. */
 internal object HdrStrength {
-    val CHOICES = listOf(.25f, .5f, .75f, 1f)
+    // Dec 13 (user's test: 50 % still a little lifted next to a Rexture): a gentler 10 % end (0 % would be the 0 EV frame itself).
+    val CHOICES = listOf(.1f, .25f, .5f, .75f, 1f)
     private const val KEY = "hdrStrength"
     fun load(context: Context): Float =
         context.getSharedPreferences("x14u_bracket", Context.MODE_PRIVATE).getFloat(KEY, .5f).let { v ->
