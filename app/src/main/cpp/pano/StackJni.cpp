@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -160,19 +161,46 @@ struct ShiftAligner {
         shift = -sum / agree;
         return true;
     }
-
-    bool align(cv::Mat& bgr, cv::Point2d* used = nullptr) const {
-        cv::Point2d s;
-        if (!measure(gray32(bgr), s)) return false;
-        if (used) *used = s;
-        if (std::abs(s.x) < 0.02 && std::abs(s.y) < 0.02) return true;
-        const cv::Mat m = (cv::Mat_<double>(2, 3) << 1, 0, s.x, 0, 1, s.y);
-        cv::Mat moved;
-        cv::warpAffine(bgr, moved, m, bgr.size(), cv::INTER_LANCZOS4, cv::BORDER_REPLICATE);
-        bgr = moved;
-        return true;
-    }
 };
+
+// Every frame's shift onto [mid] (full-size grays); frames that can't be measured take the shift between their
+// measured neighbours (linear; the nearest at the ends): a tripod's drift is smooth. [tick] false = stop (empty).
+std::vector<cv::Point2d> tripodShifts(const std::vector<std::string>& paths, size_t mid, const ShiftAligner& shifter,
+                                      const std::function<bool(int, int)>& tick, int* measured, int* filled) {
+    const size_t count = paths.size();
+    std::vector<cv::Point2d> shift(count, {0, 0});
+    std::vector<bool> ok(count, false);
+    ok[mid] = true;
+    *measured = 0;
+    *filled = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (i != mid) {
+            cv::Mat g = cv::imread(paths[i], cv::IMREAD_GRAYSCALE);
+            cv::Point2d d;
+            if (!g.empty() && g.size() == shifter.ref.size() && shifter.measure(ShiftAligner::gray32(g), d)) {
+                shift[i] = d;
+                ok[i] = true;
+                ++*measured;
+            }
+        }
+        if (tick && !tick(int(i + 1), int(count))) return {};
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (ok[i]) continue;
+        long before = long(i) - 1, after = long(i) + 1;
+        while (before >= 0 && !ok[size_t(before)]) --before;
+        while (after < long(count) && !ok[size_t(after)]) ++after;
+        if (before >= 0 && after < long(count)) {
+            const double t = double(long(i) - before) / double(after - before);
+            shift[i] = shift[size_t(before)] * (1.0 - t) + shift[size_t(after)] * t;
+        } else {
+            shift[i] = shift[size_t(before >= 0 ? before : after)];
+        }
+        ++*filled;
+        STACK_LOG("STACK_SHIFT_FILLED frame=%d dx=%.2f dy=%.2f", int(i), shift[i].x, shift[i].y);
+    }
+    return shift;
+}
 
 std::string jstr(JNIEnv* env, jstring s) {
     if (!s) return {};
@@ -229,6 +257,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             }
             shiftReady = shifter.reference(ShiftAligner::gray32(reference), probes);
         }
+        // Tripod: every frame measured first, gaps filled from the neighbours, then applied as the frames load.
+        std::vector<cv::Point2d> tripodShift;
+        if (tripod && shiftReady) {
+            int measured = 0, filled = 0;
+            tripodShift = tripodShifts(paths, paths.size() / 2, shifter, {}, &measured, &filled);
+            STACK_LOG("STACK_SHIFTS %d of %d frames measured, %d filled", measured, int(paths.size()) - 1, filled);
+        }
         int aligned = 0, skipped = 0;
         // Reads frame i (aligned when asked); empty when it can't be used.
         auto load = [&](size_t i, bool countAlign) -> cv::Mat {
@@ -236,12 +271,18 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             if (f.empty() || f.size() != size) return {};
             if (align && i != paths.size() / 2) {
                 if (tripod) {
-                    // Not enough still patches (or they disagree): the frame stays as it is (a tripod run is close).
-                    cv::Point2d s;
-                    if (shiftReady && shifter.align(f, &s)) {
+                    // Too few still patches in the scene: the frames stay as they are (a tripod run is close).
+                    if (i < tripodShift.size()) {
+                        const cv::Point2d d = tripodShift[i];
+                        if (std::abs(d.x) >= 0.02 || std::abs(d.y) >= 0.02) {
+                            const cv::Mat m = (cv::Mat_<double>(2, 3) << 1, 0, d.x, 0, 1, d.y);
+                            cv::Mat moved;
+                            cv::warpAffine(f, moved, m, f.size(), cv::INTER_LANCZOS4, cv::BORDER_REPLICATE);
+                            f = moved;
+                        }
                         if (countAlign) {
                             ++aligned;
-                            STACK_LOG("STACK_SHIFT frame=%d dx=%.2f dy=%.2f", int(i), s.x, s.y);
+                            STACK_LOG("STACK_SHIFT frame=%d dx=%.2f dy=%.2f", int(i), d.x, d.y);
                         }
                     }
                 } else {
@@ -344,9 +385,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
     }
 }
 
-// Video export (Dec 13): each frame's tripod shift onto the middle frame, measured on half-size grays. Returns
-// [width, height, dx0, dy0, dx1, dy1, ...] in full-size pixels (0, 0 where a frame can't be measured), or an empty
-// array when the scene has too few still patches. progress.onProgress(done, total) false = stop (empty).
+// Video export (Dec 13): each frame's tripod shift onto the middle frame, measured at full size like the stack (the
+// first version read half-size grays: on the user's 15:53 run a thin strip of land gave 5 usable patches and the
+// drifting frames at the end failed, so nothing was steadied). A frame that still can't be measured takes the shift
+// between its measured neighbours (a tripod's drift is smooth), not zero. Returns [width, height, dx0, dy0, ...] in
+// full-size pixels, or an empty array when the scene has too few still patches. progress false = stop (empty).
 extern "C" JNIEXPORT jfloatArray JNICALL Java_com_rawr_camera_burst_FrameStackNative_shifts(
     JNIEnv* env, jobject, jobjectArray jpaths, jobject progress) {
     std::vector<std::string> paths;
@@ -366,7 +409,7 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_rawr_camera_burst_FrameStackNa
     if (paths.size() < 2) return empty();
     try {
         auto read = [&](size_t i) {
-            cv::Mat g = cv::imread(paths[i], cv::IMREAD_REDUCED_GRAYSCALE_2);
+            cv::Mat g = cv::imread(paths[i], cv::IMREAD_GRAYSCALE);
             return g.empty() ? cv::Mat() : ShiftAligner::gray32(g);
         };
         const size_t mid = paths.size() / 2;
@@ -382,20 +425,18 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_rawr_camera_burst_FrameStackNa
             STACK_LOG("STACK_VIDEO_SHIFTS none: too few still patches");
             return empty();
         }
-        std::vector<float> out = {float(ref.cols * 2), float(ref.rows * 2)};
-        int measured = 0;
-        for (size_t i = 0; i < paths.size(); ++i) {
-            cv::Point2d s(0, 0);
-            if (i != mid) {
-                const cv::Mat g = read(i);
-                if (!g.empty() && g.size() == ref.size() && shifter.measure(g, s)) ++measured; else s = {0, 0};
-            }
-            out.push_back(float(s.x * 2));
-            out.push_back(float(s.y * 2));
-            if (onProgress && env->CallBooleanMethod(progress, onProgress, int(i + 1), int(paths.size())) != JNI_TRUE)
-                return empty();
+        const size_t count = paths.size();
+        int measured = 0, filled = 0;
+        const auto shift = tripodShifts(paths, mid, shifter, [&](int done, int total) {
+            return !onProgress || env->CallBooleanMethod(progress, onProgress, done, total) == JNI_TRUE;
+        }, &measured, &filled);
+        if (shift.size() != count) return empty();
+        std::vector<float> out = {float(ref.cols), float(ref.rows)};
+        for (const auto& d : shift) {
+            out.push_back(float(d.x));
+            out.push_back(float(d.y));
         }
-        STACK_LOG("STACK_VIDEO_SHIFTS %d of %d frames measured", measured, int(paths.size()) - 1);
+        STACK_LOG("STACK_VIDEO_SHIFTS %d of %d frames measured, %d filled", measured, int(count) - 1, filled);
         jfloatArray arr = env->NewFloatArray(jsize(out.size()));
         env->SetFloatArrayRegion(arr, 0, jsize(out.size()), out.data());
         return arr;
