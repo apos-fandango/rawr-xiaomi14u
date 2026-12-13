@@ -53,7 +53,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // ---- X14U exposure bracketing in Burst (Dec 13) ----------------------------------------------------------------------
-// Idea from a friend of the user (lower / upper exposure limit, a burst spread between them). Our change (user liked
+// Idea from Oleg Seknin (lower / upper exposure limit, a burst spread between them). Our change (user liked
 // the mockup): the limits are two handles on one ruler, not buttons under the EV control. On, the Burst shutter takes
 // one set per tap; FPS / PRE beside it give way to the frames and the range, both opening the panel above the shutter.
 

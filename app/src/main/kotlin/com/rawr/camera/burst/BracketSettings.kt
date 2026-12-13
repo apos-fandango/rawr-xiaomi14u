@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.roundToInt
 
 /**
- * X14U exposure bracketing in Burst (Dec 13; idea from a friend of the user: expo bracketing burst with lower and upper
+ * X14U exposure bracketing in Burst (Dec 13; idea from Oleg Seknin: expo bracketing burst with lower and upper
  * limits). On, the Burst shutter takes one set per tap: [Values.frames] photos spread evenly between the lower and
  * upper limit around the metered exposure (the limits follow the meter, user's choice). ISO stays at the metered
  * value and the shutter changes, so every frame has the same noise. Kept across launches (the last used limits).
