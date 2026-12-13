@@ -512,7 +512,8 @@ if(ANDROID)
   get_filename_component(OpenCV_DIR ${_cv_config} DIRECTORY)
   find_package(OpenCV REQUIRED CONFIG PATHS ${OpenCV_DIR} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
   message(STATUS "X14U: OpenCV ${OpenCV_VERSION} from ${OpenCV_DIR}: ${OpenCV_LIBS}")
-  add_library(rawrcam_pano SHARED pano/PanoStitchJni.cpp pano/PanoStitchCore.cpp pano/StackJni.cpp)
+  # Dec 13: renderer/SourceCaptureExif.cpp: the DNG converter's lens EXIF helper (the bracket RAW merge).
+  add_library(rawrcam_pano SHARED pano/PanoStitchJni.cpp pano/PanoStitchCore.cpp pano/StackJni.cpp renderer/SourceCaptureExif.cpp)
   target_compile_features(rawrcam_pano PRIVATE cxx_std_17)
   # SYSTEM: OpenCV's own headers stay out of our -Werror (Stack adds calib3d.hpp).
   target_include_directories(rawrcam_pano SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
