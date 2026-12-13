@@ -562,7 +562,7 @@ cv::Mat fusionWeight(const cv::Mat& f) {  // f: CV_32FC3 in [0, 1]
 // progress.onProgress(done, total) false = stop. Returns "OK|<frames> frames[, <n> aligned]" or why not.
 extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative_fuseHdr(
     JNIEnv* env, jobject, jobjectArray jpaths, jint jref, jint alignMode, jstring jout, jint quality, jfloat jstrength,
-    jobject progress) {
+    jdoubleArray jevs, jstring jgain, jobject progress) {
     std::vector<std::string> paths;
     const jsize n = env->GetArrayLength(jpaths);
     for (jsize i = 0; i < n; ++i) {
@@ -646,6 +646,24 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             f.convertTo(out32, CV_32FC3, 1.0 / 255.0);
             return out32;
         };
+        // Dec 13 (user: UltraHDR for every JPEG): the scene's light at quarter size for the gain map, from the
+        // brightest frame not clipped at each point (frames' EVs from the manifest; display gamma taken as sRGB).
+        const std::string gainPath = jgain ? jstr(env, jgain) : std::string();
+        std::vector<double> evs;
+        if (jevs && env->GetArrayLength(jevs) == jsize(count)) {
+            evs.resize(count);
+            env->GetDoubleArrayRegion(jevs, 0, jsize(count), evs.data());
+        }
+        const bool wantGain = !gainPath.empty() && !evs.empty();
+        const cv::Size quarter(std::max(1, size.width / 4), std::max(1, size.height / 4));
+        cv::Mat light, lightRatio;
+        auto toLinear = [](const cv::Mat& gray) {  // sRGB decode of [0, 1]
+            cv::Mat low = gray / 12.92, shifted = (gray + 0.055) / 1.055, high;
+            cv::pow(shifted, 2.4, high);
+            cv::Mat out = high.clone();
+            low.copyTo(out, gray <= 0.04045);
+            return out;
+        };
         // 2. The weights' sum.
         cv::Mat sum = cv::Mat::zeros(size, CV_32F);
         std::vector<bool> usable(count, false);
@@ -654,6 +672,28 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             if (!f.empty()) {
                 sum += fusionWeight(f);
                 usable[i] = true;
+                if (wantGain) {
+                    cv::Mat small, gray;
+                    cv::resize(f, small, quarter, 0, 0, cv::INTER_AREA);
+                    cv::cvtColor(small, gray, cv::COLOR_BGR2GRAY);
+                    cv::Mat maxc;
+                    {
+                        std::vector<cv::Mat> ch;
+                        cv::split(small, ch);
+                        maxc = cv::max(cv::max(ch[0], ch[1]), ch[2]);
+                    }
+                    const double ratio = std::pow(2.0, evs[i] - evs[ref]);
+                    cv::Mat here = toLinear(gray) / ratio;
+                    if (light.empty()) {
+                        light = here;
+                        lightRatio = cv::Mat(quarter, CV_32F, cv::Scalar(float(ratio)));
+                    } else {
+                        // A brighter frame that isn't clipped here is cleaner.
+                        cv::Mat take = (maxc < 0.92f) & (lightRatio < float(ratio));
+                        here.copyTo(light, take);
+                        lightRatio.setTo(float(ratio), take);
+                    }
+                }
             }
             if (!tick()) return env->NewStringUTF("Stopped");
         }
@@ -711,9 +751,39 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
         }
         std::vector<int> params = {cv::IMWRITE_JPEG_QUALITY, std::clamp(int(quality), 50, 100)};
         if (!cv::imwrite(out, out8, params)) return env->NewStringUTF("Can't write the photo");
+        // The gain map: how much brighter than the photo the scene was (>= 1), log-encoded over [1, max] in a
+        // quarter-size 8-bit gray PNG. Only highlights past the photo's white gain; the rest stays at 1.
+        double gainMax = 1.0;
+        if (wantGain && !light.empty()) {
+            cv::Mat small, gray;
+            cv::resize(out8, small, quarter, 0, 0, cv::INTER_AREA);
+            cv::cvtColor(small, gray, cv::COLOR_BGR2GRAY);
+            gray.convertTo(gray, CV_32F, 1.0 / 255.0);
+            cv::Mat sdr = toLinear(gray);
+            sdr = cv::max(sdr, 1e-3);
+            cv::Mat ratioMap = light / sdr;
+            ratioMap = cv::max(ratioMap, 1.0);
+            cv::Mat logGain;
+            cv::log(ratioMap, logGain);
+            cv::GaussianBlur(logGain, logGain, cv::Size(0, 0), 1.5);
+            double lo = 0.0, hi = 0.0;
+            cv::minMaxLoc(logGain, &lo, &hi);
+            // At most the set's range above the reference (and 3 stops).
+            const double span = std::min(evs[ref] - *std::min_element(evs.begin(), evs.end()), 3.0);
+            const double cap = std::log(std::pow(2.0, std::max(span, 0.0)));
+            hi = std::min(hi, cap);
+            if (hi > std::log(1.05)) {
+                cv::Mat enc;
+                cv::Mat(cv::min(logGain, hi) / hi).convertTo(enc, CV_8U, 255.0);
+                if (cv::imwrite(gainPath, enc)) gainMax = std::exp(hi);
+            }
+        }
         std::string summary = "OK|" + std::to_string(used) + " frames";
         if (alignMode != 0) summary += ", " + std::to_string(aligned) + " of " + std::to_string(count - 1) + " aligned";
-        STACK_LOG("HDR_FUSE %s levels=%d ref=%d mode=%d strength=%.2f", summary.c_str(), levels, int(ref), int(alignMode), strength);
+        STACK_LOG("HDR_FUSE %s levels=%d ref=%d mode=%d strength=%.2f gainMax=%.2f", summary.c_str(), levels, int(ref),
+                  int(alignMode), strength, gainMax);
+        // The gain map's top ratio rides after a tab (none: 1).
+        if (gainMax > 1.0) summary += "\tGAIN=" + std::to_string(gainMax);
         return env->NewStringUTF(summary.c_str());
     } catch (const cv::Exception& e) {
         STACK_LOG("HDR_FUSE_FAIL %s", e.what());
@@ -775,9 +845,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
         auto view = [&](size_t i, double cap) {
             cv::Mat g(gh, gw, CV_32F, greens[i].green.data());
             cv::Mat light = g / ratio[i];
-            cv::Mat clipped = cv::min(light, cap) / cap;
+            cv::Mat clipped = cv::min(light, cap);
+            clipped = cv::max(clipped / cap, 0.0);
             cv::Mat gamma;
-            cv::pow(cv::max(clipped, 0.0), 1.0 / 2.2, gamma);
+            cv::pow(clipped, 1.0 / 2.2, gamma);
             cv::Mat u8;
             gamma.convertTo(u8, CV_8U, 255.0);
             return u8;

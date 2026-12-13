@@ -30,7 +30,11 @@ internal object FrameStackNative {
      * Dec 13: an exposure bracket set (EV order) fused into one photo (exposure fusion), [ref] = the frame nearest the
      * meter; [alignMode] as [FrameStack.Align.id]. "OK|…" or why not.
      */
-    external fun fuseHdr(paths: Array<String>, ref: Int, alignMode: Int, outPath: String, quality: Int, strength: Float, progress: Progress?): String
+    external fun fuseHdr(
+        paths: Array<String>, ref: Int, alignMode: Int, outPath: String, quality: Int, strength: Float,
+        /** Dec 13: the frames' EVs and where to write the UltraHDR gain map (null: none); "…\tGAIN=<max>" when written. */
+        evs: DoubleArray?, gainPath: String?, progress: Progress?
+    ): String
 
     /**
      * Dec 13: the set's DNGs (EV order) merged into one linear 16-bit DNG with the whole set's range; [evs] = the
@@ -115,18 +119,34 @@ object FrameStack {
         val evs = chosen.map(evOf)
         val ref = evs.withIndex().filter { it.value != null }.minByOrNull { kotlin.math.abs(it.value!!) }?.index ?: (chosen.size / 2)
         val temp = File(context.cacheDir, "hdr_${System.currentTimeMillis()}.jpg")
+        // Dec 13 (user: the app's UltraHDR setting for every JPEG): a gain map from the set's real highlights.
+        val gainFile = File(context.cacheDir, "hdr_gain_${System.currentTimeMillis()}.png")
+        val wantGain = OutputPrefs.ultraHdr(context) && android.os.Build.VERSION.SDK_INT >= 34 && evs.all { it != null }
+        val quality = OutputPrefs.jpegQuality(context)
         try {
-            val summary = FrameStackNative.fuseHdr(
-                files.map { it.absolutePath }.toTypedArray(), ref, align.id, temp.absolutePath, OutputPrefs.jpegQuality(context), strength,
+            val raw = FrameStackNative.fuseHdr(
+                files.map { it.absolutePath }.toTypedArray(), ref, align.id, temp.absolutePath, quality, strength,
+                if (wantGain) evs.map { it ?: 0.0 }.toDoubleArray() else null, if (wantGain) gainFile.absolutePath else null,
                 object : FrameStackNative.Progress {
                     override fun onProgress(done: Int, total: Int) = progress(done, total)
                 }
             )
+            val summary = raw.substringBefore('\t')
             if (!summary.startsWith("OK|")) return Result(null, summary)
+            val gainMax = raw.substringAfter("\tGAIN=", "").toFloatOrNull()
+            // The gain map goes on through Bitmap.compress (which drops EXIF), then the EXIF goes on the file.
+            var ultra = false
+            if (wantGain && gainMax != null && gainMax > 1f && android.os.Build.VERSION.SDK_INT >= 34) {
+                ultra = UltraHdr.attach(temp, gainFile, gainMax, quality)
+            }
             val range = evs.filterNotNull().takeIf { it.size == evs.size }?.let { e ->
                 " (%+.1f … %+.1f EV)".format(java.util.Locale.US, e.first(), e.last())
             } ?: ""
-            val how = "HDR merge of ${summary.removePrefix("OK|")}$range (exposure fusion, strength ${(strength * 100).toInt()}%)"
+            val how = "HDR merge of ${summary.removePrefix("OK|")}$range (exposure fusion, strength ${(strength * 100).toInt()}%" +
+                (if (ultra) ", UltraHDR" else "") + ")"
+            copyExif(files[ref], temp, how)
+            if (ultra && android.os.Build.VERSION.SDK_INT >= 34 && !UltraHdr.has(temp))
+                android.util.Log.w("RawrStack", "HDR_GAIN lost when the EXIF was written")
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, "RAWR_${info.folder}_HDR.jpg")
@@ -137,11 +157,11 @@ object FrameStack {
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: return Result(null, "Can't save the photo")
             resolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } }
-            copyExif(context, files[ref], uri, how)
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             return Result(uri, "Saved: $how")
         } finally {
             temp.delete()
+            gainFile.delete()
         }
     }
 
@@ -184,28 +204,36 @@ object FrameStack {
         }
     }
 
-    @Suppress("DEPRECATION") // TAG_ISO_SPEED_RATINGS: the framework ExifInterface has no newer name for 0x8827.
+    /** Dec 13: onto a file (the HDR merge writes its EXIF before saving). */
+    private fun copyExif(from: File, to: File, description: String) {
+        runCatching { writeExif(ExifInterface(from.path), ExifInterface(to.path), description) }
+    }
+
     private fun copyExif(context: Context, from: File, to: Uri, description: String) {
         runCatching {
             val source = ExifInterface(from.path)
             context.contentResolver.openFileDescriptor(to, "rw")?.use { pfd ->
-                val target = ExifInterface(pfd.fileDescriptor)
-                listOf(
-                    ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_DATETIME,
-                    ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
-                    ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
-                    ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_FOCAL_LENGTH,
-                    ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, ExifInterface.TAG_WHITE_BALANCE,
-                    ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
-                    ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_SOFTWARE
-                ).forEach { tag -> source.getAttribute(tag)?.let { target.setAttribute(tag, it) } }
-                // OpenCV wrote the pixels upright.
-                target.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-                target.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, description)
-                target.setAttribute(ExifInterface.TAG_USER_COMMENT, description)
-                target.saveAttributes()
+                writeExif(source, ExifInterface(pfd.fileDescriptor), description)
             }
         }
+    }
+
+    @Suppress("DEPRECATION") // TAG_ISO_SPEED_RATINGS: the framework ExifInterface has no newer name for 0x8827.
+    private fun writeExif(source: ExifInterface, target: ExifInterface, description: String) {
+        listOf(
+            ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_DATETIME,
+            ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
+            ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+            ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_FOCAL_LENGTH,
+            ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, ExifInterface.TAG_WHITE_BALANCE,
+            ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+            ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_SOFTWARE
+        ).forEach { tag -> source.getAttribute(tag)?.let { target.setAttribute(tag, it) } }
+        // OpenCV wrote the pixels upright.
+        target.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+        target.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, description)
+        target.setAttribute(ExifInterface.TAG_USER_COMMENT, description)
+        target.saveAttributes()
     }
 }
 
@@ -221,4 +249,38 @@ internal object HdrStrength {
     fun save(context: Context, value: Float) {
         context.getSharedPreferences("x14u_bracket", Context.MODE_PRIVATE).edit().putFloat(KEY, value).apply()
     }
+}
+
+/**
+ * Dec 13 (user: UltraHDR for every JPEG Rawr writes): a gain map put on a JPEG through the platform (API 34+):
+ * [gainPng] is the log-encoded ratio over [1, [ratioMax]] (8-bit gray, any size), written by the native HDR merge.
+ */
+internal object UltraHdr {
+    @androidx.annotation.RequiresApi(34)
+    fun attach(jpeg: File, gainPng: File, ratioMax: Float, quality: Int): Boolean = runCatching {
+        val base = android.graphics.BitmapFactory.decodeFile(jpeg.path)
+        val map = android.graphics.BitmapFactory.decodeFile(gainPng.path)
+        if (base == null || map == null) return@runCatching false
+        val gain = android.graphics.Gainmap(map).apply {
+            setRatioMin(1f, 1f, 1f)
+            setRatioMax(ratioMax, ratioMax, ratioMax)
+            setGamma(1f, 1f, 1f)
+            setEpsilonSdr(0f, 0f, 0f)
+            setEpsilonHdr(0f, 0f, 0f)
+            minDisplayRatioForHdrTransition = 1f
+            displayRatioForFullHdr = ratioMax
+        }
+        base.gainmap = gain
+        val tmp = File(jpeg.path + ".uhdr")
+        tmp.outputStream().use { base.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, it) }
+        base.recycle()
+        map.recycle()
+        tmp.renameTo(jpeg)
+    }.getOrDefault(false)
+
+    @androidx.annotation.RequiresApi(34)
+    fun has(jpeg: File): Boolean = runCatching {
+        val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
+        android.graphics.BitmapFactory.decodeFile(jpeg.path, o)?.hasGainmap() == true
+    }.getOrDefault(false)
 }
