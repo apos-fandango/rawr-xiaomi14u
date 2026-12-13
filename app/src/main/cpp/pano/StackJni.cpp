@@ -666,6 +666,16 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
                 cv::Mat frame = cv::imread(paths[i], cv::IMREAD_COLOR);
                 bool ok = false;
                 if (!neighbour.empty() && !frame.empty() && frame.size() == size && neighbour.size() == size) {
+                    // Dec 13 (a 9-frame ±4 EV handheld set: frames −4..−2 EV found nothing to match): the darker of
+                    // the pair is brightened to the other's level before measuring, so dark frames show their detail.
+                    {
+                        const double mf = cv::mean(frame)[0] + cv::mean(frame)[1] + cv::mean(frame)[2];
+                        const double mn = cv::mean(neighbour)[0] + cv::mean(neighbour)[1] + cv::mean(neighbour)[2];
+                        if (mf > 1.0 && mn > 1.0) {
+                            if (mf < mn) frame.convertTo(frame, -1, std::min(32.0, mn / mf));
+                            else if (mn < mf) neighbour.convertTo(neighbour, -1, std::min(32.0, mf / mn));
+                        }
+                    }
                     if (alignMode == 2) {
                         ShiftAligner shifter;
                         if (shifter.reference(ShiftAligner::gray32(neighbour), {})) {
@@ -876,7 +886,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             if (hi > std::log(1.05)) {
                 cv::Mat enc;
                 cv::Mat(cv::min(logGain, hi) / hi).convertTo(enc, CV_8U, 255.0);
-                if (cv::imwrite(gainPath, enc)) gainMax = std::exp(hi);
+                // Dec 13 (a user's merge failed: this OpenCV has no PNG writer): a JPEG at 100, and a gain map that
+                // can't be written only means no UltraHDR, never a failed merge.
+                try {
+                    if (cv::imwrite(gainPath, enc, {cv::IMWRITE_JPEG_QUALITY, 100})) gainMax = std::exp(hi);
+                } catch (const cv::Exception& e) {
+                    STACK_LOG("HDR_GAIN_WRITE_FAIL %s", e.what());
+                }
             }
         }
         std::string summary = "OK|" + std::to_string(used) + " frames";

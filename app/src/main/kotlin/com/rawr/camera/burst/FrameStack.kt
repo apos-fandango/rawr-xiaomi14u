@@ -127,7 +127,7 @@ object FrameStack {
         val ref = evs.withIndex().filter { it.value != null }.minByOrNull { kotlin.math.abs(it.value!!) }?.index ?: (chosen.size / 2)
         val temp = File(context.cacheDir, "hdr_${System.currentTimeMillis()}.jpg")
         // Dec 13 (user: the app's UltraHDR setting for every JPEG): a gain map from the set's real highlights.
-        val gainFile = File(context.cacheDir, "hdr_gain_${System.currentTimeMillis()}.png")
+        val gainFile = File(context.cacheDir, "hdr_gain_${System.currentTimeMillis()}.jpg")
         val wantGain = OutputPrefs.ultraHdr(context) && android.os.Build.VERSION.SDK_INT >= 34 && evs.all { it != null }
         val quality = OutputPrefs.jpegQuality(context)
         try {
