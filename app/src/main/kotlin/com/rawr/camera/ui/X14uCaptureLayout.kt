@@ -502,13 +502,16 @@ internal fun X14uCaptureLayout(
     var filmSheet by remember { mutableStateOf<String?>(null) }
     // The recipe editor (+ in the strip, or Edit in a recipe's details): FILM_NEW or the edited recipe's id.
     var filmEdit by remember { mutableStateOf<String?>(null) }
+    // X14U (Dec 13): the Modes panel (swipe up on the picture).
+    var modesOpen by remember { mutableStateOf(false) }
     // X14U (Dec 12): the editor turned film on (+ or Edit with film off): Cancel turns it off again.
     var filmEditTurnedOn by remember { mutableStateOf(false) }
     // The chosen setting inside a film section (its chip; Nov 26 sections editor).
     var filmItem by remember { mutableStateOf<String?>(null) }
     val closeAll: () -> Boolean = {
         val open = selected != null || panel != null || toolsOpen || cropOpen || presetsOpen || presetSheet != null || timedOpen ||
-            filmOpen || filmSheet != null
+            filmOpen || filmSheet != null || modesOpen
+        modesOpen = false
         selected = null
         filmOpen = false
         filmSheet = null
@@ -1897,8 +1900,10 @@ internal fun X14uCaptureLayout(
                 onViewfinderSwipe = { direction ->
                     when {
                         filmFull -> Unit
-                        direction > 0 -> openTools(true)
+                        direction > 0 -> if (modesOpen) modesOpen = false else openTools(true)
                         toolsOpen -> openTools(false)
+                        // X14U (Dec 13): swipe up = the Modes panel.
+                        !recordingLock -> { closeAll(); modesOpen = true }
                     }
                 }
             )
@@ -2335,6 +2340,21 @@ internal fun X14uCaptureLayout(
                     selected = null
                     filmOpen = true
                 } else filmSheet = FILM_SAVE
+            }
+            androidx.activity.compose.BackHandler(enabled = modesOpen && !filmFull) { modesOpen = false }
+            if (modesOpen && !filmFull) {
+                val extras = LocalCaptureExtras.current
+                X14uModesPanel(
+                    current = currentX14uMode(state, extras.proUi, extras.pano, extras.burst, extras.night),
+                    enabled = !recordingLock,
+                    orientation = orientation,
+                    onSelect = { mode ->
+                        selectX14uMode(mode, state, dispatch, extras)
+                        modesOpen = false
+                    },
+                    onClose = { modesOpen = false },
+                    modifier = Modifier.zIndex(45f).align(Alignment.BottomCenter).fillMaxWidth()
+                )
             }
             androidx.activity.compose.BackHandler(enabled = filmFull) {
                 if (filmSheet == FILM_SAVE) filmSheet = null else cancelFilmEdit()
@@ -4962,7 +4982,7 @@ internal class X14uVideoLock {
  * room); the order is kept (X14uModeOrder).
  */
 @Composable
-private fun X14uModeRow(
+internal fun X14uModeRow(
     modes: List<X14uMode>,
     current: X14uMode,
     enabled: Boolean,

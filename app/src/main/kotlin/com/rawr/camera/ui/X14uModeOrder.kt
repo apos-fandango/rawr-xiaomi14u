@@ -25,14 +25,35 @@ internal object X14uModeOrder {
      */
     val motionEnabled: Boolean by lazy { com.rawr.camera.integration.DebugProps.int("debug.rawr.motion", 1) != 0 }
 
-    /** The modes on the strip: [modes] without the ones a release hides. */
-    val visible: List<X14uMode> get() = if (motionEnabled) modes else modes.filter { it != X14uMode.Motion }
+    /** Modes a release offers at all (Long exp. can be switched off by the debug prop). */
+    val offered: List<X14uMode> get() = if (motionEnabled) modes else modes.filter { it != X14uMode.Motion }
+
+    /** X14U (Dec 13): modes the user took off the strip in the Modes panel (still opened from there). */
+    var hidden by mutableStateOf(emptySet<X14uMode>())
+        private set
+
+    /** The modes on the strip: the offered ones, without those the user took off. */
+    val visible: List<X14uMode> get() = offered.filter { it !in hidden }
+
+    /** Photo always stays; at least two modes stay on the strip. */
+    fun canTakeOff(mode: X14uMode): Boolean = mode != X14uMode.Photo && mode !in hidden && visible.size > 2
+
+    fun setOnStrip(mode: X14uMode, on: Boolean) {
+        if (!on && !canTakeOff(mode)) return
+        val next = if (on) hidden - mode else hidden + mode
+        if (next == hidden) return
+        hidden = next
+        prefs?.edit()?.putString("hidden", next.joinToString(",") { it.name })?.apply()
+    }
 
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_mode_order", Context.MODE_PRIVATE)
         prefs = p
         modes = decode(p.getString("order", null))
+        hidden = p.getString("hidden", null).orEmpty().split(',')
+            .mapNotNull { name -> X14uMode.entries.firstOrNull { it.name == name } }
+            .filter { it != X14uMode.Photo }.toSet()
     }
 
     /** Stored names in order; unknown names dropped, missing modes added at the end in the default order. */
@@ -51,9 +72,9 @@ internal object X14uModeOrder {
 
     fun set(next: List<X14uMode>) {
         // A reorder of the visible strip keeps a hidden Motion next to the mode it followed.
-        val hidden = modes.filter { it !in next }
+        val missing = modes.filter { it !in next }
         val merged = next.toMutableList()
-        hidden.forEach { h ->
+        missing.forEach { h ->
             val before = modes.getOrNull(modes.indexOf(h) - 1)
             val at = before?.let { merged.indexOf(it) } ?: -1
             if (at >= 0) merged.add(at + 1, h) else merged.add(0, h)
