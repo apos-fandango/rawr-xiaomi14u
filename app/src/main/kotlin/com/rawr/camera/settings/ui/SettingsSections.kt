@@ -131,6 +131,10 @@ internal fun SettingsSectionContent(
             AboutSettings(onExportBackup, onImportBackup)
         }
 
+        SettingsSection.Help -> {
+            HelpSettings(dispatch)
+        }
+
         SettingsSection.CameraDevice -> {
             CaptureSettings(state, dispatch)
         }

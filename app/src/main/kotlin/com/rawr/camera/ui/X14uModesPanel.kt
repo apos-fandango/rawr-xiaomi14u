@@ -58,6 +58,7 @@ internal fun X14uModesPanel(
     orientation: Orientation,
     onSelect: (X14uMode) -> Unit,
     onClose: () -> Unit,
+    onHelp: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val classic = isClassicStyle()
@@ -72,21 +73,21 @@ internal fun X14uModesPanel(
             .testTag("x14u_modes_panel")
     ) {
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The left slot is kept for the Help button (it comes with the Help section).
-            Spacer(Modifier.size(if (classic) 44.dp else 36.dp))
+            // Help (Dec 13): top-left, mirroring ✕; filled in the accent so it reads as Help, not a second close.
+            Box(Modifier.uprightInLandscape(orientation)) { X14uHelpKnob(onHelp) }
             Text(
                 if (classic) "MODES" else "Modes", fontFamily = X14uFont, fontSize = dpText(15f),
                 letterSpacing = if (classic) dpText(1.5f) else dpText(0f), textAlign = TextAlign.Center,
                 color = if (classic) ClassicColors.Copper else Color.White, modifier = Modifier.weight(1f)
             )
-            X14uTextRoundButton("✕", false, orientation, onClose)
+            Box(Modifier.uprightInLandscape(orientation)) { X14uTextRoundButton("✕", false, orientation, onClose) }
         }
         Spacer(Modifier.height(10.dp))
         modes.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                 row.forEach { mode ->
                     ModeTile(mode, current = mode == current, enabled = enabled, classic = classic,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).uprightInLandscape(orientation),
                         onOpen = { haptics.selection(); onSelect(mode) },
                         onBadge = {
                             haptics.selection()
@@ -108,6 +109,26 @@ internal fun X14uModesPanel(
         ) {
             X14uModeRow(X14uModeOrder.visible, current, enabled, classic) { haptics.selection(); onSelect(it) }
         }
+    }
+}
+
+/** The Help knob: the knob's size, filled in the accent with a dark ?. */
+@Composable
+private fun X14uHelpKnob(onHelp: () -> Unit) {
+    val classic = isClassicStyle()
+    val haptics = LocalCaptureHaptics.current
+    Box(
+        Modifier
+            .size(if (classic) 44.dp else 36.dp)
+            .clip(CircleShape)
+            .background(CaptureColors.Accent)
+            .then(if (classic) Modifier.border(2.dp, ClassicColors.metal(0x4A), CircleShape) else Modifier)
+            .clickable { haptics.selection(); onHelp() }
+            .semantics { contentDescription = "Help" }
+            .testTag("x14u_modes_help"),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("?", fontFamily = X14uFont, fontSize = dpText(17f), color = Color(0xFF1C1A17))
     }
 }
 

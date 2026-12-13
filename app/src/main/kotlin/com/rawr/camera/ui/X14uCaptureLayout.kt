@@ -2353,6 +2353,10 @@ internal fun X14uCaptureLayout(
                         modesOpen = false
                     },
                     onClose = { modesOpen = false },
+                    onHelp = {
+                        modesOpen = false
+                        hostView.context.startActivity(com.rawr.camera.settings.SettingsActivity.openHelpIntent(hostView.context))
+                    },
                     modifier = Modifier.zIndex(45f).align(Alignment.BottomCenter).fillMaxWidth()
                 )
             }

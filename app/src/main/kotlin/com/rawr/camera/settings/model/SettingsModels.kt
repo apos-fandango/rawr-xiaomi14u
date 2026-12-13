@@ -44,6 +44,8 @@ enum class SettingsSection(val title: String) {
     FilmSim("Film Simulation"),
     Debug("Debug"),
     About("About"),
+    /** X14U (Dec 13): Settings → Help (com.rawr.camera.help). */
+    Help("Help"),
 
     // Kept only for compatibility with older persisted/navigation tests; no longer exposed.
     CameraDevice("Camera / Device")

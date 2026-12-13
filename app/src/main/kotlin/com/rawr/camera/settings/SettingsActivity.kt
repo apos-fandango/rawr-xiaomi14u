@@ -115,7 +115,11 @@ class SettingsActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             runCatching { SettingsSection.valueOf(intent.getStringExtra(EXTRA_SECTION) ?: "") }
                 .getOrNull()
-                ?.let { viewModel.controller.dispatch(OpenSection(it)) }
+                ?.let {
+                    // X14U (Dec 13): Help opens at its topics, or at the entry the caller named.
+                    if (it == SettingsSection.Help) com.rawr.camera.help.HelpNav.openId = intent.getStringExtra(EXTRA_HELP)
+                    viewModel.controller.dispatch(OpenSection(it))
+                }
             // A lens editor opens over its section, so back returns to the lens list.
             intent.getStringExtra(EXTRA_LENS)?.takeIf { it.isNotBlank() }?.let { lens ->
                 viewModel.controller.dispatch(OpenSection(SettingsSection.Lens))
@@ -378,6 +382,11 @@ class SettingsActivity : ComponentActivity() {
     companion object {
         const val EXTRA_SECTION = "settings_section"
         const val EXTRA_LENS = "settings_lens"
+        const val EXTRA_HELP = "settings_help_entry"
+
+        /** X14U: Settings → Help, at [entryId] (com.rawr.camera.help.HelpEntries) or at its topics. */
+        fun openHelpIntent(context: Context, entryId: String? = null): Intent =
+            openIntent(context, SettingsSection.Help).apply { if (entryId != null) putExtra(EXTRA_HELP, entryId) }
 
         fun openIntent(context: Context, section: SettingsSection? = null): Intent =
             Intent(context, SettingsActivity::class.java).apply {

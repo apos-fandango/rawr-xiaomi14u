@@ -114,6 +114,8 @@ internal fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit)
 internal fun SettingsSearchResults(query: String, dispatch: SettingsDispatch) {
     val highlight = LocalSettingsHighlight.current
     val results = searchSettings(query)
+    // X14U (Dec 13): Help entries as their own group, above the settings (the settings stay next to the field).
+    val helpResults = com.rawr.camera.help.HelpEntries.search(query).take(20)
     // Best match last: it sits next to the search field, and the list starts scrolled to the bottom.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
@@ -123,7 +125,24 @@ internal fun SettingsSearchResults(query: String, dispatch: SettingsDispatch) {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.Bottom
         ) {
+        if (helpResults.isNotEmpty()) {
+            SettingsGroup("Help") {
+                helpResults.forEachIndexed { index, entry ->
+                    HelpResultRow(entry, query) {
+                        com.rawr.camera.help.HelpNav.openId = entry.id
+                        dispatch.invoke(OpenSection(SettingsSection.Help))
+                    }
+                    if (index != helpResults.lastIndex) SettingDivider()
+                }
+            }
+            if (results.isNotEmpty()) androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
+        }
         if (results.isNotEmpty()) {
+            if (helpResults.isNotEmpty()) Text(
+                "SETTINGS", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = SettingsRowHorizontalPadding, bottom = 4.dp)
+            )
             SettingsGroup {
                 results.withIndex().reversed().forEach { (index, entry) ->
                     SettingsRow(
@@ -140,7 +159,9 @@ internal fun SettingsSearchResults(query: String, dispatch: SettingsDispatch) {
             }
         }
         Text(
-            if (results.isEmpty()) "No results".uppercase() else "${results.size} ${if (results.size == 1) "Result" else "Results"}".uppercase(),
+            (results.size + helpResults.size).let { n ->
+                if (n == 0) "No results".uppercase() else "$n ${if (n == 1) "Result" else "Results"}".uppercase()
+            },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = SettingsRowHorizontalPadding, top = 8.dp)

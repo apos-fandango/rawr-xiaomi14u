@@ -1,0 +1,237 @@
+package com.rawr.camera.help
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.rawr.camera.settings.model.SettingsSection
+
+/**
+ * X14U (Dec 13): the Help section's entries (Settings → Help, its own search; also found by the settings search).
+ * Text reviewed by the user (Project doc "Rawr X14U - help section", v3). Rule: every new setting or mode gets an entry
+ * here, added with the feature. English only.
+ *
+ * Kept outside settings/ so the generated settings search index doesn't take these titles for settings rows.
+ */
+data class HelpEntry(
+    val id: String,
+    val topic: HelpTopic,
+    val heading: String,
+    val tags: List<String>,
+    /** Paragraphs. */
+    val body: List<String>,
+    /** "Where": the key settings and where they are, or null. */
+    val where: String?,
+    /** Searched but not shown. */
+    val keywords: List<String>,
+    /** "Open setting" goes here, or null when the setting isn't in Settings. */
+    val link: SettingsSection?
+)
+
+enum class HelpTopic(val label: String) {
+    Shooting("Shooting"),
+    Lenses("Lenses and aperture"),
+    Film("Film"),
+    Controls("Presets and controls"),
+    Video("Video"),
+    Viewfinder("Viewfinder tools"),
+    Processing("Processing"),
+    Troubleshooting("Troubleshooting"),
+    Credits("Credits")
+}
+
+private fun e(
+    id: String, topic: HelpTopic, heading: String, tags: List<String>, body: List<String>,
+    where: String? = null, keywords: List<String> = emptyList(), link: SettingsSection? = null
+) = HelpEntry(id, topic, heading, tags, body, where, keywords, link)
+
+object HelpEntries {
+    val all: List<HelpEntry> = listOf(
+        // Shooting
+        e("photo", HelpTopic.Shooting, "Photo", listOf("MODE"), listOf(
+            "The everyday mode. Rawr reads the camera's RAW data and develops it itself, so colour, tone and noise come from Rawr, not the phone's processing. Each mode keeps its own Look, exposure and white balance.",
+            "Exposure modes (the S · A · I pill): A auto: the camera picks shutter and ISO. S shutter priority: you set the shutter, ISO follows. I ISO priority: you set the ISO, the shutter follows. For full manual control use Pro."
+        ), "Merge: Rexture or HDR+ and the number of frames (beside the shutter). Format: JPEG / DNG in the top bar.",
+            listOf("still", "picture", "shot", "auto", "priority", "shutter priority", "iso priority", "exposure mode")),
+        e("pro", HelpTopic.Shooting, "Pro", listOf("MODE"), listOf(
+            "Full manual control (the manual mode; Photo has only S, A and I). Tap a value in the exposure row to set it on its ruler: shutter (S), ISO (I), aperture (F), white balance and focus. A on the shutter or ISO ruler locks the running value; tap again for auto."
+        ), "Exposure row cells; A toggles; MF ruler with the focus loupe and peaking.",
+            listOf("manual", "shutter", "iso", "aperture", "white balance", "m mode")),
+        e("night", HelpTopic.Shooting, "Night", listOf("MODE"), listOf(
+            "For dark scenes and the night sky. It plans a set of long frames for the light and the phone's steadiness, then aligns and merges them. Astro (Auto) runs about 4 minutes; shorter times are on the time row above the shutter. Use a tripod."
+        ), "Time: Auto, 30 s … 4 min. Stop merges the frames already taken.",
+            listOf("astro", "stars", "dark", "tripod", "sky", "milky way")),
+        e("long-exposure", HelpTopic.Shooting, "Long exposure", listOf("MODE"), listOf(
+            "Its own mode on the mode strip (not part of Night). It blends many frames into one long exposure. Smooth averages them, so water, clouds and crowds turn silky. Light trails keep each spot's brightest moment, so car lights and fireworks draw lines. Still things stay sharp; a tripod helps for longer ones."
+        ), "Plan: Smooth / Light trails. Length: on the time row above the shutter.",
+            listOf("long exp", "motion blur", "light trails", "car lights", "water", "waterfall", "clouds", "smooth", "nd")),
+        e("burst", HelpTopic.Shooting, "Burst", listOf("MODE"), listOf(
+            "Hold the shutter to shoot at 10, 20 or 30 fps. PRE keeps the 1–3 seconds before you pressed. Bursts go to a private store with a viewer, where you pick frames and develop them in Rawr or another editor, or export a video or GIF."
+        ), "FPS and PRE beside the shutter; format in the top bar.",
+            listOf("continuous", "sports", "action", "fps", "pre-capture", "sequence")),
+        e("timed-burst", HelpTopic.Shooting, "Timed burst", listOf("BURST"), listOf(
+            "Takes frames at a set interval, for time-lapses and slow changes. In Burst mode, tap the Timed burst button in the top bar, left of the chevron."
+        ), null, listOf("intervalometer", "timelapse", "time-lapse", "interval")),
+        e("pano", HelpTopic.Shooting, "Pano", listOf("MODE"), listOf(
+            "Guided frame sets stitched on the phone. Turn the phone through the marks; Rawr aligns the frames with the gyro, matches them, evens out exposure and blends the seams. 3x3 sets give tall, wide scenes."
+        ), "Auto projection (Rectilinear up to 120°, Mercator for 3x3). Settings → Capture → Fill the pano's edges.",
+            listOf("panorama", "stitch", "wide", "360", "3x3"), SettingsSection.Capture),
+        e("video", HelpTopic.Shooting, "Video", listOf("MODE"), listOf(
+            "Records from the RAW stream with Rawr's own processing. Each video mode (1080p30/60, 4K30/60, Open Gate 30) has a real-time profile that decides which processing runs while recording."
+        ), "Resolution and fps; shutter angle; stabilisation; Settings → Video Encoder → real-time profiles.",
+            listOf("movie", "recording", "4k", "1080p", "open gate", "raw video"), SettingsSection.VideoEncoder),
+        e("modes-panel", HelpTopic.Shooting, "Modes panel", listOf("CONTROLS"), listOf(
+            "Swipe up on the picture to see every mode. Tap an icon to open it. ✓ takes a mode off the mode strip, + puts it back; Photo always stays. Hold a name in the strip preview and drag it to move it."
+        ), null, listOf("modes", "swipe up", "mode strip", "hide mode", "reorder modes")),
+        e("merges", HelpTopic.Shooting, "Merges: Rexture and HDR+", listOf("PROCESSING"), listOf(
+            "Merging several frames lowers noise and keeps highlights. Rexture keeps fine texture and grain natural; HDR+ Quality is the classic merge. More frames give a cleaner result but take longer; single frame is fastest."
+        ), "Merge and frame count beside the shutter.",
+            listOf("rexture", "hdr+", "frames", "multi frame", "noise", "merge")),
+        e("50mp", HelpTopic.Shooting, "50 MP and 25 MP", listOf("LENS"), listOf(
+            "The 1x (at f/2), 0.5x and 3x can take real full-size 50 MP RAW. It looks about as detailed as 12 MP at normal size but cleaner when you crop or print. \"25\" keeps a 50 MP DNG and scales the JPEG to 25 MP. Film simulation works on 50 / 25 MP shots too."
+        ), "The 50 MP chip on the lens row: 12 · 50 · 25.",
+            listOf("50mp", "full size", "high resolution", "25mp", "crop")),
+        e("dcg", HelpTopic.Shooting, "DCG", listOf("LENS"), listOf(
+            "Dual conversion gain reads the sensor in a mode with more dynamic range, which helps the darkest shadows. In the top bar (far right in Burst and Pano)."
+        ), null, listOf("dual conversion gain", "dynamic range", "shadows", "high dynamic range")),
+
+        // Lenses and aperture
+        e("lens-row", HelpTopic.Lenses, "Lens row", listOf("LENS"), listOf(
+            "Picks the camera: 0.5x, 1x, 2x (in-sensor zoom on the 1x), 3x and 5x. Pinch or use the zoom ruler for the steps in between (digital, centred crop); the zoom and 35 mm equivalent are written into the files."
+        ), null, listOf("lens", "zoom", "0.5x", "1x", "2x", "3x", "5x", "isz")),
+        e("aperture", HelpTopic.Lenses, "Aperture", listOf("LENS"), listOf(
+            "The 1x has a real variable aperture from f/1.63 to f/4 in 1/3 stops; it changes live, without restarting the camera. Wider gives more blur and light; narrower gives more depth of field. Other lenses have a fixed aperture (shown greyed). Locked while recording."
+        ), "F cell ruler. Settings → Capture → \"f/2 on its own camera\".",
+            listOf("f-stop", "aperture", "f/1.63", "f/4", "depth of field", "bokeh", "blades"), SettingsSection.Capture),
+        e("remember-settings", HelpTopic.Lenses, "Remember last settings", listOf("SETTINGS"), listOf(
+            "On by default: each mode's aperture, exposure mode and white balance come back after a restart. Off: every mode starts at f/2, Photo on A."
+        ), "Settings → Capture.", listOf("restart", "startup", "keep settings"), SettingsSection.Capture),
+        e("tap-focus-hold", HelpTopic.Lenses, "Tap focus hold", listOf("FOCUS"), listOf(
+            "After a tap, focus stays where it landed for the time you set, like AF-L."
+        ), "Settings → Capture → \"Tap focus holds for\".", listOf("af lock", "focus lock", "tap to focus"), SettingsSection.Capture),
+        e("faces", HelpTopic.Lenses, "Faces", listOf("FOCUS"), listOf(
+            "\"Focus on Faces\" and \"Expose for Faces\" make focus and exposure follow faces in the frame."
+        ), "Settings → Capture → Focus on Faces; Settings → Capture → Expose for Faces.",
+            listOf("face detection", "portrait", "people"), SettingsSection.Capture),
+
+        // Film
+        e("film-recipes", HelpTopic.Film, "Film recipes", listOf("FILM"), listOf(
+            "Film simulates a real film stock, its print paper and the scan, from measured spectral data (spektrafilm). The first card switches film on or off and shows the active recipe; tap another card to apply it; hold and drag to reorder; ··· shows its details and Edit, Rename, Duplicate, Delete. Built-in recipes carry a padlock: Edit copy starts your own from them."
+        ), null, listOf("film simulation", "recipe", "portra", "ektar", "velvia", "emulation", "spektrafilm")),
+        e("recipe-editor", HelpTopic.Film, "Recipe editor", listOf("FILM"), listOf(
+            "+ (or Edit) opens the editor full screen with the live picture on top. Basics holds the settings most recipes change; the sections hold the rest. Tap a tile and turn its ruler; switches toggle on their tiles. Hold A|B to see the recipe as it was before. ✓ saves (a new recipe asks for a name), ✕ or back cancels."
+        ), null, listOf("edit recipe", "new recipe", "film settings", "grain", "halation", "compare", "before")),
+        e("film-basics", HelpTopic.Film, "Film basics", listOf("FILM"), listOf(
+            "Stock and format pick the film. Film EV is the exposure on the negative; push / pull develops it harder or softer. Paper and Print EV set the print. Y and M filtration warm, cool or tint the print like an enlarger's filters."
+        ), null, listOf("film ev", "push", "pull", "print ev", "filtration", "yellow", "magenta", "warmth")),
+        e("film-effects", HelpTopic.Film, "Grain, halation, diffusion", listOf("FILM"), listOf(
+            "Grain adds the film's own grain structure. Halation adds the red glow around bright lights that comes from light bouncing behind the film. Diffusion softens highlights like a diffusion filter. Each switches on in its section; Amount / Strength set how much."
+        ), null, listOf("grain", "halation", "glow", "bloom", "diffusion", "pro-mist")),
+        e("linked-rgb", HelpTopic.Film, "Linked R / G / B", listOf("FILM"), listOf(
+            "Settings with a red, green and blue value show as one tile while all three match; its ruler moves all three together. ⛓ unlinks them to set each channel."
+        ), null, listOf("rgb", "link", "channels", "chain")),
+        e("spectral-model", HelpTopic.Film, "Spectral model", listOf("FILM"), listOf(
+            "How colours are turned into spectra before the film sees them. Hanatos 2026 is the newest; Hanatos 2025 is spektrafilm's default; Mallett 2019 works only inside sRGB."
+        ), "Settings → Image → Film Simulation → Film → Spectral model. Also in the recipe editor (from a card's Edit or a new recipe): Film → Model.",
+            listOf("hanatos", "mallett", "rgb to raw", "spectral upsampling", "spectral model", "colours", "colors"), SettingsSection.FilmSim),
+
+        // Presets and controls
+        e("gestures", HelpTopic.Controls, "Viewfinder gestures", listOf("CONTROLS"), listOf(
+            "Tap the picture to focus there. In A, a long press shows the AE circle: exposure is metered from that spot. A double tap opens the focus loupe, when it's switched on in Settings. Swipe down for Tools, swipe up for Modes, pinch to zoom."
+        ), "Settings → Display & Control → Monitoring → Focus loupe.",
+            listOf("tap", "long press", "double tap", "swipe", "pinch", "gestures", "ae circle", "spot metering", "exposure point"),
+            SettingsSection.Monitoring),
+        e("presets", HelpTopic.Controls, "Presets", listOf("PRESETS"), listOf(
+            "Saved capture setups (P0 is the baseline). Tap the preset plate to open the strip; apply, reorder, or save the current settings, leaving groups (such as Lens) out. A * means the current settings differ from the preset."
+        ), null, listOf("preset", "save settings", "p0", "p1", "recall")),
+        e("tools", HelpTopic.Controls, "Tools panel", listOf("CONTROLS"), listOf(
+            "Swipe down on the picture for the Tools: grids, aspect crop, level, histogram / waveform / vectorscope, overlays (peaking, highlights, false colour), WB presets, location and DCP."
+        ), null, listOf("swipe down", "grid", "level", "histogram", "waveform", "overlays", "white balance", "location")),
+        e("rulers", HelpTopic.Controls, "Rulers and the A button", listOf("CONTROLS"), listOf(
+            "Values are set on rulers: drag to change, tap the value cell to open it. On shutter and ISO, A lit means auto; tap it to lock the running value."
+        ), null, listOf("ruler", "dial", "auto", "lock")),
+        e("grip", HelpTopic.Controls, "Photography Kit grip", listOf("ACCESSORY"), listOf(
+            "With the Xiaomi Photography Kit grip on USB, its dial sets EV, shutter, ISO, WB, aperture, focus or zoom, the lever zooms, and its buttons shoot and record."
+        ), null, listOf("grip", "usb", "dial", "zoom lever", "xiaomi photography kit")),
+        e("styles", HelpTopic.Controls, "Styles: Minimal, Classic, Bronze", listOf("DISPLAY"), listOf(
+            "Classic and Bronze draw a camera-body look (leather, metal, drum rulers); Minimal is flat. The accent colour follows your choice."
+        ), "Settings → Display & Control → Control Style.", listOf("theme", "look", "skin", "leather", "metal"), SettingsSection.ControlStyle),
+        e("landscape", HelpTopic.Controls, "Landscape", listOf("DISPLAY"), listOf(
+            "Turn the phone and the controls turn with it; the layout stays put."
+        ), null, listOf("rotate", "horizontal")),
+
+        // Video
+        e("shutter-angle", HelpTopic.Video, "Shutter angle and flicker", listOf("VIDEO"), listOf(
+            "Video shutter is set as an angle (180° = classic motion blur). Under mains lights, pick a flicker-safe speed: 1/50 or 1/100 (50 Hz countries), 1/60 or 1/120 (60 Hz)."
+        ), null, listOf("shutter angle", "180", "motion blur", "flicker", "50hz", "60hz", "lights")),
+        e("stabilisation", HelpTopic.Video, "Stabilisation and horizon", listOf("VIDEO"), listOf(
+            "Gyro stabilisation: Off, Standard, Strong. Horizon Lock keeps the horizon level with a fixed crop; Follow rolls gently like a gimbal."
+        ), null, listOf("stabilisation", "stabilization", "gyro", "eis", "horizon lock", "gimbal", "shaky")),
+        e("record-locked", HelpTopic.Video, "Hold to record locked", listOf("VIDEO"), listOf(
+            "Hold the record button to record with exposure, focus and white balance locked."
+        ), null, listOf("lock", "exposure lock", "focus lock")),
+        e("realtime-profiles", HelpTopic.Video, "Real-time profiles", listOf("VIDEO"), listOf(
+            "Each video mode lists which processing runs while recording. Fewer features keep heavy modes (4K60, Open Gate) smooth; with all off they use the fast one-pass path."
+        ), "Settings → Video Encoder → real-time profiles.", listOf("4k60", "frame drops", "performance", "profile"), SettingsSection.VideoEncoder),
+        e("video-crop", HelpTopic.Video, "Crop and Open Gate", listOf("VIDEO"), listOf(
+            "Pick the aspect and size: 4K, 1080p, or Open Gate (4096x2304). Cropping uses the GPU to resample cleanly."
+        ), null, listOf("aspect", "2.39", "crop", "open gate", "4096")),
+
+        // Viewfinder tools
+        e("peaking", HelpTopic.Viewfinder, "Focus peaking", listOf("FOCUS"), listOf(
+            "Outlines the sharp edges. Low, Normal, High set how strong an edge must be; always on in MF."
+        ), null, listOf("peaking", "focus aid", "manual focus", "mf")),
+        e("loupe", HelpTopic.Viewfinder, "Focus loupe", listOf("FOCUS"), listOf(
+            "Magnifies the focus point while you focus manually, with a focus meter. Double-tap the picture to open it, once it's switched on."
+        ), "Settings → Display & Control → Monitoring → Focus loupe.",
+            listOf("loupe", "magnify", "zoom in focus", "double tap"), SettingsSection.Monitoring),
+        e("level", HelpTopic.Viewfinder, "Level", listOf("TOOLS"), listOf(
+            "A horizon line that turns into a bubble when you point up or down; it locks green when level."
+        ), null, listOf("level", "horizon", "tilt", "bubble")),
+        e("scopes", HelpTopic.Viewfinder, "Histogram, waveform, vectorscope", listOf("TOOLS"), listOf(
+            "Show the brightness spread (histogram, waveform) and colour (vectorscope) of the live picture."
+        ), null, listOf("scopes", "exposure", "clipping")),
+        e("overlays", HelpTopic.Viewfinder, "Overlays", listOf("TOOLS"), listOf(
+            "Raw highlights and shadows mark clipping on the sensor data; false colour maps brightness to colours."
+        ), null, listOf("false colour", "false color", "zebras", "highlights", "shadows", "clipping")),
+
+        // Processing
+        e("jpeg-dng", HelpTopic.Processing, "JPEG and DNG", listOf("OUTPUT"), listOf(
+            "JPEG is developed by Rawr; DNG keeps the RAW for editing elsewhere (with a preview so galleries show it). Ultra HDR JPEGs carry a gain map for HDR screens."
+        ), "Settings → JPEG; Settings → DNG.", listOf("raw", "dng", "jpeg", "ultra hdr", "format"), SettingsSection.Jpeg),
+        e("denoise-demosaic", HelpTopic.Processing, "Denoise, demosaic, highlights", listOf("PROCESSING"), listOf(
+            "Denoise sets how strongly noise is smoothed (many prefer it off and merge instead). Demosaic picks how colour is rebuilt from the sensor. Highlight reconstruction recovers clipped highlights."
+        ), "Settings → Image → Denoise / Demosaic / Highlight Reconstruction.",
+            listOf("noise reduction", "demosaic", "amaze", "rcd", "highlight reconstruction"), SettingsSection.Image),
+        e("lut-strength", HelpTopic.Processing, "LUT strength", listOf("LOOK"), listOf(
+            "An imported LUT can be mixed in from 0 to 100 %, kept per LUT. Greyed while film is on. Not in Settings: tap the Look button on the viewfinder (left end of the lens row), pick a LUT profile, then set STRENGTH."
+        ), null, listOf("lut", "profile", "strength", "cube")),
+
+        // Troubleshooting
+        e("dng-grey", HelpTopic.Troubleshooting, "DNG shows grey in the gallery", emptyList(), listOf(
+            "Older DNGs have no preview; new ones do. Lightroom and Aves open both."
+        ), null, listOf("grey", "gray", "placeholder", "google photos", "gallery")),
+
+        // Credits
+        e("credits", HelpTopic.Credits, "Credits", emptyList(), listOf(
+            "Rawr by Fidocia Wima Adityawarman; the Xiaomi 17 Ultra fork by Paulo Gonçalves (utalpt); spektrafilm by Andrea Volpato; other credits as in X14U_FEATURES.md and THIRD_PARTY_NOTICES.md."
+        ), null, listOf("credits", "thanks", "license", "open source"))
+    )
+
+    fun byId(id: String?): HelpEntry? = all.firstOrNull { it.id == id }
+
+    /** Entries holding every word of [query] in the heading, text, tags or keywords; heading matches first. */
+    fun search(query: String): List<HelpEntry> {
+        val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        return all.filter { entry ->
+            val text = (listOf(entry.heading) + entry.body + listOfNotNull(entry.where) + entry.tags + entry.keywords)
+                .joinToString(" ").lowercase()
+            words.all { it in text }
+        }.sortedBy { entry -> if (words.all { it in entry.heading.lowercase() }) 0 else 1 }
+    }
+}
+
+/** X14U: which Help entry is open (Settings → Help); null = the topic list. Shared with the settings search. */
+object HelpNav {
+    var openId by mutableStateOf<String?>(null)
+}

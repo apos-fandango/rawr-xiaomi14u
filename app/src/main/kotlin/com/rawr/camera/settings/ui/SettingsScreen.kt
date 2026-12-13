@@ -72,6 +72,11 @@ fun SettingsScreen(
     val navigateUp = {
         if (state.presentation.destination == SettingsDestination.Home) {
             onExitSettings()
+        } else if (state.presentation.destination == SettingsDestination.Section(SettingsSection.Help) &&
+            com.rawr.camera.help.HelpNav.openId != null
+        ) {
+            // An open Help entry goes back to the Help topics.
+            com.rawr.camera.help.HelpNav.openId = null
         } else {
             dispatch.invoke(NavigateBack)
         }
@@ -181,7 +186,9 @@ private fun settingsDestinationKey(destination: SettingsDestination): String = w
 
 private fun destinationTitle(destination: SettingsDestination): String = when (destination) {
     SettingsDestination.Home -> "Settings"
-    is SettingsDestination.Section -> destination.section.title
+    is SettingsDestination.Section ->
+        if (destination.section == SettingsSection.Help) com.rawr.camera.help.HelpEntries.byId(com.rawr.camera.help.HelpNav.openId)?.heading ?: "Help"
+        else destination.section.title
     is SettingsDestination.ChoiceSelector -> selectorTitle(destination.kind)
     is SettingsDestination.FilmSimSubPage -> destination.section.title
     is SettingsDestination.FilmSimDetailPage -> destination.detail.title
@@ -201,7 +208,8 @@ private fun SettingsHome(dispatch: SettingsDispatch, searchQuery: String, onSear
             SettingsHomeEntry(SettingsSection.Storage, Icons.Rounded.Folder),
             SettingsHomeEntry(SettingsSection.Experimental, Icons.Rounded.Science),
             SettingsHomeEntry(SettingsSection.Debug, Icons.Rounded.BugReport),
-            SettingsHomeEntry(SettingsSection.About, Icons.Rounded.Info)
+            SettingsHomeEntry(SettingsSection.About, Icons.Rounded.Info),
+            SettingsHomeEntry(SettingsSection.Help, Icons.Rounded.Help)
         )
     // The search field sits at the bottom, above the keyboard, where the thumb is; the results grow upward from it.
     Column(Modifier.fillMaxSize().imePadding()) {
