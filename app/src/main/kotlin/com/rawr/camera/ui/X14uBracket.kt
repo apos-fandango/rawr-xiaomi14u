@@ -154,7 +154,6 @@ internal fun X14uBracketPanel(
 private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPreview: (Double?) -> Unit) {
     val haptics = LocalCaptureHaptics.current
     val measurer = rememberTextMeasurer()
-    val latest by rememberUpdatedState(v)
     val preview by rememberUpdatedState(onPreview)
     var dragging by remember { mutableStateOf(false) }
     var heldIndex by remember { mutableStateOf<Int?>(null) }
@@ -163,8 +162,11 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPr
     val count = 2 * max + 1
     val classic = isClassicStyle()
     val knurl = if (classic) 30.dp else 0.dp
+    // Dec 13 (Oleg: the held frame's preview didn't follow a slide): the settings' current values, not the composed
+    // [v] (that one only catches up on the next recomposition, so a drag compared and previewed stale values).
+    fun now() = BracketSettings.values.value
     fun slideTo(center: Int) {
-        val now = latest
+        val now = now()
         val room = max - now.halfSpanThirds
         val c = center.coerceIn(-room, room)
         if (c != now.centerThirds) {
@@ -174,7 +176,7 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPr
     }
     fun showHeld() {
         val i = heldIndex ?: return
-        val ev = latest.evs().getOrNull(i) ?: return
+        val ev = now().evs().getOrNull(i) ?: return
         BracketPreviewUi.ev = ev
         preview(ev)
     }
@@ -232,7 +234,7 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPr
                                 val now = android.os.SystemClock.uptimeMillis()
                                 if (now - lastTapMs < 300L) {
                                     haptics.selection()
-                                    BracketSettings.update(latest.copy(centerThirds = 0))
+                                    BracketSettings.update(now().copy(centerThirds = 0))
                                     lastTapMs = 0L
                                 } else {
                                     slideTo(thirdsAt(down.position.x))
@@ -241,11 +243,11 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPr
                             }
                             else -> {
                                 val held = first == null
-                                val grabOffset = latest.centerThirds - thirdsAt(down.position.x)
+                                val grabOffset = now().centerThirds - thirdsAt(down.position.x)
                                 if (held) {
                                     // The frame nearest the finger.
                                     val at = thirdsAt(down.position.x)
-                                    heldIndex = latest.evs().withIndex().minByOrNull { kotlin.math.abs(it.value * 3 - at) }?.index
+                                    heldIndex = now().evs().withIndex().minByOrNull { kotlin.math.abs(it.value * 3 - at) }?.index
                                     haptics.detent()
                                     showHeld()
                                 }
@@ -255,9 +257,9 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPr
                                         val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                         if (!c.pressed) break
                                         c.consume()
-                                        val before = latest.centerThirds
+                                        val before = now().centerThirds
                                         slideTo(thirdsAt(c.position.x) + grabOffset)
-                                        if (held && latest.centerThirds != before) showHeld()
+                                        if (held && now().centerThirds != before) showHeld()
                                     }
                                 } finally {
                                     dragging = false
