@@ -517,7 +517,8 @@ if(ANDROID)
   # SYSTEM: OpenCV's own headers stay out of our -Werror (Stack adds calib3d.hpp).
   target_include_directories(rawrcam_pano SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
   target_include_directories(rawrcam_pano PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(rawrcam_pano PRIVATE ${OpenCV_LIBS} log z)
+  # Dec 13: the bracket RAW merge reads and writes DNGs through the converter (tinydng).
+  target_link_libraries(rawrcam_pano PRIVATE ${OpenCV_LIBS} rawrcam_dng_convert log z)
   target_compile_options(rawrcam_pano PRIVATE -O2)
 endif()
 # Full-size burst remosaic is inline in SessionEngine.cpp. Keep device Debug

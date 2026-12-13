@@ -31,6 +31,12 @@ internal object FrameStackNative {
      * meter; [alignMode] as [FrameStack.Align.id]. "OK|…" or why not.
      */
     external fun fuseHdr(paths: Array<String>, ref: Int, alignMode: Int, outPath: String, quality: Int, strength: Float, progress: Progress?): String
+
+    /**
+     * Dec 13: the set's DNGs (EV order) merged into one linear 16-bit DNG with the whole set's range; [evs] = the
+     * manifest's EVs (used when a DNG's EXIF has no exposure). "OK|…" or why not.
+     */
+    external fun mergeRawHdr(paths: Array<String>, evs: DoubleArray, ref: Int, alignMode: Int, outPath: String, progress: Progress?): String
 }
 
 /**
@@ -134,6 +140,45 @@ object FrameStack {
             copyExif(context, files[ref], uri, how)
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             return Result(uri, "Saved: $how")
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /**
+     * Dec 13 (user: "DNG later in post"): the set's DNGs merged into one linear DNG (RAWR_<folder>_HDR.dng, with the
+     * set's exports): the reference frame's look and metadata, the darker frames' highlights and the brighter frames'
+     * clean shadows, BaselineExposure set so an editor opens it at the 0 EV frame's brightness.
+     */
+    fun mergeRawHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, progress: (Int, Int) -> Boolean): Result {
+        if (!FrameStackNative.available) return Result(null, "RAW merge isn't available on this build")
+        val chosen = frames.sortedBy { it.number }.filter { it.dng?.takeIf { f -> f.length() > 0 } != null }
+        if (chosen.size < 2) return Result(null, "Needs at least 2 DNG frames (a JPEG + DNG set's DNGs are kept for a few days)")
+        val evOf = { f: BurstFrame -> info.bracketEvs?.getOrNull(info.frames.indexOfFirst { it.number == f.number }) }
+        val evs = chosen.map(evOf)
+        val ref = evs.withIndex().filter { it.value != null }.minByOrNull { kotlin.math.abs(it.value!!) }?.index ?: (chosen.size / 2)
+        val temp = File(context.cacheDir, "hdr_${System.currentTimeMillis()}.dng")
+        try {
+            val summary = FrameStackNative.mergeRawHdr(
+                chosen.map { it.dng!!.absolutePath }.toTypedArray(), evs.map { it ?: 0.0 }.toDoubleArray(), ref, align.id,
+                temp.absolutePath,
+                object : FrameStackNative.Progress {
+                    override fun onProgress(done: Int, total: Int) = progress(done, total)
+                }
+            )
+            if (!summary.startsWith("OK|")) return Result(null, summary)
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "RAWR_${info.folder}_HDR.dng")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/x-adobe-dng")
+                put(MediaStore.Images.Media.RELATIVE_PATH, BurstStore.exportDir(info))
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return Result(null, "Can't save the DNG")
+            resolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            return Result(uri, "Saved DNG: RAW merge of ${summary.removePrefix("OK|")}")
         } finally {
             temp.delete()
         }

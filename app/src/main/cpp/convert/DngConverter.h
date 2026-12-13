@@ -5,6 +5,7 @@
 // Source metadata is carried; the resolution-dependent parts are rewritten.
 #include <tinydng.h>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -46,6 +47,35 @@ ConvertResult recompressDng(const std::string& source, const std::string& destin
 ConvertResult downscaleDng(const std::string& source, const std::string& destination, DngDownscale scale,
                            const ConvertProgress& progress = {}, const ConvertCancelled& cancelled = {},
                            const ConvertOptions& options = {});
+
+// ---- X14U exposure bracket RAW merge (Dec 13) ----------------------------------------------------------------
+// A bracket set's DNGs (same camera, size and CFA) merged into one linear 16-bit CFA DNG with the whole set's range.
+
+// One frame's green at half size ((G1 + G2) / 2 per 2x2 quad), black-subtracted and scaled so 1 = white, and its
+// exposure (seconds x ISO / 100) from the EXIF (0 when the EXIF has none).
+struct BracketGreen {
+    std::vector<float> green;
+    uint32_t width = 0, height = 0;
+    double exposure = 0.0;
+};
+bool readBracketGreen(const std::string& path, BracketGreen* out, std::string* error);
+
+struct BracketMergeResult {
+    bool ok = false;
+    bool cancelled = false;
+    std::string error;
+    double headroomEv = 0.0;  // range above the reference frame's white
+    double clippedPercent = 0.0;  // pixels clipped even in the darkest frame
+};
+
+// [exposures]: each frame's exposure relative to the reference (1 = reference). [refToFrame]: per frame, the 3x3
+// matrix (row-major) taking full-size reference pixel coordinates to that frame's (identity for the reference).
+// The output takes the reference frame's metadata; BaselineExposure carries the added headroom, so an editor opens
+// it at the reference frame's brightness.
+BracketMergeResult mergeBracketDng(const std::vector<std::string>& paths, const std::vector<double>& exposures,
+                                   const std::vector<std::array<double, 9>>& refToFrame, size_t ref,
+                                   const std::string& destination, const ConvertProgress& progress = {},
+                                   const ConvertCancelled& cancelled = {}, const ConvertOptions& options = {});
 
 // Raw metadata of a downscaled image. Owns the rewritten opcode parameters.
 class BinnedRaw {

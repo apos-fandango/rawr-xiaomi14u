@@ -12,9 +12,12 @@
 // frames: land, not clouds or water), the patches' agreeing median; Lanczos resampling. The same measurement
 // steadies the video export (shifts()).
 #include <android/log.h>
+#include "convert/DngConverter.h"
 #include <jni.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -717,5 +720,139 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
         return env->NewStringUTF((std::string("HDR merge failed: ") + e.what()).c_str());
     } catch (const std::exception& e) {
         return env->NewStringUTF((std::string("HDR merge failed: ") + e.what()).c_str());
+    }
+}
+
+// Dec 13 (user: "DNG later in post"): the bracket set's DNGs merged into one linear 16-bit DNG with the whole set's
+// range (convert::mergeBracketDng). Alignment as the HDR merge (each frame onto its neighbour, chained to the
+// reference), measured on the frames' half-size raw green brought to the same light and clip level per pair.
+// [evs]: the manifest's EV per frame, used when a DNG has no exposure in its EXIF. Returns "OK|<summary>" or an error.
+extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative_mergeRawHdr(
+    JNIEnv* env, jobject, jobjectArray jpaths, jdoubleArray jevs, jint jref, jint alignMode, jstring jout, jobject progress) {
+    std::vector<std::string> paths;
+    const jsize n = env->GetArrayLength(jpaths);
+    for (jsize i = 0; i < n; ++i) {
+        auto s = static_cast<jstring>(env->GetObjectArrayElement(jpaths, i));
+        paths.push_back(jstr(env, s));
+        env->DeleteLocalRef(s);
+    }
+    std::vector<double> evs(size_t(n), 0.0);
+    if (jevs && env->GetArrayLength(jevs) == n) env->GetDoubleArrayRegion(jevs, 0, n, evs.data());
+    const std::string out = jstr(env, jout);
+    if (paths.size() < 2) return env->NewStringUTF("Needs at least 2 DNG frames");
+    const size_t count = paths.size();
+    const size_t ref = size_t(std::clamp(int(jref), 0, int(count) - 1));
+    jmethodID onProgress = nullptr;
+    if (progress) {
+        jclass cls = env->GetObjectClass(progress);
+        onProgress = env->GetMethodID(cls, "onProgress", "(II)Z");
+        env->DeleteLocalRef(cls);
+    }
+    const int total = int(count) * 3 + 1;
+    int done = 0;
+    auto tick = [&](int steps) -> bool {
+        done += steps;
+        return !onProgress || env->CallBooleanMethod(progress, onProgress, std::min(done, total), total) == JNI_TRUE;
+    };
+    try {
+        // 1. Half-size raw green and exposure of every frame.
+        std::vector<rawrcam::convert::BracketGreen> greens(count);
+        for (size_t i = 0; i < count; ++i) {
+            std::string error;
+            if (!rawrcam::convert::readBracketGreen(paths[i], &greens[i], &error))
+                return env->NewStringUTF(("Can't read a DNG: " + error).c_str());
+            if (greens[i].width != greens[0].width || greens[i].height != greens[0].height)
+                return env->NewStringUTF("The DNGs' sizes differ");
+            if (!tick(1)) return env->NewStringUTF("Stopped");
+        }
+        // Exposure relative to the reference: the EXIF's (shutter x ISO), else the manifest's EVs.
+        bool exif = true;
+        for (const auto& g : greens) exif = exif && g.exposure > 0;
+        std::vector<double> ratio(count);
+        for (size_t i = 0; i < count; ++i)
+            ratio[i] = exif ? greens[i].exposure / greens[ref].exposure : std::pow(2.0, evs[i] - evs[ref]);
+        const int gw = int(greens[0].width), gh = int(greens[0].height);
+        auto view = [&](size_t i, double cap) {
+            cv::Mat g(gh, gw, CV_32F, greens[i].green.data());
+            cv::Mat light = g / ratio[i];
+            cv::Mat clipped = cv::min(light, cap) / cap;
+            cv::Mat gamma;
+            cv::pow(cv::max(clipped, 0.0), 1.0 / 2.2, gamma);
+            cv::Mat u8;
+            gamma.convertTo(u8, CV_8U, 255.0);
+            return u8;
+        };
+        // 2. Each frame onto the reference through its neighbours (half-size coordinates, frame -> reference).
+        std::vector<cv::Mat> toRef(count);
+        toRef[ref] = cv::Mat::eye(3, 3, CV_64F);
+        int aligned = 0;
+        auto step = [&](size_t i, size_t towards) {
+            cv::Mat m = cv::Mat::eye(3, 3, CV_64F);
+            bool ok = false;
+            if (alignMode != 0) {
+                // Both at the light both can hold (the brighter frame's white), so they look alike.
+                const double cap = 0.95 * std::min(1.0 / ratio[i], 1.0 / ratio[towards]);
+                const cv::Mat a = view(towards, cap), b = view(i, cap);
+                if (alignMode == 2) {
+                    ShiftAligner shifter;
+                    if (shifter.reference(ShiftAligner::gray32(a), {})) {
+                        cv::Point2d d;
+                        if (shifter.measure(ShiftAligner::gray32(b), d)) {
+                            m.at<double>(0, 2) = d.x;
+                            m.at<double>(1, 2) = d.y;
+                            ok = true;
+                        }
+                    }
+                } else {
+                    cv::Mat abgr, bbgr;
+                    cv::cvtColor(a, abgr, cv::COLOR_GRAY2BGR);
+                    cv::cvtColor(b, bbgr, cv::COLOR_GRAY2BGR);
+                    Aligner aligner;
+                    aligner.reference(abgr);
+                    const cv::Mat h = aligner.transform(bbgr);
+                    if (!h.empty()) { m = h; ok = true; }
+                }
+                if (ok) ++aligned;
+                STACK_LOG("RAW_HDR_ALIGN frame=%d onto=%d ok=%d dx=%.2f dy=%.2f (half size)", int(i), int(towards),
+                          ok ? 1 : 0, m.at<double>(0, 2), m.at<double>(1, 2));
+            }
+            toRef[i] = toRef[towards] * m;
+        };
+        for (size_t i = ref; i-- > 0;) {
+            step(i, i + 1);
+            if (!tick(1)) return env->NewStringUTF("Stopped");
+        }
+        for (size_t i = ref + 1; i < count; ++i) {
+            step(i, i - 1);
+            if (!tick(1)) return env->NewStringUTF("Stopped");
+        }
+        greens.clear();
+        // Half size -> full size: a half-size green pixel (u, v) sits at (2u + 0.5, 2v + 0.5).
+        const cv::Mat a = (cv::Mat_<double>(3, 3) << 2, 0, 0.5, 0, 2, 0.5, 0, 0, 1);
+        std::vector<std::array<double, 9>> refToFrame(count);
+        for (size_t i = 0; i < count; ++i) {
+            cv::Mat full = a * toRef[i].inv() * a.inv();
+            full /= full.at<double>(2, 2);
+            for (int k = 0; k < 9; ++k) refToFrame[i][size_t(k)] = full.at<double>(k / 3, k % 3);
+            if (i == ref) refToFrame[i] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        }
+        // 3. The merge (progress: one step per frame, the last for writing).
+        bool stop = false;
+        const auto merged = rawrcam::convert::mergeBracketDng(
+            paths, ratio, refToFrame, ref, out,
+            [&](uint32_t, uint32_t) { if (!tick(1)) stop = true; },
+            [&]() { return stop; });
+        if (!merged.ok) return env->NewStringUTF(merged.cancelled ? "Stopped" : ("RAW merge failed: " + merged.error).c_str());
+        char summary[200];
+        std::snprintf(summary, sizeof summary, "OK|%d frames%s, %.1f EV more highlight room, %.2f%% still clipped",
+                      int(count), alignMode != 0 ? (", " + std::to_string(aligned) + " of " + std::to_string(count - 1) + " aligned").c_str() : "",
+                      merged.headroomEv, merged.clippedPercent);
+        STACK_LOG("RAW_HDR_MERGE %s ref=%d exif=%d mode=%d", summary, int(ref), exif ? 1 : 0, int(alignMode));
+        return env->NewStringUTF(summary);
+    } catch (const cv::Exception& e) {
+        STACK_LOG("RAW_HDR_FAIL %s", e.what());
+        return env->NewStringUTF((std::string("RAW merge failed: ") + e.what()).c_str());
+    } catch (const std::exception& e) {
+        return env->NewStringUTF((std::string("RAW merge failed: ") + e.what()).c_str());
     }
 }

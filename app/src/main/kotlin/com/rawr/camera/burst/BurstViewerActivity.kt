@@ -602,9 +602,18 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     }
     if (sheet == "hdr") {
         Box(sheetBox, contentAlignment = sheetAlign) { Box(sheetWidth) {
-            HdrSheet(burst, chosenFrames.size, onClose = { sheet = null }) { align, onlySelected, strength ->
+            HdrSheet(burst, chosenFrames.size, onClose = { sheet = null }) { align, onlySelected, strength, output ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
-                runJob("Merging HDR") { progress -> FrameStack.mergeHdr(context, burst, frames, align, strength, progress).message }
+                // Dec 13: JPEG (exposure fusion), DNG (the RAW merge) or both, one job.
+                runJob(if (output == HdrOutput.Dng) "Merging the DNGs" else "Merging HDR") { progress ->
+                    val parts = mutableListOf<String>()
+                    val both = output == HdrOutput.Both
+                    if (output != HdrOutput.Dng) parts += FrameStack.mergeHdr(context, burst, frames, align, strength) { d, t ->
+                        progress(d, if (both) t * 2 else t) }.message
+                    if (output != HdrOutput.Jpeg) parts += FrameStack.mergeRawHdr(context, burst, frames, align) { d, t ->
+                        if (both) progress(t + d, t * 2) else progress(d, t) }.message
+                    parts.joinToString("\n")
+                }
             }
         } }
     }
@@ -769,8 +778,9 @@ private fun HdrSheet(
     burst: BurstInfo,
     selectedCount: Int,
     onClose: () -> Unit,
-    onMerge: (FrameStack.Align, onlySelected: Boolean, strength: Float) -> Unit
+    onMerge: (FrameStack.Align, onlySelected: Boolean, strength: Float, output: HdrOutput) -> Unit
 ) {
+    var output by remember { mutableStateOf(HdrOutput.Jpeg) }
     // Dec 13: Align starts from how the set was taken (the bracket panel's Tripod | Handheld).
     var align by remember { mutableStateOf(if (burst.bracketTripod) FrameStack.Align.Tripod else FrameStack.Align.Handheld) }
     // Dec 13 (user: many frames looked flat): Strength, the fusion blended back toward the 0 EV frame.
@@ -789,17 +799,23 @@ private fun HdrSheet(
         com.rawr.camera.ui.X14uSheetLabel("Strength (less = the 0 EV frame's contrast)")
         val strengths = HdrStrength.CHOICES
         com.rawr.camera.ui.X14uSegments(strengths.map { "${(it * 100).toInt()}%" }, strengths.indexOf(strength),
-            { strength = strengths[it]; HdrStrength.save(ctx, strength) })
+            { strength = strengths[it]; HdrStrength.save(ctx, strength) }, enabled = { output != HdrOutput.Dng })
+        // Dec 13 (user: "DNG later in post"): the RAW merge, a linear DNG with the whole set's range to edit.
+        com.rawr.camera.ui.X14uSheetLabel("Save")
+        val outputs = HdrOutput.entries
+        com.rawr.camera.ui.X14uSegments(outputs.map { it.label }, outputs.indexOf(output), { output = outputs[it] },
+            enabled = { it == 0 || burst.frames.any { f -> f.dng?.let { d -> d.length() > 0 } == true } })
         com.rawr.camera.ui.X14uSheetDivider()
         Text(
             (if (frames < 2) "Needs 2 frames or more" else
-                "Shadows from the bright frames, highlights from the dark ones" +
+                (if (output == HdrOutput.Dng) "One linear DNG with the set's range, opening at the 0 EV frame's brightness"
+                else "Shadows from the bright frames, highlights from the dark ones") +
                     (if (evs.size >= 2 && !onlySelected) " · %+.1f … %+.1f EV".format(Locale.US, evs.first(), evs.last()) else "")) +
                 " · to " + BurstStore.exportDir(burst).removeSuffix("/"),
             color = Color.White.copy(alpha = .7f), fontSize = 12.sp
         )
         com.rawr.camera.ui.X14uSegments(listOf("Cancel", "Merge"), null, { i ->
-            if (i == 0) onClose() else onMerge(align, onlySelected, strength)
+            if (i == 0) onClose() else onMerge(align, onlySelected, strength, output)
         }, enabled = { it == 0 || frames >= 2 }, emphasis = 1)
     }
 }
@@ -914,3 +930,6 @@ private fun developWith(context: Context, dng: java.io.File): Boolean {
         .putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf<android.os.Parcelable>(rawr))
     return runCatching { context.startActivity(chooser) }.isSuccess
 }
+
+/** Dec 13: what the HDR sheet saves: the fused JPEG, the RAW merge DNG, or both. */
+internal enum class HdrOutput(val label: String) { Jpeg("JPEG"), Dng("DNG"), Both("Both") }
