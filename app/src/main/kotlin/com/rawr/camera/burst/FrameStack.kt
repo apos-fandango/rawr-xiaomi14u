@@ -40,6 +40,9 @@ internal object FrameStackNative {
      * Dec 13: the set's DNGs (EV order) merged into one linear 16-bit DNG with the whole set's range; [evs] = the
      * manifest's EVs (used when a DNG's EXIF has no exposure). "OK|…" or why not.
      */
+    /** Dec 13: Settings' chroma subsampling for this library's JPEGs (Stack, HDR, Pano): 0 = 4:4:4, 1 = 4:2:2, 2 = 4:2:0. */
+    external fun setJpegSampling(sampling: Int)
+
     external fun mergeRawHdr(paths: Array<String>, evs: DoubleArray, ref: Int, alignMode: Int, outPath: String, progress: Progress?): String
 }
 
@@ -74,6 +77,7 @@ object FrameStack {
         progress: (Int, Int) -> Boolean
     ): Result {
         if (!FrameStackNative.available) return Result(null, "Stacking isn't available on this build")
+        FrameStackNative.setJpegSampling(OutputPrefs.jpegSampling(context))
         val files = frames.mapNotNull { it.jpeg?.takeIf { f -> f.length() > 0 } }
         if (files.size < 2) return Result(null, "Needs at least 2 JPEG frames")
         val temp = File(context.cacheDir, "stack_${System.currentTimeMillis()}.jpg")
@@ -111,6 +115,7 @@ object FrameStack {
      */
     fun mergeHdr(context: Context, info: BurstInfo, frames: List<BurstFrame>, align: Align, strength: Float, progress: (Int, Int) -> Boolean): Result {
         if (!FrameStackNative.available) return Result(null, "HDR merge isn't available on this build")
+        FrameStackNative.setJpegSampling(OutputPrefs.jpegSampling(context))
         val chosen = frames.sortedBy { it.number }.filter { it.jpeg?.takeIf { f -> f.length() > 0 } != null }
         if (chosen.size < 2) return Result(null, "Needs at least 2 JPEG frames")
         val files = chosen.map { it.jpeg!! }

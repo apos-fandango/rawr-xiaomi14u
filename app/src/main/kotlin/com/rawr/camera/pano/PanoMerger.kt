@@ -209,6 +209,9 @@ internal class PanoMerger(private val context: Context) {
                 ?: return "couldn't write the file".also { resolver.delete(outUri, null, null) }
             // Composite size per frame: full size for small sets, less for big ones (memory).
             val composeMp = (90f / readable.size).coerceIn(3f, 50f)
+            // Dec 13 (user): Settings' chroma subsampling (the same library writes the JPEG).
+            if (com.rawr.camera.burst.FrameStackNative.available)
+                com.rawr.camera.burst.FrameStackNative.setJpegSampling(com.rawr.camera.burst.OutputPrefs.jpegSampling(context))
             val result = PanoStitcherNative.stitch(
                 readable.map { fds[it] }.toIntArray(),
                 readable.map { rotations[it] }.toIntArray(),

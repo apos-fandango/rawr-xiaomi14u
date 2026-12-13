@@ -1,6 +1,7 @@
 // X14U Pano: stitches a finished set's JPEG frames into one panorama with OpenCV's stitcher.
 // Its own shared library (rawrcam_pano), so the camera never depends on OpenCV loading.
 
+#include "pano/JpegParams.h"
 #include <android/log.h>
 #include <jni.h>
 #include <sys/stat.h>
@@ -469,7 +470,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                 char filledText[48] = "";
                 if (filled > 0.0) std::snprintf(filledText, sizeof filledText, ", edges filled (%.1f%%)", filled * 100.0);
                 std::vector<uchar> jpeg;
-                if (!cv::imencode(".jpg", pano, jpeg, {cv::IMWRITE_JPEG_QUALITY, std::clamp(int(quality), 50, 100)}) ||
+                if (!cv::imencode(".jpg", pano, jpeg, x14u::jpegParams(int(quality))) ||
                     !writeAll(outFd, jpeg)) {
                     error = "couldn't write the panorama";
                 } else {

@@ -13,6 +13,7 @@
 // steadies the video export (shifts()).
 #include <android/log.h>
 #include "convert/DngConverter.h"
+#include "pano/JpegParams.h"
 #include <jni.h>
 
 #include <algorithm>
@@ -443,7 +444,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             }
         }
         if (used < 2) return env->NewStringUTF("Fewer than 2 frames could be used (they didn't line up)");
-        std::vector<int> params = {cv::IMWRITE_JPEG_QUALITY, std::clamp(int(quality), 50, 100)};
+        const std::vector<int> params = x14u::jpegParams(int(quality));
         if (!cv::imwrite(out, result, params)) return env->NewStringUTF("Can't write the photo");
         std::string summary = "OK|" + std::to_string(used) + " of " + std::to_string(paths.size()) + " frames";
         if (align) summary += ", " + std::to_string(aligned) + (tripod ? " shifted" : " aligned");
@@ -749,7 +750,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             cv::Mat refImg = cv::imread(paths[ref], cv::IMREAD_COLOR);
             if (!refImg.empty() && refImg.size() == out8.size()) cv::addWeighted(out8, strength, refImg, 1.0 - strength, 0.0, out8);
         }
-        std::vector<int> params = {cv::IMWRITE_JPEG_QUALITY, std::clamp(int(quality), 50, 100)};
+        const std::vector<int> params = x14u::jpegParams(int(quality));
         if (!cv::imwrite(out, out8, params)) return env->NewStringUTF("Can't write the photo");
         // The gain map: how much brighter than the photo the scene was (>= 1), log-encoded over [1, max] in a
         // quarter-size 8-bit gray PNG. Only highlights past the photo's white gain; the rest stays at 1.
@@ -926,4 +927,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
     } catch (const std::exception& e) {
         return env->NewStringUTF((std::string("RAW merge failed: ") + e.what()).c_str());
     }
+}
+
+// Dec 13: Settings' chroma subsampling for this library's JPEGs (0 = 4:4:4, 1 = 4:2:2, 2 = 4:2:0).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_burst_FrameStackNative_setJpegSampling(JNIEnv*, jobject, jint sampling) {
+    x14u::jpegSampling().store(std::clamp(int(sampling), 0, 2));
 }
