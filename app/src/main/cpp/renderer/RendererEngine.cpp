@@ -1,3 +1,4 @@
+#include "develop/render/DenoiseProfile.h"
 #include "color/FilmExposure.h"
 #include "RendererEngine.h"
 #include "capture_sharpening/CaptureSharpening.h"
@@ -870,8 +871,12 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
         const double black = 0.5 * (source.black[size_t(g0)] + source.black[size_t(g1)]);
         float na = 0.0f, nb = 0.0f;
         if (source.noiseProfileCount == 8 &&
-            raw_denoise::GreenNoiseToNormalized(source.noiseProfile.data(), source.noiseProfile.size(), source.cfa,
-                                                float(black), float(white), na, nb)) {
+            // X14U (Dec 13): a DNG's NoiseProfile is on the normalized signal too (see DenoiseProfile.h).
+            (rawrcam::develop::rendered::noiseProfileIsNormalized()
+                 ? raw_denoise::GreenNoiseToNormalized(source.noiseProfile.data(), source.noiseProfile.size(),
+                                                       source.cfa, 0.0f, 1.0f, na, nb)
+                 : raw_denoise::GreenNoiseToNormalized(source.noiseProfile.data(), source.noiseProfile.size(),
+                                                       source.cfa, float(black), float(white), na, nb))) {
             context.denoiseNoiseA = na;
             context.denoiseNoiseB = nb;
         } else {
