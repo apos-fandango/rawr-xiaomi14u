@@ -17,8 +17,14 @@ internal object FrameStackNative {
         fun onProgress(done: Int, total: Int): Boolean
     }
 
-    /** "OK|<frames used> of <frames>[, <n> aligned]" on success, else why not. */
-    external fun stack(paths: Array<String>, mode: Int, align: Boolean, outPath: String, quality: Int, progress: Progress?): String
+    /** "OK|<frames used> of <frames>[, <n> aligned]" on success, else why not. [alignMode]: [FrameStack.Align.id]. */
+    external fun stack(paths: Array<String>, mode: Int, alignMode: Int, outPath: String, quality: Int, progress: Progress?): String
+
+    /**
+     * Dec 13: each frame's tripod shift onto the middle one: [width, height, dx0, dy0, …] in full-size pixels, or empty
+     * when the scene has too few still patches to measure.
+     */
+    external fun shifts(paths: Array<String>, progress: Progress?): FloatArray
 }
 
 /**
@@ -36,13 +42,19 @@ object FrameStack {
 
     data class Result(val uri: Uri?, val message: String)
 
+    /**
+     * Dec 13: Tripod shifts each frame by the sub-pixel drift measured on the still parts (OIS jitter, a tripod head
+     * settling); Handheld matches and warps each frame (it softens fine detail a little, so not for tripod runs).
+     */
+    enum class Align(val id: Int, val label: String) { Off(0, "Off"), Tripod(2, "Tripod"), Handheld(1, "Handheld") }
+
     /** Runs on the caller's (background) thread; [progress] gets (done, total) and returns false to stop. */
     fun stack(
         context: Context,
         info: BurstInfo,
         frames: List<BurstFrame>,
         mode: Mode,
-        align: Boolean,
+        align: Align,
         progress: (Int, Int) -> Boolean
     ): Result {
         if (!FrameStackNative.available) return Result(null, "Stacking isn't available on this build")
@@ -51,7 +63,7 @@ object FrameStack {
         val temp = File(context.cacheDir, "stack_${System.currentTimeMillis()}.jpg")
         try {
             val summary = FrameStackNative.stack(
-                files.map { it.absolutePath }.toTypedArray(), mode.id, align, temp.absolutePath, 95,
+                files.map { it.absolutePath }.toTypedArray(), mode.id, align.id, temp.absolutePath, 95,
                 object : FrameStackNative.Progress {
                     override fun onProgress(done: Int, total: Int) = progress(done, total)
                 }

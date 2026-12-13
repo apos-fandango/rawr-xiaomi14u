@@ -69,8 +69,12 @@ object HelpEntries {
         ), "FPS and PRE beside the shutter; format in the top bar.",
             listOf("continuous", "sports", "action", "fps", "pre-capture", "sequence")),
         e("timed-burst", HelpTopic.Shooting, "Timed burst", listOf("BURST"), listOf(
-            "Takes frames at a set interval, for time-lapses and slow changes. In Burst mode, tap the Timed burst button in the top bar, left of the chevron."
-        ), null, listOf("intervalometer", "timelapse", "time-lapse", "interval")),
+            "Takes frames at a set interval, for time-lapses and slow changes. In Burst mode, tap the Timed burst button in the top bar, left of the chevron.",
+            "Use a tripod. Start after waits 3–60 seconds before the first photo, so the shake from your press and a tripod head's settling die out. OIS (the lens's stabiliser) is off while a run goes: on a tripod it lets the picture jump slightly from one photo to the next.",
+            "In the burst viewer, Stack and Export video line the frames up. For a timed run, Align Tripod in Stack and Steady in Export video shift each frame by the small drift measured on the still parts of the scene, so the land stays put and sharp. Handheld alignment is for runs shot without a tripod; on a tripod it softens fine detail a little."
+        ), "Timed burst panel: photos, interval, Start after, focus, exposure, merge. Burst viewer: Stack (Align Off · Tripod · Handheld) and Export video (Steady).",
+            listOf("intervalometer", "timelapse", "time-lapse", "interval", "delay", "start delay", "ois", "stabiliser", "stabilizer",
+                "align", "steady", "stack", "average", "tripod", "drift", "jitter")),
         e("exposure-bracket", HelpTopic.Shooting, "Exposure bracketing", listOf("BURST"), listOf(
             "Takes a set of 3, 5, 7 or 9 photos from darker to brighter, for scenes one photo can't hold, like a sunset or a room with a bright window. Merge them later in an HDR editor (Lightroom, Photomatix, darktable). Each set is saved as a JPEG + DNG burst, numbered from the darkest photo.",
             "The limits are set around the metered exposure, so they follow the scene. ISO stays fixed and only the shutter changes, so every photo has the same noise. A tap on the shutter takes one set. Use a tripod: the photos are taken one after another, and anything that moves will show twice when merged. Not with 50 MP."

@@ -2281,8 +2281,9 @@ internal fun X14uCaptureLayout(
                     values = timedSettings,
                     onChange = com.rawr.camera.burst.TimedBurstSettings::update,
                     onClose = { timedOpen = false },
+                    wide = landscape,
                     modifier = if (landscape) Modifier.zIndex(30f).align(Alignment.Center).uprightLayoutInLandscape(orientation)
-                        .width(minOf(fullHeight - top * 2, 560.dp))
+                        .width(minOf(fullHeight - top * 2, 680.dp))
                     else Modifier.zIndex(30f).align(Alignment.TopCenter).offset(y = top + 6.dp).padding(horizontal = 12.dp).fillMaxWidth()
                 )
             }

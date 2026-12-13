@@ -31,8 +31,32 @@ object FrameVideoExport {
         val fps: Int = 24,
         /** 1080 or 2160 (the frame's short side); GIF ignores it. */
         val shortSide: Int = 1080,
-        val deflicker: Boolean = false
+        val deflicker: Boolean = false,
+        /**
+         * Dec 13 (user: the land jittered in a tripod time-lapse, OIS and the head settling): each frame shifted by the
+         * drift measured on the still parts of the scene (FrameStackNative.shifts), zoomed in just enough to hide
+         * the edges. Off when the scene has too few still patches.
+         */
+        val steady: Boolean = false
     )
+
+    /** Per-frame shifts in the source JPEG's pixels and the zoom that hides the moved edges. */
+    private class Steady(val fullW: Float, val fullH: Float, val dx: FloatArray, val dy: FloatArray) {
+        val zoom: Float = run {
+            val mx = dx.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
+            val my = dy.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
+            maxOf(1f + 2f * mx / fullW, 1f + 2f * my / fullH)
+        }
+    }
+
+    private fun measureSteady(files: List<File>, progress: (Int, Int) -> Boolean): Steady? {
+        if (!FrameStackNative.available) return null
+        val r = FrameStackNative.shifts(files.map { it.absolutePath }.toTypedArray(), object : FrameStackNative.Progress {
+            override fun onProgress(done: Int, total: Int) = progress(done, total)
+        })
+        if (r.size != 2 + 2 * files.size) return null
+        return Steady(r[0], r[1], FloatArray(files.size) { r[2 + 2 * it] }, FloatArray(files.size) { r[3 + 2 * it] })
+    }
 
     /** A GIF's long side, and the most frames it takes (GIFs get big fast). */
     const val GIF_LONG_SIDE = 480
@@ -45,9 +69,12 @@ object FrameVideoExport {
                progress: (Int, Int) -> Boolean): Result {
         val files = frames.mapNotNull { it.view }
         if (files.size < 2) return Result(null, "Needs at least 2 frames")
+        val used = if (options.format == Format.Gif) files.take(GIF_MAX_FRAMES) else files
+        // Measured first (its own pass on the progress bar); null: not asked, or the scene can't be measured.
+        val steady = if (options.steady) measureSteady(used, progress) else null
         return when (options.format) {
-            Format.Gif -> exportGif(context, info, files.take(GIF_MAX_FRAMES), options, progress)
-            else -> exportMp4(context, info, files, options, progress)
+            Format.Gif -> exportGif(context, info, used, options, steady, progress)
+            else -> exportMp4(context, info, used, options, steady, progress)
         }
     }
 
@@ -79,7 +106,7 @@ object FrameVideoExport {
     }
 
     /** [file] drawn into a [w] x [h] frame (fit, black bars), brightened by [gain]. */
-    private fun frameBitmap(file: File, w: Int, h: Int, gain: Float): Bitmap? {
+    private fun frameBitmap(file: File, w: Int, h: Int, gain: Float, steady: Steady? = null, index: Int = 0): Bitmap? {
         val src = BurstStore.decode(file, maxOf(w, h)) ?: return null
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -87,15 +114,21 @@ object FrameVideoExport {
         val scale = minOf(w / src.width.toFloat(), h / src.height.toFloat())
         val dw = (src.width * scale).roundToInt()
         val dh = (src.height * scale).roundToInt()
-        val left = (w - dw) / 2
-        val top = (h - dh) / 2
+        // Steady: the frame moved onto the middle one (in output pixels, kept sub-pixel), then zoomed about its centre
+        // just enough to hide the moved edges.
+        val k = if (steady != null) dw / steady.fullW else 0f
+        val cx = w / 2f + (steady?.dx?.get(index) ?: 0f) * k
+        val cy = h / 2f + (steady?.dy?.get(index) ?: 0f) * k
+        val zoom = steady?.zoom ?: 1f
+        val dest = if (steady == null) android.graphics.RectF(Rect((w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh))
+            else android.graphics.RectF(cx - dw * zoom / 2f, cy - dh * zoom / 2f, cx + dw * zoom / 2f, cy + dh * zoom / 2f)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         if (kotlin.math.abs(gain - 1f) > .005f) {
             paint.colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
                 setScale(gain, gain, gain, 1f)
             })
         }
-        canvas.drawBitmap(src, null, Rect(left, top, left + dw, top + dh), paint)
+        canvas.drawBitmap(src, null, dest, paint)
         src.recycle()
         return out
     }
@@ -118,7 +151,7 @@ object FrameVideoExport {
         return null
     }
 
-    private fun exportMp4(context: Context, info: BurstInfo, files: List<File>, options: Options,
+    private fun exportMp4(context: Context, info: BurstInfo, files: List<File>, options: Options, steady: Steady?,
                           progress: (Int, Int) -> Boolean): Result {
         val mime = if (options.format == Format.Hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val (w, h) = frameSize(files.first(), options.shortSide, mime) ?: return Result(null, "No encoder for that size")
@@ -171,7 +204,7 @@ object FrameVideoExport {
                             codec.queueInputBuffer(index, 0, 0, queued * frameUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            val bmp = frameBitmap(files[queued], w, h, gains[queued])
+                            val bmp = frameBitmap(files[queued], w, h, gains[queued], steady, queued)
                             val image = codec.getInputImage(index)
                             if (bmp != null && image != null) {
                                 writeYuv(bmp, image)
@@ -217,7 +250,7 @@ object FrameVideoExport {
         if (written == 0) { temp.delete(); return Result(null, "Video failed: nothing encoded") }
         val seconds = files.size / options.fps.toFloat()
         val label = "${options.format.label} ${w}x${h} ${options.fps} fps ${bitrate / 1_000_000} Mbps" +
-            if (options.deflicker) ", deflickered" else ""
+            (if (options.deflicker) ", deflickered" else "") + (if (steady != null) ", steadied" else "")
         android.util.Log.i("RawrBurst", "BURST_VIDEO_EXPORT frames=${files.size} size=${w}x$h fps=${options.fps} " +
             "format=${options.format} bitrate=$bitrate profile=${format.getIntegerOrNull(MediaFormat.KEY_PROFILE)} written=$written")
         val uri = publish(context, info, temp, "video/mp4", MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
@@ -287,7 +320,7 @@ object FrameVideoExport {
 
     // ---- GIF ----
 
-    private fun exportGif(context: Context, info: BurstInfo, files: List<File>, options: Options,
+    private fun exportGif(context: Context, info: BurstInfo, files: List<File>, options: Options, steady: Steady?,
                           progress: (Int, Int) -> Boolean): Result {
         val probe = BurstStore.decode(files.first(), 256) ?: return Result(null, "Can't read the frames")
         val aspect = probe.width.toFloat() / probe.height
@@ -298,7 +331,7 @@ object FrameVideoExport {
         // One palette for the whole loop, from a few frames spread over it.
         val samples = mutableListOf<Int>()
         listOf(0, files.size / 3, 2 * files.size / 3, files.size - 1).distinct().forEach { i ->
-            frameBitmap(files[i], w, h, gains[i])?.let { bmp ->
+            frameBitmap(files[i], w, h, gains[i], steady, i)?.let { bmp ->
                 val px = IntArray(w * h)
                 bmp.getPixels(px, 0, w, 0, 0, w, h)
                 bmp.recycle()
@@ -312,7 +345,7 @@ object FrameVideoExport {
                 val gif = GifWriter(out, w, h, palette.colors)
                 val delayCs = (100f / options.fps).roundToInt().coerceAtLeast(2)
                 files.forEachIndexed { i, file ->
-                    val bmp = frameBitmap(file, w, h, gains[i]) ?: return@forEachIndexed
+                    val bmp = frameBitmap(file, w, h, gains[i], steady, i) ?: return@forEachIndexed
                     val px = IntArray(w * h)
                     bmp.getPixels(px, 0, w, 0, 0, w, h)
                     bmp.recycle()

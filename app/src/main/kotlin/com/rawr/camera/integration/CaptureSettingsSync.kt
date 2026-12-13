@@ -11,6 +11,7 @@ import com.rawr.camera.video.videoProfileAllows
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
@@ -36,7 +37,18 @@ internal class CaptureSettingsSync(
         previewCoordinator.setPersistentDiagnosticsEnabled(true)
         previewCoordinator.setInternalTraceCaptureEnabled(true)
         syncSetting({ it.controlSurfaceStyle }) { controller.dispatch(SetControlSurfaceStyle(it)) }
-        syncSetting({ it.oisEnabledPreference }) { previewCoordinator.setOisEnabled(it) }
+        // Dec 13: OIS off while a timed burst runs (tripod: the stabilised lens settled differently for each shot).
+        syncSetting({ it.oisEnabledPreference }) {
+            previewCoordinator.setOisEnabled(it && !com.rawr.camera.burst.TimedBurstSettings.runActive.value)
+        }
+        scope.launch {
+            // Changes only: the starting value is the preference's own sync above.
+            com.rawr.camera.burst.TimedBurstSettings.runActive.drop(1).collect { active ->
+                val ois = !active && latestSettings().oisEnabledPreference
+                android.util.Log.i("RawrTimed", "TIMED_OIS run=$active ois=$ois")
+                previewCoordinator.setOisEnabled(ois)
+            }
+        }
         // Per-lens overrides change settings, not the lens the camera runs (no restart when one changes).
         syncSetting({ it.lensProfiles?.map { lens -> lens.copy(overrides = emptyMap()) } }) { previewCoordinator.setLensProfiles(it) }
         // Start on the last used lens. Startup only: later values come from

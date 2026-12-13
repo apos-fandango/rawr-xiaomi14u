@@ -667,6 +667,8 @@ private fun VideoSheet(
     var fps by remember { mutableStateOf(speeds.first()) }
     var uhd by remember { mutableStateOf(false) }
     var deflicker by remember { mutableStateOf(burst.isTimed) }
+    // Dec 13: a timed run (tripod) is steadied by default.
+    var steady by remember { mutableStateOf(burst.isTimed) }
     var onlySelected by remember { mutableStateOf(false) }
     val frames = if (onlySelected) selectedCount else burst.frames.size
     com.rawr.camera.ui.X14uSheet("EXPORT VIDEO", onClose) {
@@ -682,6 +684,8 @@ private fun VideoSheet(
         }
         com.rawr.camera.ui.X14uSheetLabel("Deflicker")
         com.rawr.camera.ui.X14uSegments(listOf("Off", "On"), if (deflicker) 1 else 0, { deflicker = it == 1 })
+        com.rawr.camera.ui.X14uSheetLabel("Steady (tripod drift)")
+        com.rawr.camera.ui.X14uSegments(listOf("Off", "On"), if (steady) 1 else 0, { steady = it == 1 })
         com.rawr.camera.ui.X14uSheetLabel("Frames")
         com.rawr.camera.ui.X14uSegments(listOf("All ${burst.frames.size}", "Selected $selectedCount"), if (onlySelected) 1 else 0,
             { onlySelected = it == 1 }, enabled = { it == 0 || selectedCount >= 2 })
@@ -695,7 +699,7 @@ private fun VideoSheet(
         )
         com.rawr.camera.ui.X14uSegments(listOf("Cancel", "Export"), null, { i ->
             if (i == 0) onClose()
-            else onExport(FrameVideoExport.Options(format, fps, if (uhd) 2160 else 1080, deflicker), onlySelected)
+            else onExport(FrameVideoExport.Options(format, fps, if (uhd) 2160 else 1080, deflicker, steady), onlySelected)
         }, enabled = { it == 0 || frames >= 2 }, emphasis = 1)
     }
 }
@@ -706,11 +710,12 @@ private fun StackSheet(
     burst: BurstInfo,
     selectedCount: Int,
     onClose: () -> Unit,
-    onStack: (FrameStack.Mode, align: Boolean, onlySelected: Boolean) -> Unit
+    onStack: (FrameStack.Mode, align: FrameStack.Align, onlySelected: Boolean) -> Unit
 ) {
     val modes = FrameStack.Mode.entries
     var mode by remember { mutableStateOf(FrameStack.Mode.Average) }
-    var align by remember { mutableStateOf(!burst.isTimed) }
+    // Dec 13: a timed run is a tripod run (shift only); a burst is handheld.
+    var align by remember { mutableStateOf(if (burst.isTimed) FrameStack.Align.Tripod else FrameStack.Align.Handheld) }
     var onlySelected by remember { mutableStateOf(false) }
     val frames = if (onlySelected) selectedCount else burst.frames.size
     com.rawr.camera.ui.X14uSheet("STACK INTO ONE PHOTO", onClose) {
@@ -726,7 +731,8 @@ private fun StackSheet(
         com.rawr.camera.ui.X14uSegments(listOf("All ${burst.frames.size}", "Selected $selectedCount"), if (onlySelected) 1 else 0,
             { onlySelected = it == 1 }, enabled = { it == 0 || selectedCount >= 2 })
         com.rawr.camera.ui.X14uSheetLabel("Align")
-        com.rawr.camera.ui.X14uSegments(listOf("Off (tripod)", "On (handheld)"), if (align) 1 else 0, { align = it == 1 })
+        val aligns = FrameStack.Align.entries
+        com.rawr.camera.ui.X14uSegments(aligns.map { it.label }, aligns.indexOf(align), { align = aligns[it] })
         com.rawr.camera.ui.X14uSheetDivider()
         Text(
             if (frames < 2) "Needs 2 frames or more" else when (mode) {

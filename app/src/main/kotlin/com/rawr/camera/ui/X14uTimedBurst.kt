@@ -1,5 +1,6 @@
 package com.rawr.camera.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.rawr.camera.architecture.CaptureDispatch
 import com.rawr.camera.architecture.LockWhiteBalance
 import com.rawr.camera.architecture.SetExposureMode
@@ -48,19 +50,26 @@ internal fun X14uTimedBurstPanel(
     values: TimedBurstSettings.Values,
     onChange: (TimedBurstSettings.Values) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Landscape (Dec 13, user: the bottom rows were cut off): the panel is turned, so wide and low: two columns. */
+    wide: Boolean = false
 ) {
     val photos = TimedBurstSettings.PHOTOS
     val intervals = TimedBurstSettings.INTERVALS
-    X14uSheet("TIMED BURST", onClose, modifier.testTag("x14u_timed_burst_panel"),
-        icon = Icons.Outlined.Timer) {
-        X14uSegments(listOf("Off", "On"), if (values.enabled) 1 else 0, { onChange(values.copy(enabled = it == 1)) })
+    val delays = TimedBurstSettings.START_DELAYS
+    val timing: @Composable () -> Unit = {
         X14uSheetLabel("Photos")
         X14uSegments(photos.map { if (it > 0) "$it" else "∞" }, photos.indexOf(values.photos),
             { onChange(values.copy(photos = photos[it], enabled = true)) })
         X14uSheetLabel("Every")
         X14uSegments(intervals.map { "$it s" }, intervals.indexOf(values.intervalS),
             { onChange(values.copy(intervalS = intervals[it], enabled = true)) })
+        // Dec 13: the press's shake and a tripod head's settle die out before the first photo.
+        X14uSheetLabel("Start after")
+        X14uSegments(delays.map { if (it == 0) "Now" else "$it s" }, delays.indexOf(values.startDelayS),
+            { onChange(values.copy(startDelayS = delays[it], enabled = true)) })
+    }
+    val how: @Composable () -> Unit = {
         X14uSheetLabel("Focus")
         X14uSegments(listOf("Locked", "Each shot"), if (values.lockFocus) 0 else 1,
             { onChange(values.copy(lockFocus = it == 0, enabled = true)) })
@@ -70,11 +79,24 @@ internal fun X14uTimedBurstPanel(
         X14uSheetLabel("Merge each shot (HDR+ / Rexture)")
         X14uSegments(listOf("Auto", "Off"), if (values.mergeAuto) 0 else 1,
             { onChange(values.copy(mergeAuto = it == 0, enabled = true)) })
+    }
+    X14uSheet("TIMED BURST", onClose, modifier.testTag("x14u_timed_burst_panel"),
+        icon = Icons.Outlined.Timer) {
+        X14uSegments(listOf("Off", "On"), if (values.enabled) 1 else 0, { onChange(values.copy(enabled = it == 1)) })
+        if (wide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { timing() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { how() }
+            }
+        } else {
+            timing()
+            how()
+        }
         X14uSheetDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (values.photos > 0) "${values.photos} photos · ${durationText(values.durationS ?: 0)}"
-                else "Until you stop it",
+                (if (values.photos > 0) "${values.photos} photos · ${durationText(values.durationS ?: 0)}"
+                else "Until you stop it") + (if (values.startDelayS > 0) " · starts after ${values.startDelayS} s" else ""),
                 color = Color.White.copy(alpha = .7f), fontFamily = X14uFont, fontSize = dpText(12f),
                 modifier = Modifier.weight(1f)
             )
@@ -83,6 +105,9 @@ internal fun X14uTimedBurstPanel(
                 color = Color.White.copy(alpha = .5f), fontFamily = X14uFont, fontSize = dpText(12f)
             )
         }
+        // OIS is off while a run goes (Dec 13): said here so a tripod user knows.
+        Text("OIS is off during a run (steadier frames on a tripod).", color = Color.White.copy(alpha = .45f),
+            fontFamily = X14uFont, fontSize = dpText(11f))
     }
 }
 
@@ -145,8 +170,10 @@ internal class TimedRun {
         }
         list += "WB"
         locks = list
-        // The first photo after the locks settle.
-        nextAt = android.os.SystemClock.uptimeMillis() + 400L
+        // The first photo after the locks settle, and the start delay (Dec 13) if one is set.
+        nextAt = android.os.SystemClock.uptimeMillis() + 400L + settings.startDelayS * 1_000L
+        // OIS off for the run (the settings sync puts the user's setting back at the end).
+        TimedBurstSettings.setRunActive(true)
         running = true
     }
 
@@ -173,6 +200,7 @@ internal class TimedRun {
         }
         saved = null
         running = false
+        TimedBurstSettings.setRunActive(false)
         locks = emptyList()
         TimedBurstSettings.runSingleFrame = false
         // Photos already on their way still go to the run's folder.
@@ -197,7 +225,7 @@ internal fun X14uTimedCounter(run: TimedRun, nowMs: Long, orientation: Orientati
         val next = ((run.nextAt - nowMs).coerceAtLeast(0L) / 100L) / 10f
         val left = if (run.total > 0) ((run.total - run.shots).coerceAtLeast(0) * run.intervalMs / 1000L).toInt() else null
         Text(
-            "next in %.1f s".format(next) + (left?.let { " · " + "%d:%02d left".format(it / 60, it % 60) } ?: ""),
+            (if (run.shots == 0) "starts in %.1f s" else "next in %.1f s").format(next) + (left?.let { " · " + "%d:%02d left".format(it / 60, it % 60) } ?: ""),
             color = Color.White.copy(alpha = .55f), fontFamily = X14uFont, fontSize = dpText(12f)
         )
     }

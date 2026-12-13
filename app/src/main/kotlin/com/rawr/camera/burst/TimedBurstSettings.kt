@@ -20,7 +20,9 @@ object TimedBurstSettings {
         /** Dec 11: focus held from the press for the whole run (an intervalometer's way); off = AF for each shot. */
         val lockFocus: Boolean = true,
         /** Merge each shot (HDR+ / Rexture) when on: Auto merges only at intervals of [MERGE_MIN_INTERVAL_S] and up. */
-        val mergeAuto: Boolean = true
+        val mergeAuto: Boolean = true,
+        /** Dec 13: seconds before the first photo (the press's shake and a tripod head's settle die out). */
+        val startDelayS: Int = 0
     ) {
         /** Whether this run's shots are merged (when merging is on in the camera). */
         val merges: Boolean get() = mergeAuto && intervalS >= MERGE_MIN_INTERVAL_S
@@ -31,8 +33,17 @@ object TimedBurstSettings {
     /** 0 = until stopped (∞). */
     val PHOTOS = listOf(10, 30, 60, 120, 300, 600, 0)
     val INTERVALS = listOf(1, 2, 5, 10, 30, 60)
+    val START_DELAYS = listOf(0, 3, 10, 30, 60)
     /** A merge takes a few seconds: shorter intervals shoot single frames under Auto. */
     const val MERGE_MIN_INTERVAL_S = 5
+
+    /**
+     * Dec 13 (user's tripod tests: with OIS on the land jumped up to ~4 px between shots, ~0.8 px with it off): true
+     * while a run goes; the settings sync turns OIS off meanwhile and gives the user's setting back after.
+     */
+    private val runFlow = MutableStateFlow(false)
+    val runActive: StateFlow<Boolean> = runFlow.asStateFlow()
+    fun setRunActive(active: Boolean) { runFlow.value = active }
 
     /** Set while a run goes that shoots single frames (the capture settings turn the merge off for it). */
     @Volatile var runSingleFrame = false
@@ -51,7 +62,8 @@ object TimedBurstSettings {
             intervalS = p.getInt("intervalS", 2).takeIf { it in INTERVALS } ?: 2,
             lockExposure = p.getBoolean("lockExposure", true),
             lockFocus = p.getBoolean("lockFocus", true),
-            mergeAuto = p.getBoolean("mergeAuto", true)
+            mergeAuto = p.getBoolean("mergeAuto", true),
+            startDelayS = p.getInt("startDelayS", 0).takeIf { it in START_DELAYS } ?: 0
         )
     }
 
@@ -67,6 +79,7 @@ object TimedBurstSettings {
             ?.putBoolean("lockExposure", next.lockExposure)
             ?.putBoolean("lockFocus", next.lockFocus)
             ?.putBoolean("mergeAuto", next.mergeAuto)
+            ?.putInt("startDelayS", next.startDelayS)
             ?.apply()
     }
 }
