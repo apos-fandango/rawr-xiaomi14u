@@ -69,7 +69,7 @@ internal fun bracketShutterLabel(ns: Long): String {
 /** The badge at the top left in Burst with bracketing on: frames, step, the shutter span around the meter, ISO. */
 internal fun bracketBadge(v: BracketSettings.Values, meterS: Double?, meterIso: Int?): String {
     val head = "BRACKET ${v.frames} · ${BracketSettings.stepLabel(v.stepThirds)} EV" +
-        if (v.centerThirds != 0) " · ${BracketSettings.evLabel(v.centerThirds)}" else ""
+        if (!v.centred) " · ${BracketSettings.evLabel(v.lowThirds)}…${BracketSettings.evLabel(v.highThirds)}" else ""
     if (meterS == null || meterS <= 0.0 || meterIso == null) return head
     val ns = (meterS * 1e9).toLong()
     val lo = bracketShutterLabel(BracketSettings.shutterNs(ns, v.lowThirds / 3.0))
@@ -105,17 +105,19 @@ internal fun X14uBracketPanel(
     val fade = Modifier.alpha(if (previewing) 0f else 1f)
     val chips: @Composable () -> Unit = {
         Column(fade, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            X14uSheetLabel("Frames")
-            X14uSegments(frames.map { "$it" }, frames.indexOf(v.frames), { BracketSettings.update(v.copy(frames = frames[it])) })
+            // Dec 13: a trimmed / extended set can have any count 2..9; the chips regroup it where it is.
+            X14uSheetLabel(if (v.frames in frames) "Frames" else "Frames (now ${v.frames})")
+            X14uSegments(frames.map { "$it" }, frames.indexOf(v.frames).takeIf { it >= 0 },
+                { BracketSettings.update(v.regrouped(frames[it], v.stepThirds)) })
             X14uSheetLabel("Step EV")
             X14uSegments(steps.map { BracketSettings.stepLabel(it) }, steps.indexOf(v.stepThirds),
-                { BracketSettings.update(v.copy(stepThirds = steps[it])) },
+                { BracketSettings.update(v.regrouped(v.frames, steps[it])) },
                 enabled = { BracketSettings.fits(v.frames, steps[it]) })
             X14uSheetLabel("Held")
             X14uSegments(listOf("Tripod", "Handheld"), if (v.tripod) 0 else 1, { BracketSettings.update(v.copy(tripod = it == 0)) })
         }
     }
-    val rulerLabel: @Composable () -> Unit = { Box(fade) { X14uSheetLabel("Set · hold a frame to see it") } }
+    val rulerLabel: @Composable () -> Unit = { Box(fade) { X14uSheetLabel("Set · hold an end to see it, a frame to trim, outside to add") } }
     X14uSheet("EXPOSURE BRACKET", onClose, modifier.testTag("x14u_bracket_panel"), icon = X14uIcons.Bracket, clear = previewing) {
         Box(fade) {
             X14uSegments(listOf("Off", "On"), if (v.enabled) 1 else 0, { BracketSettings.setEnabled(it == 1) })
@@ -165,14 +167,19 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPr
     // Dec 13 (Oleg: the held frame's preview didn't follow a slide): the settings' current values, not the composed
     // [v] (that one only catches up on the next recomposition, so a drag compared and previewed stale values).
     fun now() = BracketSettings.values.value
-    fun slideTo(center: Int) {
+    // The set's low end to [low] (kept on the ruler).
+    fun slideLowTo(low: Int) {
         val now = now()
-        val room = max - now.halfSpanThirds
-        val c = center.coerceIn(-room, room)
-        if (c != now.centerThirds) {
-            if (c % 3 == 0) haptics.detent() else haptics.sliderTick()
-            BracketSettings.update(now.copy(centerThirds = c))
+        val next = now.slid(low - now.lowThirds)
+        if (next.lowThirds != now.lowThirds) {
+            if (next.lowThirds % 3 == 0) haptics.detent() else haptics.sliderTick()
+            BracketSettings.update(next)
         }
+    }
+    // A tap: the set's middle there.
+    fun centreAt(at: Int) {
+        val now = now()
+        slideLowTo(Math.floorDiv(2 * at - now.spanThirds, 2))
     }
     fun showHeld() {
         val i = heldIndex ?: return
@@ -197,7 +204,7 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPr
     ) {
         Text(
             "${BracketSettings.evLabel(v.lowThirds)} … ${BracketSettings.evLabel(v.highThirds)} EV" +
-                (if (v.centerThirds != 0) " · set at ${BracketSettings.evLabel(v.centerThirds)}" else "") +
+                (if (v.frames !in BracketSettings.FRAMES) " · ${v.frames} frames" else "") +
                 (heldIndex?.let { i -> v.evs().getOrNull(i)?.let { " · seeing %+.1f".format(java.util.Locale.US, it).replace("-", "−") } } ?: ""),
             fontFamily = X14uFont, fontSize = dpText(13f), maxLines = 1, color = CaptureColors.Accent,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
@@ -234,32 +241,71 @@ private fun X14uBracketRuler(v: BracketSettings.Values, modifier: Modifier, onPr
                                 val now = android.os.SystemClock.uptimeMillis()
                                 if (now - lastTapMs < 300L) {
                                     haptics.selection()
-                                    BracketSettings.update(now().copy(centerThirds = 0))
+                                    BracketSettings.update(now().copy(low = null))
                                     lastTapMs = 0L
                                 } else {
-                                    slideTo(thirdsAt(down.position.x))
+                                    centreAt(thirdsAt(down.position.x))
                                     lastTapMs = now
                                 }
                             }
                             else -> {
                                 val held = first == null
-                                val grabOffset = now().centerThirds - thirdsAt(down.position.x)
                                 if (held) {
-                                    // The frame nearest the finger.
+                                    // Dec 13 (Oleg Seknin): held on an end = see it; on a frame inside = the set ends
+                                    // there on that side (the rest dropped); outside = frames added at the step out to
+                                    // there. Either way the new end is previewed.
                                     val at = thirdsAt(down.position.x)
-                                    heldIndex = now().evs().withIndex().minByOrNull { kotlin.math.abs(it.value * 3 - at) }?.index
+                                    val cur = now()
+                                    val step = cur.stepThirds
+                                    when {
+                                        at < cur.lowThirds - (step + 1) / 2 -> {
+                                            val room = minOf((cur.lowThirds - at + step - 1) / step,
+                                                (cur.lowThirds + max) / step, BracketSettings.MAX_FRAMES - cur.frames)
+                                            if (room > 0) BracketSettings.update(cur.copy(frames = cur.frames + room,
+                                                low = cur.lowThirds - room * step))
+                                            heldIndex = 0
+                                        }
+                                        at > cur.highThirds + (step + 1) / 2 -> {
+                                            val room = minOf((at - cur.highThirds + step - 1) / step,
+                                                (max - cur.highThirds) / step, BracketSettings.MAX_FRAMES - cur.frames)
+                                            if (room > 0) BracketSettings.update(cur.copy(frames = cur.frames + room,
+                                                low = cur.lowThirds))
+                                            heldIndex = now().frames - 1
+                                        }
+                                        else -> {
+                                            val i = ((at - cur.lowThirds).toDouble() / step).roundToInt().coerceIn(0, cur.frames - 1)
+                                            val last = cur.frames - 1
+                                            // A frame inside belongs to the nearer end's side (the middle one: the side
+                                            // the finger is on).
+                                            val lowSide = i < last - i || (i == last - i && at < cur.lowThirds + i * step)
+                                            heldIndex = when {
+                                                i == 0 || i == last -> i
+                                                lowSide && cur.frames - i >= BracketSettings.MIN_FRAMES -> {
+                                                    BracketSettings.update(cur.copy(frames = cur.frames - i, low = cur.lowThirds + i * step))
+                                                    0
+                                                }
+                                                !lowSide && i + 1 >= BracketSettings.MIN_FRAMES -> {
+                                                    BracketSettings.update(cur.copy(frames = i + 1, low = cur.lowThirds))
+                                                    i
+                                                }
+                                                else -> i
+                                            }
+                                        }
+                                    }
                                     haptics.detent()
                                     showHeld()
                                 }
+                                val grabOffset = now().lowThirds - thirdsAt(down.position.x)
+
                                 dragging = true
                                 try {
                                     while (true) {
                                         val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                         if (!c.pressed) break
                                         c.consume()
-                                        val before = now().centerThirds
-                                        slideTo(thirdsAt(c.position.x) + grabOffset)
-                                        if (held && now().centerThirds != before) showHeld()
+                                        val before = now().lowThirds
+                                        slideLowTo(thirdsAt(c.position.x) + grabOffset)
+                                        if (held && now().lowThirds != before) showHeld()
                                     }
                                 } finally {
                                     dragging = false

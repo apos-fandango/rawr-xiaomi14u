@@ -12,7 +12,7 @@ class BracketSettingsTest {
     }
 
     @Test fun thirdStepsAndAShiftedSet() {
-        val v = BracketSettings.Values(enabled = true, frames = 3, stepThirds = 2, centerThirds = -3)
+        val v = BracketSettings.Values(enabled = true, frames = 3, stepThirds = 2, low = -5)
         val evs = v.evs()
         assertEquals(-5 / 3.0, evs[0], 1e-9)
         assertEquals(-1.0, evs[1], 1e-9)
@@ -24,6 +24,21 @@ class BracketSettingsTest {
         assertFalse(BracketSettings.fits(9, 4))
         assertTrue(BracketSettings.fits(3, 9))   // ±3 EV
         assertFalse(BracketSettings.fits(5, 9))
+    }
+
+    @Test fun trimmedAndRegrouped() {
+        // 5 at 1 EV trimmed to −2 … +1: 4 frames from −2.
+        val trimmed = BracketSettings.Values(frames = 4, stepThirds = 3, low = -6)
+        assertEquals(listOf(-2.0, -1.0, 0.0, 1.0), trimmed.evs())
+        assertFalse(trimmed.centred)
+        // Back to 5 frames around its middle (−½ EV), on whole thirds: −2⅔ … +1⅓.
+        val five = trimmed.regrouped(5, 3)
+        assertEquals(-8, five.lowThirds)
+        assertEquals(4, five.highThirds)
+        // A centred set stays centred.
+        assertTrue(BracketSettings.Values(frames = 5, stepThirds = 3).regrouped(7, 3).centred)
+        // Sliding stays on the ruler.
+        assertEquals(12, BracketSettings.Values(frames = 3, stepThirds = 3).slid(20).highThirds)
     }
 
     @Test fun shutterFollowsTheMeter() {

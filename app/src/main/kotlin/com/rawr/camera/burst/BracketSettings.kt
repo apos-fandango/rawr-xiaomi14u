@@ -13,36 +13,55 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * Dec 13 (user, after the first test: "in my camera you select frames and EV steps between frames"): the set is
  * [Values.frames] photos [Values.stepThirds] apart, centred on the meter. Sliding the whole set along the ruler
- * ([Values.centerThirds]) is an extra; left at 0 it changes nothing. (The first build set a lower and an upper limit
+ * ([Values.low]) is an extra; left alone it changes nothing. (The first build set a lower and an upper limit
  * and the step followed from them.)
  *
  * All EV values are in thirds of a stop. The set stays within ±[MAX_THIRDS] (±4 EV).
  */
 object BracketSettings {
+    /**
+     * Dec 13 (Oleg Seknin, after the end preview): a set can be trimmed or extended on either side from the ruler, so
+     * it is [frames] photos [stepThirds] apart from [low] (thirds from the meter); [low] null = centred on the meter
+     * (follows Frames / Step). Frames 2..[MAX_FRAMES]; the chips (3 · 5 · 7 · 9) re-centre the set where it is.
+     */
     data class Values(
         val enabled: Boolean = false,
         val frames: Int = 5,
         val stepThirds: Int = 3,
-        val centerThirds: Int = 0,
+        val low: Int? = null,
         /** Dec 13 (user: handheld sets with OIS on came out fine): Tripod = OIS off and a settle; Handheld = OIS as set. */
         val tripod: Boolean = true
     ) {
-        /** Half the set's span (frames are odd, so a whole number of thirds). */
-        val halfSpanThirds: Int get() = stepThirds * (frames - 1) / 2
-        val lowThirds: Int get() = centerThirds - halfSpanThirds
-        val highThirds: Int get() = centerThirds + halfSpanThirds
+        val spanThirds: Int get() = stepThirds * (frames - 1)
+        val lowThirds: Int get() = low ?: -(spanThirds / 2)
+        val highThirds: Int get() = lowThirds + spanThirds
+        /** Twice the set's middle (it can fall on a sixth); 0 = centred on the meter. */
+        val midTwiceThirds: Int get() = 2 * lowThirds + spanThirds
+        val centred: Boolean get() = low == null || low == -(spanThirds / 2)
 
         /** Each frame's offset from the meter in EV, darkest first. */
         fun evs(): List<Double> = List(frames) { (lowThirds + it * stepThirds) / 3.0 }
+
+        /** The set moved by [thirds], kept on the ruler. */
+        fun slid(thirds: Int): Values = copy(low = (lowThirds + thirds).coerceIn(-MAX_THIRDS, MAX_THIRDS - spanThirds))
+
+        /** [frames] / [step] around the set's present middle (centred stays centred). */
+        fun regrouped(frames: Int, step: Int): Values {
+            val span = step * (frames - 1)
+            if (low == null || centred) return copy(frames = frames, stepThirds = step, low = null)
+            return copy(frames = frames, stepThirds = step, low = Math.floorDiv(midTwiceThirds - span, 2))
+        }
     }
 
     val FRAMES = listOf(3, 5, 7, 9)
+    const val MIN_FRAMES = 2
+    const val MAX_FRAMES = 9
     /** ⅓, ⅔, 1, 1⅓, 2, 3 EV. */
     val STEPS = listOf(1, 2, 3, 4, 6, 9)
     const val MAX_THIRDS = 12
 
-    /** Whether [frames] at [stepThirds] fits on the ruler (±4 EV) centred. */
-    fun fits(frames: Int, stepThirds: Int): Boolean = stepThirds * (frames - 1) / 2 <= MAX_THIRDS
+    /** Whether [frames] at [stepThirds] fits on the ruler (−4..+4 EV). */
+    fun fits(frames: Int, stepThirds: Int): Boolean = stepThirds * (frames - 1) <= 2 * MAX_THIRDS
 
     private var prefs: SharedPreferences? = null
     private val flow = MutableStateFlow(Values())
@@ -52,23 +71,31 @@ object BracketSettings {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_bracket", Context.MODE_PRIVATE)
         prefs = p
-        // "low" / "high" of the first build are left behind (the set starts centred at 1 EV steps).
+        val frames = p.getInt("frames", 5)
+        val step = p.getInt("stepThirds", 3)
+        // Before trim / extend a set was its centre ("centerThirds"); "low" of the first build is left behind.
+        val low = when {
+            p.contains("lowThirds") -> p.getInt("lowThirds", 0).takeIf { !p.getBoolean("lowCentred", false) }
+            p.getInt("centerThirds", 0) != 0 -> p.getInt("centerThirds", 0) - step * (frames - 1) / 2
+            else -> null
+        }
         flow.value = normalize(Values(
             enabled = p.getBoolean("enabled", false),
-            frames = p.getInt("frames", 5),
-            stepThirds = p.getInt("stepThirds", 3),
-            centerThirds = p.getInt("centerThirds", 0),
+            frames = frames,
+            stepThirds = step,
+            low = low,
             tripod = p.getBoolean("tripod", true)
         ))
     }
 
-    /** Frames and step kept to the lists; a step too wide for the frames comes down; the set kept on the ruler. */
+    /** Frames 2..9, step from the list; a step too wide for the frames comes down; the set kept on the ruler. */
     private fun normalize(v: Values): Values {
-        val frames = v.frames.takeIf { it in FRAMES } ?: 5
+        val frames = v.frames.coerceIn(MIN_FRAMES, MAX_FRAMES)
         var step = v.stepThirds.takeIf { it in STEPS } ?: 3
         if (!fits(frames, step)) step = STEPS.last { fits(frames, it) }
-        val room = MAX_THIRDS - step * (frames - 1) / 2
-        return v.copy(frames = frames, stepThirds = step, centerThirds = v.centerThirds.coerceIn(-room, room))
+        val span = step * (frames - 1)
+        val low = v.low?.coerceIn(-MAX_THIRDS, MAX_THIRDS - span)?.takeIf { it != -(span / 2) }
+        return v.copy(frames = frames, stepThirds = step, low = low)
     }
 
     fun update(next: Values) {
@@ -78,7 +105,9 @@ object BracketSettings {
             ?.putBoolean("enabled", v.enabled)
             ?.putInt("frames", v.frames)
             ?.putInt("stepThirds", v.stepThirds)
-            ?.putInt("centerThirds", v.centerThirds)
+            ?.putInt("lowThirds", v.lowThirds)
+            ?.putBoolean("lowCentred", v.low == null)
+            ?.remove("centerThirds")
             ?.putBoolean("tripod", v.tripod)
             ?.apply()
     }
