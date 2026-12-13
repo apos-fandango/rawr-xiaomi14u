@@ -182,6 +182,8 @@ internal fun X14uFilmRecipeStrip(
     val activeNow by rememberUpdatedState(recipes.activeId)
     val applyNow by rememberUpdatedState(onApply)
     val detailsNow by rememberUpdatedState(onDetails)
+    val openNow by rememberUpdatedState(details)
+    val closeDetailsNow by rememberUpdatedState(onCloseDetails)
     val moveNow by rememberUpdatedState(onMove)
     val engraved = if (isClassicStyle()) ClassicColors.Engraved else Color.White
     Column(Modifier.fillMaxSize().testTag("x14u_film_strip")) {
@@ -249,7 +251,7 @@ internal fun X14uFilmRecipeStrip(
                             if (!off) Modifier.border(1.2.dp, accent, RoundedCornerShape(12.dp))
                             else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
                         )
-                        .clickable(enabled = enabled) { haptics.selection(); onOff() }
+                        .clickable(enabled = enabled) { haptics.selection(); onCloseDetails(); onOff() }
                         .testTag("x14u_film_off")
                         .semantics { contentDescription = if (off) "Film off. Tap to turn film on with the last recipe" else "Turn film off" }
                 ) {
@@ -283,7 +285,11 @@ internal fun X14uFilmRecipeStrip(
                                 detectTapGestures {
                                     haptics.selection()
                                     val now = items.firstOrNull { it.id == id } ?: return@detectTapGestures
-                                    if (now.id == activeNow && filmOnNow) detailsNow(now) else applyNow(now)
+                                    if (now.id == activeNow && filmOnNow) detailsNow(now) else {
+                                        // Another recipe applied: a widened card closes (two outlined cards otherwise).
+                                        if (openNow != null && openNow != now.id) closeDetailsNow()
+                                        applyNow(now)
+                                    }
                                 }
                             }
                             .then(with(reorder) {
