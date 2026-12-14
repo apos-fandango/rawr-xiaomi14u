@@ -87,7 +87,7 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
             // stars and lamps are never taught.
             int weight = 1;
             // Dec 12 (user: the 1x learned 16101 pixels from one teach): a teach keeps only clearly bright stand-outs,
-            // at least 2.5% of the range above black (a dot that shows in a normal photo), the brightest 4000 at most.
+            // at least 2.5% of the range above black (a dot that shows in a normal photo), the brightest 4000 per 12 MP at most.
             // Faint warm pixels that never show were being taught too.
             std::vector<int32_t> teachSites;
             const std::string teachFlag = develop::HotPixelMemory::teachFlagPath(filesDir_);
@@ -113,7 +113,11 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
                         if (v >= floorDn) bright.emplace_back(v, c);
                     }
                     std::sort(bright.begin(), bright.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-                    if (bright.size() > 4000) bright.resize(4000);
+                    // Dec 15 (user's 3x 50 MP teach: 9487 stand-outs, 4000 taught, dots left): the cap scales with the
+                    // frame, 4000 per 12 MP (16000 at 50 MP).
+                    const std::size_t cap = std::max<std::size_t>(
+                        4000, std::size_t(4000.0 * double(captured.width) * captured.height / (4096.0 * 3072.0) + 0.5));
+                    if (bright.size() > cap) bright.resize(cap);
                     for (const auto& [v, c] : bright) {
                         teachSites.push_back(candidates[c]);
                         teachSites.push_back(candidates[c + 1]);
