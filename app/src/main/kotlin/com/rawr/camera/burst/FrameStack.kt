@@ -80,14 +80,31 @@ object FrameStack {
     ): Result {
         if (!FrameStackNative.available) return Result(null, "Stacking isn't available on this build")
         FrameStackNative.setJpegSampling(OutputPrefs.jpegSampling(context))
-        val files = frames.mapNotNull { it.jpeg?.takeIf { f -> f.length() > 0 } }
-        if (files.size < 2) return Result(null, "Needs at least 2 JPEG frames")
+        var files = frames.mapNotNull { it.jpeg?.takeIf { f -> f.length() > 0 } }
+        // Dec 14 (user: a RAW-only timed run, "Needs at least 2 JPEG frames"): RAW-only frames are developed to
+        // full-size JPEGs first (the phone's own DNG rendering, as the viewer and video export show them), then stacked.
+        val developed = mutableListOf<File>()
+        val dngs = frames.mapNotNull { it.dng?.takeIf { f -> f.length() > 0 } }
+        val fromRaw = files.size < 2 && dngs.size >= 2
+        if (fromRaw) {
+            for ((i, dng) in dngs.withIndex()) {
+                if (!progress(i, dngs.size * 2)) { developed.forEach { it.delete() }; return Result(null, "Stopped") }
+                val bitmap = BurstStore.decode(dng, 8192) ?: continue
+                val out = File(context.cacheDir, "stack_raw_${System.currentTimeMillis()}_$i.jpg")
+                runCatching { out.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 100, it) } }
+                bitmap.recycle()
+                if (out.length() > 0) developed += out else out.delete()
+            }
+            files = developed
+        }
+        if (files.size < 2) { developed.forEach { it.delete() }; return Result(null, "Needs at least 2 frames") }
+        val base = if (fromRaw) files.size else 0
         val temp = File(context.cacheDir, "stack_${System.currentTimeMillis()}.jpg")
         try {
             val summary = FrameStackNative.stack(
                 files.map { it.absolutePath }.toTypedArray(), mode.id, align.id, temp.absolutePath, OutputPrefs.jpegQuality(context),
                 object : FrameStackNative.Progress {
-                    override fun onProgress(done: Int, total: Int) = progress(done, total)
+                    override fun onProgress(done: Int, total: Int) = progress(base + done, base + total)
                 }
             )
             if (!summary.startsWith("OK|")) return Result(null, summary)
@@ -102,11 +119,12 @@ object FrameStack {
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: return Result(null, "Can't save the photo")
             resolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } }
-            copyExif(context, files.first(), uri, how)
+            copyExif(context, if (fromRaw) dngs.first() else files.first(), uri, how)
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
-            return Result(uri, "Saved: $how")
+            return Result(uri, "Saved: $how" + if (fromRaw) " (from the DNGs)" else "")
         } finally {
             temp.delete()
+            developed.forEach { it.delete() }
         }
     }
 
