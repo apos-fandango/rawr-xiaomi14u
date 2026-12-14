@@ -578,7 +578,7 @@ class MainActivity : ComponentActivity() {
             else captureViewModel.controller.dispatch(
                 com.rawr.camera.architecture.StartNight(com.rawr.camera.night.NightSettings.plan.value,
                     com.rawr.camera.night.NightSettings.timeS.value))
-        } else if (captureViewModel.tryShootFullSize()) {
+        } else if (!com.rawr.camera.integration.LongBurstRun.active.value && captureViewModel.tryShootFullSize()) {
             Unit
         } else {
             captureViewModel.controller.dispatch(TriggerCapture)

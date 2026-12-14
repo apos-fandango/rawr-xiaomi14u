@@ -99,7 +99,8 @@ object HelpEntries {
             "Swipe up on the picture to see every mode. Tap an icon to open it. ✓ takes a mode off the mode strip, + puts it back; Photo always stays. Hold a name in the strip preview and drag it to move it."
         ), null, listOf("modes", "swipe up", "mode strip", "hide mode", "reorder modes")),
         e("merges", HelpTopic.Shooting, "Merges: Rexture and HDR+", listOf("PROCESSING"), listOf(
-            "Merging several frames lowers noise and keeps highlights. Rexture keeps fine texture and grain natural; HDR+ Quality is the classic merge. More frames give a cleaner result but take longer; single frame is fastest."
+            "Merging several frames lowers noise and keeps highlights. Rexture keeps fine texture and grain natural; HDR+ Quality is the classic merge. More frames give a cleaner result but take longer; single frame is fastest.",
+            "With a shutter longer than the viewfinder's (a few seconds and up), the frames are taken after the press, one after another, so 30 frames at 30 s take 15 minutes. While they are taken the shutter shows a stop square: press it to stop, and the frames already taken are merged."
         ), "Merge and frame count beside the shutter.",
             listOf("rexture", "hdr+", "frames", "multi frame", "noise", "merge")),
         e("50mp", HelpTopic.Shooting, "50 MP and 25 MP", listOf("LENS"), listOf(

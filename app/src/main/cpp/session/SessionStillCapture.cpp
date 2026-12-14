@@ -343,6 +343,11 @@ uint32_t SessionEngine::prepareExperimentalMultiframe(uint32_t maxFrames, bool r
          static_cast<unsigned long long>(requestId), collector->expected(), frames.size(), appended);
     return multiframe.preparedFrameCount();
 }
+// Dec 14 (user: a 30-frame Rexture at 30 s on 3.2x could not be stopped): the shutter shows a stop square while one runs.
+bool SessionEngine::longExposureBurstActive() {
+    std::lock_guard<std::mutex> lock(longBurstMu_);
+    return !longBurstCollector_.expired();
+}
 bool SessionEngine::stopLongExposureBurst() {
     std::shared_ptr<rawrcam::capture::multiframe::BracketCollector> collector;
     {

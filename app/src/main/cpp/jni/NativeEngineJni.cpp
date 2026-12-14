@@ -603,6 +603,10 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_rawr_camera_integration_NativePreviewEngine_stopLongExposureBurst(JNIEnv*, jobject, jlong h) {
     return rawrcam::session::stopLongExposureBurst(handle(h)) ? JNI_TRUE : JNI_FALSE;
 }
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_longExposureBurstActive(JNIEnv*, jobject, jlong h) {
+    return rawrcam::session::longExposureBurstActive(handle(h)) ? JNI_TRUE : JNI_FALSE;
+}
 extern "C" JNIEXPORT void JNICALL
 Java_com_rawr_camera_integration_NativePreviewEngine_cancelPreparedMultiframeCapture(JNIEnv*, jobject, jlong h) {
     rawrcam::session::cancelPreparedMultiframeCapture(handle(h));

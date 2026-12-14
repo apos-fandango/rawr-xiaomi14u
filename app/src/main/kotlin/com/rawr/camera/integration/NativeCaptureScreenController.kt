@@ -286,7 +286,13 @@ class NativeCaptureScreenController(
             }
 
             TriggerCapture -> {
-                selfTimer.trigger()
+                // Dec 14 (user: a 30-frame Rexture at 30 s on 3.2x, no way to stop it): a press while a long-exposure
+                // merge is taking its frames stops it; the frames already in are merged (as Night's stop does).
+                if (LongBurstRun.active.value) scope.launch(Dispatchers.IO) {
+                    val stopped = coordinator.stopLongExposureBurst()
+                    android.util.Log.i("RawrCamCapture", "LONG_BURST_STOP by shutter stopped=$stopped")
+                    if (stopped) LongBurstRun.active.value = false
+                } else selfTimer.trigger()
             }
 
             com.rawr.camera.architecture.TriggerCaptureNow -> {
@@ -521,6 +527,26 @@ class NativeCaptureScreenController(
             return
         }
         capturePresentation.accepted(nativeRequestId, format)
+        watchLongBurst()
+    }
+
+    // Dec 14: while a long-exposure merge takes its frames (shutter past the viewfinder cap, several frames), the
+    // shutter is a stop button (LongBurstRun). Polled from the press until the burst ends.
+    private var longBurstWatch: Job? = null
+    private fun watchLongBurst() {
+        if (longBurstWatch?.isActive == true) return
+        longBurstWatch = scope.launch(Dispatchers.IO) {
+            val until = android.os.SystemClock.uptimeMillis() + 3_000L
+            var seen = false
+            while (true) {
+                val active = coordinator.longExposureBurstActive()
+                LongBurstRun.active.value = active
+                if (active) seen = true
+                else if (seen || android.os.SystemClock.uptimeMillis() > until) break
+                delay(250L)
+            }
+            LongBurstRun.active.value = false
+        }
     }
 
     // ---- X14U Night (Dec 4) ----------------------------------------------------------------------------------

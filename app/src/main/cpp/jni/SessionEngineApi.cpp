@@ -135,6 +135,13 @@ void setFlashMode(EngineHandle h, int mode) noexcept {
     } catch (...) {
     }
 }
+bool longExposureBurstActive(EngineHandle h) noexcept {
+    try {
+        return h && engine(h)->longExposureBurstActive();
+    } catch (...) {
+        return false;
+    }
+}
 bool stopLongExposureBurst(EngineHandle h) noexcept {
     if (!h) return false;
     try {

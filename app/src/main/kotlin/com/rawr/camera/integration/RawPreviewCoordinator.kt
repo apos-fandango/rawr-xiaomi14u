@@ -323,6 +323,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
     /** X14U Night: stop early, merging the frames already in (called off the capture worker, which waits). */
     fun stopLongExposureBurst(): Boolean = nativeHandle != 0L && native.stopLongExposureBurst(nativeHandle)
+    fun longExposureBurstActive(): Boolean = nativeHandle != 0L && native.longExposureBurstActive(nativeHandle)
 
     fun setInternalTraceCaptureEnabled(enabled: Boolean) =
         postNative { native.setInternalTraceCaptureEnabled(nativeHandle, enabled) }

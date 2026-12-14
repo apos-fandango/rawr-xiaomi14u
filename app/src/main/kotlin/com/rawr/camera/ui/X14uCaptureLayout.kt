@@ -4815,6 +4815,8 @@ private fun X14uShutterRow(
     onNightPress: () -> Unit = {},
     nightRunning: Boolean = false
 ) {
+    // Dec 14: a long-exposure merge taking its frames: the shutter is a stop button (LongBurstRun).
+    val longBurstRunning by com.rawr.camera.integration.LongBurstRun.active.collectAsState()
     val isVideo = state.captureMode == CaptureMode.Video
     val extras = LocalCaptureExtras.current
     val orientation = state.orientation
@@ -4903,12 +4905,12 @@ private fun X14uShutterRow(
                     night -> { action -> if (action is TriggerCapture) onNightPress() else dispatch(action) }
                     timed != null -> { action -> if (action is TriggerCapture) timed.onPress() else dispatch(action) }
                     // 50 mp on (checked at the press): the shot runs on the 50 MP lens (the viewfinder stays 12 MP with AF).
-                    else -> { action -> if (action !is TriggerCapture || !extras.onFullSizeShot()) dispatch(action) }
+                    else -> { action -> if (action !is TriggerCapture || longBurstRunning || !extras.onFullSizeShot()) dispatch(action) }
                 },
                 modifier = Modifier,
                 countingDown = state.selfTimerRemainingMs != null,
                 longExposure = state.longExposure,
-                stopSquare = pano?.locked == true || timed?.running == true || nightRunning
+                stopSquare = pano?.locked == true || timed?.running == true || nightRunning || longBurstRunning
             )
         }
         Box(Modifier.weight(1f).alpha(sideAlpha), contentAlignment = Alignment.Center) {
