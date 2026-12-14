@@ -110,6 +110,9 @@ object FrameStack {
             }
             files = developed
         }
+        android.util.Log.i("RawrBurst", "STACK_FRAMES folder=${info.folder} format=${info.format} frames=${frames.size} " +
+            "jpeg=${frames.count { it.jpeg != null }} jpegWritten=${frames.count { (it.jpeg?.length() ?: 0L) > 0 }} " +
+            "dng=${dngs.size} fromRaw=$fromRaw used=${files.size} first=${frames.firstOrNull()?.let { f -> listOfNotNull(f.jpeg, f.dng).joinToString { "${it.name}:${it.length()}" } }}")
         if (files.size < 2) { developed.forEach { it.delete() }; return Result(null, "Needs at least 2 frames") }
         val base = if (fromRaw) files.size else 0
         val temp = File(context.cacheDir, "stack_${System.currentTimeMillis()}.jpg")
