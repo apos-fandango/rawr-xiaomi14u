@@ -100,14 +100,36 @@ object FrameStack {
         val dngs = frames.mapNotNull { it.dng?.takeIf { f -> f.length() > 0 } }
         val fromRaw = files.size < 2 && dngs.size >= 2
         if (fromRaw) {
-            for ((i, dng) in dngs.withIndex()) {
-                if (!progress(i, dngs.size * 2)) { developed.forEach { it.delete() }; return Result(null, "Stopped") }
-                val bitmap = BurstStore.decode(dng, 8192) ?: continue
-                val out = File(context.cacheDir, "stack_raw_${System.currentTimeMillis()}_$i.jpg")
-                runCatching { out.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 100, it) } }
-                bitmap.recycle()
-                if (out.length() > 0) developed += out else out.delete()
+            // Dec 14 (user: 30 RAW frames took ~1 min; 42 s of it developing, ~1.4 s a frame one after another):
+            // three at a time (each ~48 MB while it's developed), in frame order.
+            val stamp = System.currentTimeMillis()
+            val outs = dngs.indices.map { File(context.cacheDir, "stack_raw_${stamp}_$it.jpg") }
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+            val done = java.util.concurrent.atomic.AtomicInteger(0)
+            val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+            val started = android.os.SystemClock.uptimeMillis()
+            try {
+                val jobs = dngs.mapIndexed { i, dng ->
+                    pool.submit {
+                        if (stop.get()) return@submit
+                        val bitmap = BurstStore.decode(dng, 8192) ?: return@submit
+                        runCatching { outs[i].outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 100, it) } }
+                        bitmap.recycle()
+                        done.incrementAndGet()
+                    }
+                }
+                for (job in jobs) {
+                    while (!job.isDone) {
+                        if (!progress(done.get(), dngs.size * 2)) stop.set(true)
+                        Thread.sleep(100L)
+                    }
+                }
+            } finally {
+                pool.shutdownNow()
             }
+            if (stop.get()) { outs.forEach { it.delete() }; return Result(null, "Stopped") }
+            outs.forEach { if (it.length() > 0) developed += it else it.delete() }
+            android.util.Log.i("RawrBurst", "STACK_DEVELOP frames=${developed.size} ms=${android.os.SystemClock.uptimeMillis() - started}")
             files = developed
         }
         android.util.Log.i("RawrBurst", "STACK_FRAMES folder=${info.folder} format=${info.format} frames=${frames.size} " +
