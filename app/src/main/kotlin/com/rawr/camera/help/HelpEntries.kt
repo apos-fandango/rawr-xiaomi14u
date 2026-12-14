@@ -104,7 +104,9 @@ object HelpEntries {
         ), "Merge and frame count beside the shutter.",
             listOf("rexture", "hdr+", "frames", "multi frame", "noise", "merge")),
         e("50mp", HelpTopic.Shooting, "50 MP and 25 MP", listOf("LENS"), listOf(
-            "The 1x (at f/2), 0.5x and 3x can take real full-size 50 MP RAW. It looks about as detailed as 12 MP at normal size but cleaner when you crop or print. \"25\" keeps a 50 MP DNG and scales the JPEG to 25 MP. Film simulation works on 50 / 25 MP shots too."
+            "The 1x, 0.5x and 3x can take real full-size 50 MP RAW. It looks about as detailed as 12 MP at normal size but cleaner when you crop or print. \"25\" keeps a 50 MP DNG and scales the JPEG to 25 MP. Film simulation works on 50 / 25 MP shots too.",
+            "With 50 MP on, the lens can run in its 50 MP mode the whole time in Photo and Pro: the viewfinder and autofocus stay live and the shutter takes the 50 MP photo at once, merges included. The phone warms faster in this mode; turn 50 MP off when you don't need it. Video, Burst, Pano and Night always use the normal 12 MP mode.",
+            "50 MP is for good light: the 50 MP mode goes no higher than ISO 800 on the 1x and ISO 400 on the 0.5x and 3x, so in dim light the photo takes a longer shutter (up to 1/15 s) and past that comes out darker than the viewfinder."
         ), "The 50 MP chip on the lens row: 12 · 50 · 25.",
             listOf("50mp", "full size", "high resolution", "25mp", "crop")),
         e("dcg", HelpTopic.Shooting, "DCG", listOf("LENS"), listOf(
