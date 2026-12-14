@@ -459,6 +459,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Opened as Android's camera (CameraIntentActivity): Photo, or Video for the video camera action.
+        CameraIntentRequest.take()?.let { captureViewModel.controller.dispatch(com.rawr.camera.architecture.SetCaptureMode(it)) }
         captureViewModel.foreground.resume(this)
         captureViewModel.setUiPresentationActive(true)
     }

@@ -319,8 +319,12 @@ internal fun CaptureStatusNotice(
         // A timed hold (a long exposure or stacked burst) counts down; a short
         // wait (a full-size still waiting for the sensor switch) holds still.
         longExposure.active -> {
-            val remainingMs = longExposure.remainingMs(now) ?: 0L
-            if ((longExposure.activeNs >= 1_000_000_000L || longExposure.totalMs >= 1_000L) && remainingMs > 0L)
+            // Never a clock older than the press: the first frame after it could show a stale 6 s or 16 s.
+            val remainingMs = longExposure.remainingMs(maxOf(now, android.os.SystemClock.uptimeMillis())) ?: 0L
+            // A burst of short frames holds still without seconds: its total is only known frame by frame, so the
+            // countdown jumped (3.1 s, 0.7, 1.1, 0.1, 0.6).
+            if ((longExposure.activeNs >= 1_000_000_000L ||
+                    (longExposure.totalMs >= 1_000L && longExposure.activeNs >= 100_000_000L)) && remainingMs > 0L)
                 "%.1f s".format(remainingMs / 1000.0)
             else "Hold still"
         }
