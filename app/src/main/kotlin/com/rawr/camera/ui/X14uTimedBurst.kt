@@ -151,6 +151,11 @@ internal class TimedRun {
         CaptureFileNames.startBurst("_TIMED${stamp.substringAfter('_')}", folder, firstLive = 1)
         // Single frames when merging is off or the interval is too short for a merge (Auto).
         TimedBurstSettings.runSingleFrame = !settings.merges
+        TimedBurstSettings.runFormat = when (com.rawr.camera.burst.BurstSettings.format.value) {
+            com.rawr.camera.burst.BurstFormat.Jpeg -> com.rawr.camera.model.CaptureOutputFormat.Jpeg
+            com.rawr.camera.burst.BurstFormat.JpegDng -> com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg
+            com.rawr.camera.burst.BurstFormat.Raw -> com.rawr.camera.model.CaptureOutputFormat.Dng
+        }
         intervalS = settings.intervalS
         // Written now too, so a run cut short (the app closed) still opens as a timed run.
         com.rawr.camera.burst.BurstStore.writeTimedManifest(context.applicationContext, folder, startedAt, intervalS, 0)
@@ -203,6 +208,7 @@ internal class TimedRun {
         com.rawr.camera.burst.TripodHold.release()
         locks = emptyList()
         TimedBurstSettings.runSingleFrame = false
+        TimedBurstSettings.runFormat = null
         // Photos already on their way still go to the run's folder.
         CaptureFileNames.endBurstAfterQueued()
         context?.let {

@@ -39,6 +39,11 @@ object TimedBurstSettings {
 
     /** Set while a run goes that shoots single frames (the capture settings turn the merge off for it). */
     @Volatile var runSingleFrame = false
+    /**
+     * Dec 14 (user: a timed run saved RAW only from Photo's setting while Burst's button said JPEG): the run's
+     * format, from Burst's format button (JPEG, RAW + JPEG, RAW); null outside a run (Photo's format then).
+     */
+    @Volatile var runFormat: com.rawr.camera.model.CaptureOutputFormat? = null
 
     private var prefs: SharedPreferences? = null
     private val flow = MutableStateFlow(Values())

@@ -494,8 +494,10 @@ class NativeCaptureScreenController(
     }
 
     private fun enqueueStillCapture(token: Any) {
-        val format = CaptureOutputFormat.from(state.value.dngEnabled, state.value.jpegEnabled,
-                                              state.value.capabilities.dngOnly)
+        // A timed run saves in Burst's format (TimedBurstSettings.runFormat); a RAW-only lens stays RAW.
+        val format = com.rawr.camera.burst.TimedBurstSettings.runFormat
+            ?.let { if (state.value.capabilities.dngOnly) CaptureOutputFormat.Dng else it }
+            ?: CaptureOutputFormat.from(state.value.dngEnabled, state.value.jpegEnabled, state.value.capabilities.dngOnly)
         // Hold starts at the press; the capture serial hands ownership to native when submission begins.
         if (state.value.fullSizeCapture) update { it.copy(bracketHoldPresses = it.bracketHoldPresses + 1, fullSizePressSerial = it.fullSizeCaptureSerial) }
         capturePresentation.pressed()

@@ -184,12 +184,9 @@ internal fun CaptureTopBar(
                     )
                 }
             }
-        } else if (burstFormat != null && interval?.on == true) {
-            // X14U Burst with the intervalometer on (Dec 11): its photos are Photo's, so Photo's format (DNG / JPEG).
-            TopBarSlot { PhotoFormatButton(state, dispatch) }
-            TopBarSlot { IntervalTopBarButton(interval, state.orientation) }
-            repeat(burstLeftPad) { TopBarSlot {} }
         } else if (burstFormat != null) {
+            // Dec 14 (user: a timed run saved RAW only from Photo's setting while Burst's said JPEG): Burst's format
+            // button stays with the intervalometer on, and a timed run saves in Burst's format.
             // X14U Burst (Dec 2): its file format in the photo format's place, styled the same; speed and PRE are
             // buttons beside the shutter.
             TopBarSlot {
@@ -201,8 +198,8 @@ internal fun CaptureTopBar(
                     modifier = Modifier.size(48.dp).testTag("capture_x14u_burst_format")
                         .semantics {
                             contentDescription = when (burstFormat) {
-                                com.rawr.camera.burst.BurstFormat.Jpeg -> "Burst saves JPEG (RAW kept privately for 7 days). Tap for JPEG and DNG."
-                                com.rawr.camera.burst.BurstFormat.JpegDng -> "Burst saves JPEG and DNG. Tap for RAW only."
+                                com.rawr.camera.burst.BurstFormat.Jpeg -> "Burst saves JPEG (RAW kept privately for 7 days). Tap for RAW and JPEG."
+                                com.rawr.camera.burst.BurstFormat.JpegDng -> "Burst saves RAW and JPEG. Tap for RAW only."
                                 com.rawr.camera.burst.BurstFormat.Raw -> "Burst saves RAW only, developed later. Tap for JPEG."
                             }
                         },
@@ -211,7 +208,7 @@ internal fun CaptureTopBar(
                     Text(
                         when (burstFormat) {
                             com.rawr.camera.burst.BurstFormat.Jpeg -> "JPEG"
-                            com.rawr.camera.burst.BurstFormat.JpegDng -> "DNG +\nJPEG"
+                            com.rawr.camera.burst.BurstFormat.JpegDng -> "RAW +\nJPEG"
                             com.rawr.camera.burst.BurstFormat.Raw -> "RAW"
                         },
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -256,7 +253,7 @@ internal fun CaptureTopBar(
                             when (format) {
                                 // Dec 14 (user): "RAW", as Burst's button says it.
                                 com.rawr.camera.model.CaptureOutputFormat.Dng -> "RAW"
-                                com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
+                                com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "RAW +\nJPEG"
                                 com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
                             },
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -303,7 +300,7 @@ internal fun CaptureTopBar(
                         when (format) {
                             // Dec 14 (user): "RAW", as Burst's button says it.
                                 com.rawr.camera.model.CaptureOutputFormat.Dng -> "RAW"
-                            com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
+                            com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "RAW +\nJPEG"
                             com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
                         },
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -532,40 +529,6 @@ private fun BracketTopBarButton(bracket: TopBarBracket, orientation: com.rawr.ca
             X14uIcons.Bracket, contentDescription = null,
             tint = if (bracket.on) CaptureColors.Accent else topBarMuted,
             modifier = Modifier.size(22.dp).uprightInLandscape(orientation)
-        )
-    }
-}
-
-/** Photo's output format button (DNG / JPEG / both), also Burst's while the intervalometer is on. */
-@Composable
-private fun PhotoFormatButton(state: CaptureUiState, dispatch: CaptureDispatch) {
-    val haptics = LocalCaptureHaptics.current
-    val dngOnly = state.capabilities.dngOnly
-    val format = com.rawr.camera.model.CaptureOutputFormat.from(state.dngEnabled, state.jpegEnabled, dngOnly)
-    TextButton(
-        onClick = { haptics.selection(); dispatch(CycleOutputFormat) },
-        enabled = !dngOnly,
-        modifier = Modifier.size(48.dp).testTag(CaptureTestTags.TOPBAR_JPEG)
-            .semantics {
-                contentDescription = if (dngOnly) "Output format: RAW only on this lens"
-                else "Output format: ${format.label}. Tap to cycle formats"
-            },
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        Text(
-            when (format) {
-                // Dec 14 (user): "RAW", as Burst's button says it.
-                                com.rawr.camera.model.CaptureOutputFormat.Dng -> "RAW"
-                com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
-                com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
-            },
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            lineHeight = 13.sp,
-            color = CaptureColors.Accent,
-            fontFamily = CaptureMono,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.uprightInLandscape(state.orientation)
         )
     }
 }
