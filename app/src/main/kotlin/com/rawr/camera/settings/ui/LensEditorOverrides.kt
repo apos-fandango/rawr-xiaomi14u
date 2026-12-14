@@ -47,7 +47,7 @@ internal fun LensOverridesGroup(draft: LensProfile, global: SettingsValues, onCh
             "Everything else follows Settings. Tone applies to the active colour profile."
     ) {
         LensOverrides.all.filter { it.key in draft.overrides }.forEach { spec ->
-            OverrideRow(spec, draft.overrides.getValue(spec.key), spec.labelOf(global), { set(spec.key, it) }) {
+            OverrideRow(spec, draft.overrides.getValue(spec.key), spec.labelOf(global), spec.read(global), { set(spec.key, it) }) {
                 remove(spec.key)
             }
             SettingDivider()
@@ -74,6 +74,8 @@ private fun OverrideRow(
     spec: LensOverrideSpec,
     value: String,
     globalLabel: String,
+    /** X14U (Dec 14, user): a double tap on a number puts the global value back. */
+    globalValue: String,
     onValue: (String) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -98,6 +100,7 @@ private fun OverrideRow(
                     step = kind.step,
                     decimals = kind.decimals,
                     value = (value.toFloatOrNull() ?: kind.min).coerceIn(kind.min, kind.max),
+                    defaultValue = globalValue.toFloatOrNull()?.coerceIn(kind.min, kind.max),
                     unit = kind.unit
                 ) { onValue(if (kind.decimals == 0) Math.round(it).toString() else it.toString()) }
                 LensOverrideKind.Toggle -> SettingsSwitchRow(

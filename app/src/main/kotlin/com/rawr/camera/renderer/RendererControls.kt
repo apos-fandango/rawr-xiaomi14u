@@ -65,6 +65,7 @@ internal fun EditorNumber(label: String, value: Float, min: Float, max: Float, s
     var entry by remember { mutableStateOf<String?>(null) }
     val latestChange by rememberUpdatedState(change)
     val latestValue by rememberUpdatedState(value)
+    val latestReset by rememberUpdatedState(reset)
     val haptics = rememberCaptureHaptics()
     var lastHaptic by remember { mutableFloatStateOf(value) }
     val hapticStep = maxOf(step, (max - min) / 40f)
@@ -94,7 +95,8 @@ internal fun EditorNumber(label: String, value: Float, min: Float, max: Float, s
                 progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(min, max), min..max)
                 setProgress { set(it); true }
             }.pointerInput(min, max, step) {
-                detectTapGestures {
+                // X14U (Dec 14, user: every slider resets on a double tap, as in Settings).
+                detectTapGestures(onDoubleTap = { haptics.sliderTick(); lastHaptic = latestReset; set(latestReset) }) {
                     lastHaptic = latestValue
                     haptics.sliderTick()
                     val inset = 6.dp.toPx()
@@ -267,7 +269,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 }
                 EditorToggle("Lens shading",v.photoLensShadingEnabled){send(SetPhotoLensShadingEnabled(it))}
                 EditorToggle("Distortion correction",v.distortionCorrectionEnabled){send(SetDistortionCorrectionEnabled(it))}
-                EditorNumber("False color passes",v.photoFccSteps.toFloat(),1f,8f,1f,1f){send(SetPhotoFccSteps(it.toInt()))}
+                EditorNumber("False color passes",v.photoFccSteps.toFloat(),1f,8f,1f,SettingsValues().photoFccSteps.toFloat()){send(SetPhotoFccSteps(it.toInt()))}
                 EditorSection("Sharpening") {
                     EditorToggle("Capture sharpening",v.photoCaptureSharpeningEnabled){send(SetPhotoCaptureSharpeningEnabled(it))}
                     if(v.photoCaptureSharpeningEnabled) EditorNested {
@@ -356,7 +358,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 EditorSection("Defringe") {
                 EditorToggle("Defringe",v.photoDefringeEnabled){send(SetPhotoDefringeEnabled(it))}
                 if(v.photoDefringeEnabled) EditorNested {
-                    EditorNumber("Strength",v.photoDefringeStrength,0f,1f,.01f){send(SetPhotoDefringeStrength(it))}
+                    EditorNumber("Strength",v.photoDefringeStrength,0f,1f,.01f,SettingsValues().photoDefringeStrength){send(SetPhotoDefringeStrength(it))}
                     // Renderer supplies a color matrix and uses Lab defringe. The legacy
                     // camera-RGB edge/luma controls are not consumed by that algorithm.
                 }

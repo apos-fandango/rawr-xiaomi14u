@@ -3665,7 +3665,9 @@ private fun exposureEditor(
                     major = { true },
                     spacing = 28.dp,
                     enabled = row !in options.locked && (!recordingLock || liveOk),
-                    onIndex = { new, _ -> stops.getOrNull(new)?.let(select) }
+                    onIndex = { new, _ -> stops.getOrNull(new)?.let(select) },
+                    // X14U (Dec 14, user: every slider resets on a double tap): back to wide open.
+                    onReset = { stops.firstOrNull()?.let(select) }
                 )
             } else X14uEditor.Chips(
                 option.choices.map { it.label },

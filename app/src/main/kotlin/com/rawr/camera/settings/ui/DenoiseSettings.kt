@@ -51,6 +51,8 @@ private fun PhotoWaveletGroup(state: SettingsUiState, dispatch: SettingsDispatch
             step = 0.1f,
             decimals = 1,
             value = wavelet.strength,
+            // X14U (Dec 14, user): double tap resets, as everywhere else.
+            defaultValue = WaveletDenoise().strength,
             enabled = on
         ) { dispatch.invoke(SetPhotoDenoiseStrength(it)) }
         SettingDivider()
@@ -62,6 +64,8 @@ private fun PhotoWaveletGroup(state: SettingsUiState, dispatch: SettingsDispatch
             step = 0.05f,
             decimals = 2,
             value = wavelet.detail,
+            // X14U (Dec 14, user): double tap resets, as everywhere else.
+            defaultValue = WaveletDenoise().detail,
             enabled = on
         ) { dispatch.invoke(SetPhotoDenoiseDetail(it)) }
         SettingDivider()
@@ -73,6 +77,8 @@ private fun PhotoWaveletGroup(state: SettingsUiState, dispatch: SettingsDispatch
             step = 0.05f,
             decimals = 2,
             value = wavelet.luma,
+            // X14U (Dec 14, user): double tap resets, as everywhere else.
+            defaultValue = WaveletDenoise().luma,
             enabled = on
         ) { dispatch.invoke(SetPhotoDenoiseLuma(it)) }
         SettingDivider()
@@ -84,6 +90,8 @@ private fun PhotoWaveletGroup(state: SettingsUiState, dispatch: SettingsDispatch
             step = 1f,
             decimals = 0,
             value = wavelet.scales.toFloat(),
+            // X14U (Dec 14, user): double tap resets, as everywhere else.
+            defaultValue = WaveletDenoise().scales.toFloat(),
             enabled = on
         ) { dispatch.invoke(SetPhotoDenoiseScales(it.toInt())) }
     }
@@ -101,6 +109,8 @@ private fun VideoDenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch
             step = 0.1f,
             decimals = 1,
             value = v.videoDenoiseStrength,
+            // X14U (Dec 14, user): double tap resets, as everywhere else.
+            defaultValue = SettingsValues().videoDenoiseStrength,
             enabled = v.videoDenoiseEnabled
         ) { dispatch.invoke(SetVideoDenoiseStrength(it)) }
         SettingDivider()
@@ -112,6 +122,8 @@ private fun VideoDenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch
             step = 0.05f,
             decimals = 2,
             value = v.videoDenoiseDetail,
+            // X14U (Dec 14, user): double tap resets, as everywhere else.
+            defaultValue = SettingsValues().videoDenoiseDetail,
             enabled = v.videoDenoiseEnabled
         ) { dispatch.invoke(SetVideoDenoiseDetail(it)) }
         SettingDivider()
@@ -123,6 +135,8 @@ private fun VideoDenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch
             step = 0.05f,
             decimals = 2,
             value = v.videoDenoiseLuma,
+            // X14U (Dec 14, user): double tap resets, as everywhere else.
+            defaultValue = SettingsValues().videoDenoiseLuma,
             enabled = v.videoDenoiseEnabled
         ) { dispatch.invoke(SetVideoDenoiseLuma(it)) }
         SettingDivider()
@@ -134,6 +148,8 @@ private fun VideoDenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch
             step = 1f,
             decimals = 0,
             value = v.videoDenoiseScales.toFloat(),
+            // X14U (Dec 14, user): double tap resets, as everywhere else.
+            defaultValue = SettingsValues().videoDenoiseScales.toFloat(),
             enabled = v.videoDenoiseEnabled
         ) { dispatch.invoke(SetVideoDenoiseScales(it.toInt())) }
     }
