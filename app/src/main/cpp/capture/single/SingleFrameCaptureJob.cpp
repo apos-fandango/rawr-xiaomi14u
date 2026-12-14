@@ -110,6 +110,9 @@ std::string SingleFrameCaptureJob::pollJpegCompletion() {
     advanceHq();
     return outputs_.pollJpegCompletion();
 }
+bool SingleFrameCaptureJob::acquisitionActive() const noexcept {
+    return acquisition_.captureRequested() || acquisition_.busy();
+}
 bool SingleFrameCaptureJob::detachedHqWorkActive() const noexcept {
     return acquisition_.captureRequested() || acquisition_.busy() || outputs_.busy() || develop_.busy();
 }

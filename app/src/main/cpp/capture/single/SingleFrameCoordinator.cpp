@@ -4,6 +4,7 @@
 
 #include <android/log.h>
 #include <sys/resource.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -364,6 +365,71 @@ class SingleFrameCoordinator::Impl {
         }
         changed_.notify_one();
         if (worker_.joinable()) worker_.join();
+        // DNG lanes (Dec 14) finish their files before the device goes.
+        {
+            std::unique_lock<std::mutex> lock(laneMutex_);
+            laneChanged_.wait(lock, [this] { return lanesActive_ == 0; });
+        }
+        {
+            std::lock_guard<std::mutex> processing(vulkan_.stillProcessingMutex());
+            buryLaneJobs();
+        }
+    }
+
+    // Dec 14 (user: a set's DNGs saved one after another, ~0.8 s each): a DNG-only still whose frame is in hands
+    // its file writing to a lane of its own (up to kDngLanes at once), and the worker goes on to the next still.
+    // Only CPU work is left by then (hot pixels, thumbnail, LJPEG, fsync). The finished job is destroyed on the
+    // worker (buryLaneJobs), as every job was before. adb debug.rawr.dng_parallel 0 = one after another.
+    static constexpr int kDngLanes = 3;
+    static bool parallelDng() {
+        static const bool on = [] {
+            char text[PROP_VALUE_MAX] = {};
+            return !(__system_property_get("debug.rawr.dng_parallel", text) > 0 && text[0] == '0');
+        }();
+        return on;
+    }
+    std::mutex laneMutex_;
+    std::condition_variable laneChanged_;
+    int lanesActive_ = 0;
+    std::vector<std::unique_ptr<SingleFrameCaptureJob>> laneFinished_;
+    void buryLaneJobs() {
+        std::vector<std::unique_ptr<SingleFrameCaptureJob>> finished;
+        {
+            std::lock_guard<std::mutex> lock(laneMutex_);
+            finished.swap(laneFinished_);
+        }
+    }
+    void runDngLane(std::shared_ptr<Entry> entry) {
+        setpriority(PRIO_PROCESS, 0, 5);
+        bool dngPublished = false;
+        std::string failure;
+        try {
+            auto& shot = *entry->shot;
+            do {
+                shot.advance();
+                auto dng = shot.pollDngCompletion();
+                if (!dng.empty()) {
+                    dngBox_.push(std::move(dng));
+                    dngPublished = true;
+                }
+                if (!shot.detachedHqWorkActive()) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            } while (true);
+        } catch (const std::exception& error) {
+            failure = error.what();
+        } catch (...) {
+            failure = "still_processing_failed";
+        }
+        if (failure.empty()) failure = "still_finished_without_completion";
+        if (!dngPublished) dngBox_.push(std::to_string(entry->id) + "\t0\t" + entry->dngName + "\t" + failure);
+        if (diagnostic_) diagnostic_("STILL_QUEUE_JOB_FINISHED requestId=" + std::to_string(entry->id) + " lane=1");
+        {
+            std::lock_guard<std::mutex> lock(laneMutex_);
+            laneFinished_.push_back(std::move(entry->shot));
+            --lanesActive_;
+        }
+        laneChanged_.notify_all();
+        changed_.notify_one();
     }
     void run() {
         setpriority(PRIO_PROCESS, 0, 5);
@@ -388,6 +454,7 @@ class SingleFrameCoordinator::Impl {
             // Single and multiframe development share a memory-heavy lane; acquisition
             // and preview do not take this lock. Child GPU/encoder threads inherit nice.
             std::unique_lock<std::mutex> processing(vulkan_.stillProcessingMutex());
+            buryLaneJobs();  // finished lane jobs go under the processing lock, as every job's end did
             diagnostics::RuntimeTraceRecorder::instance().record(diagnostics::RuntimeTraceStage::StillProcessingBegin,
                                                                  0, entry->id);
             struct TraceEnd {
@@ -456,6 +523,36 @@ class SingleFrameCoordinator::Impl {
                 }
             }
             auto& shot = *entry->shot;
+            if (parallelDng() && entry->recoveryPath.empty() && entry->dngRequested && !entry->jpegRequested) {
+                bool handed = false;
+                try {
+                    // The frame taken and copied here first (the camera side stays on this worker).
+                    while (shot.acquisitionActive()) {
+                        shot.advance();
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    }
+                    {
+                        std::unique_lock<std::mutex> lock(laneMutex_);
+                        laneChanged_.wait(lock, [this] { return lanesActive_ < kDngLanes; });
+                        ++lanesActive_;
+                    }
+                    try {
+                        std::thread([this, entry] { runDngLane(entry); }).detach();
+                        handed = true;
+                    } catch (...) {
+                        std::lock_guard<std::mutex> lock(laneMutex_);
+                        --lanesActive_;
+                    }
+                } catch (...) {
+                    handed = false;
+                }
+                if (handed) {
+                    if (diagnostic_) diagnostic_("STILL_QUEUE_JOB_LANE requestId=" + std::to_string(entry->id));
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    popFrontLocked();
+                    continue;
+                }
+            }
             bool dngPublished = !entry->dngRequested, jpegPublished = !entry->jpegRequested;
             std::string failure;
             try {

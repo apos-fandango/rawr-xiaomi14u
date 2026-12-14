@@ -34,6 +34,8 @@ class SingleFrameCaptureJob final {
     std::string pollDngCompletion();
     std::string pollJpegCompletion();
     bool detachedHqWorkActive() const noexcept;
+    // Dec 14: the frame is still being taken or copied (after this, a DNG-only job only writes its file).
+    bool acquisitionActive() const noexcept;
     void cancelPendingDngBeforeIngressDestroy();
     void resetHqProcessing() noexcept;
     void shutdown() noexcept;
