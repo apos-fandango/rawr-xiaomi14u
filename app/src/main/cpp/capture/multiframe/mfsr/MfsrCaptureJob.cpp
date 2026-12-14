@@ -19,9 +19,11 @@
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <unordered_set>
 #include <utility>
 
 #include "capture/multiframe/MergeExposure.h"
+#include "develop/HotPixelMemory.h"
 #include <rawr/astro_stack/AstroStack.h>
 #include "capture/multiframe/MergeArenaEstimate.h"
 #include "capture/multiframe/MultiframeDescription.h"
@@ -549,6 +551,33 @@ void MfsrCaptureJob::runStages(Published& published) {
         stripJpegFrame.reset();
         stripJpegPublished = true;
     };
+    // Dec 14 (Paulo Gonçalves, utalpt/rawr xiaomi-17u fd226784 / 1612bf1c): merges conceal the hot pixels learned for
+    // this lens and RAW size too, not only the HAL's list, at every exposure (his fork started at 1/8 s; ours learns
+    // only sites seen twice, so it's safe at any speed). The merged DNG already had them fixed by the writer; this
+    // reaches the merged JPEG. debug.rawr.merge_learned_hot 0 = the HAL's list only.
+    {
+        bool addLearned = true;
+        char value[PROP_VALUE_MAX] = {};
+        if (__system_property_get("debug.rawr.merge_learned_hot", value) > 0 && value[0] == '0') addLearned = false;
+        const auto& camera = job->referenceMetadata.cameraContext;
+        if (addLearned && camera) {
+            const std::string mapKey = camera->lensId.empty() ? camera->cameraId : camera->lensId;
+            const auto learned = rawrcam::develop::HotPixelMemory::known(mapKey, ctx.rawWidth, ctx.rawHeight);
+            auto& map = job->referenceMetadata.hotPixelMap;
+            std::unordered_set<std::int64_t> have;
+            for (std::size_t i = 0; i + 1 < map.size(); i += 2)
+                have.insert((std::int64_t(map[i + 1]) << 32) | std::uint32_t(map[i]));
+            std::size_t added = 0;
+            for (std::size_t i = 0; i + 1 < learned.size(); i += 2)
+                if (have.insert((std::int64_t(learned[i + 1]) << 32) | std::uint32_t(learned[i])).second) {
+                    map.push_back(learned[i]);
+                    map.push_back(learned[i + 1]);
+                    ++added;
+                }
+            LOGI("MULTIFRAME_LEARNED_HOT lens=%s reported=%zu learned=%zu added=%zu", mapKey.c_str(),
+                 map.size() / 2 - added, learned.size() / 2, added);
+        }
+    }
     try {
         auto& coordinator = ctx.burstCoordinator;
         if (stripMode) {
