@@ -35,7 +35,16 @@ class GalleryMediaStore(private val context: Context) {
                 "($name LIKE ? OR $name LIKE ?) AND ${MediaStore.Video.Media.IS_PENDING} = 0",
                 arrayOf("RAWR_%.mp4", "RAWR_%.mov"),
                 "${MediaStore.Video.Media.DATE_ADDED} DESC, ${MediaStore.Video.Media._ID} DESC"
-            )?.use { c -> if (c.moveToFirst()) Uri.withAppendedPath(collection, c.getLong(0).toString()) to c.getLong(1) else null }
+            )?.use { c ->
+                // The newest whose file is still there (utalpt 8c6404a0).
+                var found: Pair<Uri, Long>? = null
+                var looked = 0
+                while (found == null && looked++ < 20 && c.moveToNext()) {
+                    val uri = Uri.withAppendedPath(collection, c.getLong(0).toString())
+                    if (opens(uri)) found = uri to c.getLong(1)
+                }
+                found
+            }
         }.getOrNull()
     }
 
@@ -59,19 +68,40 @@ class GalleryMediaStore(private val context: Context) {
         val selectionArgs = arrayOf("RAWR_%.jpg", "RAWR_%.dng", "%IMG_%_BURST%.jpg", "%IMG_%_BURST%.dng")
         val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
         val newest = context.contentResolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
+            // Dec 14 (from utalpt 8c6404a0 / 0afc87a1 / 0e99d377 by Paulo Gonçalves): a row whose file is gone
+            // (deleted outside MediaStore) stays listed, so the newest row whose file still opens wins; and the
+            // capture's JPEG when it has one (a merged shot's is "…_372_MF17.jpg" beside "…_372.dng").
             val rows = buildList {
-                while (size < 4 && cursor.moveToNext()) add(cursor.getLong(0) to cursor.getString(1).orEmpty())
-            }
+                while (size < 40 && cursor.moveToNext()) add(cursor.getLong(0) to cursor.getString(1).orEmpty())
+            }.filter { opens(Uri.withAppendedPath(collection, it.first.toString())) }.take(4)
             val first = rows.firstOrNull() ?: return@use null
-            val base = first.second.substringBeforeLast('.')
-            (rows.firstOrNull { it.second.endsWith(".jpg", true) && it.second.substringBeforeLast('.') == base } ?: first)
+            val base = first.second.substringBeforeLast('.').replace(Regex("_MF\\d+$"), "")
+            (rows.firstOrNull { it.second.endsWith(".jpg", true) && it.second.startsWith(base) } ?: first)
         } ?: return rememberedJpeg()
         return Uri.withAppendedPath(collection, newest.first.toString())
     }
 
+    /**
+     * The row's file is there: only a missing file counts against it (a stale row's open throws
+     * FileNotFoundException); any other refusal leaves the row in (the gallery app opens it, not Rawr).
+     */
+    private fun opens(uri: Uri): Boolean = try {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: true
+    } catch (_: java.io.FileNotFoundException) {
+        false
+    } catch (_: Exception) {
+        true
+    }
+
+    // Dec 14 (from utalpt 82e5c91a / 0e99d377 by Paulo Gonçalves): a photo deleted in a gallery app goes to the trash,
+    // where its file still opens, so the remembered photo counts only while MediaStore has it and it isn't trashed.
     private fun rememberedJpeg(): Uri? =
         prefs.getString("latest_jpeg_uri", null)?.let(Uri::parse)?.takeIf { remembered ->
-            runCatching { context.contentResolver.openFileDescriptor(remembered, "r")?.use { true } ?: false }.getOrDefault(false)
+            runCatching {
+                context.contentResolver.query(remembered,
+                    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_TRASHED), null, null, null)
+                    ?.use { it.moveToFirst() && it.getInt(1) == 0 } ?: false
+            }.getOrDefault(false)
         }
 
     /** True for DNG content (loadThumbnail cannot decode most RAWs). */
