@@ -80,6 +80,19 @@ object FrameStack {
     ): Result {
         if (!FrameStackNative.available) return Result(null, "Stacking isn't available on this build")
         FrameStackNative.setJpegSampling(OutputPrefs.jpegSampling(context))
+        // Dec 14 (user: "Needs at least 2 JPEG frames" on a JPEG timed run, stacked right after it): a run's JPEGs are
+        // still being written for a while after the last shot (merged frames take seconds each), and an unwritten one
+        // is an empty file. Wait for them (up to 3 min; Stop works), instead of leaving them out.
+        val waitUntil = System.currentTimeMillis() + 180_000L
+        while (true) {
+            val unwritten = frames.count { f -> f.jpeg?.let { it.exists() && it.length() == 0L } == true }
+            if (unwritten == 0) break
+            if (System.currentTimeMillis() > waitUntil)
+                return Result(null, "$unwritten frames are still being saved. Stack again when they're in.")
+            if (!progress(0, frames.size)) return Result(null, "Stopped")
+            android.util.Log.i("RawrBurst", "STACK_WAIT unwritten=$unwritten")
+            Thread.sleep(500L)
+        }
         var files = frames.mapNotNull { it.jpeg?.takeIf { f -> f.length() > 0 } }
         // Dec 14 (user: a RAW-only timed run, "Needs at least 2 JPEG frames"): RAW-only frames are developed to
         // full-size JPEGs first (the phone's own DNG rendering, as the viewer and video export show them), then stacked.
