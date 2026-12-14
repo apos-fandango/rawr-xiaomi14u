@@ -605,13 +605,26 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
             HdrSheet(burst, chosenFrames.size, onClose = { sheet = null }) { align, onlySelected, strength, output, deghost ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
                 // Dec 13: JPEG (exposure fusion), DNG (the RAW merge) or both, one job.
-                runJob(if (output == HdrOutput.Dng) "Merging the DNGs" else "Merging HDR") { progress ->
+                runJob(if (output == HdrOutput.Dng || output == HdrOutput.Edit) "Merging the DNGs" else "Merging HDR") { progress ->
                     val parts = mutableListOf<String>()
                     val both = output == HdrOutput.Both
-                    if (output != HdrOutput.Dng) parts += FrameStack.mergeHdr(context, burst, frames, align, strength, deghost) { d, t ->
+                    if (output == HdrOutput.Jpeg || output == HdrOutput.Both) parts += FrameStack.mergeHdr(context, burst, frames, align, strength, deghost) { d, t ->
                         progress(d, if (both) t * 2 else t) }.message
-                    if (output != HdrOutput.Jpeg) parts += FrameStack.mergeRawHdr(context, burst, frames, align, deghost) { d, t ->
-                        if (both) progress(t + d, t * 2) else progress(d, t) }.message
+                    if (output != HdrOutput.Jpeg) {
+                        val raw = FrameStack.mergeRawHdr(context, burst, frames, align, deghost) { d, t ->
+                            if (both) progress(t + d, t * 2) else progress(d, t) }
+                        parts += raw.message
+                        // Dec 14 (user: develop the merge on the phone, as in a RAW editor): open it in Rawr's DNG editor.
+                        val uri = raw.uri
+                        if (output == HdrOutput.Edit && uri != null) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            runCatching {
+                                context.startActivity(android.content.Intent(context, com.rawr.camera.renderer.RendererActivity::class.java)
+                                    .setAction(android.content.Intent.ACTION_VIEW)
+                                    .setDataAndType(uri, "image/x-adobe-dng")
+                                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                            }
+                        }
+                    }
                     parts.joinToString("\n")
                 }
             }
@@ -799,7 +812,7 @@ private fun HdrSheet(
         com.rawr.camera.ui.X14uSheetLabel("Strength (less = the 0 EV frame's contrast)")
         val strengths = HdrStrength.CHOICES
         com.rawr.camera.ui.X14uSegments(strengths.map { "${(it * 100).toInt()}%" }, strengths.indexOf(strength),
-            { strength = strengths[it]; HdrStrength.save(ctx, strength) }, enabled = { output != HdrOutput.Dng })
+            { strength = strengths[it]; HdrStrength.save(ctx, strength) }, enabled = { output == HdrOutput.Jpeg || output == HdrOutput.Both })
         // Dec 13 (user): deghosting: where something moved (leaves, people, water), the 0 EV frame alone.
         var deghost by remember { mutableStateOf(HdrDeghost.load(ctx)) }
         com.rawr.camera.ui.X14uSheetLabel("Deghost (moving things from the 0 EV frame only)")
@@ -812,7 +825,8 @@ private fun HdrSheet(
         com.rawr.camera.ui.X14uSheetDivider()
         Text(
             (if (frames < 2) "Needs 2 frames or more" else
-                (if (output == HdrOutput.Dng) "One linear DNG with the set's range, opening at the 0 EV frame's brightness"
+                (if (output == HdrOutput.Edit) "The DNG merge, then opened in Rawr's DNG editor: highlights, shadows, local tone, film, export"
+                else if (output == HdrOutput.Dng) "One linear DNG with the set's range, opening at the 0 EV frame's brightness"
                 else "Shadows from the bright frames, highlights from the dark ones") +
                     (if (evs.size >= 2 && !onlySelected) " · %+.1f … %+.1f EV".format(Locale.US, evs.first(), evs.last()) else "")) +
                 " · to " + BurstStore.exportDir(burst).removeSuffix("/"),
@@ -936,4 +950,4 @@ private fun developWith(context: Context, dng: java.io.File): Boolean {
 }
 
 /** Dec 13: what the HDR sheet saves: the fused JPEG, the RAW merge DNG, or both. */
-internal enum class HdrOutput(val label: String) { Jpeg("JPEG"), Dng("DNG"), Both("Both") }
+internal enum class HdrOutput(val label: String) { Jpeg("JPEG"), Dng("DNG"), Both("Both"), Edit("Edit DNG") }

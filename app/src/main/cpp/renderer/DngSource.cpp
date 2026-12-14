@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -132,6 +133,18 @@ DngSource::DngSource(const std::string& path) : rawCachePath_(path + ".raw16-v1"
         captureExif_ = readSourceCaptureExif(p.exif, exif, p.raw.unique_camera_model ? p.raw.unique_camera_model
                                                                                        : root->raw.unique_camera_model,
                                              &root->raw);
+        // X14U (Dec 14): a Rawr bracket RAW merge carries its added headroom in the description; the editor opens it
+        // that much brighter (its data sit that far below the reference frame's white).
+        mergeHeadroomEv = 0.0;
+        for (const tinydng_exif* x : std::initializer_list<const tinydng_exif*>{&p.exif, exif}) {
+            if (!x || !x->image_description) continue;
+            const char* at = std::strstr(x->image_description, "Rawr HDR merge headroom=");
+            if (at) {
+                const double v = std::atof(at + std::strlen("Rawr HDR merge headroom="));
+                if (std::isfinite(v) && v > 0.0 && v <= 8.0) mergeHeadroomEv = v;
+                break;
+            }
+        }
         const auto sourceGps = metadata::readSourceGps(p, root);
         captureExif_.gps = sourceGps.gps;
         captureExif_.gpsExifVersion = sourceGps.exifVersion;

@@ -934,6 +934,12 @@ BracketMergeResult mergeBracketDng(const std::vector<std::string>& paths, const 
     // Noise is lower and no longer the single frame's model.
     raw.noise_profile_count = 0;
     tinydng_exif exif = refSource.exif(options);
+    // Dec 14: the added headroom also in the description, which Rawr's DNG editor reads to open the merge at the
+    // reference frame's brightness (it doesn't apply BaselineExposure to its own captures, whose recipe carries their
+    // brightness); other editors read BaselineExposure.
+    char description[96];
+    std::snprintf(description, sizeof description, "Rawr HDR merge headroom=%+.3f EV", std::log2(headroom));
+    exif.image_description = description;
     tinydng_write_image image{};
     image.width = w;
     image.height = h;

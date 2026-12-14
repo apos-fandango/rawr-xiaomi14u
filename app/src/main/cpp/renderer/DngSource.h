@@ -40,6 +40,8 @@ class DngSource {
     std::array<double, 8> noiseProfile{};
     uint16_t noiseProfileCount = 0;
     double whiteLevel = 0.0;
+    // X14U (Dec 14): EV a Rawr bracket RAW merge adds above its reference frame (0 = not a merge).
+    double mergeHeadroomEv = 0.0;
     std::array<float, 3> wb{1, 1, 1};
     std::array<float, 9> cameraToSrgb{};  // row-major, applied after wb
     color::DcpProfilePtr dcpProfile;

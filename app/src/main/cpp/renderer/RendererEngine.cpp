@@ -851,6 +851,9 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
     if (!fullFrame) std::filesystem::remove(reducedPath);
     lastDemosaicMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - preBegin).count();
     auto context = options.context;
+    // X14U (Dec 14, user: develop the HDR merge on the phone like in Lightroom): a bracket RAW merge opens at its
+    // reference frame's brightness; the headroom above is left to the highlight stages.
+    if (source.mergeHeadroomEv > 0.0) context.tonemapParams.exposureEV += float(source.mergeHeadroomEv);
     context.width = w;
     context.height = h;
     context.whiteBalanceRgb = source.wb;
