@@ -4,7 +4,7 @@ package com.rawr.camera.model
 enum class CaptureOutputFormat(val dng: Boolean, val jpeg: Boolean, val label: String) {
     DngAndJpeg(true, true, "DNG + JPEG"),
     Jpeg(false, true, "JPEG"),
-    Dng(true, false, "DNG");
+    Dng(true, false, "RAW");
 
     fun next() = entries[(ordinal + 1) % entries.size]
     companion object {

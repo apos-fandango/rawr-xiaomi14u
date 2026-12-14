@@ -247,14 +247,15 @@ internal fun CaptureTopBar(
                         enabled = !dngOnly,
                         modifier = Modifier.size(48.dp).testTag(CaptureTestTags.TOPBAR_JPEG)
                             .semantics {
-                                contentDescription = if (dngOnly) "Output format: DNG only on this lens"
+                                contentDescription = if (dngOnly) "Output format: RAW only on this lens"
                                 else "Output format: ${format.label}. Tap to cycle formats"
                             },
                         contentPadding = PaddingValues(0.dp)
                     ) {
                         Text(
                             when (format) {
-                                com.rawr.camera.model.CaptureOutputFormat.Dng -> "DNG"
+                                // Dec 14 (user): "RAW", as Burst's button says it.
+                                com.rawr.camera.model.CaptureOutputFormat.Dng -> "RAW"
                                 com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
                                 com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
                             },
@@ -293,14 +294,15 @@ internal fun CaptureTopBar(
                     enabled = !dngOnly,
                     modifier = Modifier.size(48.dp).testTag(CaptureTestTags.TOPBAR_JPEG)
                         .semantics {
-                            contentDescription = if (dngOnly) "Output format: DNG only on this lens"
+                            contentDescription = if (dngOnly) "Output format: RAW only on this lens"
                             else "Output format: ${format.label}. Tap to cycle formats"
                         },
                     contentPadding = PaddingValues(0.dp)
                 ) {
                     Text(
                         when (format) {
-                            com.rawr.camera.model.CaptureOutputFormat.Dng -> "DNG"
+                            // Dec 14 (user): "RAW", as Burst's button says it.
+                                com.rawr.camera.model.CaptureOutputFormat.Dng -> "RAW"
                             com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
                             com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
                         },
@@ -545,14 +547,15 @@ private fun PhotoFormatButton(state: CaptureUiState, dispatch: CaptureDispatch) 
         enabled = !dngOnly,
         modifier = Modifier.size(48.dp).testTag(CaptureTestTags.TOPBAR_JPEG)
             .semantics {
-                contentDescription = if (dngOnly) "Output format: DNG only on this lens"
+                contentDescription = if (dngOnly) "Output format: RAW only on this lens"
                 else "Output format: ${format.label}. Tap to cycle formats"
             },
         contentPadding = PaddingValues(0.dp)
     ) {
         Text(
             when (format) {
-                com.rawr.camera.model.CaptureOutputFormat.Dng -> "DNG"
+                // Dec 14 (user): "RAW", as Burst's button says it.
+                                com.rawr.camera.model.CaptureOutputFormat.Dng -> "RAW"
                 com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg -> "DNG +\nJPEG"
                 com.rawr.camera.model.CaptureOutputFormat.Jpeg -> "JPEG"
             },
