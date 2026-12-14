@@ -235,7 +235,79 @@ struct ShiftAligner {
         shift = -sum / agree;
         return true;
     }
+
+    // Dec 14 (user's 120-frame timed run: the average soft towards the edges, the video steady): the frames also
+    // changed size by ~0.2 % over the run (focus breathing), so the patches moved by different amounts (+5 px on
+    // the left, -0.5 px on the right) — a single shift left the edges up to ~4 px apart, and the patches' 0.75 px
+    // agreement test threw most of them out. This fits a shift + scale + rotation to the patches (RANSAC, 0.75 px)
+    // and falls back to the shift. [m] = 2x3, frame -> reference.
+    bool measureSimilarity(const cv::Mat& gray, cv::Mat& m, double* scale = nullptr) const {
+        if (anchors.size() < 4 || gray.size() != ref.size()) return false;
+        std::vector<cv::Point2f> from, to;
+        for (const auto& p : anchors) {
+            double r = 0.0;
+            const auto d = correlate(ref, gray, p, &r);
+            if (r <= 0.15) continue;
+            const cv::Point2f centre(float(p.x + kPatch / 2), float(p.y + kPatch / 2));
+            from.push_back(centre + cv::Point2f(float(d.x), float(d.y)));  // where the content is in the frame
+            to.push_back(centre);                                           // where it belongs
+        }
+        if (from.size() >= 6) {
+            std::vector<unsigned char> inliers;
+            cv::Mat a = cv::estimateAffinePartial2D(from, to, inliers, cv::RANSAC, 0.75, 2000, 0.995, 10);
+            const double s = a.empty() ? 0.0 : std::hypot(a.at<double>(0, 0), a.at<double>(1, 0));
+            // A tripod run: well under 2 % size change and a degree of turn, else the fit is wrong.
+            if (!a.empty() && cv::countNonZero(inliers) >= 5 && std::abs(s - 1.0) < 0.02 &&
+                std::abs(a.at<double>(1, 0)) < 0.02) {
+                m = a;
+                if (scale) *scale = s;
+                return true;
+            }
+        }
+        cv::Point2d d;
+        if (!measure(gray, d)) return false;
+        m = (cv::Mat_<double>(2, 3) << 1, 0, d.x, 0, 1, d.y);
+        if (scale) *scale = 1.0;
+        return true;
+    }
 };
+
+// Dec 14: every frame's shift + scale + rotation (2x3) onto [mid]; frames that can't be measured take their measured
+// neighbours' (linear, element by element; the nearest at the ends). [tick] false = stop (empty).
+std::vector<cv::Mat> tripodTransforms(const std::vector<std::string>& paths, size_t mid, const ShiftAligner& shifter,
+                                      int* measured, int* filled) {
+    const size_t count = paths.size();
+    std::vector<cv::Mat> t(count);
+    std::vector<bool> ok(count, false);
+    t[mid] = (cv::Mat_<double>(2, 3) << 1, 0, 0, 0, 1, 0);
+    ok[mid] = true;
+    *measured = 0;
+    *filled = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (i == mid) continue;
+        cv::Mat g = cv::imread(paths[i], cv::IMREAD_GRAYSCALE);
+        cv::Mat m;
+        if (!g.empty() && g.size() == shifter.ref.size() && shifter.measureSimilarity(ShiftAligner::gray32(g), m)) {
+            t[i] = m;
+            ok[i] = true;
+            ++*measured;
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (ok[i]) continue;
+        long before = long(i) - 1, after = long(i) + 1;
+        while (before >= 0 && !ok[size_t(before)]) --before;
+        while (after < long(count) && !ok[size_t(after)]) ++after;
+        if (before >= 0 && after < long(count)) {
+            const double k = double(long(i) - before) / double(after - before);
+            t[i] = t[size_t(before)] * (1.0 - k) + t[size_t(after)] * k;
+        } else {
+            t[i] = t[size_t(before >= 0 ? before : after)].clone();
+        }
+        ++*filled;
+    }
+    return t;
+}
 
 // Every frame's shift onto [mid] (full-size grays); frames that can't be measured take the shift between their
 // measured neighbours (linear; the nearest at the ends): a tripod's drift is smooth. [tick] false = stop (empty).
@@ -332,11 +404,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             shiftReady = shifter.reference(ShiftAligner::gray32(reference), probes);
         }
         // Tripod: every frame measured first, gaps filled from the neighbours, then applied as the frames load.
-        std::vector<cv::Point2d> tripodShift;
+        std::vector<cv::Mat> tripodShift;
         if (tripod && shiftReady) {
             int measured = 0, filled = 0;
-            tripodShift = tripodShifts(paths, paths.size() / 2, shifter, {}, &measured, &filled);
-            STACK_LOG("STACK_SHIFTS %d of %d frames measured, %d filled", measured, int(paths.size()) - 1, filled);
+            tripodShift = tripodTransforms(paths, paths.size() / 2, shifter, &measured, &filled);
+            STACK_LOG("STACK_SHIFTS %d of %d frames measured, %d filled (shift + scale)", measured,
+                      int(paths.size()) - 1, filled);
         }
         int aligned = 0, skipped = 0;
         // Reads frame i (aligned when asked); empty when it can't be used.
@@ -346,17 +419,20 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
             if (align && i != paths.size() / 2) {
                 if (tripod) {
                     // Too few still patches in the scene: the frames stay as they are (a tripod run is close).
-                    if (i < tripodShift.size()) {
-                        const cv::Point2d d = tripodShift[i];
-                        if (std::abs(d.x) >= 0.02 || std::abs(d.y) >= 0.02) {
-                            const cv::Mat m = (cv::Mat_<double>(2, 3) << 1, 0, d.x, 0, 1, d.y);
+                    if (i < tripodShift.size() && !tripodShift[i].empty()) {
+                        const cv::Mat& m = tripodShift[i];
+                        const double s = std::hypot(m.at<double>(0, 0), m.at<double>(1, 0));
+                        const double edge = std::abs(s - 1.0) * 0.5 * std::hypot(double(size.width), double(size.height));
+                        if (std::abs(m.at<double>(0, 2)) >= 0.02 || std::abs(m.at<double>(1, 2)) >= 0.02 ||
+                            edge >= 0.05) {
                             cv::Mat moved;
                             cv::warpAffine(f, moved, m, f.size(), cv::INTER_LANCZOS4, cv::BORDER_REPLICATE);
                             f = moved;
                         }
                         if (countAlign) {
                             ++aligned;
-                            STACK_LOG("STACK_SHIFT frame=%d dx=%.2f dy=%.2f", int(i), d.x, d.y);
+                            STACK_LOG("STACK_SHIFT frame=%d dx=%.2f dy=%.2f scale=%.5f rot=%.5f", int(i),
+                                      m.at<double>(0, 2), m.at<double>(1, 2), s, m.at<double>(1, 0));
                         }
                     }
                 } else {
@@ -549,6 +625,12 @@ static const char* bestPairAlignment(const cv::Mat& neighbour, const cv::Mat& fr
                 s.at<double>(1, 2) = sign * d.y;
                 candidates.emplace_back(sign > 0 ? "shift" : "shift-", s);
             }
+        }
+        cv::Mat sim;
+        if (shifter.measureSimilarity(ShiftAligner::gray32(frame), sim)) {
+            cv::Mat s3 = cv::Mat::eye(3, 3, CV_64F);
+            sim.copyTo(s3(cv::Rect(0, 0, 3, 2)));
+            candidates.emplace_back("similarity", s3);
         }
     }
     if (homography) {
