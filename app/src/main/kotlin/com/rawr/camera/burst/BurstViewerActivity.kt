@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -321,6 +322,19 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     // reaches it, and a second export can't start while one runs.
     val job = BurstJobs.state.collectAsState().value
     fun setJobCancel() { BurstJobs.cancel() }
+    // Dec 14 (user, approved mockup): what was made from this burst (merges, stacks, videos): a "View exports" badge
+    // on the frame once there is one; it opens the exports view (back returns to the frames). Re-read when a job ends.
+    var exports by remember(folder) { mutableStateOf<List<BurstExports.Export>>(emptyList()) }
+    var showExports by remember(folder) { mutableStateOf(false) }
+    LaunchedEffect(folder, job == null, reload) {
+        if (job == null) exports = withContext(Dispatchers.IO) { BurstExports.list(context, burst) }
+    }
+    if (showExports && exports.isNotEmpty()) {
+        BackHandler { showExports = false }
+        ExportsView(burst, exports, landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE, onBack = { showExports = false })
+        return
+    }
     val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     val clockSeconds = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
     fun frameTime(i: Int): String = if (burst.isTimed) clockSeconds.format(Date(burst.startedAt + i * burst.intervalS * 1000L))
@@ -466,6 +480,13 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
                     Badge(String.format(Locale.US, "%.1f×", zoom), Color.White)
                 }
+            } else if (exports.isNotEmpty() && !selecting && running == null && allPrepared) {
+                Text("View exports ${exports.size}", color = CaptureColors.Accent, fontSize = 11.sp, fontFamily = Mono,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).testTag("burst_view_exports")
+                        .background(Color.Black.copy(alpha = .62f), RoundedCornerShape(6.dp))
+                        .border(1.dp, CaptureColors.Accent, RoundedCornerShape(6.dp))
+                        .clickable { playing = false; showExports = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp))
             }
             // Frame number and its time (from the shutter press, or the clock for a timed run); what it is.
             Box(Modifier.align(Alignment.TopStart).padding(8.dp)) {
@@ -662,6 +683,106 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmKeep = false }) { Text("Cancel") } }
         )
+    }
+}
+
+/**
+ * Dec 14 (user, approved mockup): the burst's exports. Top bar: back, "EXPORTS · time" / "n files", Open and Share
+ * on the right. The selected export large (swipe to step), its kind and time on it; tiles below.
+ */
+@Composable
+private fun ExportsView(burst: BurstInfo, exports: List<BurstExports.Export>, landscape: Boolean, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var index by remember(exports.size) { mutableStateOf(exports.lastIndex) }
+    val current = exports[index.coerceIn(0, exports.lastIndex)]
+    val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    val header: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().padding(vertical = if (landscape) 4.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("‹", color = Color.White, fontSize = 26.sp,
+                modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp).testTag("burst_exports_back"))
+            Column(Modifier.weight(1f)) {
+                Text("EXPORTS · ${clock.format(Date(burst.startedAt))}", color = Color.White, fontFamily = Mono, fontSize = 13.sp)
+                Text(if (exports.size == 1) "1 file" else "${exports.size} files", color = Muted, fontSize = 11.sp)
+            }
+            Text("OPEN", color = CaptureColors.Accent, fontFamily = Mono, fontSize = 12.sp, letterSpacing = 1.sp,
+                modifier = Modifier.testTag("burst_exports_open")
+                    .background(Card, RoundedCornerShape(6.dp))
+                    .clickable { if (!BurstExports.open(context, current)) toast("Couldn't open it") }
+                    .padding(horizontal = 10.dp, vertical = 6.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("SHARE", color = Color.White, fontFamily = Mono, fontSize = 12.sp, letterSpacing = 1.sp,
+                modifier = Modifier.testTag("burst_exports_share")
+                    .background(Card, RoundedCornerShape(6.dp))
+                    .clickable { if (!BurstExports.share(context, current)) toast("Couldn't share it") }
+                    .padding(horizontal = 10.dp, vertical = 6.dp))
+        }
+    }
+    val large: @Composable (Modifier) -> Unit = { placement ->
+        var bitmap by remember(current.uri) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(current.uri) { bitmap = BurstExports.thumbnail(context, current, 1600) }
+        var dragged by remember { mutableStateOf(0f) }
+        Box(
+            placement.background(Color(0xFF1C1A17)).clipToBounds()
+                .pointerInput(exports.size) {
+                    detectDragGestures(
+                        onDragStart = { dragged = 0f },
+                        onDragEnd = {
+                            if (dragged < -80f && index < exports.lastIndex) index++
+                            else if (dragged > 80f && index > 0) index--
+                        }
+                    ) { change, amount -> change.consume(); dragged += amount.x }
+                }
+                .pointerInput(current.uri) { detectTapGestures(onDoubleTap = { BurstExports.open(context, current) }) },
+            contentAlignment = Alignment.Center
+        ) {
+            bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                ?: Text("…", color = Muted)
+            if (current.isVideo) Text("▶", color = Color.White, fontSize = 40.sp)
+            Box(Modifier.align(Alignment.TopStart).padding(8.dp)) {
+                Badge("${index + 1} / ${exports.size} · ${current.kind}", Color.White)
+            }
+            Box(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
+                Badge(listOf(clock.format(Date(current.takenAt)), current.name.substringAfterLast('.').uppercase(),
+                    "%.1f MB".format(Locale.US, current.bytes / 1_048_576.0)).joinToString(" · "), Color.White)
+            }
+        }
+    }
+    val tiles: @Composable () -> Unit = {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            items(exports.size) { i ->
+                val e = exports[i]
+                var thumb by remember(e.uri) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(e.uri) { thumb = BurstExports.thumbnail(context, e, 240) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable { index = i }.testTag("burst_export_$i")) {
+                    Box(
+                        Modifier.size(64.dp)
+                            .border(2.dp, if (i == index) CaptureColors.Accent else Color.Transparent, RoundedCornerShape(8.dp))
+                            .padding(2.dp).background(Color(0xFF1C1A17), RoundedCornerShape(6.dp)).clipToBounds(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        if (e.isVideo) Text("▶", color = Color.White, fontSize = 16.sp)
+                    }
+                    Text(e.kind, color = if (i == index) Color.White else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                }
+            }
+        }
+    }
+    if (landscape) {
+        Row(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            large(Modifier.weight(.63f).fillMaxHeight())
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(.37f).fillMaxHeight()) { header(); Spacer(Modifier.weight(1f)); tiles() }
+        }
+    } else {
+        Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+            header()
+            large(Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp))
+            tiles()
+            Spacer(Modifier.height(10.dp))
+        }
     }
 }
 
