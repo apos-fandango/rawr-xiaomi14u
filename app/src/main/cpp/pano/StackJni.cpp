@@ -275,7 +275,8 @@ struct ShiftAligner {
 // Dec 14: every frame's shift + scale + rotation (2x3) onto [mid]; frames that can't be measured take their measured
 // neighbours' (linear, element by element; the nearest at the ends). [tick] false = stop (empty).
 std::vector<cv::Mat> tripodTransforms(const std::vector<std::string>& paths, size_t mid, const ShiftAligner& shifter,
-                                      int* measured, int* filled) {
+                                      int* measured, int* filled,
+                                      const std::function<bool(int, int)>& tick = {}) {
     const size_t count = paths.size();
     std::vector<cv::Mat> t(count);
     std::vector<bool> ok(count, false);
@@ -284,6 +285,7 @@ std::vector<cv::Mat> tripodTransforms(const std::vector<std::string>& paths, siz
     *measured = 0;
     *filled = 0;
     for (size_t i = 0; i < count; ++i) {
+        if (tick && !tick(int(i + 1), int(count))) return {};
         if (i == mid) continue;
         cv::Mat g = cv::imread(paths[i], cv::IMREAD_GRAYSCALE);
         cv::Mat m;
@@ -307,45 +309,6 @@ std::vector<cv::Mat> tripodTransforms(const std::vector<std::string>& paths, siz
         ++*filled;
     }
     return t;
-}
-
-// Every frame's shift onto [mid] (full-size grays); frames that can't be measured take the shift between their
-// measured neighbours (linear; the nearest at the ends): a tripod's drift is smooth. [tick] false = stop (empty).
-std::vector<cv::Point2d> tripodShifts(const std::vector<std::string>& paths, size_t mid, const ShiftAligner& shifter,
-                                      const std::function<bool(int, int)>& tick, int* measured, int* filled) {
-    const size_t count = paths.size();
-    std::vector<cv::Point2d> shift(count, {0, 0});
-    std::vector<bool> ok(count, false);
-    ok[mid] = true;
-    *measured = 0;
-    *filled = 0;
-    for (size_t i = 0; i < count; ++i) {
-        if (i != mid) {
-            cv::Mat g = cv::imread(paths[i], cv::IMREAD_GRAYSCALE);
-            cv::Point2d d;
-            if (!g.empty() && g.size() == shifter.ref.size() && shifter.measure(ShiftAligner::gray32(g), d)) {
-                shift[i] = d;
-                ok[i] = true;
-                ++*measured;
-            }
-        }
-        if (tick && !tick(int(i + 1), int(count))) return {};
-    }
-    for (size_t i = 0; i < count; ++i) {
-        if (ok[i]) continue;
-        long before = long(i) - 1, after = long(i) + 1;
-        while (before >= 0 && !ok[size_t(before)]) --before;
-        while (after < long(count) && !ok[size_t(after)]) ++after;
-        if (before >= 0 && after < long(count)) {
-            const double t = double(long(i) - before) / double(after - before);
-            shift[i] = shift[size_t(before)] * (1.0 - t) + shift[size_t(after)] * t;
-        } else {
-            shift[i] = shift[size_t(before >= 0 ? before : after)];
-        }
-        ++*filled;
-        STACK_LOG("STACK_SHIFT_FILLED frame=%d dx=%.2f dy=%.2f", int(i), shift[i].x, shift[i].y);
-    }
-    return shift;
 }
 
 std::string jstr(JNIEnv* env, jstring s) {
@@ -577,16 +540,21 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_rawr_camera_burst_FrameStackNa
         }
         const size_t count = paths.size();
         int measured = 0, filled = 0;
-        const auto shift = tripodShifts(paths, mid, shifter, [&](int done, int total) {
+        // Dec 14: shift + scale + rotation (as Stack Tripod): a long run's slow change of size (focus breathing) is
+        // followed too. Out: width, height, then per frame the 2x3 (a b tx / c d ty), frame -> middle frame.
+        const auto t = tripodTransforms(paths, mid, shifter, &measured, &filled, [&](int done, int total) {
             return !onProgress || env->CallBooleanMethod(progress, onProgress, done, total) == JNI_TRUE;
-        }, &measured, &filled);
-        if (shift.size() != count) return empty();
+        });
+        if (t.size() != count) return empty();
         std::vector<float> out = {float(ref.cols), float(ref.rows)};
-        for (const auto& d : shift) {
-            out.push_back(float(d.x));
-            out.push_back(float(d.y));
+        double maxScale = 0.0;
+        for (const auto& m : t) {
+            for (int r = 0; r < 2; ++r)
+                for (int c = 0; c < 3; ++c) out.push_back(float(m.at<double>(r, c)));
+            maxScale = std::max(maxScale, std::abs(std::hypot(m.at<double>(0, 0), m.at<double>(1, 0)) - 1.0));
         }
-        STACK_LOG("STACK_VIDEO_SHIFTS %d of %d frames measured, %d filled", measured, int(count) - 1, filled);
+        STACK_LOG("STACK_VIDEO_SHIFTS %d of %d frames measured, %d filled, largest size change %.3f %%", measured,
+                  int(count) - 1, filled, maxScale * 100.0);
         jfloatArray arr = env->NewFloatArray(jsize(out.size()));
         env->SetFloatArrayRegion(arr, 0, jsize(out.size()), out.data());
         return arr;

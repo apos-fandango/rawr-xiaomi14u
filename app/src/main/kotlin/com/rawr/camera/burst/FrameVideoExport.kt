@@ -40,12 +40,23 @@ object FrameVideoExport {
         val steady: Boolean = false
     )
 
-    /** Per-frame shifts in the source JPEG's pixels and the zoom that hides the moved edges. */
-    private class Steady(val fullW: Float, val fullH: Float, val dx: FloatArray, val dy: FloatArray) {
+    /**
+     * Per frame, the 2x3 (a b tx / c d ty) that puts it onto the middle frame, in the source JPEG's pixels (Dec 14:
+     * shift + scale + rotation, so a long run's slow change of size is followed too), and the zoom that hides the
+     * moved edges.
+     */
+    private class Steady(val fullW: Float, val fullH: Float, val t: Array<FloatArray>) {
         val zoom: Float = run {
-            val mx = dx.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
-            val my = dy.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
-            maxOf(1f + 2f * mx / fullW, 1f + 2f * my / fullH)
+            // How far each frame's edges come inside the picture once moved, on each side; the zoom crops that away.
+            var inX = 0f
+            var inY = 0f
+            for (m in t) {
+                fun x(px: Float, py: Float) = m[0] * px + m[1] * py + m[2]
+                fun y(px: Float, py: Float) = m[3] * px + m[4] * py + m[5]
+                inX = maxOf(inX, x(0f, 0f), x(0f, fullH), fullW - x(fullW, 0f), fullW - x(fullW, fullH))
+                inY = maxOf(inY, y(0f, 0f), y(fullW, 0f), fullH - y(0f, fullH), fullH - y(fullW, fullH))
+            }
+            maxOf(1f, fullW / (fullW - 2f * inX.coerceAtMost(fullW * .2f)), fullH / (fullH - 2f * inY.coerceAtMost(fullH * .2f)))
         }
     }
 
@@ -54,8 +65,8 @@ object FrameVideoExport {
         val r = FrameStackNative.shifts(files.map { it.absolutePath }.toTypedArray(), object : FrameStackNative.Progress {
             override fun onProgress(done: Int, total: Int) = progress(done, total)
         })
-        if (r.size != 2 + 2 * files.size) return null
-        return Steady(r[0], r[1], FloatArray(files.size) { r[2 + 2 * it] }, FloatArray(files.size) { r[3 + 2 * it] })
+        if (r.size != 2 + 6 * files.size) return null
+        return Steady(r[0], r[1], Array(files.size) { i -> FloatArray(6) { r[2 + 6 * i + it] } })
     }
 
     /** A GIF's long side, and the most frames it takes (GIFs get big fast). */
@@ -114,21 +125,28 @@ object FrameVideoExport {
         val scale = minOf(w / src.width.toFloat(), h / src.height.toFloat())
         val dw = (src.width * scale).roundToInt()
         val dh = (src.height * scale).roundToInt()
-        // Steady: the frame moved onto the middle one (in output pixels, kept sub-pixel), then zoomed about its centre
-        // just enough to hide the moved edges.
-        val k = if (steady != null) dw / steady.fullW else 0f
-        val cx = w / 2f + (steady?.dx?.get(index) ?: 0f) * k
-        val cy = h / 2f + (steady?.dy?.get(index) ?: 0f) * k
-        val zoom = steady?.zoom ?: 1f
-        val dest = if (steady == null) android.graphics.RectF(Rect((w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh))
-            else android.graphics.RectF(cx - dw * zoom / 2f, cy - dh * zoom / 2f, cx + dw * zoom / 2f, cy + dh * zoom / 2f)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         if (kotlin.math.abs(gain - 1f) > .005f) {
             paint.colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
                 setScale(gain, gain, gain, 1f)
             })
         }
-        canvas.drawBitmap(src, null, dest, paint)
+        val m = steady?.t?.getOrNull(index)
+        if (steady == null || m == null) {
+            canvas.drawBitmap(src, null, android.graphics.RectF(Rect((w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh)), paint)
+        } else {
+            // Steady: decoded pixels -> the source JPEG's pixels -> onto the middle frame (shift, scale, turn) -> output
+            // pixels, then zoomed about the centre just enough to hide the moved edges.
+            val k = dw / steady.fullW
+            val matrix = android.graphics.Matrix().apply {
+                setScale(steady.fullW / src.width, steady.fullH / src.height)
+                postConcat(android.graphics.Matrix().apply { setValues(floatArrayOf(m[0], m[1], m[2], m[3], m[4], m[5], 0f, 0f, 1f)) })
+                postScale(k, k)
+                postTranslate((w - dw) / 2f, (h - dh) / 2f)
+                postScale(steady.zoom, steady.zoom, w / 2f, h / 2f)
+            }
+            canvas.drawBitmap(src, matrix, paint)
+        }
         src.recycle()
         return out
     }
