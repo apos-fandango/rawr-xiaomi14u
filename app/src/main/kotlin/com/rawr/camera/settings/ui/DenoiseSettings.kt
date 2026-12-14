@@ -110,7 +110,7 @@ private fun VideoDenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch
             decimals = 1,
             value = v.videoDenoiseStrength,
             // X14U (Dec 14, user): double tap resets, as everywhere else.
-            defaultValue = SettingsValues().videoDenoiseStrength,
+            defaultValue = 1f,
             enabled = v.videoDenoiseEnabled
         ) { dispatch.invoke(SetVideoDenoiseStrength(it)) }
         SettingDivider()
@@ -123,7 +123,7 @@ private fun VideoDenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch
             decimals = 2,
             value = v.videoDenoiseDetail,
             // X14U (Dec 14, user): double tap resets, as everywhere else.
-            defaultValue = SettingsValues().videoDenoiseDetail,
+            defaultValue = 1f,
             enabled = v.videoDenoiseEnabled
         ) { dispatch.invoke(SetVideoDenoiseDetail(it)) }
         SettingDivider()
@@ -136,7 +136,7 @@ private fun VideoDenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch
             decimals = 2,
             value = v.videoDenoiseLuma,
             // X14U (Dec 14, user): double tap resets, as everywhere else.
-            defaultValue = SettingsValues().videoDenoiseLuma,
+            defaultValue = 0.25f,
             enabled = v.videoDenoiseEnabled
         ) { dispatch.invoke(SetVideoDenoiseLuma(it)) }
         SettingDivider()
@@ -149,7 +149,7 @@ private fun VideoDenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch
             decimals = 0,
             value = v.videoDenoiseScales.toFloat(),
             // X14U (Dec 14, user): double tap resets, as everywhere else.
-            defaultValue = SettingsValues().videoDenoiseScales.toFloat(),
+            defaultValue = 7f,
             enabled = v.videoDenoiseEnabled
         ) { dispatch.invoke(SetVideoDenoiseScales(it.toInt())) }
     }

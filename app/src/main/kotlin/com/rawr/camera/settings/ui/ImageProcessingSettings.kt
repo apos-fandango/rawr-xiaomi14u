@@ -418,7 +418,7 @@ internal fun DemosaicGroup(state: SettingsUiState, dispatch: SettingsDispatch) {
                 step = 1f,
                 decimals = 0,
                 value = state.values.dualContrastPercent,
-                defaultValue = SettingsValues().dualContrastPercent, // X14U (Dec 14): double tap resets
+                defaultValue = 20f, // X14U (Dec 14): double tap resets
             enabled = !state.values.dualAutoContrast
             ) { dispatch.invoke(SetDualContrastPercent(it)) }
         }
@@ -431,7 +431,7 @@ internal fun DemosaicGroup(state: SettingsUiState, dispatch: SettingsDispatch) {
             maximum = 8f,
             step = 1f,
             decimals = 0,
-            defaultValue = SettingsValues().photoFccSteps.toFloat(), // X14U (Dec 14): double tap resets
+            defaultValue = 2f, // X14U (Dec 14): double tap resets
             value = state.values.photoFccSteps.toFloat()
         ) { dispatch.invoke(SetPhotoFccSteps(it.toInt())) }
     }
@@ -508,7 +508,7 @@ internal fun DefringeGroup(state: SettingsUiState, dispatch: SettingsDispatch) {
             label = "Strength",
             minimum = 0f, maximum = 1f, step = 0.01f, decimals = 2,
             value = v.photoDefringeStrength,
-            defaultValue = SettingsValues().photoDefringeStrength, // X14U (Dec 14): double tap resets
+            defaultValue = 1f, // X14U (Dec 14): double tap resets
             enabled = v.photoDefringeEnabled
         ) { dispatch.invoke(SetPhotoDefringeStrength(it)) }
     }
@@ -518,7 +518,7 @@ internal fun DefringeGroup(state: SettingsUiState, dispatch: SettingsDispatch) {
             label = "Strength",
             minimum = 0f, maximum = 1f, step = 0.01f, decimals = 2,
             value = v.videoDefringeStrength,
-            defaultValue = SettingsValues().videoDefringeStrength, // X14U (Dec 14): double tap resets
+            defaultValue = 1f, // X14U (Dec 14): double tap resets
             enabled = v.videoDefringeEnabled
         ) { dispatch.invoke(SetVideoDefringeStrength(it)) }
     }

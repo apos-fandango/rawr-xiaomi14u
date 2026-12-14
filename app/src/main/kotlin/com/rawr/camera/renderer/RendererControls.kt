@@ -269,7 +269,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 }
                 EditorToggle("Lens shading",v.photoLensShadingEnabled){send(SetPhotoLensShadingEnabled(it))}
                 EditorToggle("Distortion correction",v.distortionCorrectionEnabled){send(SetDistortionCorrectionEnabled(it))}
-                EditorNumber("False color passes",v.photoFccSteps.toFloat(),1f,8f,1f,SettingsValues().photoFccSteps.toFloat()){send(SetPhotoFccSteps(it.toInt()))}
+                EditorNumber("False color passes",v.photoFccSteps.toFloat(),1f,8f,1f,2f){send(SetPhotoFccSteps(it.toInt()))}
                 EditorSection("Sharpening") {
                     EditorToggle("Capture sharpening",v.photoCaptureSharpeningEnabled){send(SetPhotoCaptureSharpeningEnabled(it))}
                     if(v.photoCaptureSharpeningEnabled) EditorNested {
@@ -358,7 +358,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 EditorSection("Defringe") {
                 EditorToggle("Defringe",v.photoDefringeEnabled){send(SetPhotoDefringeEnabled(it))}
                 if(v.photoDefringeEnabled) EditorNested {
-                    EditorNumber("Strength",v.photoDefringeStrength,0f,1f,.01f,SettingsValues().photoDefringeStrength){send(SetPhotoDefringeStrength(it))}
+                    EditorNumber("Strength",v.photoDefringeStrength,0f,1f,.01f,1f){send(SetPhotoDefringeStrength(it))}
                     // Renderer supplies a color matrix and uses Lab defringe. The legacy
                     // camera-RGB edge/luma controls are not consumed by that algorithm.
                 }
