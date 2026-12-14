@@ -614,13 +614,17 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                         val raw = FrameStack.mergeRawHdr(context, burst, frames, align, deghost) { d, t ->
                             if (both) progress(t + d, t * 2) else progress(d, t) }
                         parts += raw.message
-                        // Dec 14 (user: develop the merge on the phone, as in a RAW editor): open it in Rawr's DNG editor.
+                        // Dec 14 (user: develop the merge on the phone, in Rawr's DNG editor or another app such as
+                        // Lightroom): the share sheet with every app that takes a DNG.
                         val uri = raw.uri
                         if (output == HdrOutput.Edit && uri != null) android.os.Handler(android.os.Looper.getMainLooper()).post {
                             runCatching {
-                                context.startActivity(android.content.Intent(context, com.rawr.camera.renderer.RendererActivity::class.java)
-                                    .setAction(android.content.Intent.ACTION_VIEW)
-                                    .setDataAndType(uri, "image/x-adobe-dng")
+                                val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                    .setType("image/x-adobe-dng")
+                                    .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                // Rawr's DNG editor takes a shared DNG too, so it is in the list.
+                                context.startActivity(android.content.Intent.createChooser(send, "Edit the HDR DNG with")
                                     .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
                             }
                         }
@@ -825,7 +829,7 @@ private fun HdrSheet(
         com.rawr.camera.ui.X14uSheetDivider()
         Text(
             (if (frames < 2) "Needs 2 frames or more" else
-                (if (output == HdrOutput.Edit) "The DNG merge, then opened in Rawr's DNG editor: highlights, shadows, local tone, film, export"
+                (if (output == HdrOutput.Edit) "The DNG merge, then a choice of app to develop it: Rawr's DNG editor, Lightroom or another RAW editor"
                 else if (output == HdrOutput.Dng) "One linear DNG with the set's range, opening at the 0 EV frame's brightness"
                 else "Shadows from the bright frames, highlights from the dark ones") +
                     (if (evs.size >= 2 && !onlySelected) " · %+.1f … %+.1f EV".format(Locale.US, evs.first(), evs.last()) else "")) +
