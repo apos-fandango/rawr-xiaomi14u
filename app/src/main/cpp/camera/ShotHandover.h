@@ -77,6 +77,13 @@ public:
     static float fullSizeGain(const std::string& cameraId) {
         return (cameraId == "3" || cameraId == "4") && isXiaomi14Ultra() ? 1.0f / 0.70f : 1.0f;
     }
+    // X14U (Dec 15): the highest ISO the full-size (50 MP) mode honours. Asked more, the camera quietly gives this
+    // (logs: 1118 -> 401 on the 3x, 455 / 873 -> ~400 on the 0.5x; the other app's 1x shows 800). 0 = no cap known.
+    static int32_t fullSizeIsoCap(const std::string& cameraId) {
+        if (!isXiaomi14Ultra()) return 0;
+        if (cameraId == "2") return 800;
+        return cameraId == "3" || cameraId == "4" ? 400 : 0;
+    }
     // X14U "Rawr view" 50 MP: the shot's session is a companion-viewfinder one (camera-processed preview + still
     // RAW, opMode 0x900F). Its frames aren't drawn (the 12 MP view holds), its focus comes from an AF run in that
     // session (a carried distance lands elsewhere in the full-size mode), and they are counted for the shot job.

@@ -185,6 +185,17 @@ internal fun SessionAdvancedGroup(lens: LensProfile, onChange: (LensProfile) -> 
                 onSelect = { onChange(lens.session { copy(companionPerShot = it) }) }
             )
         }
+        // X14U (Dec 15): a 50 MP run-as lens with its own RAW viewfinder and a photo stream (opMode 33011).
+        if (lens.streams.photo != null && !session.companionViewfinder) {
+            SettingDivider()
+            SettingsSwitchRow(
+                title = "Run while chosen",
+                checked = session.runWhileChosen,
+                supportingText = "When a lens option runs as this lens, it runs all the time in Photo and Pro (its own " +
+                    "viewfinder and AF), not only for the shot. Video, Burst and Pano keep the lens as itself",
+                testTag = lensEditorTag("run_while_chosen")
+            ) { on -> onChange(lens.session { copy(runWhileChosen = on) }) }
+        }
         FieldColumn {
             CaptureNumberField("Startup delay (ms)", session.startupDelayMs, Modifier.testTag(lensEditorTag("startup_delay")),
                 "Wait after the session is configured before the first request, up to 5000") { update { copy(startupDelayMs = it) } }

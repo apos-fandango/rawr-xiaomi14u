@@ -127,6 +127,9 @@ struct LensRoute {
     // Full-size vendor modes stream a size the camera doesn't advertise: use
     // preferredStream as is instead of negotiating it against the RAW outputs.
     bool highResLive = false;
+    // X14U (Dec 15): 14 = the RAW16 viewfinder buffers hold MIPI RAW14 rows (main camera in opMode 33011); the
+    // ingress unpacks them on the GPU like RAW10. 0 = as the format says.
+    uint32_t rawPackedBits = 0;
     // AHB usage for the RAW reader instead of the ingress ladder's choice; the
     // vivo full-size modes configure only without CPU-read / sampled-image bits.
     std::optional<uint64_t> rawBufferUsage;

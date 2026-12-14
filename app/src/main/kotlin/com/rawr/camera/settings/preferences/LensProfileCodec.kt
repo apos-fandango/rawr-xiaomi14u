@@ -264,6 +264,7 @@ internal object LensProfileCodec {
             objectField(streams, "raw")?.let { raw ->
                 streamSize(raw, required = false)
                 flags(raw, "highResLive")
+                if (raw.has("packedBits")) require(raw.get("packedBits") == 0 || raw.get("packedBits") == 14) { "packedBits must be 0 or 14" }
                 buffers(raw, count = true)
                 objectField(raw, "buffers")?.let { flags(it, "testFirst", "fallBack") }
                 levels(raw)
@@ -301,7 +302,7 @@ internal object LensProfileCodec {
             }
             number(session, "frameRate", 0.0..MAX_FRAME_RATE.toDouble(), true)
             number(session, "startupDelayMs", 0.0..5000.0, true)
-            flags(session, "stopViewfinderForPhotos", "companionViewfinder", "companionPerShot")
+            flags(session, "stopViewfinderForPhotos", "companionViewfinder", "companionPerShot", "runWhileChosen")
             objectField(session, "gate")?.let { gate ->
                 if (gate.has("name")) require(gate.get("name") is String)
                 choice(gate, "hold", GATE_HOLDS)
@@ -380,6 +381,7 @@ internal object LensProfileCodec {
         val streams = lens.streams
         val raw = encodeStream(streams.raw.choice).apply {
             if (streams.raw.choice.highResLive) put("highResLive", true)
+            if (streams.raw.choice.packedBits != 0) put("packedBits", streams.raw.choice.packedBits)
             if (streams.raw.useCase != 0) put("useCase", streams.raw.useCase)
             val buffers = streams.raw.buffers
             if (buffers != BufferSettings()) put("buffers", JSONObject().apply {
@@ -444,6 +446,7 @@ internal object LensProfileCodec {
             if (s.stopViewfinderForPhotos) put("stopViewfinderForPhotos", true)
             if (s.companionViewfinder) put("companionViewfinder", true)
             if (s.companionPerShot) put("companionPerShot", true)
+            if (s.runWhileChosen) put("runWhileChosen", true)
             if (s.workarounds.isNotEmpty()) put("workarounds", JSONArray(s.workarounds))
         }
         val i = lens.image
@@ -497,7 +500,8 @@ internal object LensProfileCodec {
         format = RawStreamFormat.fromWire(o?.optString("format")),
         width = o?.optInt("width") ?: 0,
         height = o?.optInt("height") ?: 0,
-        highResLive = o?.optBoolean("highResLive") ?: false
+        highResLive = o?.optBoolean("highResLive") ?: false,
+        packedBits = o?.optInt("packedBits")?.takeIf { it == 14 } ?: 0
     )
 
     private fun useCase(o: JSONObject?) = o?.optInt("useCase")?.takeIf { it >= 0 } ?: 0
@@ -544,7 +548,7 @@ internal object LensProfileCodec {
                     levels = raw?.optJSONObject("levels")?.let { decodeLevels(it) }
                 ),
                 photo = streams?.optJSONObject("photo")?.let { p ->
-                    val choice = decodeStream(p).copy(highResLive = false)
+                    val choice = decodeStream(p).copy(highResLive = false, packedBits = 0)
                     if (choice.width <= 0 || choice.height <= 0) return@let null
                     PhotoStreamSettings(
                         choice = choice,
@@ -587,6 +591,7 @@ internal object LensProfileCodec {
                 stopViewfinderForPhotos = session?.optBoolean("stopViewfinderForPhotos") ?: false,
                 companionViewfinder = session?.optBoolean("companionViewfinder") ?: false,
                 companionPerShot = session?.optBoolean("companionPerShot") ?: false,
+                runWhileChosen = session?.optBoolean("runWhileChosen") ?: false,
                 workarounds = session?.optJSONArray("workarounds")
                     ?.let { a -> (0 until a.length()).map { a.getString(it) }.filter { it in CAMERA_WORKAROUNDS } } ?: emptyList()
             ),

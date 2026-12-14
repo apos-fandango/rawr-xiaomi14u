@@ -598,6 +598,30 @@ struct NativeCameraController::Impl final : CameraEventSink {
             diag("CAMERA_FULL_SIZE_SUBMIT sent=0 reason=no_exposure tag=" + std::to_string(requestId));
             return abandon();
         }
+        // X14U 50 MP with Rawr's own RAW viewfinder (Dec 15, opMode 33011): the stills keep the viewfinder's
+        // exposure. The full-size mode caps ISO (1x 800, 0.5x / 3x 400) and the IMX858's full-size readout is ~0.5 EV
+        // less sensitive, so the ISO it can't give goes into a longer shutter, up to 1/15 s (or the view's own
+        // shutter when that's longer). Past that the photo comes out darker (logged). Not for Manual exposure, a
+        // carried 50 MP shot (already pinned with the gain) or a camera-processed viewfinder.
+        if (control.exposureMode != ExposureControlMode::Manual && !shotHandover().carrying() &&
+            !deviceSession.companionViewfinderActive()) {
+            const auto& camId = control.capabilities.cameraId;
+            const int32_t cap = ShotHandover::fullSizeIsoCap(camId);
+            const double wantedIso = double(e.sensitivity) * ShotHandover::fullSizeGain(camId);
+            if (cap > 0 && wantedIso > cap) {
+                constexpr int64_t kHandheldMaxNs = 66'666'666;  // 1/15 s
+                const int64_t limit = std::max(e.exposureTimeNs, kHandheldMaxNs);
+                const int64_t wantedNs = int64_t(std::llround(double(e.exposureTimeNs) * wantedIso / cap));
+                const int64_t ns = std::min(wantedNs, limit);
+                const double shortEv = wantedNs > ns ? std::log2(double(wantedNs) / double(ns)) : 0.0;
+                diag("CAMERA_FULL_SIZE_ISO_CAP tag=" + std::to_string(requestId) + " cap=" + std::to_string(cap) +
+                     " viewIso=" + std::to_string(e.sensitivity) + " viewNs=" + std::to_string(e.exposureTimeNs) +
+                     " shotNs=" + std::to_string(ns) + " darkerEv=" + std::to_string(shortEv));
+                e = {ns, cap};
+            } else if (cap > 0 && wantedIso > e.sensitivity) {
+                e.sensitivity = int32_t(std::lround(wantedIso));
+            }
+        }
         // The HAL keeps its last full-size/binned choice until a decision frame
         // (see CameraDeviceSession::repeatFullSizeDecision): repeat it until
         // one is in, then nothing repeats until the stills are in. A missing

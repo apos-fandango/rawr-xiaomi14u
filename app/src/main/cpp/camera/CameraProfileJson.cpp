@@ -590,6 +590,7 @@ std::string serializeCameraProfile(const CameraProfile& profile) {
         ObjectWriter streams;
         ObjectWriter raw;
         if (r.highResLive) raw.flag("highResLive", true);
+        if (r.rawPackedBits) raw.number("packedBits", r.rawPackedBits);
         if (r.rawStreamUseCase) raw.number("useCase", r.rawStreamUseCase);
         ObjectWriter buffers;
         if (r.rawBufferUsage) buffers.text("usage", bufferUsageName(*r.rawBufferUsage));
@@ -972,6 +973,7 @@ std::optional<LensRoute> readLens(const Json& l, std::string* error) {
     const Json& raw = object(&streams, "raw");
     readStreamSize(&raw, r.preferredStream);
     r.highResLive = raw.flag("highResLive", false);
+    r.rawPackedBits = raw.num("packedBits", 0.0) == 14.0 ? 14u : 0u;
     if (!readUseCase(&raw, r.rawStreamUseCase, error, "raw stream of lens " + r.lensId)) return std::nullopt;
     const Json& buffers = object(&raw, "buffers");
     if (!readUsage(&buffers, "raw buffer usage", r.rawBufferUsage, error, r.lensId)) return std::nullopt;

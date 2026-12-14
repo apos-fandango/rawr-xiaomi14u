@@ -75,6 +75,8 @@ struct FrameSubmitConfiguration {
     uint32_t diagnosticMode = 0;
     bool experimentalZeroCopy = false;
     bool lensShadingCorrectionEnabled = false;
+    // X14U (Dec 15): 14 = RAW16 buffers that hold MIPI RAW14 rows, unpacked on the GPU like RAW10.
+    uint32_t rawPackedBits = 0;
 };
 
 // Owns the runtime state machine after Camera2 RAW/metadata enter the app and

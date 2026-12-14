@@ -257,6 +257,7 @@ std::optional<LensRoute> CameraDeviceSession::select(const LensRoute& requested,
     parsed->photoBufferCount = route.photoBufferCount;
     parsed->guardStillExposure = requiresStillExposureGuard(route);
     parsed->cfaBlock = route.sensorLayoutBlock;
+    parsed->rawPackedBits = route.rawPackedBits;
     parsed->photoCfaBlock = route.photoSensorLayoutBlock;
     parsed->cfaLiveQuality = route.liveRemosaic;
     parsed->cfaPhotoQuality = route.photoRemosaic;

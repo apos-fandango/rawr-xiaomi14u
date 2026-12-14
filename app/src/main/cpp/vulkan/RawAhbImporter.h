@@ -84,6 +84,7 @@ struct ImportedRaw {
     VkBuffer unpackSource = VK_NULL_HANDLE;
     rawr::raw_ingress::Raw10Unpacker* unpacker = nullptr;
     uint32_t unpackSlot = 0;
+    uint32_t packedBits = 10;  // 14: MIPI RAW14 rows (X14U main camera in the 50 MP mode)
     // Block-CFA lens (CameraContextMetadata::cfaBlock > 1): instead of the
     // unpack/copy, remosaic the source rows (unpackSource, or importBuffer on a
     // CPU upload) into the owned image as Bayer. sourceRaw10 = MIPI RAW10 rows.

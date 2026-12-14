@@ -365,10 +365,45 @@ std::optional<FrameSubmitCoordinator::AcquiredSubmit> FrameSubmitCoordinator::ac
 
 rawrcam::vulkan::ImportedRaw& FrameSubmitCoordinator::ingestRaw(const SubmitParams& params, uint32_t slotIndex) {
     const auto format = rawrcam::imaging::rawPixelFormatOf(params.lease->image());
+    // X14U (Dec 15): the main camera in the 50 MP mode (opMode 33011) fills its RAW16 viewfinder buffers with MIPI
+    // RAW14 rows. They take the RAW10 route (GPU unpack from the camera buffer) with 14-bit groups.
+    const bool packed14 = format == rawrcam::geometry::RawPixelFormat::Raw16 && config_.rawPackedBits == 14u;
+    if (packed14 && !cpuIngressRequired() && !raw10GpuUnpackLatched_.load(std::memory_order_relaxed) &&
+        config_.diagnosticMode == 0u) {
+        try {
+            int32_t rowStride = 0;
+            if (!params.lease->image() || AImage_getPlaneRowStride(params.lease->image(), 0, &rowStride) != AMEDIA_OK ||
+                rowStride <= 0)
+                throw std::runtime_error("RAW14 row stride unavailable");
+            // debug.rawr.packed14_stride: a row stride in bytes instead of the buffer's (e.g. 7168 = tight rows).
+            uint32_t stride = static_cast<uint32_t>(rowStride);
+            char value[PROP_VALUE_MAX] = {};
+            if (__system_property_get("debug.rawr.packed14_stride", value) > 0) {
+                const long forced = std::strtol(value, nullptr, 10);
+                if (forced >= long(config_.rawWidth / 4u * 7u)) stride = static_cast<uint32_t>(forced);
+            }
+            const auto& camera = resources_.importer()->importRaw10Buffer(params.ahb, config_.rawWidth,
+                                                                          config_.rawHeight, stride);
+            rawrcam::vulkan::ImportedRaw& raw = cpuUpload_.gpuUnpack(slotIndex, camera, 14u);
+            if (!raw10GpuUnpackLogged_) {
+                raw10GpuUnpackLogged_ = true;
+                const std::string line = "RAW_INGRESS_GPU_UNPACK format=RAW14_PACKED rowStrideBytes=" +
+                                         std::to_string(stride) + " bufferStrideBytes=" + std::to_string(rowStride);
+                LOGI("%s", line.c_str());
+                lifecyclePort_.postDiagnostic(line);
+            }
+            return raw;
+        } catch (const std::exception& e) {
+            raw10GpuUnpackLatched_.store(true, std::memory_order_relaxed);
+            const std::string line = std::string("RAW_INGRESS_FALLBACK from=gpu_unpack_raw14 to=cpu_upload reason=") + e.what();
+            LOGE("%s", line.c_str());
+            lifecyclePort_.postDiagnostic(line);
+        }
+    }
     const bool raw10 = format == rawrcam::geometry::RawPixelFormat::Raw10;
     // A block-CFA lens skips the zero-copy image import: consumers must read
     // the remosaiced copy, never the camera's block mosaic.
-    if (!raw10 && !cpuIngressRequired() && !raw16ImageImportLatched_.load(std::memory_order_relaxed) &&
+    if (!raw10 && !packed14 && !cpuIngressRequired() && !raw16ImageImportLatched_.load(std::memory_order_relaxed) &&
         config_.cfaBlock <= 1u) {
         try {
             rawrcam::vulkan::ImportedRaw& raw =
@@ -390,7 +425,7 @@ rawrcam::vulkan::ImportedRaw& FrameSubmitCoordinator::ingestRaw(const SubmitPara
     }
     // RAW16 whose image import was rejected: copy the imported camera buffer
     // into the pool's owned R16 image on the GPU.
-    if (!raw10 && !cpuIngressRequired() && config_.diagnosticMode == 0u) {
+    if (!raw10 && !packed14 && !cpuIngressRequired() && config_.diagnosticMode == 0u) {
         try {
             const auto& camera =
                 resources_.importer()->importRaw16Buffer(params.ahb, config_.rawWidth, config_.rawHeight);

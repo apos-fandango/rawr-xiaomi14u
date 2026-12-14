@@ -58,6 +58,8 @@ class CameraDeviceSession final {
     void setCaptureWindow(ANativeWindow* window) noexcept { captureWindow_ = window; }
     bool stopViewfinderForPhotos() const noexcept { return stopViewfinderForPhotos_; }
     bool hasCaptureStream() const noexcept { return captureConfigured_; }
+    // The viewfinder is the camera-processed companion (X14U 3x 50 MP "Camera preview"), not the RAW stream.
+    bool companionViewfinderActive() const noexcept { return companionViewfinderReader_ != nullptr; }
     // X14U probe (Nov 26, debug.rawr.probe50 1): a lens with a photo stream runs without its RAW viewfinder stream;
     // the repeating request targets the companion only and the photo stream is the single RAW stream (PhotonVidCam's
     // 3x 50 MP layout). No viewfinder picture: the probe only checks AF and the full-size still.

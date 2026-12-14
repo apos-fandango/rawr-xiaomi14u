@@ -291,14 +291,17 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
      * X14U 3x 50 MP (stage 3): a lens whose chosen option runs as a lens with the camera-processed viewfinder
      * (session.companionViewfinder) runs as it for as long as it's chosen, in Photo / Pro: that lens has its own live
      * viewfinder with AF, and the shutter is a normal shot. Pano, Burst and Video run the lens as itself.
+     * Dec 15: the same for a session.runWhileChosen lens (50 MP with Rawr's RAW viewfinder, opMode 33011); Night and
+     * Long exp. run the lens as itself too.
      */
     private val companionRunAs: kotlinx.coroutines.flow.Flow<Boolean> by lazy { kotlinx.coroutines.flow.combine(
         settingsEditor.values.map { it.effectiveLensProfiles(DeviceLensDefaults.lenses) },
         controller.state.map { it.selectedLensId to (it.captureMode == com.rawr.camera.model.CaptureMode.Video) },
         panoFlow,
-        burstFlow
-    ) { lenses, (lensId, video), pano, burst ->
-        !video && !pano && !burst &&
+        burstFlow,
+        nightFlow
+    ) { lenses, (lensId, video), pano, burst, night ->
+        !video && !pano && !burst && !night &&
             lenses.firstOrNull { it.name.trim().equals(lensId.trim(), ignoreCase = true) }?.runsAsCompanion(lenses) == true
     }.distinctUntilChanged() }
 

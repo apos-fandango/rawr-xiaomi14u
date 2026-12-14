@@ -87,13 +87,15 @@ const val EXTENDED_ISO_MAX = 409_600
 
 /**
  * Preferred RAW stream; a zero size means the largest size of the format. [highResLive]: a vendor full-size mode
- * the camera doesn't advertise, configured at exactly this size.
+ * the camera doesn't advertise, configured at exactly this size. [packedBits]: 14 = the RAW16 buffers hold MIPI
+ * RAW14 rows (X14U main camera in the 50 MP mode, opMode 33011); 0 = as the format says.
  */
 data class RawStreamChoice(
     val format: RawStreamFormat = RawStreamFormat.Raw16,
     val width: Int = 0,
     val height: Int = 0,
-    val highResLive: Boolean = false
+    val highResLive: Boolean = false,
+    val packedBits: Int = 0
 ) {
     val isLargest: Boolean get() = width <= 0 || height <= 0
     val label: String get() = if (isLargest) "${format.label} (largest)" else "${format.label} ${width}×$height"
@@ -306,6 +308,12 @@ data class LensSession(
      * switches back. False ("Camera preview"): it runs all the time while chosen, with the camera's own picture.
      */
     val companionPerShot: Boolean = false,
+    /**
+     * X14U 50 MP (Dec 15): a lens a "50 mp" choice runs as, that runs all the time while chosen in Photo / Pro (not
+     * only for the shot): its own RAW viewfinder with live AF and a full-size photo stream in one session (Xiaomi
+     * opMode 33011). Video, Burst and Pano run the lens as itself.
+     */
+    val runWhileChosen: Boolean = false,
     /** Provider behaviours this lens avoids, from [CAMERA_WORKAROUNDS]. */
     val workarounds: List<String> = emptyList()
 )

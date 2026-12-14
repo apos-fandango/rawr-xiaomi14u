@@ -89,6 +89,7 @@ class RealtimePipeline final : public RealtimeResources {
     bool configured_ = false;
     uint64_t generation_ = 0;
     uint32_t rawWidth_ = 0, rawHeight_ = 0, previewWidth_ = 0, previewHeight_ = 0, cfa_ = 0;
+    uint32_t rawPackedBits_ = 0;  // CameraContextMetadata::rawPackedBits of the configured camera
     uint32_t cfaBlock_ = 1;  // >1: ingress remosaics the block CFA (CameraContextMetadata::cfaBlock)
     uint32_t cfaQuality_ = 1;  // CameraContextMetadata::cfaLiveQuality
     std::array<float, 4> black_{};

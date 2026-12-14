@@ -136,6 +136,7 @@ void RealtimePipeline::shutdown() noexcept {
     frameSlots_.destroy();
 }
 bool RealtimePipeline::configureCamera(uint64_t generation, const metadata::CameraContextMetadata& metadata) {
+    rawPackedBits_ = metadata.rawPackedBits;
     return configureGeometry(generation, metadata.geometry.rawBufferWidth, metadata.geometry.rawBufferHeight,
                              metadata.rawPreviewCfa, metadata.cfaBlock, metadata.cfaLiveQuality,
                              metadata.baselineBlackLevelPhysicalRggb,
@@ -384,10 +385,12 @@ bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, ui
         }
 
         configured_ = true;
-        realtime_.configure(pipeline::FrameSubmitConfiguration{
+        pipeline::FrameSubmitConfiguration submitConfig{
             generation_, rawWidth_, rawHeight_, previewWidth_, previewHeight_, cfa_, cfaBlock_, cfaQuality_,
             sensorOrientationDegrees_,
-            realtime_.diagnosticMode(), realtime_.experimentalZeroCopy(), realtime_.lensShadingCorrectionEnabled()});
+            realtime_.diagnosticMode(), realtime_.experimentalZeroCopy(), realtime_.lensShadingCorrectionEnabled()};
+        submitConfig.rawPackedBits = rawPackedBits_;
+        realtime_.configure(submitConfig);
         realtime_.setDisplayRotationDegrees(displayRotationDegrees_);
         realtime_.setScopeDeviceRotationDegrees(scopeDeviceRotationDegrees_);
 

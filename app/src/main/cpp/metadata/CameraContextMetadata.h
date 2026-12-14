@@ -57,6 +57,8 @@ struct CameraContextMetadata {
     // are already Bayer.
     uint32_t cfaBlock = 1;
     uint32_t photoCfaBlock = 1;  // CFA of the separate photo output before remosaic.
+    // X14U (Dec 15, LensRoute::rawPackedBits): 14 = the RAW16 viewfinder buffers hold MIPI RAW14 rows.
+    uint32_t rawPackedBits = 0;
     // Photo contexts pin their original base-stream layout for a HAL binned-corner fallback.
     // Transient only: journaled pixels have already been cropped and remosaiced to Bayer.
     std::shared_ptr<const CameraContextMetadata> binnedFallbackContext;

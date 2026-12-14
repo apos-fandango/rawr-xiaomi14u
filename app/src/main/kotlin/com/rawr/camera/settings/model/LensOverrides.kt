@@ -146,15 +146,17 @@ fun LensProfile.runAsResolved(lenses: List<LensProfile>): LensProfile? {
 }
 
 /**
- * X14U 3x 50 MP "Camera preview": the chosen option runs this lens as one whose viewfinder is the camera-processed
- * companion, all the time while chosen. A "Rawr view" one ([LensSession.companionPerShot]) runs only for the shot.
+ * The chosen option runs this lens as another one all the time while chosen (Photo / Pro), not only for the shot:
+ * X14U 3x 50 MP "Camera preview" (a camera-processed companion viewfinder; a "Rawr view" one,
+ * [LensSession.companionPerShot], runs only for the shot), or a [LensSession.runWhileChosen] lens (Dec 15: 50 MP with
+ * Rawr's own RAW viewfinder and live AF in one session).
  */
 fun LensProfile.runsAsCompanion(lenses: List<LensProfile>): Boolean =
-    runAsResolved(lenses)?.session?.let { it.companionViewfinder && !it.companionPerShot } == true
+    runAsResolved(lenses)?.session?.let { (it.companionViewfinder && !it.companionPerShot) || it.runWhileChosen } == true
 
 /** X14U "Rawr view" 50 MP: the shot switches to a companion-viewfinder lens (AF at the shot, frames held off screen). */
 fun LensProfile.runsAsCompanionForShot(lenses: List<LensProfile>): Boolean =
-    runAsResolved(lenses)?.session?.let { it.companionViewfinder && it.companionPerShot } == true
+    runAsResolved(lenses)?.session?.let { it.companionViewfinder && it.companionPerShot && !it.runWhileChosen } == true
 
 /** True when the lens holds overrides for this lens row's pill dot (its own or its run-as lens's). */
 fun LensProfile.hasOverrides(): Boolean = overrides.isNotEmpty()
