@@ -856,9 +856,17 @@ class NativeCaptureScreenController(
             // Dec 13 (user's set-timing log): the viewfinder on 1/30 s frames during the set, so each still doesn't
             // wait behind its long frames (dim light: ~1.3 s a frame).
             coordinator.setBracketViewfinder(meterNs, meterIso)
+            // Dec 14 (user: faster sets): the frames as one camera burst, back to back on the sensor; the
+            // stills are queued first and sent together (debug.rawr.bracket_burst=0: one by one, as before).
+            val setNs = evs.sumOf { com.rawr.camera.burst.BracketSettings.shutterNs(meterNs, it) }
+            var burst = false
+            var submitted = false
+            var firstAtMs = 0L
             try {
                 // OIS off and the WB lock reach the camera before the first frame (the lens settles centred).
                 delay(if (tripod) BRACKET_SETTLE_MS else 150L)
+                firstAtMs = android.os.SystemClock.uptimeMillis()
+                burst = coordinator.beginBracketBurst(setNs)
                 for (ev in evs) {
                     if (!isActive || burstRefused.get()) break
                     val ns = com.rawr.camera.burst.BracketSettings.shutterNs(meterNs, ev)
@@ -874,20 +882,37 @@ class NativeCaptureScreenController(
                     }
                     taken++
                     val shotsBefore = state.value.burst.shots
-                    // Accepted (or refused), then out of the camera: only then the next exposure.
+                    // Burst: accepted (queued in native), then the next. One by one: accepted, then out of the camera.
                     val waited = withTimeoutOrNull(ns / 1_000_000L + 6_000L) {
                         while (burstWaiting.get() > 0) delay(5L)
-                        while (coordinator.stillCaptureHoldsCamera()) delay(10L)
+                        if (!burst) while (coordinator.stillCaptureHoldsCamera()) delay(10L)
                     }
                     android.util.Log.i("RawrBracket", "BRACKET_FRAME n=$taken ev=${"%.2f".format(java.util.Locale.ROOT, ev)} " +
-                        "shutter=${ns}ns iso$meterIso done=${waited != null}")
+                        "shutter=${ns}ns iso$meterIso done=${waited != null} atMs=${android.os.SystemClock.uptimeMillis() - firstAtMs}")
                     if (state.value.burst.shots > shotsBefore) accepted.add(ev)
                     if (waited == null) break
+                }
+                if (burst) {
+                    while (burstWaiting.get() > 0) delay(5L)
+                    val sent = coordinator.submitBracketBurst()
+                    submitted = true
+                    android.util.Log.i("RawrBracket", "BRACKET_BURST_SUBMIT frames=$sent queuedMs=${android.os.SystemClock.uptimeMillis() - firstAtMs}")
+                    // The frames are out of the camera (the set's exposures, then a margin).
+                    withTimeoutOrNull(setNs / 1_000_000L + 8_000L) {
+                        delay(50L)
+                        while (coordinator.stillCaptureHoldsCamera()) delay(10L)
+                    }
                 }
             } finally {
                 withContext(NonCancellable) {
                     coordinator.setStillExposureOverride(0L, 0)
                     while (burstWaiting.get() > 0) delay(20L)
+                    // A set stopped part way still sends what was queued (those stills are waiting for frames).
+                    if (burst && !submitted) coordinator.submitBracketBurst()
+                    // Dec 14 (user: is the set faster?): the set's time against its exposures.
+                    val setMs = if (firstAtMs > 0) android.os.SystemClock.uptimeMillis() - firstAtMs else 0L
+                    android.util.Log.i("RawrBracket", "BRACKET_TIMING mode=${if (burst) "burst" else "single"} frames=$taken " +
+                        "exposureMs=${setNs / 1_000_000L} setMs=$setMs overheadMs=${setMs - setNs / 1_000_000L}")
                     coordinator.setAutoKeyHold(false)
                     coordinator.setBracketViewfinder(0L, 0)
                     if (tripod) com.rawr.camera.burst.TripodHold.release()

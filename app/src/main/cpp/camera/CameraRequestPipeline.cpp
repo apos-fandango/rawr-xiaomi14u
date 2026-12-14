@@ -112,6 +112,39 @@ bool CameraRequestPipeline::captureBracket(CameraSessionDriver* session, const C
     diag(line);
     return true;
 }
+bool CameraRequestPipeline::captureBracketTagged(CameraSessionDriver* session, const CameraRequest* repeating,
+                                                 const CameraControlState& control,
+                                                 const std::vector<BracketExposure>& exposures,
+                                                 const std::vector<uint64_t>& tagIds) {
+    if (!session || !repeating || exposures.empty() || exposures.size() != tagIds.size()) return false;
+    std::vector<std::unique_ptr<CameraRequest>> owned;
+    std::vector<CameraRequest*> requests;
+    for (size_t i = 0; i < exposures.size(); ++i) {
+        if (tagIds[i] == 0) return false;
+        auto request = repeating->copy();
+        if (!request) {
+            diag("CAMERA_BRACKET_COPY_FAIL");
+            return false;
+        }
+        requests.push_back(request.get());
+        owned.push_back(std::move(request));
+        if (!prepareBracketRequest(requests.back(), control, exposures[i], tagIds[i], {}, /*keepsOwnExposure=*/true))
+            return false;
+    }
+    int sequenceId = 0;
+    const RequestStatus s = session->capture(requests, &sequenceId);
+    if (!ok(s)) {
+        diag("CAMERA_BRACKET_CAPTURE_FAILURE status=" + statusText(s));
+        return false;
+    }
+    std::string line = "CAMERA_BRACKET_BURST_SUBMIT sequenceId=" + std::to_string(sequenceId);
+    lastCaptureSequence_ = sequenceId;
+    for (size_t i = 0; i < exposures.size(); ++i)
+        line += " " + std::to_string(tagIds[i]) + ":" + std::to_string(exposures[i].exposureTimeNs) + "ns@" +
+                std::to_string(exposures[i].sensitivity);
+    diag(line);
+    return true;
+}
 bool CameraRequestPipeline::captureOneShot(CameraSessionDriver* session, const CameraRequest* repeating,
                                            const CameraControlState& control, uint64_t tagId,
                                            const PrepareRequest& prepare, const char* what) {

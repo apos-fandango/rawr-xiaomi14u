@@ -28,6 +28,9 @@ class CameraRequestPipeline final {
     // viewfinder's brightness).
     bool captureBracket(CameraSessionDriver*, const CameraRequest* repeating, const CameraControlState&, const std::vector<BracketExposure>&, uint64_t tagId,
                         const PrepareRequest& prepare = {}, bool keepsOwnExposure = false);
+    // X14U bracket set as one burst (Dec 14): one capture() with a frame per exposure, each tagged with its own still.
+    bool captureBracketTagged(CameraSessionDriver*, const CameraRequest* repeating, const CameraControlState&,
+                              const std::vector<BracketExposure>&, const std::vector<uint64_t>& tagIds);
     // The same AE-off copy (one exposure) as the new repeating request, tagged
     // tagId. The caller restores the normal repeating request with submit().
     bool repeatBracket(CameraSessionDriver*, const CameraRequest* repeating, const CameraControlState&, const BracketExposure&, uint64_t tagId,

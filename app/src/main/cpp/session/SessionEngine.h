@@ -75,6 +75,8 @@ class SessionEngine {
     // X14U exposure bracket (Dec 13): the next still's own (shutter, ISO); <= 0 clears.
     void setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity);
     void setBracketViewfinder(int64_t meterExposureNs, int32_t meterSensitivity);
+    bool beginBracketBurst(int64_t setExposureNs);
+    int submitBracketBurst();
     // Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture (average and save).
     void astroFlatCommand(int command) {
         if (command == 1) astroFlat_.start();

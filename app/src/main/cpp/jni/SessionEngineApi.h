@@ -31,6 +31,8 @@ std::string nightProbe(EngineHandle handle);
 void setNightProbeActive(EngineHandle handle, bool on);
 void setStillExposureOverride(EngineHandle handle, int64_t exposureTimeNs, int32_t sensitivity);
 void setBracketViewfinder(EngineHandle handle, int64_t meterExposureNs, int32_t meterSensitivity);
+bool beginBracketBurst(EngineHandle handle, int64_t setExposureNs);
+int submitBracketBurst(EngineHandle handle);
 void astroFlatCommand(EngineHandle handle, int command);
 std::string astroFlatStatus(EngineHandle handle);
 void setVideoImageSettings(EngineHandle handle, const rawrcam::video::VideoProcessingConfig& config) noexcept;

@@ -199,8 +199,15 @@ internal class RendererStore private constructor(private val context: Context) {
             optString("autoKeyExposure").takeIf { it.isNotBlank() }?.let { put("capturedAutoKeyExposure", it) }
         }.toString().let(assets::resolve)
         RendererRecipe.decode(frozen, library) // Validate before the editor is composed.
-        val draft = assets.resolve(RendererRecipe.startingDraft(frozen, library,
-            captured = RendererRecipe.replaysRecipe(job.capture, embedded)))
+        val started = RendererRecipe.startingDraft(frozen, library,
+            captured = RendererRecipe.replaysRecipe(job.capture, embedded))
+        // X14U (Dec 14): a bracket RAW merge opens with a starting look for its extra range (RendererRecipe.hdrMergeStart).
+        val headroom = if (com.rawr.camera.integration.DebugProps.int("debug.rawr.hdr_start_look", 1) != 0)
+            RendererRecipe.hdrMergeHeadroom(repository.source(job)) else 0.0
+        val draft = assets.resolve(if (headroom > 0.0) runCatching {
+            RendererRecipe.hdrMergeStart(started, frozen, library, headroom)
+        }.onFailure { android.util.Log.w("RawrRenderer", "HDR_START_LOOK_FAIL", it) }.getOrDefault(started) else started)
+        if (headroom > 0.0) android.util.Log.i("RawrRenderer", "HDR_START_LOOK headroom=$headroom")
         return job.copy(original = frozen, draft = draft, width = w, height = h, rawr = rawr,
             orientation = data[2].toInt(), megapixels = RenderResolution.defaultMegapixels(w, h, rawr))
     }

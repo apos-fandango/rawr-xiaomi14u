@@ -45,6 +45,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         if (nativeHandle != 0L) native.setBracketViewfinder(nativeHandle, meterExposureNs, meterSensitivity)
     }
     fun setBracketPreviewEv(ev: Float) = native.setBracketPreviewEv(ev)
+    fun beginBracketBurst(setExposureNs: Long): Boolean = nativeHandle != 0L && native.beginBracketBurst(nativeHandle, setExposureNs)
+    fun submitBracketBurst(): Int = if (nativeHandle != 0L) native.submitBracketBurst(nativeHandle) else 0
     fun setNightProbeActive(on: Boolean) {
         if (nativeHandle != 0L) native.setNightProbeActive(nativeHandle, on)
     }

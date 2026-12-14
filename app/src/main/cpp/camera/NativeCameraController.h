@@ -85,6 +85,11 @@ class NativeCameraController {
     // X14U bracket set (Dec 13): the viewfinder on a short frame with the meter's light; 0 = back to normal.
     void setBracketViewfinder(int64_t meterExposureNs, int32_t meterSensitivity);
     bool captureBracketStill(uint64_t requestId, LongExposure exposure);
+    // X14U bracket set as one burst (Dec 14): begin (false = switched off), the queued stills' extra wait, submit
+    // (frames sent, 0 none queued, -1 failed: those ids in `failed`).
+    bool beginBracketBurst(int64_t setExposureNs);
+    int64_t bracketBurstWaitMs() const;
+    int submitBracketBurst(std::vector<uint64_t>& failed);
     // X14U flash (Dec 5): 0 off, 1 auto, 2 on, 3 torch; whether a still fires it; the flash still itself.
     void setFlashMode(int mode);
     bool flashStillArmed() const;

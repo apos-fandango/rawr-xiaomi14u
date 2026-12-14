@@ -374,6 +374,14 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
     JNIEnv*, jobject, jlong h, jlong meterExposureNs, jint meterSensitivity) {
     rawrcam::session::setBracketViewfinder(handle(h), int64_t(meterExposureNs), int32_t(meterSensitivity));
 }
+extern "C" JNIEXPORT jboolean JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_beginBracketBurst(
+    JNIEnv*, jobject, jlong h, jlong setExposureNs) {
+    return rawrcam::session::beginBracketBurst(handle(h), int64_t(setExposureNs)) ? JNI_TRUE : JNI_FALSE;
+}
+extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_submitBracketBurst(
+    JNIEnv*, jobject, jlong h) {
+    return jint(rawrcam::session::submitBracketBurst(handle(h)));
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setStillExposureOverride(
     JNIEnv*, jobject, jlong h, jlong exposureTimeNs, jint sensitivity) {
     rawrcam::session::setStillExposureOverride(handle(h), int64_t(exposureTimeNs), int32_t(sensitivity));

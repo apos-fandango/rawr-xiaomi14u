@@ -879,11 +879,69 @@ struct NativeCameraController::Impl final : CameraEventSink {
     }
     // One AE-off frame at [e], tagged requestId, that keeps its own exposure in the JPEG. Unlike captureLongExposure
     // it leaves the long-exposure ring and the viewfinder alone (the frames are short).
+    // X14U bracket set as one burst (Dec 14, user: faster sets): between begin and submit, each frame's still is
+    // only queued here; submit sends them all in one capture(), so the frames follow each other on the sensor
+    // instead of one still's full round trip each. debug.rawr.bracket_burst=0: one by one, as before.
+    std::vector<std::pair<uint64_t, NativeCameraController::LongExposure>> bracketPending;
+    bool bracketCollecting = false;
+    int64_t bracketSetWaitMs = 0;
+    bool beginBracketBurst(int64_t setExposureNs) {
+        std::lock_guard<std::mutex> lock(mutex);
+        char text[PROP_VALUE_MAX] = {};
+        if (__system_property_get("debug.rawr.bracket_burst", text) > 0 && text[0] == '0') {
+            diag("CAMERA_BRACKET_BURST off=switch");
+            return false;
+        }
+        bracketPending.clear();
+        bracketCollecting = true;
+        bracketSetWaitMs = std::max<int64_t>(0, setExposureNs / 1'000'000);
+        diag("CAMERA_BRACKET_BURST begin setMs=" + std::to_string(bracketSetWaitMs));
+        return true;
+    }
+    // Extra wait for a still queued in the burst: its frame comes after the whole set has been queued.
+    int64_t bracketBurstWaitMs() const {
+        std::lock_guard<std::mutex> lock(mutex);
+        return bracketCollecting ? bracketSetWaitMs + 2000 : 0;
+    }
+    // Sends the queued frames; the ids of stills that won't get a frame (nothing sent) go to `failed`.
+    int submitBracketBurst(std::vector<uint64_t>& failed) {
+        std::lock_guard<std::mutex> lock(mutex);
+        const bool was = bracketCollecting;
+        bracketCollecting = false;
+        if (!was || bracketPending.empty()) {
+            bracketPending.clear();
+            return 0;
+        }
+        std::vector<CameraRequestPipeline::BracketExposure> exposures;
+        std::vector<uint64_t> tags;
+        for (const auto& [id, e] : bracketPending) {
+            exposures.push_back({e.exposureTimeNs, e.sensitivity});
+            tags.push_back(id);
+        }
+        bracketPending.clear();
+        const bool sent = deviceSession.session() && deviceSession.request() &&
+                          requests.captureBracketTagged(deviceSession.session(), deviceSession.request(), control,
+                                                        exposures, tags);
+        diag("CAMERA_BRACKET_BURST submit sent=" + std::to_string(sent ? 1 : 0) + " frames=" +
+             std::to_string(tags.size()));
+        if (!sent) {
+            failed = tags;
+            return -1;
+        }
+        return int(tags.size());
+    }
     bool captureBracketStill(uint64_t requestId, NativeCameraController::LongExposure e) {
         std::lock_guard<std::mutex> lock(mutex);
         if (requestId == 0 || !deviceSession.session() || !deviceSession.request() || e.exposureTimeNs <= 0 ||
             e.sensitivity <= 0)
             return false;
+        if (bracketCollecting) {
+            bracketPending.emplace_back(requestId, e);
+            diag("CAMERA_BRACKET_QUEUED tag=" + std::to_string(requestId) + " exposureNs=" +
+                 std::to_string(e.exposureTimeNs) + " iso=" + std::to_string(e.sensitivity) + " n=" +
+                 std::to_string(bracketPending.size()));
+            return true;
+        }
         const std::vector<CameraRequestPipeline::BracketExposure> exposures{{e.exposureTimeNs, e.sensitivity}};
         const bool sent = requests.captureBracket(deviceSession.session(), deviceSession.request(), control, exposures,
                                                   requestId, {}, /*keepsOwnExposure=*/true);
@@ -2547,6 +2605,9 @@ std::optional<NativeCameraController::LongExposure> NativeCameraController::take
 bool NativeCameraController::captureBracketStill(uint64_t requestId, LongExposure exposure) {
     return impl_->captureBracketStill(requestId, exposure);
 }
+bool NativeCameraController::beginBracketBurst(int64_t setExposureNs) { return impl_->beginBracketBurst(setExposureNs); }
+int64_t NativeCameraController::bracketBurstWaitMs() const { return impl_->bracketBurstWaitMs(); }
+int NativeCameraController::submitBracketBurst(std::vector<uint64_t>& failed) { return impl_->submitBracketBurst(failed); }
 void NativeCameraController::setFlashMode(int mode) { impl_->setFlashMode(mode); }
 bool NativeCameraController::flashStillArmed() const { return impl_->flashStillArmed(); }
 bool NativeCameraController::captureFlash(uint64_t requestId) { return impl_->captureFlash(requestId); }

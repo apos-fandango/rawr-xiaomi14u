@@ -90,6 +90,31 @@ internal object RendererRecipe {
         return draft.toString()
     }
 
+    /**
+     * X14U (Dec 14, user: develop the HDR merge like in Lightroom): a bracket RAW merge's starting look. AgX with
+     * its white widened to the merge's headroom (the highlights roll off instead of clipping) and local tone on
+     * (shadows +1.5 EV, highlights protected 2.5 EV, local contrast boost), as a starting point to edit from.
+     * `adb shell setprop debug.rawr.hdr_start_look 0`: the merge opens with the current look, as other DNGs.
+     */
+    fun hdrMergeStart(draft: String, original: String, library: SettingsValues, headroomEv: Double): String {
+        val v = decode(draft, library)
+        val white = (3f + headroomEv.toFloat()).coerceIn(6.5f, 12f)
+        val agx = v.agxValuesFor(AgxPreset.Rawr).let {
+            it.with(AgxParameter.WhiteEv, maxOf(it.valueOf(AgxParameter.WhiteEv), white))
+        }
+        val values = v.copy(colorRenderProfile = ColorRenderProfile.AgX, agxPreset = AgxPreset.Rawr,
+            selectedAgxLookId = null, selectedUserLutProfileId = null, filmSimEnabled = false,
+            agxValues = v.agxValues + (AgxPreset.Rawr to agx),
+            localToneTuning = v.localToneTuning.copy(highlightsEv = 2.5f, boostLocalContrast = true).sanitized())
+        return withLocalTone(rebuiltDraft(values, draft, original), 1.5f)
+    }
+
+    /** The headroom a bracket RAW merge records in its ImageDescription ("Rawr HDR merge headroom=+N EV"); 0 = none. */
+    fun hdrMergeHeadroom(dng: java.io.File): Double = runCatching {
+        val text = android.media.ExifInterface(dng.path).getAttribute(android.media.ExifInterface.TAG_IMAGE_DESCRIPTION).orEmpty()
+        Regex("Rawr HDR merge headroom=([+-]?[0-9.]+)").find(text)?.groupValues?.get(1)?.toDouble() ?: 0.0
+    }.getOrDefault(0.0).takeIf { it.isFinite() && it > 0.0 && it <= 8.0 } ?: 0.0
+
     fun startingDraft(source: String, library: SettingsValues, captured: Boolean): String {
         val snapshot = if (captured) decode(source, library) else library.copy(captureModeId = "photo")
         return JSONObject(encode(snapshot)).apply {

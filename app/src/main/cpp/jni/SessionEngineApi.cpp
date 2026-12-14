@@ -43,6 +43,8 @@ std::string videoStats(EngineHandle h) { return h ? engine(h)->videoStats() : st
 void setBracketViewfinder(EngineHandle h, int64_t meterExposureNs, int32_t meterSensitivity) {
     if (h) engine(h)->setBracketViewfinder(meterExposureNs, meterSensitivity);
 }
+bool beginBracketBurst(EngineHandle h, int64_t setExposureNs) { return h && engine(h)->beginBracketBurst(setExposureNs); }
+int submitBracketBurst(EngineHandle h) { return h ? engine(h)->submitBracketBurst() : 0; }
 void setStillExposureOverride(EngineHandle h, int64_t exposureTimeNs, int32_t sensitivity) {
     if (h) engine(h)->setStillExposureOverride(exposureTimeNs, sensitivity);
 }

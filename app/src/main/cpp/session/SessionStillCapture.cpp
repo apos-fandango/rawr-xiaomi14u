@@ -109,9 +109,11 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
     if (longExposure)
         capture_.single().expectOptimizedFrameForNextRequest(
             std::chrono::milliseconds(longExposure->exposureTimeNs / 1'000'000 + 1000));
+    // A still queued in a one-burst set (Dec 14) gets its frame only once the whole set is queued and sent.
+    const int64_t bracketBurstMs = bracket ? camera->bracketBurstWaitMs() : 0;
     if (bracket)
         capture_.single().expectOptimizedFrameForNextRequest(
-            std::chrono::milliseconds(bracket->exposureTimeNs / 1'000'000 + 1000));
+            std::chrono::milliseconds(bracket->exposureTimeNs / 1'000'000 + 1000 + bracketBurstMs));
     const auto requestStart = std::chrono::steady_clock::now();
     const uint64_t requestId = capture_.requestSingle(std::move(dngContext), std::move(jpegContext), [this] {
         return ingressQueue_.latestTimestamp(realtime_.generation());
@@ -171,7 +173,7 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
         }
     }
     if (requestId != 0 && bracket) {
-        const auto waitMs = std::chrono::milliseconds(bracket->exposureTimeNs / 1'000'000 + 1000);
+        const auto waitMs = std::chrono::milliseconds(bracket->exposureTimeNs / 1'000'000 + 1000 + bracketBurstMs);
         capture_.single().expectOptimizedFrame(requestId, waitMs);
         if (!camera->captureBracketStill(requestId, *bracket)) {
             // A viewfinder frame would be the wrong exposure for the set: this frame fails instead.
@@ -185,6 +187,22 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
 
 void SessionEngine::setBracketViewfinder(int64_t meterExposureNs, int32_t meterSensitivity) {
     if (auto* camera = cameraControls_.controller()) camera->setBracketViewfinder(meterExposureNs, meterSensitivity);
+}
+bool SessionEngine::beginBracketBurst(int64_t setExposureNs) {
+    auto* camera = cameraControls_.controller();
+    return camera && camera->beginBracketBurst(setExposureNs);
+}
+int SessionEngine::submitBracketBurst() {
+    auto* camera = cameraControls_.controller();
+    if (!camera) return 0;
+    std::vector<uint64_t> failed;
+    const int sent = camera->submitBracketBurst(failed);
+    if (!failed.empty()) {
+        std::lock_guard<std::mutex> lock(mu_);
+        for (const auto id : failed) capture_.single().failAcquisition(id, "bracket_burst_submit_failed");
+        appendDiagnostic("RAW_STILL_BRACKET_BURST_SUBMIT_FAILED frames=" + std::to_string(failed.size()));
+    }
+    return sent;
 }
 void SessionEngine::setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity) {
     if (auto* camera = cameraControls_.controller()) camera->setStillExposureOverride(exposureTimeNs, sensitivity);
