@@ -1,4 +1,5 @@
 #include <array>
+#include <sys/system_properties.h>
 #include "camera/CameraRequestPipeline.h"
 #include "camera/CameraRequestCadence.h"
 
@@ -119,6 +120,22 @@ bool CameraRequestPipeline::captureBracketTagged(CameraSessionDriver* session, c
     if (!session || !repeating || exposures.empty() || exposures.size() != tagIds.size()) return false;
     std::vector<std::unique_ptr<CameraRequest>> owned;
     std::vector<CameraRequest*> requests;
+    // Dec 14 (user's set: the first frame came out at the viewfinder's shutter, the rest right): an untagged frame at
+    // the first exposure leads the burst, so the switch from the viewfinder lands on it and not on the first still.
+    // debug.rawr.bracket_primer=0: no lead frame.
+    char primerText[PROP_VALUE_MAX] = {};
+    const bool primer = !(__system_property_get("debug.rawr.bracket_primer", primerText) > 0 && primerText[0] == '0');
+    if (primer) {
+        auto request = repeating->copy();
+        if (!request) {
+            diag("CAMERA_BRACKET_COPY_FAIL");
+            return false;
+        }
+        requests.push_back(request.get());
+        owned.push_back(std::move(request));
+        if (!prepareBracketRequest(requests.back(), control, exposures[0], 0, {}, /*keepsOwnExposure=*/false))
+            return false;
+    }
     for (size_t i = 0; i < exposures.size(); ++i) {
         if (tagIds[i] == 0) return false;
         auto request = repeating->copy();
@@ -137,7 +154,8 @@ bool CameraRequestPipeline::captureBracketTagged(CameraSessionDriver* session, c
         diag("CAMERA_BRACKET_CAPTURE_FAILURE status=" + statusText(s));
         return false;
     }
-    std::string line = "CAMERA_BRACKET_BURST_SUBMIT sequenceId=" + std::to_string(sequenceId);
+    std::string line = "CAMERA_BRACKET_BURST_SUBMIT sequenceId=" + std::to_string(sequenceId) +
+                       (primer ? " primer=1" : " primer=0");
     lastCaptureSequence_ = sequenceId;
     for (size_t i = 0; i < exposures.size(); ++i)
         line += " " + std::to_string(tagIds[i]) + ":" + std::to_string(exposures[i].exposureTimeNs) + "ns@" +

@@ -520,6 +520,56 @@ extern "C" JNIEXPORT jfloatArray JNICALL Java_com_rawr_camera_burst_FrameStackNa
     }
 }
 
+// Dec 14 (user: ghosting in a handheld DNG merge; one pair's homography was ~30 px off while its neighbours moved
+// 3-4 px): every candidate (the homography on Handheld, a shift, none) is judged by how well the frame then matches
+// its neighbour (mean |difference| where both are neither black nor clipped), and the best is used. BGR 8-bit,
+// [frame] already at [neighbour]'s level. Returns the candidate's name; [m] = frame -> neighbour.
+static const char* bestPairAlignment(const cv::Mat& neighbour, const cv::Mat& frame, bool homography, cv::Mat* m,
+                                     std::string* scores) {
+    cv::Mat a, b;
+    cv::cvtColor(neighbour, a, cv::COLOR_BGR2GRAY);
+    cv::cvtColor(frame, b, cv::COLOR_BGR2GRAY);
+    auto residual = [&](const cv::Mat& t) {
+        cv::Mat placed;
+        cv::warpPerspective(b, placed, t, a.size(), cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(0));
+        const cv::Mat mask = (a > 6) & (a < 245) & (placed > 6) & (placed < 245);
+        if (cv::countNonZero(mask) < int(a.total() / 20)) return 1e9;
+        cv::Mat diff;
+        cv::absdiff(a, placed, diff);
+        return cv::mean(diff, mask)[0];
+    };
+    std::vector<std::pair<const char*, cv::Mat>> candidates{{"none", cv::Mat::eye(3, 3, CV_64F)}};
+    ShiftAligner shifter;
+    if (shifter.reference(ShiftAligner::gray32(neighbour), {})) {
+        cv::Point2d d;
+        if (shifter.measure(ShiftAligner::gray32(frame), d)) {
+            for (const double sign : {1.0, -1.0}) {  // the residual settles which way the shift points
+                cv::Mat s = cv::Mat::eye(3, 3, CV_64F);
+                s.at<double>(0, 2) = sign * d.x;
+                s.at<double>(1, 2) = sign * d.y;
+                candidates.emplace_back(sign > 0 ? "shift" : "shift-", s);
+            }
+        }
+    }
+    if (homography) {
+        Aligner aligner;
+        aligner.reference(neighbour);
+        const cv::Mat h = aligner.transform(frame);
+        if (!h.empty()) candidates.emplace_back("homography", h);
+    }
+    double best = 1e18;
+    const char* chosen = "none";
+    *m = cv::Mat::eye(3, 3, CV_64F);
+    for (const auto& [name, candidate] : candidates) {
+        const double r = residual(candidate);
+        char text[48];
+        std::snprintf(text, sizeof(text), " %s=%.2f", name, r);
+        if (scores) *scores += text;
+        if (r < best) { best = r; *m = candidate.clone(); chosen = name; }
+    }
+    return chosen;
+}
+
 // ---- X14U HDR merge of an exposure bracket set (Dec 13) --------------------------------------------------------------
 // User: no desktop HDR software, so the phone merges the set. Exposure fusion (T. Mertens, J. Kautz, F. Van Reeth,
 // "Exposure Fusion", Pacific Graphics 2007): each frame's pixels weighted by contrast (|Laplacian| of luma),
@@ -665,6 +715,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
                 cv::Mat neighbour = cv::imread(paths[towards], cv::IMREAD_COLOR);
                 cv::Mat frame = cv::imread(paths[i], cv::IMREAD_COLOR);
                 bool ok = false;
+                const char* chosen = "none";
+                std::string scores;
                 if (!neighbour.empty() && !frame.empty() && frame.size() == size && neighbour.size() == size) {
                     // Dec 13 (a 9-frame ±4 EV handheld set: frames −4..−2 EV found nothing to match): the darker of
                     // the pair is brightened to the other's level before measuring, so dark frames show their detail.
@@ -676,24 +728,12 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
                             else if (mn < mf) neighbour.convertTo(neighbour, -1, std::min(32.0, mf / mn));
                         }
                     }
-                    if (alignMode == 2) {
-                        ShiftAligner shifter;
-                        if (shifter.reference(ShiftAligner::gray32(neighbour), {})) {
-                            cv::Point2d d;
-                            if (shifter.measure(ShiftAligner::gray32(frame), d)) {
-                                m.at<double>(0, 2) = d.x;
-                                m.at<double>(1, 2) = d.y;
-                                ok = true;
-                            }
-                        }
-                    } else {
-                        Aligner aligner;
-                        aligner.reference(neighbour);
-                        const cv::Mat h = aligner.transform(frame);
-                        if (!h.empty()) { m = h; ok = true; }
-                    }
+                    chosen = bestPairAlignment(neighbour, frame, alignMode != 2, &m, &scores);
+                    ok = std::strcmp(chosen, "none") != 0;
                 }
                 if (ok) ++aligned;
+                STACK_LOG("HDR_ALIGN frame=%d onto=%d ok=%d used=%s residual%s", int(i), int(towards), ok ? 1 : 0, chosen,
+                          scores.c_str());
                 STACK_LOG("HDR_ALIGN frame=%d onto=%d ok=%d dx=%.2f dy=%.2f", int(i), int(towards), ok ? 1 : 0,
                           m.at<double>(0, 2), m.at<double>(1, 2));
             }
@@ -982,33 +1022,18 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
         int aligned = 0;
         auto step = [&](size_t i, size_t towards) {
             cv::Mat m = cv::Mat::eye(3, 3, CV_64F);
-            bool ok = false;
             if (alignMode != 0) {
                 // Both at the light both can hold (the brighter frame's white), so they look alike.
                 const double cap = 0.95 * std::min(1.0 / ratio[i], 1.0 / ratio[towards]);
-                const cv::Mat a = view(towards, cap), b = view(i, cap);
-                if (alignMode == 2) {
-                    ShiftAligner shifter;
-                    if (shifter.reference(ShiftAligner::gray32(a), {})) {
-                        cv::Point2d d;
-                        if (shifter.measure(ShiftAligner::gray32(b), d)) {
-                            m.at<double>(0, 2) = d.x;
-                            m.at<double>(1, 2) = d.y;
-                            ok = true;
-                        }
-                    }
-                } else {
-                    cv::Mat abgr, bbgr;
-                    cv::cvtColor(a, abgr, cv::COLOR_GRAY2BGR);
-                    cv::cvtColor(b, bbgr, cv::COLOR_GRAY2BGR);
-                    Aligner aligner;
-                    aligner.reference(abgr);
-                    const cv::Mat h = aligner.transform(bbgr);
-                    if (!h.empty()) { m = h; ok = true; }
-                }
+                cv::Mat abgr, bbgr;
+                cv::cvtColor(view(towards, cap), abgr, cv::COLOR_GRAY2BGR);
+                cv::cvtColor(view(i, cap), bbgr, cv::COLOR_GRAY2BGR);
+                std::string scores;
+                const char* chosen = bestPairAlignment(abgr, bbgr, alignMode != 2, &m, &scores);
+                const bool ok = std::strcmp(chosen, "none") != 0;
                 if (ok) ++aligned;
-                STACK_LOG("RAW_HDR_ALIGN frame=%d onto=%d ok=%d dx=%.2f dy=%.2f (half size)", int(i), int(towards),
-                          ok ? 1 : 0, m.at<double>(0, 2), m.at<double>(1, 2));
+                STACK_LOG("RAW_HDR_ALIGN frame=%d onto=%d ok=%d used=%s dx=%.2f dy=%.2f (half size) residual%s", int(i),
+                          int(towards), ok ? 1 : 0, chosen, m.at<double>(0, 2), m.at<double>(1, 2), scores.c_str());
             }
             toRef[i] = toRef[towards] * m;
         };

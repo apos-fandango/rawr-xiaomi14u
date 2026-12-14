@@ -1096,9 +1096,14 @@ float FrameSubmitCoordinator::previewPostGain(const rawrcam::metadata::FrameMeta
     // X14U bracket (Dec 13): a bracket frame is darker or brighter on purpose; it keeps the viewfinder's gain, so the
     // JPEG shows its own exposure (matching it would make every frame of the set look the same).
     if (metadata.stillKeepsExposure) {
-        LOGI("BRACKET_STILL_GAIN stillExposureNs=%lld stillIso=%d previewExposureIso=%.0f gain=%.3f",
-             (long long)metadata.exposureTimeNs, (int)metadata.sensitivity, lastRepeatingExposure_ / 1000.0,
-             double(lastRepeatingGain_));
+        // Dec 14: asked= the frame's requested shutter; MISMATCH when the camera used another (a burst's first
+        // frame once came out at the viewfinder's shutter).
+        const long long asked = (long long)metadata.requestedExposureTimeNs.value_or(0);
+        const bool mismatch = asked > 0 && metadata.exposureTimeNs > 0 &&
+                              std::abs(double(metadata.exposureTimeNs) / double(asked) - 1.0) > 0.1;
+        LOGI("BRACKET_STILL_GAIN stillExposureNs=%lld asked=%lld%s stillIso=%d previewExposureIso=%.0f gain=%.3f",
+             (long long)metadata.exposureTimeNs, asked, mismatch ? " MISMATCH" : "", (int)metadata.sensitivity,
+             lastRepeatingExposure_ / 1000.0, double(lastRepeatingGain_));
         return std::min(tonemap::kMaxAePostGain, lastRepeatingGain_);
     }
     // Interior-ISO calibration probes and HDR+ long frames can also be
