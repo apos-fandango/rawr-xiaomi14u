@@ -385,11 +385,16 @@ rawrcam::vulkan::ImportedRaw& FrameSubmitCoordinator::ingestRaw(const SubmitPara
             }
             const auto& camera = resources_.importer()->importRaw10Buffer(params.ahb, config_.rawWidth,
                                                                           config_.rawHeight, stride);
-            rawrcam::vulkan::ImportedRaw& raw = cpuUpload_.gpuUnpack(slotIndex, camera, 14u);
+            // Dec 15 (user's log: viewfinder white, photo metered black): in this mode the frames report the 50 MP
+            // photo's 10-bit levels (black 64, white 1023) while the viewfinder rows are 14-bit (black 1024), so the
+            // unpack drops 4 bits to match. A frame reporting 14-bit levels keeps them.
+            const uint32_t shift = params.white > 0.0f && params.white < 4096.0f ? 4u : 0u;
+            rawrcam::vulkan::ImportedRaw& raw = cpuUpload_.gpuUnpack(slotIndex, camera, 14u, shift);
             if (!raw14GpuUnpackLogged_) {
                 raw14GpuUnpackLogged_ = true;
                 const std::string line = "RAW_INGRESS_GPU_UNPACK format=RAW14_PACKED rowStrideBytes=" +
-                                         std::to_string(stride) + " bufferStrideBytes=" + std::to_string(rowStride);
+                                         std::to_string(stride) + " bufferStrideBytes=" + std::to_string(rowStride) +
+                                         " white=" + std::to_string(int(params.white)) + " shift=" + std::to_string(shift);
                 LOGI("%s", line.c_str());
                 lifecyclePort_.postDiagnostic(line);
             }

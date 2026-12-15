@@ -30,7 +30,7 @@ class Raw10Unpacker final {
     // is rewritten when the source or destination changes.
     void record(VkCommandBuffer command, std::uint32_t slot, VkBuffer source, VkImageView destination,
                 std::uint32_t width, std::uint32_t height, std::uint32_t rowStrideBytes,
-                std::uint32_t bits = 10);
+                std::uint32_t bits = 10, std::uint32_t shift = 0);
 
    private:
     explicit Raw10Unpacker(const rawr::vk::GpuContext& context);

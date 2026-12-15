@@ -14,6 +14,7 @@ layout(push_constant) uniform P {
     uint height;
     uint rowStrideBytes;
     uint bits;
+    uint shift;  // right shift of the result (14-bit data under 10-bit levels: 4)
 }
 p;
 
@@ -29,7 +30,7 @@ void main() {
     if (p.bits == 14u) {
         uint base = y * p.rowStrideBytes + (x >> 2u) * 7u;
         uint lsb = byteAt(base + 4u) | (byteAt(base + 5u) << 8u) | (byteAt(base + 6u) << 16u);
-        v = (byteAt(base + k) << 6u) | ((lsb >> (6u * k)) & 63u);
+        v = ((byteAt(base + k) << 6u) | ((lsb >> (6u * k)) & 63u)) >> p.shift;
     } else {
         uint base = y * p.rowStrideBytes + (x >> 2u) * 5u;
         v = (byteAt(base + k) << 2u) | ((byteAt(base + 4u) >> (2u * k)) & 3u);
