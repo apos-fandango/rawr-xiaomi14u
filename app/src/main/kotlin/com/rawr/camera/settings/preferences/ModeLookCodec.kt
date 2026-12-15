@@ -92,7 +92,7 @@ internal object ModeLookCodec {
                         speed = enumOf(ae.optString("speed"), d.speed),
                         metering = enumOf(ae.optString("metering"), d.metering),
                         maxShutterByLens = ae.optJSONObject("maxShutterByLens")?.let { m ->
-                            m.keys().asSequence().associateWith { enumOf(m.optString(it), RawrMaxShutter.Auto) }
+                            m.keys().asSequence().associateWith { enumOf(m.optString(it), com.rawr.camera.settings.model.RawrMaxShutter.Auto) }
                         }.orEmpty()
                     )
                 )
