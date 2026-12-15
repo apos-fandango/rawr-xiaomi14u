@@ -550,7 +550,12 @@ class Controller {
         // stopped responding while recording; camera 2 caught up only when the scene drifted).
         const bool sameUserAxis = !last_ ||
                                   (s.mode == Mode::ShutterPriority ? step.request.shutterNs == last_->request.shutterNs
-                                   : s.mode == Mode::IsoPriority   ? step.request.iso == last_->request.iso
+                                   // Dec 15: past analog the ISO stays at its maximum and the user's ISO is the
+                                   // gain, so a new ISO there changes only the shutter / gain split (user's log:
+                                   // the shutter stuck until the session restarted).
+                                   : s.mode == Mode::IsoPriority
+                                       ? step.request.iso == last_->request.iso &&
+                                             std::abs(step.request.digitalGainEv - last_->request.digitalGainEv) < 1.0f / 48.0f
                                                                    : true);
         if (last_ && sameUserAxis && std::abs(step.request.logExposure() - last_->request.logExposure()) < kRequestDeadbandEv &&
             step.request.underexposed == last_->request.underexposed)
