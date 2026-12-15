@@ -107,8 +107,11 @@ inline Solution solve(const SolveRequest& r) noexcept {
             break;
         case Mode::IsoPriority: {
             // The user's ISO sets the shutter; past analog it is digital gain.
-            const double iso = std::clamp<double>(r.lockedIso > 0 ? r.lockedIso : isoMin, isoMin,
-                                                  std::max<double>(isoMin, l.isoMax));
+            // Dec 15: an ISO past the sensor's (the ruler's digital-gain part) sets the shutter as that ISO would;
+            // clamping it to isoMax kept the shutter at the analog maximum's and left no gain (user's log).
+            const double isoTop = std::max<double>(std::max<double>(isoMin, l.isoMax),
+                                                   isoAnalog * std::exp2(std::clamp(double(l.maxDigitalGainEv), 0.0, 16.0)));
+            const double iso = std::clamp<double>(r.lockedIso > 0 ? r.lockedIso : isoMin, isoMin, isoTop);
             shutter = double(snapToFlicker(e / iso, r.flickerPeriodNs, tMin, tMax));
             break;
         }

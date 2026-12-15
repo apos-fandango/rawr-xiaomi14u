@@ -1285,6 +1285,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
                  " exposureMode=" + std::to_string(static_cast<int>(control.exposureMode)) +
                  " shutterNs=" + std::to_string(control.requestedExposureTimeNs) +
                  " sensitivity=" + std::to_string(control.requestedSensitivity) +
+                 " extended=" + std::to_string(control.requestedExtendedSensitivity) +
                  " wbMode=" + std::to_string(static_cast<int>(control.whiteBalanceMode)));
         }
         control.oisEnabled = oisEnabledPreference;
