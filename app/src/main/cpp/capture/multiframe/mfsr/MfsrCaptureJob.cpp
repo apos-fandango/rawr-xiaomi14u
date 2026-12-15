@@ -521,6 +521,8 @@ void MfsrCaptureJob::runStages(Published& published) {
         JpegCaptureWriter writer;
         const auto& px = result->pixels;
         const bool ultraHdr = jpegContext.output.ultraHdr.enabled && px.gainmapPixels && px.gainmapBytes > 0;
+        // Dec 15: the render's GPU gain-map fit (CPU fit otherwise), as the merged path below.
+        if (ultraHdr) jpegContext.output.fittedGainMap = completed.fittedGainMap;
         const bool accepted =
             ultraHdr ? writer.startUltraHdr(requestId, px.pixels, px.bytes, completed.width, completed.height,
                                             px.gainmapPixels, px.gainmapBytes, px.gainmapWidth, px.gainmapHeight,

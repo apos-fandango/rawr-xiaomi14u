@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <future>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
@@ -71,15 +72,20 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
             float black = 0.0f;
             for (const float b : captured.metadata.blackLevelPhysicalRggb) black += b * 0.25f;
             const float white = captured.metadata.effectiveWhiteLevel;
+            // Dec 10 (user's covered-lens test; Paulo's 17U fork): defect pairs, and the sites learned across photos
+            // (the same photosite standing out alone in two different photos), per camera and RAW size.
+            // Dec 15 (user's 3x 50 MP log: 849 ms): the three full-frame searches run side by side.
+            auto pairedTask = std::async(std::launch::async, [&] {
+                return develop::findPairedHotPixels(captured.raw16, captured.width, captured.height, black, white);
+            });
+            auto candidatesTask = std::async(std::launch::async, [&] {
+                return develop::findStandoutCandidates(captured.raw16, captured.width, captured.height, black, white);
+            });
             detectedHot = develop::detectHotPixelsInPackedRaw16(captured.raw16, captured.width, captured.height, black,
                                                                 white);
             const std::size_t own = detectedHot.size() / 2;
-            // Dec 10 (user's covered-lens test; Paulo's 17U fork): defect pairs, and the sites learned across photos
-            // (the same photosite standing out alone in two different photos), per camera and RAW size.
-            const auto paired =
-                develop::findPairedHotPixels(captured.raw16, captured.width, captured.height, black, white);
-            const auto candidates =
-                develop::findStandoutCandidates(captured.raw16, captured.width, captured.height, black, white);
+            const auto paired = pairedTask.get();
+            const auto candidates = candidatesTask.get();
             // Keyed by lens: camera 0 is the 0.5x, 1x and 2x at one RAW size (different sensors / crops).
             const std::string mapKey = camera.lensId.empty() ? camera.cameraId : camera.lensId;
             // Dec 11, Settings → Hot pixels "Learn from the next photo": a covered-lens photo counts its stand-outs as

@@ -141,6 +141,9 @@ bool SingleFrameCaptureOutputs::startJpeg(const SingleFrameDevelopResult& result
         jpegContext.output.ultraHdr.enabled && result.pixels.gainmapPixels && result.pixels.gainmapBytes > 0;
     bool writerAccepted = false;
     if (ultraHdr) {
+        // Dec 15 (user's 3x 50 MP log: JPEG_UHDR_FIT backend=cpu 754 ms): the render's GPU gain-map fit, as merged
+        // shots already use; without one the writer fits on the CPU as before.
+        jpegContext.output.fittedGainMap = completed.fittedGainMap;
         writerAccepted = jpegWriter_.startUltraHdr(completed.requestId, result.pixels.pixels, result.pixels.bytes,
                                                    completed.width, completed.height, result.pixels.gainmapPixels,
                                                    result.pixels.gainmapBytes, result.pixels.gainmapWidth,
