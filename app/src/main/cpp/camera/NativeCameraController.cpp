@@ -2388,6 +2388,16 @@ struct NativeCameraController::Impl final : CameraEventSink {
                                   ? lastSceneFlicker.load(std::memory_order_relaxed)
                                   : 0;
         c.flickerPeriodNs = mains == 1 ? 10'000'000 : mains == 2 ? 8'333'333 : 0;
+        // Dec 16 (user: 5x slowest 1/60, stuck at 1/100 with digital gain): shutters snap down to whole mains
+        // periods, so a stills ceiling between two periods lost almost a whole one (1/60 at 50 Hz -> 10 ms). The
+        // ceiling rounds to the nearest period instead (1/60 -> 1/50 at 50 Hz, +0.26 EV at most; 1/30 -> 30 ms;
+        // 1/15 -> 70 ms); video keeps its frame-time ceiling.
+        if (!c.video && c.flickerPeriodNs > 0 && c.shutterMaxNs >= c.flickerPeriodNs) {
+            const int64_t periods = std::llround(double(c.shutterMaxNs) / double(c.flickerPeriodNs));
+            c.shutterMaxNs = std::clamp<int64_t>(std::max<int64_t>(1, periods) * c.flickerPeriodNs, c.shutterMinNs,
+                                                 sensorShutterMax);
+            c.shutterStartNs = std::min(c.shutterStartNs, c.shutterMaxNs);
+        }
         c.userEv = float(std::clamp(control.requestedEvSteps, caps.evMinSteps, caps.evMaxSteps)) * evStepEvLocked();
         c.reportedPerRequest = results.sensitivityReportedPerRequest().value_or(0.0);
         c.manualActive = control.exposureMode == ExposureControlMode::Manual;
