@@ -198,14 +198,16 @@ internal fun ExposureSettings(state: SettingsUiState, dispatch: SettingsDispatch
                         }
                     }
                 ) { setAe(ae.copy(nightLook = it)) }
+                val lens = state.values.lastLensId
                 RawrAeChoice(
-                    "Slowest Shutter",
+                    if (lens.isNullOrBlank()) "Slowest Shutter" else "Slowest Shutter (${lens.trim()})",
                     RawrMaxShutter.entries,
-                    ae.maxShutter,
-                    { it.label },
-                    "In dim light the shutter never goes slower than this; ISO makes up the rest. " +
-                        "Auto is 1/15 s for photo and the frame time for video"
-                ) { setAe(ae.copy(maxShutter = it)) }
+                    ae.maxShutterFor(lens),
+                    { it.labelOn(lens) },
+                    "Kept per lens: this is the lens chosen on the capture screen. In dim light the shutter never goes " +
+                        "slower than this; ISO makes up the rest. Auto: 1/15 s up to 1.5x, 1/30 s up to 4x, 1/60 s " +
+                        "longer; video keeps the frame time"
+                ) { setAe(ae.withMaxShutter(lens, it)) }
                 RawrAeChoice(
                     "Shutter / ISO Balance", RawrBalance.entries, ae.balance, { it.label },
                     "Shifts the shutter by whole stops and ISO makes up the difference, so brightness stays the same. " +

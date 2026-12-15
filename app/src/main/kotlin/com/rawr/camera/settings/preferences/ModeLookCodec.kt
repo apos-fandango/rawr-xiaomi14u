@@ -51,7 +51,10 @@ internal object ModeLookCodec {
                         .put("enabled", l.rawrAe.enabled).put("nightLook", l.rawrAe.nightLook.name)
                         .put("maxShutter", l.rawrAe.maxShutter.name).put("balance", l.rawrAe.balance.name)
                         .put("digitalGain", l.rawrAe.digitalGain.name).put("speed", l.rawrAe.speed.name)
-                        .put("metering", l.rawrAe.metering.name)))
+                        .put("metering", l.rawrAe.metering.name)
+                        .put("maxShutterByLens", JSONObject().apply {
+                            l.rawrAe.maxShutterByLens.forEach { (k, v) -> put(k, v.name) }
+                        })))
             }
         }.toString()
 
@@ -87,7 +90,10 @@ internal object ModeLookCodec {
                         balance = enumOf(ae.optString("balance"), d.balance),
                         digitalGain = enumOf(ae.optString("digitalGain"), d.digitalGain),
                         speed = enumOf(ae.optString("speed"), d.speed),
-                        metering = enumOf(ae.optString("metering"), d.metering)
+                        metering = enumOf(ae.optString("metering"), d.metering),
+                        maxShutterByLens = ae.optJSONObject("maxShutterByLens")?.let { m ->
+                            m.keys().asSequence().associateWith { enumOf(m.optString(it), RawrMaxShutter.Auto) }
+                        }.orEmpty()
                     )
                 )
             }.getOrNull()

@@ -135,6 +135,7 @@ import com.rawr.camera.settings.model.LensOverrides
 import com.rawr.camera.settings.model.RawrBalance
 import com.rawr.camera.settings.model.RawrDigitalGain
 import com.rawr.camera.settings.model.RawrMaxShutter
+import com.rawr.camera.settings.model.labelOn
 import com.rawr.camera.settings.model.RawrMetering
 import com.rawr.camera.settings.model.RawrNightLook
 import com.rawr.camera.ui.icons.Icons
@@ -4018,7 +4019,9 @@ private fun aeCells(quick: ViewfinderQuickState, faceExposure: Boolean): List<X1
         X14uCell("ae.metering", ae.metering.label, "METER", enabled = on),
         X14uCell("ae.night", ae.nightLook.label, "NIGHT", enabled = on),
         X14uCell("ae.balance", ae.balance.label.replace("Balanced", "Bal."), "BALANCE", enabled = on),
-        X14uCell("ae.slowest", ae.maxShutter.label.removeSuffix(" (1/15)"), "SLOWEST", enabled = on),
+        // Dec 15: per lens; Auto shows the lens's own value.
+        X14uCell("ae.slowest", ae.maxShutterFor(quick.lensId).labelOn(quick.lensId).removePrefix("Auto (").removeSuffix(")"),
+            "SLOWEST", enabled = on),
         X14uCell("ae.gain", ae.digitalGain.label, "GAIN", enabled = on)
     )
 }
@@ -4036,8 +4039,10 @@ private fun aeEditor(key: String, quick: ViewfinderQuickState, onQuickEvent: (Ca
         "ae.balance" -> X14uEditor.Chips(RawrBalance.entries.map { it.label }, ae.balance.ordinal, enabled) { i ->
             onQuickEvent(CaptureQuickEvent.SetRawrAeOption { it.copy(balance = RawrBalance.entries[i]) })
         }
-        "ae.slowest" -> X14uEditor.Chips(RawrMaxShutter.entries.map { it.label }, ae.maxShutter.ordinal, enabled) { i ->
-            onQuickEvent(CaptureQuickEvent.SetRawrAeOption { it.copy(maxShutter = RawrMaxShutter.entries[i]) })
+        "ae.slowest" -> X14uEditor.Chips(
+            RawrMaxShutter.entries.map { it.labelOn(quick.lensId) }, ae.maxShutterFor(quick.lensId).ordinal, enabled
+        ) { i ->
+            onQuickEvent(CaptureQuickEvent.SetRawrAeOption { it.withMaxShutter(quick.lensId, RawrMaxShutter.entries[i]) })
         }
         "ae.faces" -> {
             val faces = com.rawr.camera.settings.model.FaceSettings.values.value

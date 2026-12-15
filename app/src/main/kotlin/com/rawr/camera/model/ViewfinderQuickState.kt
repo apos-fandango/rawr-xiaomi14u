@@ -52,6 +52,8 @@ data class ViewfinderQuickState(
     val locked: Boolean = false,
     /** X14U: every Rawr AE option, for the Exposure panel. */
     val rawrAe: com.rawr.camera.settings.model.RawrAeSettings = com.rawr.camera.settings.model.RawrAeSettings(),
+    /** The lens chosen on the capture screen (Slowest Shutter is kept per lens). */
+    val lensId: String? = null,
     /** X14U: lenses with per-lens overrides (their own or their run-as lens's): a dot under the lens name. */
     val overrideLenses: Set<String> = emptySet(),
     /** X14U: override groups of the lens whose overrides apply now (LensOverrides.GROUP_*), HDR+ on/off left out. */
@@ -99,6 +101,7 @@ internal fun SettingsValues.toViewfinderQuickState(
             .mapNotNull { com.rawr.camera.settings.model.LensOverrides.spec(it)?.group }.toSet(),
         video = isVideo,
         rawrAe = rawrAe,
+        lensId = lastLensId,
         lensOptions = (lensProfiles ?: deviceDefaults).let { lenses ->
             lenses.filter { it.options.isNotEmpty() }.map { lens ->
                 val video = lens.videoLens?.trim()?.takeIf { isVideo && it.isNotEmpty() }

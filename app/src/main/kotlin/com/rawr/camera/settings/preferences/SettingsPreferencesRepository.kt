@@ -713,7 +713,15 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 balance = enumOrDefault(p[Keys.rawrAeBalance], d.rawrAe.balance),
                 digitalGain = enumOrDefault(p[Keys.rawrAeDigitalGain], d.rawrAe.digitalGain),
                 speed = enumOrDefault(p[Keys.rawrAeSpeed], d.rawrAe.speed),
-                metering = enumOrDefault(p[Keys.rawrAeMetering], d.rawrAe.metering)
+                metering = enumOrDefault(p[Keys.rawrAeMetering], d.rawrAe.metering),
+                maxShutterByLens = p[Keys.rawrAeMaxShutterByLens]?.let { raw ->
+                    runCatching {
+                        val o = org.json.JSONObject(raw)
+                        o.keys().asSequence().associateWith {
+                            enumOrDefault(o.optString(it), com.rawr.camera.settings.model.RawrMaxShutter.Auto)
+                        }
+                    }.getOrNull()
+                }.orEmpty()
             )
         )
     }
@@ -971,6 +979,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.rawrAeDigitalGain] = v.rawrAe.digitalGain.name
         p[Keys.rawrAeSpeed] = v.rawrAe.speed.name
         p[Keys.rawrAeMetering] = v.rawrAe.metering.name
+        p[Keys.rawrAeMaxShutterByLens] = org.json.JSONObject().apply {
+            v.rawrAe.maxShutterByLens.forEach { (k, s) -> put(k, s.name) }
+        }.toString()
         // Drop pre-v30 shared keys once the split values are written.
         p.remove(Keys.fccSteps)
         p.remove(Keys.defringeEnabled)
@@ -1284,6 +1295,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val rawrAeDigitalGain = stringPreferencesKey("capture_rawr_ae_digital_gain")
         val rawrAeSpeed = stringPreferencesKey("capture_rawr_ae_speed")
         val rawrAeMetering = stringPreferencesKey("capture_rawr_ae_metering")
+        val rawrAeMaxShutterByLens = stringPreferencesKey("capture_rawr_ae_max_shutter_by_lens")
     }
 }
 

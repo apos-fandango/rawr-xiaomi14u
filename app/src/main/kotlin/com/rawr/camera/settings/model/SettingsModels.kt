@@ -256,8 +256,52 @@ data class RawrAeSettings(
     val balance: RawrBalance = RawrBalance.Balanced,
     val digitalGain: RawrDigitalGain = RawrDigitalGain.Ev2,
     val speed: RawrAeSpeed = RawrAeSpeed.Normal,
-    val metering: RawrMetering = RawrMetering.Matrix
-)
+    val metering: RawrMetering = RawrMetering.Matrix,
+    /**
+     * X14U (Dec 15, user): Slowest Shutter per lens (key: the lens name, lower case). A lens without an entry is on
+     * Auto, its own default (see [autoSlowestShutterNs]). [maxShutter] is the old single value, no longer read.
+     */
+    val maxShutterByLens: Map<String, RawrMaxShutter> = emptyMap()
+) {
+    fun maxShutterFor(lens: String?): RawrMaxShutter =
+        lens?.let { maxShutterByLens[lensShutterKey(it)] } ?: RawrMaxShutter.Auto
+
+    fun withMaxShutter(lens: String?, value: RawrMaxShutter): RawrAeSettings =
+        if (lens.isNullOrBlank()) copy(maxShutter = value)
+        else copy(maxShutterByLens = maxShutterByLens + (lensShutterKey(lens) to value))
+
+    /** What rawr AE gets: the lens's choice, or its Auto default (photo; video keeps the frame time). */
+    fun maxShutterNsFor(lens: String?, video: Boolean): Long {
+        val chosen = maxShutterFor(lens)
+        return if (chosen != RawrMaxShutter.Auto) chosen.ns else if (video) 0L else autoSlowestShutterNs(lens)
+    }
+}
+
+fun lensShutterKey(lens: String): String = lens.trim().lowercase()
+
+/**
+ * X14U (Dec 15): Auto Slowest Shutter by the lens's reach, read from its name ("0.5x", "3.2x", "5x", "75mm"):
+ * up to 1.5x 1/15 s (wide, stabilised 1x), up to 4x 1/30 s, longer 1/60 s. Unknown names: 1/15 s.
+ */
+fun autoSlowestShutterNs(lens: String?): Long {
+    val name = lens?.lowercase().orEmpty()
+    val zoom = Regex("""(\d+(?:\.\d+)?)\s*x\b""").find(name)?.groupValues?.get(1)?.toFloatOrNull()
+        ?: Regex("""(\d+(?:\.\d+)?)\s*mm\b""").find(name)?.groupValues?.get(1)?.toFloatOrNull()?.div(23f)
+    return when {
+        zoom == null || zoom <= 1.5f -> 66_666_667L
+        zoom <= 4f -> 33_333_333L
+        else -> 16_666_667L
+    }
+}
+
+fun autoSlowestShutterLabel(lens: String?): String = when (autoSlowestShutterNs(lens)) {
+    16_666_667L -> "Auto (1/60)"
+    33_333_333L -> "Auto (1/30)"
+    else -> "Auto (1/15)"
+}
+
+/** The label of a Slowest Shutter choice on this lens (Auto names its value). */
+fun RawrMaxShutter.labelOn(lens: String?): String = if (this == RawrMaxShutter.Auto) autoSlowestShutterLabel(lens) else label
 
 enum class ExposureStep(val label: String) {
     Third("1/3 EV"),
