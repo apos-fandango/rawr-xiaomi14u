@@ -89,6 +89,7 @@ void FrameSubmitCoordinator::configure(const FrameSubmitConfiguration& config) {
     config_ = config;
     config_.diagnosticMode = diagnosticMode_;
     config_.experimentalZeroCopy = experimentalZeroCopy_;
+    raw14GpuUnpackLogged_ = false;
     configured_ = true;
     cpuUpload_.initialize(vulkanContext_.physicalDevice(), vulkanContext_.device(), vulkanContext_.queueFamily());
     // `adb shell setprop debug.rawr.force_cpu_ingress 1` exercises the CPU
@@ -385,8 +386,8 @@ rawrcam::vulkan::ImportedRaw& FrameSubmitCoordinator::ingestRaw(const SubmitPara
             const auto& camera = resources_.importer()->importRaw10Buffer(params.ahb, config_.rawWidth,
                                                                           config_.rawHeight, stride);
             rawrcam::vulkan::ImportedRaw& raw = cpuUpload_.gpuUnpack(slotIndex, camera, 14u);
-            if (!raw10GpuUnpackLogged_) {
-                raw10GpuUnpackLogged_ = true;
+            if (!raw14GpuUnpackLogged_) {
+                raw14GpuUnpackLogged_ = true;
                 const std::string line = "RAW_INGRESS_GPU_UNPACK format=RAW14_PACKED rowStrideBytes=" +
                                          std::to_string(stride) + " bufferStrideBytes=" + std::to_string(rowStride);
                 LOGI("%s", line.c_str());

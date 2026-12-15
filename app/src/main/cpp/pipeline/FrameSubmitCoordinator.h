@@ -326,6 +326,7 @@ class FrameSubmitCoordinator final {
     // Set when the RAW10 GPU unpack failed once; RAW10 then stays on the CPU upload.
     std::atomic<bool> raw10GpuUnpackLatched_{false};
     bool raw10GpuUnpackLogged_ = false;
+    bool raw14GpuUnpackLogged_ = false;  // once per configuration
     // Set when the RAW16 image import failed once; RAW16 then goes through the
     // GPU buffer copy (or, if that fails too, the CPU upload).
     std::atomic<bool> raw16ImageImportLatched_{false};

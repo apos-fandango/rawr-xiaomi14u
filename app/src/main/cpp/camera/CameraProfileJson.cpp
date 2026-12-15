@@ -977,6 +977,10 @@ std::optional<LensRoute> readLens(const Json& l, std::string* error) {
     if (!readUseCase(&raw, r.rawStreamUseCase, error, "raw stream of lens " + r.lensId)) return std::nullopt;
     const Json& buffers = object(&raw, "buffers");
     if (!readUsage(&buffers, "raw buffer usage", r.rawBufferUsage, error, r.lensId)) return std::nullopt;
+    // X14U (Dec 15): packed RAW14 is read as a storage buffer (like RAW10), so the camera buffers must be linear and
+    // GPU-readable: CPU read + GPU data buffer. With image usage the allocator may pick a compressed layout (user,
+    // Dec 15: after clearing app data the 1x 50 MP viewfinder was noise and the metered photo black).
+    if (r.rawPackedBits == 14u && !r.rawBufferUsage) r.rawBufferUsage = 0x1000003ull;
     if (!readBufferCount(&buffers, "raw", r.rawBufferCount, error, r.lensId)) return std::nullopt;
     r.rawBufferTestFirst = buffers.flag("testFirst", false);
     r.rawBufferFallBack = buffers.flag("fallBack", false);
