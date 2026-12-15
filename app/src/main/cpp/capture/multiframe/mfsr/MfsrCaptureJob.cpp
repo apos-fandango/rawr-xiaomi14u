@@ -1090,7 +1090,8 @@ void MfsrCaptureJob::runStages(Published& published) {
                     camera.geometry.sensorOrientationDegrees, mergedJpeg.output.deviceRotationDegrees);
                 mergedJpeg.output.exifOrientation = turns == 1u ? 6u : (turns == 2u ? 3u : (turns == 3u ? 8u : 1u));
                 mergedJpeg.output.exposureTimeNs = job->referenceMetadata.exposureTimeNs;
-                mergedJpeg.output.sensitivity = job->referenceMetadata.sensitivity;
+                mergedJpeg.output.sensitivity = rawrcam::encoding::jpeg::exifIsoFor(
+                    mergedJpeg.output.sensitivity, job->referenceMetadata.sensitivity);
                 mergedJpeg.output.aperture = job->referenceMetadata.aperture;
                 mergedJpeg.output.focalLengthMm = job->referenceMetadata.focalLengthMm;
                 mergedJpeg.output.digitalZoomRatio = rawrcam::encoding::jpeg::captureDigitalZoomRatio(

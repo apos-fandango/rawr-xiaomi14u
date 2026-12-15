@@ -163,7 +163,7 @@ void applySingleFrameCaptureMetadata(encoding::jpeg::JpegCaptureContext& output,
         geometry::presentationQuarterTurns(camera.geometry.sensorOrientationDegrees, output.deviceRotationDegrees);
     output.exifOrientation = turns == 1u ? 6u : (turns == 2u ? 3u : (turns == 3u ? 8u : 1u));
     output.exposureTimeNs = captured.metadata.exposureTimeNs;
-    output.sensitivity = captured.metadata.sensitivity;
+    output.sensitivity = encoding::jpeg::exifIsoFor(output.sensitivity, captured.metadata.sensitivity);
     if (captured.metadata.flashState >= 0)
         // EXIF Flash: 1 fired; the torch isn't a flash (0).
         output.exifFlash = std::uint16_t((captured.metadata.flashState == 3 /* FIRED */ ||

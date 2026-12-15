@@ -33,6 +33,18 @@ uint64_t SessionEngine::recoverStill(const std::string& name, bool multiframe, i
 
 namespace {
 constexpr uint64_t kFullSizeUltraPixels = 100'000'000;  // 200 MP stills
+// Dec 15 (user): the JPEG's EXIF ISO is the ruler's value when the user set the ISO (I or M), digital gain
+// included; marked negative in the request (see JpegCaptureContext::sensitivity). Auto keeps the sensor's report.
+void markChosenIso(const rawrcam::camera::NativeCameraController* camera, rawrcam::capture::JpegCaptureRequest& jpeg) {
+    if (!camera) return;
+    const auto state = camera->controlState();
+    if (state.exposureMode != rawrcam::camera::ExposureControlMode::IsoPriority &&
+        state.exposureMode != rawrcam::camera::ExposureControlMode::Manual)
+        return;
+    const int32_t iso = state.requestedExtendedSensitivity > 0 ? state.requestedExtendedSensitivity
+                                                               : state.requestedSensitivity;
+    if (iso > 0) jpeg.output.sensitivity = -std::min(iso, 65535);
+}
 }  // namespace
 
 uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptureContext dngContext,
@@ -114,6 +126,8 @@ uint64_t SessionEngine::requestRawStillCapture(rawrcam::encoding::dng::DngCaptur
     if (bracket)
         capture_.single().expectOptimizedFrameForNextRequest(
             std::chrono::milliseconds(bracket->exposureTimeNs / 1'000'000 + 1000 + bracketBurstMs));
+    // A bracket frame keeps its own exposure: its EXIF is the sensor's.
+    if (!bracket && jpegRequested) markChosenIso(camera, jpegContext);
     const auto requestStart = std::chrono::steady_clock::now();
     const uint64_t requestId = capture_.requestSingle(std::move(dngContext), std::move(jpegContext), [this] {
         return ingressQueue_.latestTimestamp(realtime_.generation());
@@ -427,6 +441,7 @@ uint64_t SessionEngine::startPreparedMultiframeCapture(
     rawrcam::capture::multiframe::MultiframeTuning tuning,
     rawrcam::capture::multiframe::MultiframeBaseFrameMode baseFrameMode) {
     uint64_t requestId = 0;
+    if (mergedJpeg.output.outputFd.valid()) markChosenIso(cameraControls_.controller(), mergedJpeg);
     {
         std::lock_guard<std::mutex> lock(mu_);
         // Noise limit for the merge: the reference frame's noise model at
