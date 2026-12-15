@@ -168,6 +168,10 @@ object HelpEntries {
         e("rulers", HelpTopic.Controls, "Rulers and the A button", listOf("CONTROLS"), listOf(
             "Values are set on rulers: drag to change, tap the value cell to open it. On shutter and ISO, A lit means auto; tap it to lock the running value."
         ), null, listOf("ruler", "dial", "auto", "lock")),
+        e("jpeg-color-space", HelpTopic.Controls, "JPEG colour space", listOf("JPEG"), listOf(
+            "Every JPEG carries an sRGB colour profile, so viewers and websites show its colours as meant. Settings → JPEG → Color Space can switch to Display P3: wider, richer greens, reds and blues on phones, Macs and browsers that read profiles; viewers that ignore profiles show it dull.",
+            "AgX renders straight into P3; NTRL and LUT looks are carried over; film, log and Rec.709 looks stay sRGB (the JPEG is tagged with what was rendered). Ultra HDR follows. From upstream Rawr (Ed)."
+        ), null, listOf("color space", "colour space", "p3", "display p3", "srgb", "icc", "profile", "jpeg")),
         e("slowest-shutter", HelpTopic.Controls, "Slowest shutter per lens", listOf("EXPOSURE"), listOf(
             "Rawr AE's slowest shutter in dim light (the SLOWEST tile in the RAWR AE panel, or Settings → Exposure) is kept per lens: changing it changes it only for the lens you are on. Past it, ISO and then digital gain make up the light.",
             "Auto follows the lens: 1/15 s up to 1.5x, 1/30 s up to 4x, 1/60 s on longer lenses (hand shake grows with the focal length). A 50 MP or other run-as lens uses its lens's value. Video keeps the frame time. For moving subjects pick 1/60 or faster."
