@@ -35,10 +35,6 @@ void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, co
     std::string description = encoding::kCapturedWith;
     if (jpeg_) {
         if (captured.metadata.cameraContext) applySingleFrameCaptureMetadata(jpeg_->output, captured);
-        // Dec 15: the JPEG's EXIF ISO includes rawr AE's digital gain (the effective ISO, as the ISO cell shows);
-        // the DNG keeps the sensor's ISO and carries the gain as BaselineExposure.
-        if (gain > 1.03f && jpeg_->output.sensitivity > 0)
-            jpeg_->output.sensitivity = std::int32_t(std::min(65535.0f, std::round(float(jpeg_->output.sensitivity) * gain)));
         auto frozen = tone;
         frozen.aePostGain = gain;
         float a = 0, b = 0;
