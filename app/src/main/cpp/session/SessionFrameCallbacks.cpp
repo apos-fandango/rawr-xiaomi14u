@@ -161,7 +161,7 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     // A tapped spot meters with the default highlight handling.
     const auto meterPolicy = context.spotActive ? ae::MeterPolicy{} : ae::meterPolicyFor(context.config.metering);
     if (const auto step = rawrAe_.update(f, settings, context.userEv, meterPolicy, ae::filterPolicyForSpeed(context.video ? 0 : context.config.speed)))
-        controller->setRawrAeRequest(step->request.shutterNs, step->request.iso);
+        controller->setRawrAeRequest(step->request.shutterNs, step->request.iso, step->request.digitalGainEv);
 }
 
 float SessionFrameCallbacks::postGainFor(const rawrcam::metadata::FrameMetadataSnapshot& metadata) {

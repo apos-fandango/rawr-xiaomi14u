@@ -154,7 +154,7 @@ class NativeCameraController {
     };
     void setRawrAeConfig(const RawrAeConfig& config);
     [[nodiscard]] RawrAeContext rawrAeContext() const;
-    void setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity);
+    void setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv = 0.0f);
     // White balance. setWhiteBalanceMode returns false when the requested
     // preset/manual mode is not advertised (caller keeps previous UI state;
     // the snapshot confirms accepted values). setWhiteBalanceTempTint clamps

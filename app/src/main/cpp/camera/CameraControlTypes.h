@@ -268,6 +268,13 @@ struct CameraControlState {
 
     int64_t requestedExposureTimeNs = 0;
     int32_t requestedSensitivity = 0;
+    // X14U (Dec 15): the user's ISO past sensitivityMax (0 = none). The camera gets sensitivityMax and the rest is
+    // digital gain (rawr AE in ISO priority, the manual deficit gain with both locked).
+    int32_t requestedExtendedSensitivity = 0;
+    // Highest ISO the ruler offers: sensitivityMax x 2^(Digital Gain, Maximum = +4 EV); sensitivityMax without gain.
+    int32_t extendedSensitivityMax = 0;
+    // Digital gain in the frames now (EV): rawr AE's past the analog maximum, or the manual ISO's past the sensor's.
+    float digitalGainEv = 0.0f;
     int32_t requestedEvSteps = 0;
     // rawr auto exposure (opt-in): in Auto mode the app solves shutter + ISO
     // (color/RawrAutoExposure.h) and the repeating request runs AE OFF with

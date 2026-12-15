@@ -56,6 +56,9 @@ std::string serializeCameraControlState(const CameraControlState& st) {
           << ",\"label\":" << quoted(c.profileLenses[i].second) << '}';
     s << ']'
       << ",\"sensitivityMin\":" << c.sensitivityMin << ",\"sensitivityMax\":" << c.sensitivityMax
+      << ",\"extendedSensitivityMax\":" << st.extendedSensitivityMax
+      << ",\"requestedExtendedSensitivity\":" << st.requestedExtendedSensitivity
+      << ",\"digitalGainEv\":" << std::setprecision(4) << st.digitalGainEv
       << ",\"exposureTimeMinNs\":" << c.exposureTimeMinNs << ",\"exposureTimeMaxNs\":" << c.exposureTimeMaxNs
       << ",\"evMinSteps\":" << c.evMinSteps << ",\"evMaxSteps\":" << c.evMaxSteps
       << ",\"evStepNumerator\":" << c.evStepNumerator << ",\"evStepDenominator\":" << c.evStepDenominator

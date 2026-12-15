@@ -34,13 +34,17 @@ internal object NativeExposurePresentation {
                         )
                     },
                 iso =
-                    shownSensitivity?.let {
+                    shownSensitivity?.let { real ->
+                        // Dec 15: with digital gain in the frames the readout is the effective ISO, in the accent.
+                        val gain = snapshot.digitalGainEv.takeIf { !deferred && it > .05f } ?: 0f
+                        val effective = if (gain > 0f) Math.round(real * Math.pow(2.0, gain.toDouble())).toInt() else real
                         AppliedExposureReadout(
-                            it.toString(),
+                            effective.toString(),
                             projection.isoValues
                                 .minByOrNull { (_, v) ->
-                                    kotlin.math.abs(v - it)
-                                }?.key
+                                    kotlin.math.abs(v - effective)
+                                }?.key,
+                            digitalGain = gain > 0f
                         )
                     },
                 evOrMeter =
@@ -81,7 +85,9 @@ internal object NativeExposurePresentation {
             if (current.exposureControl.mode == ExposureMode.IsoPriority) {
                 current.exposureControl.requestedIsoId
             } else {
-                projection.isoValues.minByOrNull { (_, v) -> kotlin.math.abs(v - snapshot.requestedSensitivity) }?.key
+                (snapshot.requestedExtendedSensitivity.takeIf { it > 0 } ?: snapshot.requestedSensitivity).let { iso ->
+                    projection.isoValues.minByOrNull { (_, v) -> kotlin.math.abs(v - iso) }?.key
+                }
                     ?: current.exposureControl.requestedIsoId
             }
         val requestedEvId =

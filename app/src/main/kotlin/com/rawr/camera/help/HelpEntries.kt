@@ -168,6 +168,10 @@ object HelpEntries {
         e("rulers", HelpTopic.Controls, "Rulers and the A button", listOf("CONTROLS"), listOf(
             "Values are set on rulers: drag to change, tap the value cell to open it. On shutter and ISO, A lit means auto; tap it to lock the running value."
         ), null, listOf("ruler", "dial", "auto", "lock")),
+        e("digital-gain", HelpTopic.Controls, "ISO past the sensor (digital gain)", listOf("EXPOSURE"), listOf(
+            "Past the sensor's highest real ISO the picture is brightened after the RAW, by up to Settings → Exposure → Digital Gain (Maximum lets auto go on; the ruler stops at +4 EV). DNGs keep the RAW as captured and carry the brightening as BaselineExposure.",
+            "The ISO ruler goes on past the real maximum by that much; that part and the ISO shown while gain is in use are in the accent colour. A locked ISO there keeps the sensor at its maximum and adds the rest as gain, also with shutter and ISO both locked. DCG (real maximum 800) gains most from it."
+        ), null, listOf("digital gain", "iso", "extended iso", "high iso", "dcg", "gain")),
         e("grip", HelpTopic.Controls, "Photography Kit grip", listOf("ACCESSORY"), listOf(
             "With the Xiaomi Photography Kit grip on USB, its dial sets EV, shutter, ISO, WB, aperture, focus or zoom, the lever zooms, and its buttons shoot and record."
         ), null, listOf("grip", "usb", "dial", "zoom lever", "xiaomi photography kit")),

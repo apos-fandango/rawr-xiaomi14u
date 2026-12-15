@@ -261,7 +261,9 @@ private data class X14uCell(
     /** Starts a new group (thin divider before it). */
     val groupStart: Boolean = false,
     /** On auto: a small A badge next to the label, the value is what the camera picked. */
-    val auto: Boolean = false
+    val auto: Boolean = false,
+    /** Dec 15: part of the value is digital gain (ISO past the sensor's range): the value in the accent. */
+    val accent: Boolean = false
 )
 
 /** What the control area shows for the selected cell. */
@@ -284,6 +286,10 @@ internal sealed interface X14uEditor {
         val trailing: String? = null,
         val trailingActive: Boolean = false,
         val onTrailing: () -> Unit = {},
+        /** Dec 15: marks past the sensor's range (ISO with digital gain), drawn in the accent. */
+        val accent: (Int) -> Boolean = { false },
+        /** The value over the needle in the accent (part of it is digital gain). */
+        val valueAccent: Boolean = false,
         val onIndex: (new: Int, old: Int) -> Unit
     ) : X14uEditor
 
@@ -3170,6 +3176,17 @@ private fun PillItem(text: String, on: Boolean, orientation: Orientation, width:
 
 // ---- Exposure row ----------------------------------------------------------------------------------------------
 
+/**
+ * Dec 15: the ISO shown includes digital gain: a locked ISO past the sensor's range, or the camera's running ISO
+ * with gain in the frames (auto exposure past its analog maximum).
+ */
+private fun isoGain(state: CaptureUiState): Boolean {
+    val capability = state.capabilities.iso
+    return if (CaptureTransitions.isParameterLocked(state, ExposureParameter.Iso))
+        state.exposureControl.requestedIsoId in capability.accentIds
+    else state.exposureApplied.iso?.digitalGain == true
+}
+
 private fun exposureValue(parameter: ExposureParameter, state: CaptureUiState): Pair<String, Boolean> {
     if (parameter == ExposureParameter.Ev && CaptureTransitions.evAdjustsRenderExposure(state)) {
         return renderExposureLabel(state.renderExposureTenths) to (state.renderExposureTenths != 0)
@@ -3227,7 +3244,7 @@ private fun exposureCells(
         if (fiftyMp && row >= 0 && row in options!!.locked) X14uCell("f", "F2", "A", enabled = false)
         else X14uCell("f", aperture.replace("f/", "F"), "A", enabled = row >= 0),
         X14uCell("ss", ss, "S", ssManual, auto = !ssManual),
-        X14uCell("iso", iso, "ISO", isoManual, auto = !isoManual),
+        X14uCell("iso", iso, "ISO", isoManual, auto = !isoManual, accent = isoGain(state)),
         X14uCell("wb", if (wbManual) "${state.whiteBalanceTemperatureK}K" else awb,
             // A tint away from 0 shows under the value.
             if (wbManual && state.whiteBalanceTint != 0) "WB ${if (state.whiteBalanceTint > 0) "+" else ""}${state.whiteBalanceTint}" else "WB",
@@ -3311,6 +3328,7 @@ private fun X14uCellView(
                 color = when {
                     isOpen -> CaptureColors.Accent
                     !cell.enabled -> Color.White.copy(alpha = .35f)
+                    cell.accent -> CaptureColors.Accent
                     cell.changed -> CaptureColors.AccentSoft
                     else -> Color.White
                 }
@@ -3756,6 +3774,8 @@ private fun exposureRuler(parameter: ExposureParameter, state: CaptureUiState, d
         valueText = valueText,
         label = { i -> if (labelled(i)) candidates[stops[i]].displayLabel else null },
         major = { i -> candidates[stops[i]].id in anchors },
+        accent = { i -> candidates[stops[i]].id in capability.accentIds },
+        valueAccent = parameter == ExposureParameter.Iso && isoGain(state),
         spacing = when (parameter) {
             ExposureParameter.Iso -> 12.dp
             ExposureParameter.Shutter -> if (video) 14.dp else 8.5.dp
@@ -4446,7 +4466,7 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
             // Classic: the value lit in the accent through the window, as in the mockup.
             color = when {
                 !enabled -> Color.White.copy(alpha = .4f)
-                isClassicStyle() -> CaptureColors.Accent
+                isClassicStyle() || editor.valueAccent -> CaptureColors.Accent
                 else -> Color.White
             },
             maxLines = 1,
@@ -4519,6 +4539,7 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
             // Labels go down after the ticks, nearest the needle first; one that would touch a label already placed is
             // left out (the Classic drum crowds them toward the ends).
             val labels = ArrayList<Triple<Float, Float, androidx.compose.ui.text.TextLayoutResult>>()
+            val accentLabels = HashSet<androidx.compose.ui.text.TextLayoutResult>()
             val ticks = ArrayList<RulerTick>()
             for (i in (shown - visible).coerceAtLeast(0)..(shown + visible).coerceAtMost(count - 1)) {
                 val along = (i - shown) * stepPx + offset
@@ -4531,11 +4552,13 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
                 val fade = if (drum) kotlin.math.cos(angle).coerceIn(.15f, 1f)
                     else 1f - (abs(x - cx) / (size.width / 2f)).coerceIn(0f, 1f) * .8f
                 val thin = if (drum) .45f + .55f * kotlin.math.cos(angle) else 1f
-                ticks.add(RulerTick(x, tickBottom - h, isMajor, fade, thin))
+                val accentMark = editor.accent(i)
+                ticks.add(RulerTick(x, tickBottom - h, isMajor, fade, thin, accentMark))
                 editor.label(i)?.let { text ->
                     val layout = measurer.measure(text, labelStyle)
                     if (drum && abs(x - cx) + layout.size.width / 2f > drumHalf) return@let
                     labels.add(Triple(x, fade, layout))
+                    if (accentMark) accentLabels.add(layout)
                 }
             }
             val placed = ArrayList<Pair<Float, Float>>()
@@ -4549,7 +4572,8 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
                 placed.add(x to half)
                 drawText(
                     layout,
-                    color = Color.White.copy(alpha = (if (enabled) .5f else .2f) * fade),
+                    color = (if (layout in accentLabels) CaptureColors.Accent else Color.White)
+                        .copy(alpha = (if (enabled) (if (layout in accentLabels) .8f else .5f) else .2f) * fade),
                     topLeft = Offset(x - half, labelY)
                 )
                 labelBottom = maxOf(labelBottom, labelY + layout.size.height)
@@ -4565,7 +4589,8 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
                 if (placed.any { (px, ph) -> abs(t.x - px) < ph + 2.dp.toPx() }) top = maxOf(top, labelBottom + textGap)
                 if (tickBottom - top < 3.dp.toPx()) continue
                 drawLine(
-                    Color.White.copy(alpha = (if (enabled) (if (t.major) .9f else .55f) else .2f) * t.fade),
+                    (if (t.accent) CaptureColors.Accent else Color.White)
+                        .copy(alpha = (if (enabled) (if (t.major) .9f else .55f) else .2f) * t.fade),
                     Offset(t.x, top),
                     Offset(t.x, tickBottom),
                     strokeWidth = (if (t.major) 1.6.dp.toPx() else 1.dp.toPx()) * t.thin
@@ -4591,7 +4616,9 @@ private fun X14uRuler(editor: X14uEditor.Ruler, modifier: Modifier) {
 }
 
 /** One ruler tick, drawn after the labels so it can stop below the text over it. */
-private class RulerTick(val x: Float, val top: Float, val major: Boolean, val fade: Float, val thin: Float)
+private class RulerTick(
+    val x: Float, val top: Float, val major: Boolean, val fade: Float, val thin: Float, val accent: Boolean = false
+)
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFlower(center: Offset, color: Color) {
     val r = 2.4.dp.toPx()

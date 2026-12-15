@@ -25,7 +25,9 @@ data class DiscreteExposureCapability(
     val candidates: List<ExposureCandidate>,
     val fullStopAnchorIds: Set<String>,
     val initialCandidateId: String,
-    val magneticSnapAnchorIds: Set<String> = emptySet()
+    val magneticSnapAnchorIds: Set<String> = emptySet(),
+    /** X14U (Dec 15): choices past the sensor's range (ISO with digital gain), drawn in the accent colour. */
+    val accentIds: Set<String> = emptySet()
 ) {
     init {
         require(candidates.isNotEmpty()) { "Exposure capability must contain at least one candidate" }

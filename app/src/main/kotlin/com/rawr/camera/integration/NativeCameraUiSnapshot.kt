@@ -101,7 +101,13 @@ internal data class NativeCameraUiSnapshot(
     /** The lens never delivered a frame and recovery gave up; switch lens to retry. */
     val lensUnavailable: Boolean = false,
     /** Why the last lens profile was refused (the previous one stays in force); empty when none. */
-    val profileError: String = ""
+    val profileError: String = "",
+    /** Dec 15: the ISO ruler's end (sensitivityMax x 2^Digital Gain, Maximum = +4 EV); sensitivityMax without gain. */
+    val extendedSensitivityMax: Int = 0,
+    /** The user's ISO past sensitivityMax (0 = none): the camera gets sensitivityMax, the rest is digital gain. */
+    val requestedExtendedSensitivity: Int = 0,
+    /** Digital gain in the frames now (EV): rawr AE's past the analog maximum, or the manual ISO's past the sensor's. */
+    val digitalGainEv: Float = 0f
 ) {
     val restoringPreview: Boolean
         get() = fullSizeCapture && fullSizeLastExposureTimestamp > 0 &&
@@ -213,6 +219,9 @@ internal data class NativeCameraUiSnapshot(
                 dngOnly = j.optBoolean("dngOnly", false),
                 lensUnavailable = j.optBoolean("lensUnavailable", false),
                 profileError = j.optString("profileError", ""),
+                extendedSensitivityMax = j.optInt("extendedSensitivityMax", 0),
+                requestedExtendedSensitivity = j.optInt("requestedExtendedSensitivity", 0),
+                digitalGainEv = j.optDouble("digitalGainEv", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f,
                 profileLenses = buildList {
                     val lenses = j.optJSONArray("profileLenses") ?: return@buildList
                     for (index in 0 until lenses.length()) {

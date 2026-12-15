@@ -225,7 +225,8 @@ internal fun ExposureSettings(state: SettingsUiState, dispatch: SettingsDispatch
                     ae.digitalGain,
                     { it.label },
                     "Brightening past the sensor's highest real ISO, applied after RAW; DNGs carry it as BaselineExposure. " +
-                        "Maximum has no limit and gets noisy in the dark"
+                        "Maximum has no limit and gets noisy in the dark. The ISO ruler goes on by this much (Maximum: +4 EV), " +
+                        "that part in the accent colour"
                 ) { setAe(ae.copy(digitalGain = it)) }
                 RawrAeChoice("Adaptation Speed", RawrAeSpeed.entries, ae.speed, { it.label },
                     "How fast exposure follows the light. Slower: smoother video") {

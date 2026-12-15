@@ -101,7 +101,12 @@ data class ExposureControlState(
  * [sourceCandidateId] is optional because a backend may report an applied value that does
  * not exactly correspond to one selectable candidate (clamping, AE, camera switch, etc.).
  */
-data class AppliedExposureReadout(val displayLabel: String, val sourceCandidateId: String? = null)
+data class AppliedExposureReadout(
+    val displayLabel: String,
+    val sourceCandidateId: String? = null,
+    /** X14U (Dec 15): part of the value is digital gain (ISO past the sensor's real maximum): shown in the accent. */
+    val digitalGain: Boolean = false
+)
 
 data class ExposureAppliedState(
     val shutter: AppliedExposureReadout?,

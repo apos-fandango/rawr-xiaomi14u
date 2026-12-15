@@ -42,7 +42,8 @@ internal object NativeCapabilityProjection {
 
     fun project(s: NativeCameraUiSnapshot, videoFps: Int? = null): NativeExposureProjection {
         val effectiveIsoMin = s.sensitivityMin
-        val effectiveIsoMax = s.sensitivityMax
+        // Dec 15: past the sensor's highest ISO the ruler goes on by the Digital Gain setting (Maximum: +4 EV).
+        val effectiveIsoMax = maxOf(s.sensitivityMax, s.extendedSensitivityMax)
         val isoValues = fineIsoValues(effectiveIsoMin, effectiveIsoMax)
         // Some HALs report a very fine EV step (OPPO: 1/330), which would make the
         // picker 1981 detents of 0.003 EV each. Offer ~1/3 EV detents, anchored at 0.
@@ -52,7 +53,8 @@ internal object NativeCapabilityProjection {
         val isoCandidates = isoValues.map { ExposureCandidate("iso:$it", it.toString()) }
         val evCandidates = evValues.map { ExposureCandidate("ev:$it", ExposureFormat.formatEv(it * s.evStep)) }
 
-        val isoInitial = nearestInt(isoValues, s.requestedSensitivity.takeIf { it > 0 } ?: s.appliedSensitivity ?: 100)
+        val isoInitial = nearestInt(isoValues, s.requestedExtendedSensitivity.takeIf { it > 0 }
+            ?: s.requestedSensitivity.takeIf { it > 0 } ?: s.appliedSensitivity ?: 100)
 
         // Native supplies legal angles and their resolved request values.
         // Kotlin formats choices and maps displayed IDs to semantic commands.
@@ -154,7 +156,8 @@ internal object NativeCapabilityProjection {
                         isoCandidates,
                         isoValues.filter { isFullStopIso(it) }.mapTo(mutableSetOf()) { candidateId("iso", it) },
                         candidateId("iso", isoInitial),
-                        isoValues.filter { isThirdStopIso(it) }.mapTo(mutableSetOf()) { candidateId("iso", it) }
+                        isoValues.filter { isThirdStopIso(it) }.mapTo(mutableSetOf()) { candidateId("iso", it) },
+                        isoValues.filter { it > s.sensitivityMax }.mapTo(mutableSetOf()) { candidateId("iso", it) }
                     ),
                 ev =
                     DiscreteExposureCapability(

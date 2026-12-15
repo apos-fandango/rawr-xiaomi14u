@@ -224,6 +224,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // Frame lane -> camera lane: latest solved pair packed as
     // exposureNs << 24 | ISO, so a tick never reads a torn pair (0 = none).
     std::atomic<uint64_t> rawrAePending{0};
+    std::atomic<float> rawrAeDigitalGainEv{0.0f};  // the latest rawr AE solution's gain past the analog maximum
     int64_t rawrAeHoldUntilMs = 0;  // X14U: live aperture change (guarded by mutex)
     // Last mains flicker Camera2 detected (1 = 50 Hz, 2 = 60 Hz); sticky,
     // AE OFF frames may stop reporting it.
@@ -1246,6 +1247,11 @@ struct NativeCameraController::Impl final : CameraEventSink {
             control.requestedSensitivity =
                 std::clamp(previousControl.requestedSensitivity, control.capabilities.sensitivityMin,
                            control.capabilities.sensitivityMax);
+            // An ISO past the sensor's stays past the new camera's too (within its extended range).
+            control.requestedExtendedSensitivity =
+                previousControl.requestedExtendedSensitivity > control.capabilities.sensitivityMax
+                    ? std::min(previousControl.requestedExtendedSensitivity, extendedSensitivityMaxLocked())
+                    : 0;
             control.requestedEvSteps = std::clamp(previousControl.requestedEvSteps, control.capabilities.evMinSteps,
                                                   control.capabilities.evMaxSteps);
             // Preserve white-balance intent across same-camera restarts (e.g.
@@ -1927,6 +1933,15 @@ struct NativeCameraController::Impl final : CameraEventSink {
         std::lock_guard<std::mutex> lock(mutex);
         CameraControlState snapshot = control;
         snapshot.capabilities.profileError = profileError;
+        snapshot.extendedSensitivityMax = extendedSensitivityMaxLocked();
+        // Gain now in the frames: the manual ISO's past the sensor's (both locked), else rawr AE's.
+        if (control.exposureMode == ExposureControlMode::Manual)
+            snapshot.digitalGainEv = control.requestedExtendedSensitivity > 0 && control.capabilities.sensitivityMax > 0
+                                         ? float(std::log2(double(control.requestedExtendedSensitivity) /
+                                                           control.capabilities.sensitivityMax))
+                                         : 0.0f;
+        else
+            snapshot.digitalGainEv = control.rawrAeActive ? rawrAeDigitalGainEv.load(std::memory_order_relaxed) : 0.0f;
         if (control.focusObservedEpoch != control.focusEpoch || control.focusObservedAtMs <= 0 ||
             monotonicMs() - control.focusObservedAtMs > 1500)
             snapshot.afState.reset();
@@ -1991,6 +2006,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             }
             if ((mode == ExposureControlMode::Manual || mode == ExposureControlMode::IsoPriority) &&
                 control.appliedSensitivity && !ownedIso) {
+                control.requestedExtendedSensitivity = 0;  // seeded from the frame's real ISO
                 if (sensitivityReportedPerRequest && *sensitivityReportedPerRequest > 0.0) {
                     const auto inferredRequestSensitivity = static_cast<int32_t>(std::llround(
                         static_cast<double>(*control.appliedSensitivity) / *sensitivityReportedPerRequest));
@@ -2034,12 +2050,25 @@ struct NativeCameraController::Impl final : CameraEventSink {
         diag("CAMERA_CONTROL_REQUEST shutterNs=" + std::to_string(control.requestedExposureTimeNs));
         submitRepeatingLocked();
     }
+    // Dec 15: the ruler continues past the sensor's highest ISO by the Digital Gain setting (Maximum: +4 EV).
+    int32_t extendedSensitivityMaxLocked() const {
+        const int32_t sensorMax = control.capabilities.sensitivityMax;
+        if (sensorMax <= 0 || !rawrAeConfig.enabled) return sensorMax;
+        const float ev = std::clamp(rawrAeConfig.maxDigitalGainEv, 0.0f, 4.0f);
+        return int32_t(std::lround(double(sensorMax) * std::exp2(double(ev))));
+    }
     void setManualIso(int32_t value) {
         std::lock_guard<std::mutex> lock(mutex);
-        if (control.capabilities.sensitivityMax > 0)
+        if (control.capabilities.sensitivityMax > 0) {
             control.requestedSensitivity =
                 std::clamp(value, control.capabilities.sensitivityMin, control.capabilities.sensitivityMax);
-        diag("CAMERA_CONTROL_REQUEST sensitivity=" + std::to_string(control.requestedSensitivity));
+            const int32_t extendedMax = extendedSensitivityMaxLocked();
+            control.requestedExtendedSensitivity =
+                value > control.capabilities.sensitivityMax ? std::min(value, extendedMax) : 0;
+        }
+        diag("CAMERA_CONTROL_REQUEST sensitivity=" + std::to_string(control.requestedSensitivity) +
+             (control.requestedExtendedSensitivity ? " extended=" + std::to_string(control.requestedExtendedSensitivity)
+                                                   : std::string()));
         submitRepeatingLocked();
     }
     void setEvSteps(int32_t value) {
@@ -2314,7 +2343,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
                  : control.exposureMode == ExposureControlMode::IsoPriority   ? 2
                                                                               : 0;
         c.lockedShutterNs = control.requestedExposureTimeNs;
-        c.lockedIso = control.requestedSensitivity;
+        c.lockedIso = control.requestedExtendedSensitivity > 0 ? control.requestedExtendedSensitivity
+                                                               : control.requestedSensitivity;
         const auto& caps = control.capabilities;
         const int32_t sensorIsoMin = std::max(1, caps.sensitivityMin);
         const int32_t sensorIsoMax = std::max(sensorIsoMin, caps.sensitivityMax);
@@ -2361,7 +2391,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         c.reportedPerRequest = results.sensitivityReportedPerRequest().value_or(0.0);
         c.manualActive = control.exposureMode == ExposureControlMode::Manual;
         c.manualExposureNs = control.requestedExposureTimeNs;
-        c.manualIso = control.requestedSensitivity;
+        c.manualIso = control.requestedExtendedSensitivity > 0 ? control.requestedExtendedSensitivity
+                                                               : control.requestedSensitivity;
         c.spotActive = control.spotAeActive && control.exposureMode == ExposureControlMode::Auto;
         c.spotX = spotMetering.point().x;
         c.spotY = spotMetering.point().y;
@@ -2677,9 +2708,11 @@ void NativeCameraController::observePreviewBlackFloor(const metadata::FrameMetad
         "floor=" + (floor ? four(*floor) : std::string("none")) + " black=" + four(frame.blackLevelPhysicalRggb) +
             " white=" + white);
 }
-void NativeCameraController::setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity) {
+void NativeCameraController::setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv) {
     if (exposureTimeNs <= 0 || exposureTimeNs >= (int64_t(1) << 40) || sensitivity <= 0 || sensitivity > 0xFFFFFF)
         return;
+    impl_->rawrAeDigitalGainEv.store(std::isfinite(digitalGainEv) ? std::max(0.0f, digitalGainEv) : 0.0f,
+                                     std::memory_order_relaxed);
     impl_->rawrAePending.store(uint64_t(exposureTimeNs) << 24 | uint64_t(sensitivity), std::memory_order_relaxed);
 }
 bool NativeCameraController::setWhiteBalanceMode(WhiteBalanceControlMode mode, int64_t requestId) {
