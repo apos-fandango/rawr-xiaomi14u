@@ -450,14 +450,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openGalleryImage(uri: Uri) {
-        val intent =
-            Intent(Intent.ACTION_VIEW).apply {
-                // A video (Nov 18: the newest capture can be one) opens as a video.
-                setDataAndType(uri, runCatching { contentResolver.getType(uri) }.getOrNull()?.takeIf { it.startsWith("video/") } ?: "image/jpeg")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+        // A video (Nov 18: the newest capture can be one) opens as a video.
+        val type = runCatching { contentResolver.getType(uri) }.getOrNull()?.takeIf { it.startsWith("video/") } ?: "image/jpeg"
+        fun viewer(action: String) = Intent(action).apply {
+            setDataAndType(uri, type)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         try {
-            startActivity(intent)
+            // Dec 15 (user: the button opened a lone photo, not Google Photos): the camera "review" action first, as
+            // stock cameras use, so the gallery shows the photo among the others; a plain view where nothing takes it.
+            try {
+                startActivity(viewer("com.android.camera.action.REVIEW"))
+            } catch (_: ActivityNotFoundException) {
+                startActivity(viewer(Intent.ACTION_VIEW))
+            }
         } catch (_: ActivityNotFoundException) {
             // No compatible gallery/photo viewer is installed; keep the camera usable.
         } catch (_: SecurityException) {
