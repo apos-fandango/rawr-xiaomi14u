@@ -170,6 +170,8 @@ rawrcam::encoding::dng::DngCaptureContext makeDngContext(jint fd, jint rotation,
 // strengths[waveletStrength, waveletDetail, waveletForceY]. One IntArray +
 // one FloatArray instead of positional params.
 using rawrcam::jni::DenoiseIntent;
+// JPEG output primaries (Display P3 when set), frozen into each capture at the shutter.
+std::atomic<bool> gPhotoDisplayP3{false};
 using rawrcam::jni::parseDenoiseSpec;
 void fillJpegContext(JNIEnv* env, rawrcam::capture::JpegCaptureRequest& jpeg, jint fd, jint rotation,
                      int64_t wallClockMillis, int16_t utcOffsetMinutes, const std::string& make,
@@ -204,6 +206,9 @@ void fillJpegContext(JNIEnv* env, rawrcam::capture::JpegCaptureRequest& jpeg, ji
                                   ? rawrcam::encoding::jpeg::ChromaSubsampling::Yuv444
                                   : (jpegSubsampling == 1 ? rawrcam::encoding::jpeg::ChromaSubsampling::Yuv422
                                                           : rawrcam::encoding::jpeg::ChromaSubsampling::Yuv420);
+    jpeg.output.outputGamut = gPhotoDisplayP3.load(std::memory_order_relaxed)
+                                  ? rawrcam::encoding::jpeg::OutputGamut::DisplayP3
+                                  : rawrcam::encoding::jpeg::OutputGamut::SRgb;
     jpeg.output.ultraHdr.enabled = ultraHdrEnabled == JNI_TRUE;
     jpeg.output.ultraHdr.gainmapQuality = std::clamp(static_cast<int>(ultraHdrGainmapQuality), 1, 100);
 }
@@ -323,6 +328,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
                                             std::memory_order_relaxed);
 }
 
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setPhotoDisplayP3(
+    JNIEnv*, jobject, jboolean enabled) {
+    gPhotoDisplayP3.store(enabled == JNI_TRUE, std::memory_order_relaxed);
+}
 extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_create(
     JNIEnv* env, jobject, jstring filesDir, jstring nativeLibraryDir, jstring customDriverPath) {
     rawrcam::vulkan::dispatch::configure(jString(env, nativeLibraryDir), jString(env, customDriverPath));

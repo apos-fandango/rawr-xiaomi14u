@@ -206,7 +206,8 @@ std::vector<unsigned char> buildExif(const JpegCaptureContext& c, std::uint32_t 
         put32(value, static_cast<std::uint32_t>(angle[1]));
         exif.push_back({0x9405, 10, 1, value});  // CameraElevationAngle, SRATIONAL
     }
-    exif.push_back({0xA001, 3, 1, shortData(1)});  // sRGB
+    // 1 = sRGB; 0xFFFF = uncalibrated, as for any tagged space other than sRGB (the ICC profile says which).
+    exif.push_back({0xA001, 3, 1, shortData(c.outputGamut == OutputGamut::DisplayP3 ? 0xFFFF : 1)});
     exif.push_back({0xA000, 7, 4, {'0', '1', '0', '0'}});
     exif.push_back({0xA002, 4, 1, longData(width)});
     exif.push_back({0xA003, 4, 1, longData(height)});

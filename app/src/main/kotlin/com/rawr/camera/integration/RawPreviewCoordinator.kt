@@ -64,6 +64,9 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setVideoPreviewCropOut(width: Int, height: Int) =
         postNative { native.setVideoPreviewCrop(nativeHandle, width, height) }
 
+    /** Frozen into each capture at the shutter, so it is set at once rather than posted. */
+    fun setPhotoDisplayP3(enabled: Boolean) = native.setPhotoDisplayP3(enabled)
+
     fun clearVideoPreviewCrop() = postNative { native.setVideoPreviewCrop(nativeHandle, 0, 0) }
 
     /**

@@ -50,6 +50,9 @@ constexpr Mat3 PANASONIC_VGAMUT_TO_SRGB{1.80657588f,  -0.69569727f, -0.11087861f
                                         -0.13586487f, -0.02520578f, -0.15446833f, 1.17967411f};
 constexpr Mat3 SRGB_TO_PANASONIC_VGAMUT{0.58519615f, 0.32264162f, 0.09216223f, 0.07858857f, 0.81962711f,
                                         0.10178432f, 0.02279424f, 0.11421702f, 0.86298874f};
+// Display P3 (D65, DCI-P3 primaries) <-> linear sRGB.
+constexpr Mat3 DISPLAYP3_TO_SRGB{1.2249401f, -0.2249404f, 0.0f, -0.0420569f, 1.0420571f, 0.0f, -0.0196376f, -0.0786361f, 1.0982735f};
+constexpr Mat3 SRGB_TO_DISPLAYP3{0.8224621f, 0.1775380f, 0.0f, 0.0331941f, 0.9668058f, 0.0f, 0.0170827f, 0.0723974f, 0.9105199f};
 constexpr Mat3 FUJIFILM_FGAMUT_C_TO_SRGB{2.11985147f,  -1.07570505f, -0.04414642f, -0.23033585f, 1.37244215f,
                                          -0.14210630f, -0.01422743f, -0.15022499f, 1.16445242f};
 constexpr Mat3 SRGB_TO_FUJIFILM_FGAMUT_C{0.51706902f, 0.41293468f, 0.06999630f, 0.08861716f, 0.80926315f,
@@ -164,6 +167,8 @@ Mat3 linearGamutMatrix(Gamut s, Gamut d) {
                 return PANASONIC_VGAMUT_TO_SRGB;
             case Gamut::FujifilmFGamutC:
                 return FUJIFILM_FGAMUT_C_TO_SRGB;
+            case Gamut::DisplayP3:
+                return DISPLAYP3_TO_SRGB;
         }
         throw std::runtime_error("unsupported source gamut");
     };
@@ -185,6 +190,8 @@ Mat3 linearGamutMatrix(Gamut s, Gamut d) {
                 return SRGB_TO_PANASONIC_VGAMUT;
             case Gamut::FujifilmFGamutC:
                 return SRGB_TO_FUJIFILM_FGAMUT_C;
+            case Gamut::DisplayP3:
+                return SRGB_TO_DISPLAYP3;
         }
         throw std::runtime_error("unsupported destination gamut");
     };

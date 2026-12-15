@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "capture/persistence/FrameRecipe.h"
+#include "tonemap/ColorRenderProfile.h"
 #include "develop/render/DenoiseProfile.h"
 #include "encoding/jpeg/JpegPublicDescription.h"
 
@@ -29,6 +30,12 @@ void SingleFrameCaptureOutputs::accept(encoding::dng::DngCaptureContext dng, Jpe
                                        bool jpegRequested) {
     dng_ = std::move(dng);
     if (jpegRequested) jpeg_ = std::move(jpeg);
+}
+void SingleFrameCaptureOutputs::resolveOutputGamut(tonemap::TonemapParams& tone, bool filmEnabled) {
+    if (!jpeg_) return;
+    const bool p3 = tonemap_integration::applyDisplayP3Output(
+        jpeg_->output.outputGamut == encoding::jpeg::OutputGamut::DisplayP3, filmEnabled, tone);
+    jpeg_->output.outputGamut = p3 ? encoding::jpeg::OutputGamut::DisplayP3 : encoding::jpeg::OutputGamut::SRgb;
 }
 void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, const tonemap::TonemapParams& tone,
                                         float gain, bool filmEnabled) {
