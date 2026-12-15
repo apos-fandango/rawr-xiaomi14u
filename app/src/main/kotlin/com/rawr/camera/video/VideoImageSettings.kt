@@ -1,5 +1,6 @@
 package com.rawr.camera.video
 
+import com.rawr.camera.settings.model.DENOISE_ON_MIN_STRENGTH
 import com.rawr.camera.settings.model.SettingsValues
 import org.json.JSONObject
 
@@ -55,7 +56,8 @@ fun SettingsValues.toVideoImageSettings(): VideoImageSettings {
         // Video FCC is a single step when enabled.
         if (videoFccEnabled && on(VideoProfileFeature.Fcc)) 1 else 0,
         if (videoDefringeEnabled && on(VideoProfileFeature.Defringe)) videoDefringeStrength else 0f,
-        if (videoDenoiseEnabled && on(VideoProfileFeature.Denoise)) videoDenoiseStrength else 0f,
+        // #218: the switch alone decides (native runs the chroma denoise above zero; the stored strength is for the legacy path).
+        if (videoDenoiseEnabled && on(VideoProfileFeature.Denoise)) videoDenoiseStrength.coerceAtLeast(DENOISE_ON_MIN_STRENGTH) else 0f,
         videoDenoiseDetail,
         videoDenoiseLuma,
         videoDenoiseScales,

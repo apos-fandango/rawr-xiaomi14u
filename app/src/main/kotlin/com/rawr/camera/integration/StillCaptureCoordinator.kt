@@ -341,7 +341,8 @@ class StillCaptureCoordinator(
                     dumpRzslRequested = zslPersistRequested,
                     multiframeTuning = current.multiframeTuning,
                     multiframeBaseFrameMode = current.multiframeBaseFrameMode,
-                    multiframeChromaDenoise = current.multiframeChromaDenoise,
+                    // One denoise switch (Image > Denoise) covers single frames, merges and video.
+                    multiframeChromaDenoise = current.photoDenoise is com.rawr.camera.settings.model.DenoiseConfig.Wavelet,
                     multiframeDetailRestore = current.multiframeRextureDetailRestore,
                     multiframeRextureFullStep = current.multiframeRextureGrain == com.rawr.camera.settings.model.MultiframeRextureGrain.Full,
                     multiframeCpuAlign = current.multiframeCpuAlign.nativeId

@@ -87,14 +87,15 @@ inline std::string buildPublicDescription(const develop::DevelopSettings& develo
                                           ChromaSubsampling subsampling, bool filmRendered,
                                           const std::string& filmDescription, float denoiseStrength = 0.0f,
                                           float denoiseNoiseA = 0.0f, float denoiseNoiseB = 0.0f,
-                                          bool rendererExport = false) {
+                                          bool rendererExport = false, bool chromaDenoise = false) {
     std::ostringstream out;
     out << (rendererExport ? kRenderedWith : kCapturedWith) << '\n'
         << (rendererExport ? "DNG re-render" : "Single frame") << "\n\nPARAMETERS\n"
         << formatOutputParameters(outputParametersFrom(develop, jpegQuality, subsampling, colorProfile));
     out << std::fixed << std::setprecision(2);
-    // Profiled wavelet denoise (pre-WB linear).
-    if (denoiseStrength > 0.0f) {
+    if (chromaDenoise) {
+        out << "\nDenoise parameters:\n- Chroma denoise (noise level measured from the image, luma untouched)\n";
+    } else if (denoiseStrength > 0.0f) {  // Profiled wavelet denoise (pre-WB linear).
         out << "\nDenoise parameters:\n"
             << "- Strength: " << denoiseStrength << '\n'
             << "- Detail: " << develop.denoiseDetail << '\n'

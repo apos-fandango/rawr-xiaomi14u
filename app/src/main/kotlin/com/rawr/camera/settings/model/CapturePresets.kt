@@ -199,7 +199,6 @@ fun SettingsValues.withPresetGroups(snap: SettingsValues, groups: Set<PresetGrou
     if (PresetGroup.Processing in groups) v = v.copy(
         experimentalMultiframeEnabled = snap.experimentalMultiframeEnabled,
         multiframeBaseFrameMode = snap.multiframeBaseFrameMode,
-        multiframeChromaDenoise = snap.multiframeChromaDenoise,
         multiframeRextureNativeRgb = snap.multiframeRextureNativeRgb,
         multiframeRextureDetailRestore = snap.multiframeRextureDetailRestore,
         multiframeTuning = snap.multiframeTuning,

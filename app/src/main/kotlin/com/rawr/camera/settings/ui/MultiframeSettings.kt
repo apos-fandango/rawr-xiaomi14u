@@ -59,15 +59,6 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
             title = "Output",
             description = "Double-tap any parameter label to restore its default."
         ) {
-            // Needs the burst noise fit, which both merges run; JPEG only: the merged DNG is written before rendering.
-            SettingsSwitchRow(
-                title = "Chroma Denoise",
-                checked = state.values.multiframeChromaDenoise,
-                supportingText =
-                    "JPEG only. Cleans leftover colour blotches after the merge, using the burst's measured noise.",
-                enabled = enabled
-            ) { dispatch.invoke(SetMultiframeChromaDenoise(it)) }
-            SettingDivider()
             if (rexture) {
                 SettingsSwitchRow(
                     title = "Rexture Native RGB",

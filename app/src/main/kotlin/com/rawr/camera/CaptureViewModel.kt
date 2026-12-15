@@ -56,6 +56,7 @@ import com.rawr.camera.settings.model.withFilmPresetSaved
 import com.rawr.camera.settings.model.withFilmPresetUpdated
 import com.rawr.camera.settings.model.editThroughLens
 import com.rawr.camera.settings.model.withLensOverrides
+import com.rawr.camera.settings.model.withMaster
 import com.rawr.camera.settings.model.options
 import com.rawr.camera.settings.model.persistedId
 import com.rawr.camera.settings.model.storedValue

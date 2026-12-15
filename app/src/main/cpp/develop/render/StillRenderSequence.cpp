@@ -42,6 +42,8 @@ void recordPostDemosaic(RenderResources& resources, RenderCommandSession& comman
     denoiseRequest.shadingAwareNoise = rendered.denoiseShadingAware;
     denoiseRequest.noiseA = rendered.denoiseNoiseA;
     denoiseRequest.noiseB = rendered.denoiseNoiseB;
+    denoiseRequest.chroma = rendered.chromaDenoise;
+    denoiseRequest.merged = rendered.chromaMerged;
     // One submission per wavelet tile: the whole-frame denoise is
     // ~400 ms of GPU work and stalled the viewfinder as one submit.
     resources.postDemosaic().setDenoiseTileBoundary([&] { commands.submitAndRestart("denoise-tile"); });
@@ -84,6 +86,15 @@ void recordPostDemosaic(RenderResources& resources, RenderCommandSession& comman
     // Bound each submission (post-demosaic, tone/film, gainmap+readback)
     // so the preview queue can run between them.
     commands.submitAndRestart("post-demosaic");
+    if (rendered.chromaDenoise) {
+        // The noise model the chroma denoise measured from this image (on the GPU: readable once the submission above has finished).
+        const auto noise = resources.postDemosaic().lastMeasuredNoise();
+        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                            "DENOISE_CHROMA_MEASURED requestId=%llu merged=%d valid=%d a=%.4g b=%.4g level=%.3f shading=%d dims=%ux%u",
+                            static_cast<unsigned long long>(rendered.requestId), rendered.chromaMerged ? 1 : 0,
+                            noise.valid ? 1 : 0, noise.a, noise.b, noise.levelScale, rendered.lensShading.valid() ? 1 : 0,
+                            rendered.width, rendered.height);
+    }
 }
 // RawTherapee capture sharpening on the demosaiced pre-WB image, in place,
 // before post-demosaic (RT's order: before denoise and white balance). The

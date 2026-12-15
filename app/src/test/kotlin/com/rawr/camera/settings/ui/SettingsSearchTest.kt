@@ -20,7 +20,7 @@ class SettingsSearchTest {
     }
 
     @Test fun wordsCanMatchThePagePath() {
-        assertTrue(searchSettings("denoise strength").any { it.section == SettingsSection.Denoise && !it.isPage })
+        assertTrue(searchSettings("defringe strength").any { it.section == SettingsSection.Defringe && !it.isPage })
         assertTrue(searchSettings("   ").isEmpty())
     }
 }

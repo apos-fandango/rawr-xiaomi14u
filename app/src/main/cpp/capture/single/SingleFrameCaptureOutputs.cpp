@@ -52,7 +52,8 @@ void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, co
                 : 0.0f;
         description = encoding::jpeg::buildPublicDescription(
             settings, frozen, jpeg_->output.rendererDisplayName, jpeg_->output.quality, jpeg_->output.subsampling,
-            filmEnabled, jpeg_->output.filmDescription, strength, a, b);
+            filmEnabled, jpeg_->output.filmDescription, strength, a, b, /*rendererExport=*/false,
+            settings.denoiseStrength > 0 && !develop::rendered::legacyDenoiseRequested());
         jpeg_->output.imageDescription = description;
     }
     // X14U flash (Dec 5, user): a line when the flash fired (or the torch lit) this frame. ASCII only: EXIF
@@ -111,7 +112,8 @@ bool SingleFrameCaptureOutputs::startJpeg(const SingleFrameDevelopResult& result
         jpeg_->output.imageDescription = encoding::jpeg::buildPublicDescription(
             jpeg_->develop, result.context->tonemapParams, jpeg_->output.rendererDisplayName, jpeg_->output.quality,
             jpeg_->output.subsampling, /*filmRendered=*/false, jpeg_->output.filmDescription,
-            result.context->denoiseStrength, result.context->denoiseNoiseA, result.context->denoiseNoiseB);
+            result.context->denoiseStrength, result.context->denoiseNoiseA, result.context->denoiseNoiseB,
+            /*rendererExport=*/false, result.context->chromaDenoise);
         emit("JPEG_FILM_FALLBACK_DESCRIPTION requestId=" + std::to_string(completed.requestId));
     }
 

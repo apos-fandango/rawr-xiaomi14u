@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "develop/render/RenderedStillTypes.h"
 #include "raw_highlight/Coloropp.hpp"
 #include "tonemap_video_linear.h"
 #include "tonemap_video_rgb10a2.h"
@@ -194,7 +195,12 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
     const std::array<float, 3> gains{rawFrame.wb[0], 0.5f * (rawFrame.wb[1] + rawFrame.wb[2]), rawFrame.wb[3]};
     auto& stage = *resources_.post_[frameSlot];
     rawr::post::DenoiseRequest denoise{};
-    if (rawFrame.noiseProfileValid) {
+    if (activeConfig.waveletDenoiseStrength > 0.0f && !develop::rendered::legacyDenoiseRequested()) {
+        // Chroma denoise: the level is measured from the frames themselves and smoothed over time. The device noise profile is
+        // not used (it is far off), so the first frame of a slot passes through nearly untouched.
+        denoise.chroma = true;
+        denoise.chromaTemporal = true;
+    } else if (rawFrame.noiseProfileValid) {
         denoise.strength = activeConfig.waveletDenoiseStrength;
         denoise.detail = activeConfig.waveletDenoiseDetail;
         denoise.forceY = activeConfig.waveletDenoiseForceY;

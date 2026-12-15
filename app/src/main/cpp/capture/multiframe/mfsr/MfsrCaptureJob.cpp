@@ -1230,7 +1230,12 @@ void MfsrCaptureJob::runStages(Published& published) {
                 // texture, so the single-frame profile is never used.
                 renderedContext.denoiseStrength = 0.0f;
                 outputInfo.chromaDenoiseLabel = "off";
-                if (mergedJpeg.develop.multiframeChromaDenoise) {
+                if (mergedJpeg.develop.multiframeChromaDenoise && !develop::rendered::legacyDenoiseRequested()) {
+                    // Chroma denoise measures the merged image's noise level itself (burst-fit model not needed).
+                    renderedContext.chromaDenoise = true;
+                    renderedContext.chromaMerged = true;
+                    outputInfo.chromaDenoiseLabel = "chroma (measured per image, merged)";
+                } else if (mergedJpeg.develop.multiframeChromaDenoise) {
                     const auto& n = mergeResult->estimatedNoise;
                     // HDR+ Quality reports the frames' worth of averaging the merged image got: frames gated out of moving
                     // tiles do not lower the noise there. Rexture divides by the burst, but at most by
