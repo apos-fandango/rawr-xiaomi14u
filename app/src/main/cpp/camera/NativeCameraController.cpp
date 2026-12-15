@@ -2526,8 +2526,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // than f/2, 0.5x) refocused a tap after ~3-4 s whatever "Tap focus holds for" said.
     void holdLockedFocusLocked() {
         auto& c = control;
+        // Dec 16 (user): camera 0 only, the camera that refocused. On the 5x (camera 5) the distance reported at
+        // the lock was off (held 1.70 D after continuous AF was sharp at ~0.43 m), so the hold blurred the tap.
         const bool tapHold = c.tapAfActive && c.focusMode == FocusControlMode::Continuous &&
-                             !c.capabilities.tapAfHoldsUntilNextTap;
+                             !c.capabilities.tapAfHoldsUntilNextTap && c.capabilities.cameraId == "0";
         if ((c.focusMode != FocusControlMode::LockedAuto && !tapHold) || c.afLockHoldDiopters) return;
         if (!c.capabilities.manualFocusSupported || !c.capabilities.focusDistanceReadoutTrustworthy) return;
         if (c.focusObservedEpoch != c.focusEpoch || c.focusTriggerTimestampNs == 0 ||
