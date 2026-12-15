@@ -1464,11 +1464,18 @@ internal fun X14uCaptureLayout(
             leverOpened = true
         }
         var last = androidx.compose.runtime.withFrameNanos { it }
+        // Dec 16 (user: zooming out stopped at the lens below, e.g. 90 mm -> 75 mm): the lever's own running zoom.
+        // Just under a lens the zoom is held at that lens until 3% below it (pinch hysteresis), so stepping from the
+        // shown zoom each frame never got past it; the running value does, and the next lens down takes over.
+        var running = zoomNow
         while (true) {
             val now = androidx.compose.runtime.withFrameNanos { it }
             val seconds = (now - last) / 1e9f
             last = now
-            setZoomNow(zoomNow * Math.pow(2.0, (leverHeld * seconds / 1.2f).toDouble()).toFloat())
+            running = (running * Math.pow(2.0, (leverHeld * seconds / 1.2f).toDouble()).toFloat())
+                .coerceIn(maxOf(zoomFloor[0], zoomChain.firstOrNull()?.second ?: 0f),
+                    com.rawr.camera.settings.model.ZoomChain.MAX_ZOOM)
+            setZoomNow(running)
         }
     }
     val currentKey = if (panel == null && filmEditing) selected?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key
