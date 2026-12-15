@@ -376,8 +376,10 @@ rawrcam::vulkan::ImportedRaw& FrameSubmitCoordinator::ingestRaw(const SubmitPara
             if (!params.lease->image() || AImage_getPlaneRowStride(params.lease->image(), 0, &rowStride) != AMEDIA_OK ||
                 rowStride <= 0)
                 throw std::runtime_error("RAW14 row stride unavailable");
-            // debug.rawr.packed14_stride: a row stride in bytes instead of the buffer's (e.g. 7168 = tight rows).
-            uint32_t stride = static_cast<uint32_t>(rowStride);
+            // Dec 15 (the user's byte dump): the RAW14 rows are packed back to back (4096 px = 7168 bytes), not at
+            // the buffer's 8192-byte row stride: row 1536 read at 1536 x 8192 began 6 bytes into a 7-byte group,
+            // exactly where a tight stream puts it. debug.rawr.packed14_stride: another stride in bytes (e.g. 8192).
+            uint32_t stride = std::min<uint32_t>(static_cast<uint32_t>(rowStride), config_.rawWidth / 4u * 7u);
             char value[PROP_VALUE_MAX] = {};
             if (__system_property_get("debug.rawr.packed14_stride", value) > 0) {
                 const long forced = std::strtol(value, nullptr, 10);
