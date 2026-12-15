@@ -389,12 +389,47 @@ rawrcam::vulkan::ImportedRaw& FrameSubmitCoordinator::ingestRaw(const SubmitPara
             // photo's 10-bit levels (black 64, white 1023) while the viewfinder rows are 14-bit (black 1024), so the
             // unpack drops 4 bits to match. A frame reporting 14-bit levels keeps them.
             const uint32_t shift = params.white > 0.0f && params.white < 4096.0f ? 4u : 0u;
-            rawrcam::vulkan::ImportedRaw& raw = cpuUpload_.gpuUnpack(slotIndex, camera, 14u, shift);
+            // debug.rawr.packed14_layout 1 / 2: other packings to try (see the shader).
+            uint32_t layout = 0;
+            {
+                char layoutValue[PROP_VALUE_MAX] = {};
+                if (__system_property_get("debug.rawr.packed14_layout", layoutValue) > 0 && layoutValue[0] >= '0' &&
+                    layoutValue[0] <= '2')
+                    layout = uint32_t(layoutValue[0] - '0');
+            }
+            rawrcam::vulkan::ImportedRaw& raw = cpuUpload_.gpuUnpack(slotIndex, camera, 14u, shift, layout);
             if (!raw14GpuUnpackLogged_) {
                 raw14GpuUnpackLogged_ = true;
+                // Dec 15 (user: the 1x viewfinder shows the scene under coloured vertical stripes): the raw bytes of
+                // two rows from the middle, so the real packing can be read off the log.
+                uint8_t* data = nullptr;
+                int dataLength = 0;
+                if (AImage_getPlaneData(params.lease->image(), 0, &data, &dataLength) == AMEDIA_OK && data &&
+                    dataLength > 0) {
+                    static const char* kHex = "0123456789abcdef";
+                    for (uint32_t r = 0; r < 2; ++r) {
+                        const std::size_t row = config_.rawHeight / 2u + r;
+                        for (const std::size_t from : {std::size_t(0), std::size_t(7160)}) {
+                            const std::size_t start = row * std::size_t(rowStride) + from;
+                            const std::size_t count = from == 0 ? 224u : 48u;
+                            if (start + count > std::size_t(dataLength)) continue;
+                            std::string hex;
+                            hex.reserve(count * 2);
+                            for (std::size_t i = 0; i < count; ++i) {
+                                hex += kHex[data[start + i] >> 4];
+                                hex += kHex[data[start + i] & 15];
+                            }
+                            const std::string dump = "RAW14_BYTES row=" + std::to_string(row) +
+                                                     " from=" + std::to_string(from) + " hex=" + hex;
+                            LOGI("%s", dump.c_str());
+                            lifecyclePort_.postDiagnostic(dump);
+                        }
+                    }
+                }
                 const std::string line = "RAW_INGRESS_GPU_UNPACK format=RAW14_PACKED rowStrideBytes=" +
                                          std::to_string(stride) + " bufferStrideBytes=" + std::to_string(rowStride) +
-                                         " white=" + std::to_string(int(params.white)) + " shift=" + std::to_string(shift);
+                                         " white=" + std::to_string(int(params.white)) + " shift=" + std::to_string(shift) +
+                                         " layout=" + std::to_string(layout);
                 LOGI("%s", line.c_str());
                 lifecyclePort_.postDiagnostic(line);
             }

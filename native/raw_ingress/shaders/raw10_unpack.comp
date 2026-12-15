@@ -15,6 +15,7 @@ layout(push_constant) uniform P {
     uint rowStrideBytes;
     uint bits;
     uint shift;  // right shift of the result (14-bit data under 10-bit levels: 4)
+    uint layout; // bits 14 only: 0 MIPI (MSB bytes first), 1 LSB bytes first, 2 four 14-bit fields per 8 bytes
 }
 p;
 
@@ -27,10 +28,18 @@ void main() {
     if (x >= p.width || y >= p.height) return;
     uint k = x & 3u;
     uint v;
-    if (p.bits == 14u) {
+    if (p.bits == 14u && p.layout == 2u) {
+        uint base = y * p.rowStrideBytes + (x >> 2u) * 8u;
+        uint lo = byteAt(base) | (byteAt(base + 1u) << 8u) | (byteAt(base + 2u) << 16u) | (byteAt(base + 3u) << 24u);
+        uint hi = byteAt(base + 4u) | (byteAt(base + 5u) << 8u) | (byteAt(base + 6u) << 16u) | (byteAt(base + 7u) << 24u);
+        uint f = k == 0u ? lo : k == 1u ? (lo >> 14u) : k == 2u ? ((lo >> 28u) | (hi << 4u)) : (hi >> 10u);
+        v = (f & 16383u) >> p.shift;
+    } else if (p.bits == 14u) {
         uint base = y * p.rowStrideBytes + (x >> 2u) * 7u;
-        uint lsb = byteAt(base + 4u) | (byteAt(base + 5u) << 8u) | (byteAt(base + 6u) << 16u);
-        v = ((byteAt(base + k) << 6u) | ((lsb >> (6u * k)) & 63u)) >> p.shift;
+        uint m = p.layout == 1u ? 3u : 0u;  // where the MSB bytes start in the group
+        uint l = p.layout == 1u ? 0u : 4u;  // where the LSB bytes start
+        uint lsb = byteAt(base + l) | (byteAt(base + l + 1u) << 8u) | (byteAt(base + l + 2u) << 16u);
+        v = ((byteAt(base + m + k) << 6u) | ((lsb >> (6u * k)) & 63u)) >> p.shift;
     } else {
         uint base = y * p.rowStrideBytes + (x >> 2u) * 5u;
         v = (byteAt(base + k) << 2u) | ((byteAt(base + 4u) >> (2u * k)) & 3u);

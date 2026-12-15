@@ -11,7 +11,7 @@ void check(VkResult r, const char* what) {
     if (r != VK_SUCCESS) throw std::runtime_error(std::string("raw10 unpack: ") + what + " VkResult=" + std::to_string(r));
 }
 struct PushConstants {
-    std::uint32_t width, height, rowStrideBytes, bits, shift;
+    std::uint32_t width, height, rowStrideBytes, bits, shift, layout;
 };
 }  // namespace
 
@@ -98,11 +98,11 @@ void Raw10Unpacker::destroy() noexcept {
 
 void Raw10Unpacker::record(VkCommandBuffer command, std::uint32_t slot, VkBuffer source, VkImageView destination,
                            std::uint32_t width, std::uint32_t height, std::uint32_t rowStrideBytes,
-                           std::uint32_t bits, std::uint32_t shift) {
+                           std::uint32_t bits, std::uint32_t shift, std::uint32_t layout) {
     if (slot >= kSlots || !source || !destination || width == 0 || width % 4u != 0 || height == 0 ||
         (bits != 10u && bits != 14u) || shift > 6u)
         throw std::invalid_argument("raw10 unpack: invalid record arguments");
-    if (rowStrideBytes < width / 4u * (bits == 14u ? 7u : 5u))
+    if (rowStrideBytes < width / 4u * (bits == 14u ? (layout == 2u ? 8u : 7u) : 5u))
         throw std::invalid_argument("raw10 unpack: row stride below the packed width");
     // Rewriting a set referenced by a pending command buffer is invalid, so
     // only touch it when the binding actually changes.
@@ -125,7 +125,7 @@ void Raw10Unpacker::record(VkCommandBuffer command, std::uint32_t slot, VkBuffer
         vkUpdateDescriptorSets(context_.device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
         bound = {source, destination};
     }
-    const PushConstants pc{width, height, rowStrideBytes, bits, shift};
+    const PushConstants pc{width, height, rowStrideBytes, bits, shift, layout};
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1, &sets_[slot], 0, nullptr);
     vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);

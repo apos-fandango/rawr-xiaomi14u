@@ -85,7 +85,8 @@ struct ImportedRaw {
     rawr::raw_ingress::Raw10Unpacker* unpacker = nullptr;
     uint32_t unpackSlot = 0;
     uint32_t packedBits = 10;  // 14: MIPI RAW14 rows (X14U main camera in the 50 MP mode)
-    uint32_t packedShift = 0;  // right shift after the unpack (14-bit data under the frame's 10-bit levels: 4)
+    uint32_t packedShift = 0;
+    uint32_t packedLayout = 0;  // RAW14: 0 MIPI, 1 LSB bytes first, 2 four 14-bit fields per 8 bytes (debug.rawr.packed14_layout)  // right shift after the unpack (14-bit data under the frame's 10-bit levels: 4)
     // Block-CFA lens (CameraContextMetadata::cfaBlock > 1): instead of the
     // unpack/copy, remosaic the source rows (unpackSource, or importBuffer on a
     // CPU upload) into the owned image as Bayer. sourceRaw10 = MIPI RAW10 rows.
