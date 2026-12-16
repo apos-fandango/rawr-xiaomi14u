@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <condition_variable>
 #include <cstdio>
 #include <fstream>
@@ -127,6 +128,17 @@ bool sameExceptRequestKeys(const LensRoute& a, const LensRoute& b) {
 }  // namespace
 
 namespace {
+bool prop01(const char* name) {
+    char value[PROP_VALUE_MAX] = {};
+    return __system_property_get(name, value) > 0 && value[0] == '1';
+}
+int64_t propInt(const char* name, int64_t fallback) {
+    char value[PROP_VALUE_MAX] = {};
+    if (__system_property_get(name, value) <= 0) return fallback;
+    char* end = nullptr;
+    const long long v = std::strtoll(value, &end, 10);
+    return end != value ? int64_t(v) : fallback;
+}
 bool mfStillUsesRequested() {
     char value[PROP_VALUE_MAX] = {};
     return __system_property_get("debug.rawr.mf_still_requested", value) > 0 && value[0] == '1';
@@ -172,6 +184,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     bool retainFullSizeFocus = false;
     // Preview frames left with the lens held after a single full-size still.
     int focusHoldFramesLeft = 0;
+    bool prelockActive = false;
     static constexpr int kFocusHoldFrames = 20;
     static constexpr int kFocusHoldHiddenFrames = 4;
     // The decision frame submitted before a full-size still, until its result
@@ -568,6 +581,39 @@ struct NativeCameraController::Impl final : CameraEventSink {
                 else if (control.appliedFocusDistance)
                     fullSizeFocusDistance = *control.appliedFocusDistance;
             }
+        }
+        // Dec 16 test (with debug.rawr.af_still_hold 1, after Chev's 5x prelock): in continuous AF the viewfinder is
+        // held at the still's distance first, and the shutter waits (debug.rawr.af_prelock_ms, default 600, 0 = no
+        // wait) for a stationary lens reporting within 0.05 D, so the viewfinder and the still ask for one distance.
+        if (prop01("debug.rawr.af_still_hold") && fullSizeFocusDistance && std::isfinite(*fullSizeFocusDistance) &&
+            control.focusMode == FocusControlMode::Continuous && !control.tapAfActive &&
+            control.capabilities.manualFocusSupported) {
+            const float target = *fullSizeFocusDistance;
+            control.viewfinderFocusHold = target;
+            focusHoldFramesLeft = kFocusHoldFrames - kFocusHoldHiddenFrames;
+            prelockActive = true;
+            const bool sent = submitRepeatingLocked();
+            const int64_t waitMs = std::clamp<int64_t>(propInt("debug.rawr.af_prelock_ms", 600), 0, 2500);
+            const int64_t start = monotonicMs();
+            int stable = 0;
+            const int64_t epochTs = control.focusTimestampNs;
+            int64_t lastTs = epochTs;
+            while (waitMs > 0 && monotonicMs() - start < waitMs && valid()) {
+                captureChanged.wait_for(lock, std::chrono::milliseconds(20));
+                if (control.focusTimestampNs == lastTs) continue;
+                lastTs = control.focusTimestampNs;
+                const bool near = control.appliedFocusDistance &&
+                                  std::fabs(*control.appliedFocusDistance - target) <= 0.05f;
+                const bool still = control.lensState && *control.lensState == ACAMERA_LENS_STATE_STATIONARY;
+                stable = (near && still) ? stable + 1 : 0;
+                if (stable >= 2) break;
+            }
+            diag("CAMERA_AF_PRELOCK target=" + std::to_string(target) +
+                 " observed=" + std::to_string(control.appliedFocusDistance.value_or(-1)) +
+                 " lensState=" + std::to_string(int(control.lensState.value_or(255))) +
+                 " stable=" + std::to_string(stable) + " waitedMs=" + std::to_string(monotonicMs() - start) +
+                 " sent=" + (sent ? "1" : "0"));
+            if (!valid()) return abandon();
         }
         // This copy belongs only to the still; preview controls remain untouched.
         auto stillControl = control;
@@ -1529,6 +1575,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         fullSizeFocusDistance.reset();
         control.viewfinderFocusHold.reset();
         focusHoldFramesLeft = 0;
+        prelockActive = false;
         invalidateFocus(control);
         captureChanged.notify_all();
         focusControls.reset(control);
@@ -1735,6 +1782,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
                 }
             }
             restoreViewfinderLocked();
+            prelockActive = false;
             // A remosaic still (1x 50 MP single frame) switches the sensor mode and the HAL
             // resets the lens when the preview mode comes back; continuous AF then hunted from infinity.
             // Hold the preview at the pre-still distance for a few frames, then hand back to continuous AF.
@@ -1810,7 +1858,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (control.viewfinderFocusHold && !actions.optimizedStill &&
             focusHoldFramesLeft > kFocusHoldFrames - kFocusHoldHiddenFrames)
             actions.frame->hidePreview = true;
-        if (control.viewfinderFocusHold && !actions.optimizedStill && --focusHoldFramesLeft <= 0) {
+        if (control.viewfinderFocusHold && !actions.optimizedStill && !(prelockActive && fullSizeSequence.busy()) &&
+            --focusHoldFramesLeft <= 0) {
             control.viewfinderFocusHold.reset();
             focusHoldFramesLeft = 0;
             diag(std::string("CAMERA_FOCUS_HOLD_RELEASED sent=") + (submitRepeatingLocked() ? "1" : "0"));
