@@ -1056,24 +1056,49 @@ internal fun X14uCaptureLayout(
     val wbNow = "${state.whiteBalanceMode.name},${state.whiteBalanceTemperatureK},${state.whiteBalanceTint}"
     fun memoryOf(raw: String): Map<String, String> =
         raw.split(';').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+    // Dec 16 (user: Pro's locked shutter / ISO followed into Video): each mode also keeps its own locked shutter and
+    // ISO ("MODE|wb|shutterId,isoId"), and a mode not visited yet enters on A instead of taking the current mode.
+    val lockedNow = "${state.exposureControl.requestedShutterId},${state.exposureControl.requestedIsoId}"
+    val pendingLocked = remember { mutableStateOf<Triple<ExposureMode, String, String>?>(null) }
     androidx.compose.runtime.SideEffect {
-        if (lastMode == uiMode) {
-            modeMemory.value = (memoryOf(modeMemory.value) + (uiMode to "${exposureMode.name}|$wbNow"))
+        // Not while a mode's saved values wait to be restored (the previous mode's would overwrite them).
+        if (lastMode == uiMode && pendingLocked.value == null) {
+            modeMemory.value = (memoryOf(modeMemory.value) + (uiMode to "${exposureMode.name}|$wbNow|$lockedNow"))
                 .entries.joinToString(";") { "${it.key}=${it.value}" }
             com.rawr.camera.settings.model.StartupSettings.keep("modes", modeMemory.value)
         }
+    }
+    // Restores a mode's locked shutter / ISO when its camera session offers the saved values (the mode switch can
+    // change the candidates a moment after the mode itself); only what the mode's exposure mode locks.
+    LaunchedEffect(pendingLocked.value, state.exposureControl.mode, state.capabilities.shutter, state.capabilities.iso) {
+        val (mode, shutterId, isoId) = pendingLocked.value ?: return@LaunchedEffect
+        if (state.exposureControl.mode != mode) return@LaunchedEffect
+        val shutterLocked = mode == ExposureMode.Manual || mode == ExposureMode.ShutterPriority
+        val isoLocked = mode == ExposureMode.Manual || mode == ExposureMode.IsoPriority
+        val shutterOk = !shutterLocked || state.capabilities.shutter.candidates.any { it.id == shutterId }
+        val isoOk = !isoLocked || state.capabilities.iso.candidates.any { it.id == isoId }
+        if (!shutterOk || !isoOk) return@LaunchedEffect
+        if (shutterLocked && state.exposureControl.requestedShutterId != shutterId)
+            dispatch(SetExposureCandidate(ExposureParameter.Shutter, shutterId))
+        if (isoLocked && state.exposureControl.requestedIsoId != isoId)
+            dispatch(SetExposureCandidate(ExposureParameter.Iso, isoId))
+        pendingLocked.value = null
     }
     LaunchedEffect(uiMode) {
         if (lastMode == uiMode) return@LaunchedEffect
         lastMode = uiMode
         val saved = memoryOf(modeMemory.value)[uiMode]
+        val parts = saved?.split('|')
         val exposureName = if (uiMode == "night" || uiMode == "motion") ExposureMode.Auto.name
-            else saved?.substringBefore('|') ?: if (uiMode == "photo") ExposureMode.Auto.name else null
-        val target = exposureName?.let { name -> ExposureMode.entries.firstOrNull { it.name == name } }
+            else parts?.getOrNull(0) ?: ExposureMode.Auto.name
+        val target = exposureName.let { name -> ExposureMode.entries.firstOrNull { it.name == name } }
         if (target != null && target != state.exposureControl.mode && target in state.capabilities.supportedExposureModes) {
             dispatch(SetExposureMode(target))
         }
-        val wb = saved?.substringAfter('|', "")?.split(',')
+        // The mode's own locked values, applied once the new mode's camera offers them (see below).
+        pendingLocked.value = parts?.getOrNull(2)?.split(',')?.takeIf { it.size == 2 && target != null }
+            ?.let { Triple(target!!, it[0], it[1]) }
+        val wb = parts?.getOrNull(1)?.split(',')
         val wbMode = wb?.getOrNull(0)?.let { name -> WhiteBalanceMode.entries.firstOrNull { it.name == name } }
         val temp = wb?.getOrNull(1)?.toIntOrNull()
         val tint = wb?.getOrNull(2)?.toIntOrNull()
@@ -1087,6 +1112,35 @@ internal fun X14uCaptureLayout(
                 wbMode != state.whiteBalanceMode -> dispatch(SetWhiteBalanceMode(wbMode))
             }
         }
+    }
+    // Dec 16 (user): the self-timer (3 s, 5 s, …) per mode: each mode keeps its own, a mode not visited yet starts Off.
+    // Kept across restarts like the exposure memory ("Remember last settings").
+    val timerKey = when {
+        isVideo -> "video"
+        pano -> "pano"
+        burst -> "burst"
+        night -> if (motionFamily) "motion" else "night"
+        simplePhoto -> "photo"
+        else -> "pro"
+    }
+    val timerMemory = androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(com.rawr.camera.settings.model.StartupSettings.restored("timers"))
+    }
+    var lastTimerKey by remember { mutableStateOf(timerKey) }
+    androidx.compose.runtime.SideEffect {
+        if (lastTimerKey == timerKey) {
+            timerMemory.value = (memoryOf(timerMemory.value) + (timerKey to state.selfTimer.name))
+                .entries.joinToString(";") { "${it.key}=${it.value}" }
+            com.rawr.camera.settings.model.StartupSettings.keep("timers", timerMemory.value)
+        }
+    }
+    LaunchedEffect(timerKey) {
+        if (lastTimerKey == timerKey) return@LaunchedEffect
+        lastTimerKey = timerKey
+        val saved = memoryOf(timerMemory.value)[timerKey]
+            ?.let { name -> com.rawr.camera.settings.model.SelfTimer.entries.firstOrNull { it.name == name } }
+            ?: com.rawr.camera.settings.model.SelfTimer.Off
+        if (saved != state.selfTimer) dispatch(com.rawr.camera.architecture.SetCaptureSelfTimer(saved))
     }
     // Aperture, per mode and lens: each mode remembers its own f-number; a mode not visited yet starts at f/2, the
     // main lens's sharpest stop and the camera's own aperture. "Remember last settings" on (Dec 2, default): the memory
@@ -1306,7 +1360,7 @@ internal fun X14uCaptureLayout(
     val wbLockedNow = CaptureTransitions.isWhiteBalanceLocked(state)
     LaunchedEffect(uiMode == "night", wbLockedNow) {
         if (uiMode == "night" && !wbLockedNow && state.capabilities.manualWhiteBalanceSupported) {
-            val saved = memoryOf(modeMemory.value)["night"]?.substringAfter('|', "")?.split(',')
+            val saved = memoryOf(modeMemory.value)["night"]?.split('|')?.getOrNull(1)?.split(',')
             val k = saved?.getOrNull(1)?.toIntOrNull()?.takeIf { saved.getOrNull(0) == WhiteBalanceMode.ManualTempTint.name }
             val t = saved?.getOrNull(2)?.toIntOrNull() ?: 0
             dispatch(LockWhiteBalance(k ?: NIGHT_WB_DEFAULT_K, if (k != null) t else 0))
