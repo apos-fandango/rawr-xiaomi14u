@@ -126,6 +126,13 @@ bool sameExceptRequestKeys(const LensRoute& a, const LensRoute& b) {
 
 }  // namespace
 
+namespace {
+bool mfStillUsesRequested() {
+    char value[PROP_VALUE_MAX] = {};
+    return __system_property_get("debug.rawr.mf_still_requested", value) > 0 && value[0] == '1';
+}
+}  // namespace
+
 struct NativeCameraController::Impl final : CameraEventSink {
     explicit Impl(PreviewCallbacks cb)
         : callbacks(std::move(cb)),
@@ -550,8 +557,14 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (!valid()) return abandon();
         if (!fullSizeFocusDistance) {
             if (control.capabilities.manualFocusSupported) {
+                // Dec 16 (user: 3x 50 MP softer than 12 MP in MF): in opMode 33011 the viewfinder reported 0.965 D
+                // while MF asked 0.90 D, and the still drove the lens to 0.90 D, not where the framed view was. In MF
+                // the still now takes the lens distance the viewfinder reports (falls back to the request).
+                // adb debug.rawr.mf_still_requested 1 = the request, as before.
                 if (control.focusMode == FocusControlMode::Manual)
-                    fullSizeFocusDistance = requestedFocusDiopters(control);
+                    fullSizeFocusDistance = control.appliedFocusDistance && !mfStillUsesRequested()
+                                                ? *control.appliedFocusDistance
+                                                : requestedFocusDiopters(control);
                 else if (control.appliedFocusDistance)
                     fullSizeFocusDistance = *control.appliedFocusDistance;
             }
