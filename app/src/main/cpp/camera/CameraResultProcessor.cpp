@@ -27,6 +27,23 @@ bool photoStreamUsesViewfinderWb() {
     char value[PROP_VALUE_MAX] = {};
     return !(__system_property_get("debug.rawr.photo_stream_vf_wb", value) > 0 && value[0] == '0');
 }
+// debug.rawr.photo_stream_vf_lsc 1 = a photo-stream still uses the viewfinder's lens shading map (test switch).
+bool photoStreamUsesViewfinderLsc() {
+    char value[PROP_VALUE_MAX] = {};
+    return __system_property_get("debug.rawr.photo_stream_vf_lsc", value) > 0 && value[0] == '1';
+}
+// Corner / centre gain per channel (R, Gr, Gb, B) of a lens shading map, for the log.
+std::string shadingSummary(const std::vector<float>& map, uint32_t w, uint32_t h) {
+    if (map.empty() || w < 3 || h < 3 || map.size() != size_t(w) * h * 4u) return "none";
+    const auto at = [&](uint32_t x, uint32_t y, int c) { return map[(size_t(y) * w + x) * 4u + c]; };
+    std::string out = std::to_string(w) + "x" + std::to_string(h);
+    for (int c = 0; c < 4; ++c) {
+        const float centre = at(w / 2, h / 2, c);
+        const float corner = 0.25f * (at(0, 0, c) + at(w - 1, 0, c) + at(0, h - 1, c) + at(w - 1, h - 1, c));
+        out += (c == 0 ? " cornerOverCentre=" : ",") + std::to_string(centre > 0 ? corner / centre : 0.0f);
+    }
+    return out;
+}
 }  // namespace
 CameraResultActions CameraResultProcessor::process(const CameraRequest* requestCopy, const ACameraMetadata* result,
                                                    CameraControlState& control,
@@ -68,6 +85,25 @@ CameraResultActions CameraResultProcessor::process(const CameraRequest* requestC
             diag("PHOTO_STREAM_VIEWFINDER_WB gains=" + std::to_string(frame->colorCorrectionGainsRggb[0]) + "," +
                  std::to_string(frame->colorCorrectionGainsRggb[3]));
         }
+    }
+    // Dec 16 (user: 50 MP greenish in the middle, pinker at the edges next to 12 MP; 3x centre B/G 0.81 vs corners
+    // 0.87, 12 MP flat): the photo stream's still carries its own lens shading map. Log both maps; test switch
+    // debug.rawr.photo_stream_vf_lsc 1 = the still uses the viewfinder's map (same normalized active-array grid).
+    if (frame && photoStream && fallbackUsable &&
+        metadata::isCaptureStreamStill(photoStream, provenance ? provenance->optimizedStillRequestId : 0)) {
+        const bool useVf = photoStreamUsesViewfinderLsc() && !lastColor_->lensShadingMap.empty() &&
+                           lastColor_->lensShadingMapWidth == frame->lensShadingMapWidth &&
+                           lastColor_->lensShadingMapHeight == frame->lensShadingMapHeight;
+        if (photoLscLogs_ < 6) {
+            ++photoLscLogs_;
+            diag("PHOTO_STREAM_LSC still=" +
+                 shadingSummary(frame->lensShadingMap, frame->lensShadingMapWidth, frame->lensShadingMapHeight) +
+                 " viewfinder=" +
+                 shadingSummary(lastColor_->lensShadingMap, lastColor_->lensShadingMapWidth,
+                                lastColor_->lensShadingMapHeight) +
+                 " use=" + (useVf ? "viewfinder" : "still"));
+        }
+        if (useVf) frame->lensShadingMap = lastColor_->lensShadingMap;
     }
     if (frame) {
         frame->requestedExposureTimeNs = requestObservation.exposureTimeNs;
