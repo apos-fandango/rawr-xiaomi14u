@@ -670,7 +670,8 @@ void PostDemosaicProcessor::record(VkCommandBuffer cmd, VkImage sourceImage, VkI
             prm.shading.sensorHeight = geometry.height;
             prm.shading.cropX = geometry.cropX;
             prm.shading.cropY = geometry.cropY;
-            prm.shading.sensorScale = std::max(geometry.scale, 1u);
+            // X14U: our geometry scale is a float (video crop / downscale); the chroma shading lookup takes whole steps.
+            prm.shading.sensorScale = std::max<uint32_t>(1u, uint32_t(std::lround(geometry.scale)));
         }
         measuredNoise_ = MeasuredNoise{};
         chromaMeasurePending_ = false;
