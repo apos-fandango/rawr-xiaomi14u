@@ -107,6 +107,14 @@ develop::rendered::RenderedStillContext makeSingleFrameRenderContext(
             // Chroma denoise: the noise level is measured from the image, so no sensor noise profile is needed (the profile is often wrong).
             rendered.chromaDenoise = true;
             emit("DENOISE_CHROMA requestId=" + std::to_string(captured.requestId) + " single");
+        } else if (rendered.denoiseStrength <= 0.0f && jpeg->develop.multiframeChromaDenoise &&
+                   !develop::rendered::legacyDenoiseRequested()) {
+            // Dec 16 (Ed's report, upstream #218): a merge rendered in strips (50 MP, or low memory) develops its
+            // stitched CFA here, and merges carry denoise as multiframeChromaDenoise with strength 0, so the chroma
+            // denoise never ran on strip merges. Same as the merged path: measured per image, merged input.
+            rendered.chromaDenoise = true;
+            rendered.chromaMerged = true;
+            emit("DENOISE_CHROMA requestId=" + std::to_string(captured.requestId) + " merged-strips");
         } else if (rendered.denoiseStrength > 0.0f) {
             if (develop::rendered::resolveDenoiseNoise(captured.metadata, rendered.denoiseNoiseA,
                                                        rendered.denoiseNoiseB)) {
