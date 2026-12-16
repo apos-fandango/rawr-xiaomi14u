@@ -666,9 +666,11 @@ void PostDemosaicProcessor::record(VkCommandBuffer cmd, VkImage sourceImage, VkI
         prm.whiteBalance = gains;
         prm.mergedInput = denoise.merged;
 #ifdef __ANDROID__
-        // X14U (Dec 16) test switch: the single-frame black-clip bias correction (chroma_bias) is the one part that
-        // runs on single frames only, where the user's ISO 3200 A/B showed a yellow-green shadow cast (blue down
-        // most). adb debug.rawr.chroma_clip_bias 0 turns it off, any other number scales it; unset = upstream 1.
+        // X14U (Dec 16): the single-frame black-clip bias correction (chroma_bias) over-corrects on this pipeline:
+        // user's A/B (1x, ISO 3200, single frames): with it the shadows go yellow-green (dark mean blue 14 of 255),
+        // without it they stay neutral (25; the wavelet gave ~21). Off by default here; adb
+        // debug.rawr.chroma_clip_bias scales it (1 = upstream).
+        prm.clipBias = 0.0f;
         {
             char value[PROP_VALUE_MAX] = {};
             if (__system_property_get("debug.rawr.chroma_clip_bias", value) > 0) {
