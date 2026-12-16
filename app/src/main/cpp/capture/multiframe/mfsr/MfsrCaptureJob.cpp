@@ -508,6 +508,9 @@ void MfsrCaptureJob::runStages(Published& published) {
                                         : motionCombine == 3 ? "long-exposure stack CFA (Smooth handheld: frames aligned, then averaged)"
                                                              : "astro stack CFA (sky aligned on the stars, ground fixed; Astro look when applied)")
                                      : "stitched strip merge CFA";
+        outputInfo.chromaDenoiseLabel = result->context && result->context->chromaDenoise
+                                            ? "chroma (measured per image, merged)"
+                                            : "off";
         {
             const bool filmActual = completed.filmRendered && !jpegContext.output.filmDescription.empty();
             jpegContext.output.imageDescription =

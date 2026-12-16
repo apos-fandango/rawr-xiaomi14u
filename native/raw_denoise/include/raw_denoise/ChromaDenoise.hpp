@@ -97,6 +97,8 @@ class ChromaDenoise {
     // noiseA * m^2 and noiseB * m^2. Needs ChromaShaders::bandStats (and ::level for the GPU step).
     void recordLevelProbe(VkCommandBuffer command, VkImageView srcView, uint32_t width, uint32_t height, const ChromaParams& params);
     float levelMultiplier() const;
+    // The unmapped probe reading behind levelMultiplier() (1 = the 4-frame table level; diagnostics).
+    float levelReading() const;
     // Strips used by the last record() (1 = whole image).
     uint32_t lastStripCount() const noexcept;
 

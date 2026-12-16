@@ -873,6 +873,8 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
     context.denoiseNoiseB = 0.0f;
     if (context.denoiseStrength > 0.0f && develop::rendered::singleFrameChromaRequested()) {
         context.chromaDenoise = true;  // noise level measured from the image: no DNG noise profile needed
+        // A merged DNG gets the same merged noise model and level step as the direct multiframe JPEG (which marks its input as merged).
+        context.chromaMerged = source.provenance.find("\"com.rawrcam.processing.source_role\":\"merged\"") != std::string::npos;
     } else if (context.denoiseStrength > 0.0f) {
         const int g0 = (source.cfa == 1u || source.cfa == 2u) ? 0 : 1;
         const int g1 = (source.cfa == 1u || source.cfa == 2u) ? 3 : 2;
@@ -930,7 +932,7 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
         << context.denoiseStrength << ',' << context.denoiseDetail << ',' << context.denoiseForceY << ','
         << context.denoiseMaxScale << ',' << context.denoiseNoiseA << ',' << context.denoiseNoiseB << ',' << context.denoiseEdgeK
         << ',' << context.denoiseWbColourAxes << ',' << context.denoiseNoiseThresholdUv << ','
-        << context.denoiseGarrote << ',' << context.denoiseShadingAware;
+        << context.denoiseGarrote << ',' << context.denoiseShadingAware << ',' << context.chromaMerged;
     if (context.highlightReconstructionEnabled && context.highlightReconstructionMethod == 1u)
         linearKey << ',' << (context.filmEnabled ? color::filmExposureEv(context.filmLook, context.tonemapParams.aePostGain,
                                                                 context.tonemapParams.exposureEV)
