@@ -1,4 +1,5 @@
 #include "camera/CameraResultProcessor.h"
+#include <sys/system_properties.h>
 
 #include <cstdlib>
 #include <utility>
@@ -21,6 +22,12 @@ void CameraResultProcessor::auditCallback(uint64_t callbackGeneration, uint64_t 
          " currentGeneration=" + std::to_string(generation) + " active=" + (active ? "true" : "false") +
          " hasCameraContext=" + (hasContext ? "true" : "false") + " hasResult=" + (hasResult ? "true" : "false"));
 }
+namespace {
+bool photoStreamUsesViewfinderWb() {
+    char value[PROP_VALUE_MAX] = {};
+    return !(__system_property_get("debug.rawr.photo_stream_vf_wb", value) > 0 && value[0] == '0');
+}
+}  // namespace
 CameraResultActions CameraResultProcessor::process(const CameraRequest* requestCopy, const ACameraMetadata* result,
                                                    CameraControlState& control,
                                                    const metadata::CameraContextMetadataPtr& cameraContext,
@@ -42,6 +49,25 @@ CameraResultActions CameraResultProcessor::process(const CameraRequest* requestC
         frame->blackLevelPhysicalRggb = staticLevels->blackRggb;
         frame->effectiveWhiteLevel = staticLevels->white;
         frame->effectiveWhiteLevelSource = metadata::EffectiveWhiteLevelSource::ProfileStatic;
+    }
+    // Dec 16 (user: 3x 50 MP warm next to 12 MP; seen live when the preview restores after the shot): a still from
+    // the separate photo stream (50 MP in opMode 33011) carries the HAL's own white balance for that stream, which
+    // differs from the viewfinder's (log, 3x: still gains R 1.50 / B 1.82 vs 12 MP 1.16 / 2.74; 0.5x red 1.14 vs
+    // 1.28). With auto white balance the still now takes the viewfinder's latest colour (gains, transform, neutral),
+    // so it matches what was framed. adb debug.rawr.photo_stream_vf_wb 0 = the still's own.
+    if (frame && photoStream && frame->awbMode != 0 && fallbackUsable &&
+        metadata::isCaptureStreamStill(photoStream, provenance ? provenance->optimizedStillRequestId : 0) &&
+        photoStreamUsesViewfinderWb()) {
+        frame->colorCorrectionGainsRggb = lastColor_->colorCorrectionGainsRggb;
+        frame->colorCorrectionTransform = lastColor_->colorCorrectionTransform;
+        frame->colorCorrectionMode = lastColor_->colorCorrectionMode;
+        frame->neutralColorPoint = lastColor_->neutralColorPoint;
+        frame->hasNeutralColorPoint = lastColor_->hasNeutralColorPoint;
+        if (photoWbLogs_ < 4) {
+            ++photoWbLogs_;
+            diag("PHOTO_STREAM_VIEWFINDER_WB gains=" + std::to_string(frame->colorCorrectionGainsRggb[0]) + "," +
+                 std::to_string(frame->colorCorrectionGainsRggb[3]));
+        }
     }
     if (frame) {
         frame->requestedExposureTimeNs = requestObservation.exposureTimeNs;

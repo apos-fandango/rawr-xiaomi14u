@@ -38,6 +38,6 @@ class CameraResultProcessor final {
     uint64_t metadataLogCount_ = 0, frameOrdinal_ = 0;
     // The latest valid viewfinder result: colour for results that carry none.
     std::optional<metadata::FrameMetadataSnapshot> lastColor_;
-    uint32_t callbackAuditCount_ = 0, rejectAuditCount_ = 0, acceptAuditCount_ = 0;
+    uint32_t callbackAuditCount_ = 0, rejectAuditCount_ = 0, acceptAuditCount_ = 0, photoWbLogs_ = 0;
 };
 }  // namespace rawrcam::camera
