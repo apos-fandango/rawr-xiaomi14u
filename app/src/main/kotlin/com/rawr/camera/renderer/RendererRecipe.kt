@@ -379,6 +379,8 @@ internal object RendererRecipe {
             photoCaptureSharpeningEnabled = j.optBoolean("captureSharpeningEnabled", false),
             photoCaptureSharpeningLevel = CaptureSharpeningLevel.entries
                 .firstOrNull { it.name == j.optString("captureSharpeningLevel") } ?: CaptureSharpeningLevel.Low,
+            // Older DNGs carry no method: Richardson-Lucy.
+            photoCaptureSharpeningFineDetail = j.optString("captureSharpeningMethod") == "FineDetail",
             photoDenoise = DenoiseConfig.fromLegacy(
                 enabled = j.optBoolean("denoiseEnabled", false),
                 waveletStrength = j.optDouble("denoiseStrength", 1.0).toFloat(),

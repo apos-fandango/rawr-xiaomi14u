@@ -249,6 +249,15 @@ void RenderResources::ensureCaptureSharpening() {
         rawr::vk::GpuContext{physicalDevice_, device_, queueFamily_});
     captureSharpeningDevice_ = device_;
 }
+void RenderResources::ensureFineDetail() {
+    if (fineDetail_ && noiseProbe_ && fineDetailDevice_ == device_) return;
+    // A device change means the old one is gone; the caller has no work in flight.
+    fineDetail_.reset();
+    noiseProbe_.reset();
+    fineDetail_ = std::make_unique<rawr::capsharp::FineDetail>(rawr::vk::GpuContext{physicalDevice_, device_, queueFamily_});
+    noiseProbe_ = std::make_unique<rawr::post::StillNoiseProbe>(physicalDevice_, device_);
+    fineDetailDevice_ = device_;
+}
 void RenderResources::closeFilmAssets() noexcept {
     if (filmAssets_.hanatos) {
         AAsset_close(filmAssets_.hanatos);
@@ -485,6 +494,9 @@ void RenderResources::releaseCompletedProcessing() {
     localToneDevice_ = VK_NULL_HANDLE;
     captureSharpening_.reset();
     captureSharpeningDevice_ = VK_NULL_HANDLE;
+    fineDetail_.reset();
+    noiseProbe_.reset();
+    fineDetailDevice_ = VK_NULL_HANDLE;
     dcpStage_.reset();
     rawrcam::vulkan::destroyOwnedImage(device_, glowGain_);
 }
@@ -501,8 +513,12 @@ void RenderResources::releasePixels() noexcept {
         localToneDevice_ = VK_NULL_HANDLE;
         captureSharpening_.reset();
         captureSharpeningDevice_ = VK_NULL_HANDLE;
+        fineDetail_.reset();
+        noiseProbe_.reset();
+        fineDetailDevice_ = VK_NULL_HANDLE;
     }
     if (captureSharpening_) captureSharpening_->releaseScratch();
+    if (fineDetail_) fineDetail_->releaseScratch();
     if (device_) {
         if (mapped_ && readbackMemory_) vkUnmapMemory(device_, readbackMemory_);
         mapped_ = nullptr;
@@ -558,6 +574,9 @@ void RenderResources::reset() noexcept {
     localToneDevice_ = VK_NULL_HANDLE;
     captureSharpening_.reset();
     captureSharpeningDevice_ = VK_NULL_HANDLE;
+    fineDetail_.reset();
+    noiseProbe_.reset();
+    fineDetailDevice_ = VK_NULL_HANDLE;
     releasePixels();
     tonemap_.reset();
     postDemosaic_.reset();

@@ -804,6 +804,9 @@ data class SettingsValues(
     // Photo capture sharpening (render only: JPEG and Renderer, never the DNG).
     val photoCaptureSharpeningEnabled: Boolean = true,
     val photoCaptureSharpeningLevel: CaptureSharpeningLevel = CaptureSharpeningLevel.Low,
+    // Experimental: capture sharpening runs the fine-detail stage (noise-gated fine-band boost) instead of
+    // Richardson-Lucy, at the strength of the level above (Low 0.5, Medium 0.75, Sharp 1.0, Sharpest 1.3).
+    val photoCaptureSharpeningFineDetail: Boolean = false,
     // Photo-pipeline denoise, single source of truth (see DenoiseConfig).
     // Off by default; Wavelet is profiled (sensor noise model).
     val photoDenoise: DenoiseConfig = DenoiseConfig.Off(),

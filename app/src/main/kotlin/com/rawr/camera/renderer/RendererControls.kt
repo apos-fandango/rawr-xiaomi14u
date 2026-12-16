@@ -276,6 +276,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                         EditorChoice("Strength",v.photoCaptureSharpeningLevel.label,CaptureSharpeningLevel.entries.map{it.label}){
                             send(SetPhotoCaptureSharpeningLevel(CaptureSharpeningLevel.entries[it]))
                         }
+                        EditorToggle("Fine detail (experimental)",v.photoCaptureSharpeningFineDetail){send(SetPhotoCaptureSharpeningFineDetail(it))}
                     }
                 }
             }

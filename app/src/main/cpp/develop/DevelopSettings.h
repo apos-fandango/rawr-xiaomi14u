@@ -5,6 +5,13 @@
 #include "tonemap/ColorRenderProfile.h"
 namespace rawrcam::develop {
 enum class DemosaicAlgorithm : std::uint8_t { Rcd = 0, Vng4 = 2, DualRcdVng4 = 3, Amaze = 4, DualAmazeVng4 = 5 };
+// Fine-detail capture sharpening strength for a capture sharpening level, given as its Richardson-Lucy iterations
+// (Low 2, Medium 3, Sharp 4, Sharpest 6): 1 = the fitted curve.
+inline float captureSharpenFineDetailStrength(std::uint32_t iterations) {
+    return iterations >= 6 ? 1.3f : iterations >= 4 ? 1.0f : iterations >= 3 ? 0.75f : 0.5f;
+}
+// Persisted with the iterations in one word (capture journal): bit 31 = fine detail.
+inline constexpr std::uint32_t kCaptureSharpenFineDetailBit = 0x80000000u;
 struct DevelopSettings {
     bool pipelineDiagnosticsEnabled = false;
     rawrcam::tonemap_integration::ColorRenderProfile colorRenderProfile =
@@ -46,6 +53,9 @@ struct DevelopSettings {
     // RawTherapee capture sharpening right after demosaic: Richardson-Lucy
     // iterations (0 = off; the Image setting offers 3 / 5 / 10).
     std::uint32_t captureSharpenIterations = 0;
+    // Experimental: the fine-detail stage (capture_sharpening/FineDetail.h) instead of Richardson-Lucy, at the
+    // strength of the same level (captureSharpenFineDetailStrength).
+    bool captureSharpenFineDetail = false;
     // Geometric undistort in the still WB pass (Camera2 LENS_DISTORTION model).
     // Default off; gated on full-pixel-array geometry + calibration upstream.
     bool distortionCorrectionEnabled = false;

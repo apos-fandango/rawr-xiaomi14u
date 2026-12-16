@@ -240,6 +240,10 @@ object HelpEntries {
             "Denoise (single shots): colour noise only, measured from each photo, brightness grain and detail kept (upstream Rawr #218). Merges have their own switch, Multiframe → Chroma Denoise. Video keeps the older wavelet denoise with its sliders. Burst frames are single shots; stacks average them. Demosaic picks how colour is rebuilt from the sensor. Highlight reconstruction recovers clipped highlights."
         ), "Settings → Image → Denoise / Demosaic / Highlight Reconstruction.",
             listOf("noise reduction", "demosaic", "amaze", "rcd", "highlight reconstruction"), SettingsSection.Image),
+        e("fine-detail", HelpTopic.Processing, "Fine detail sharpening (experimental)", listOf("PROCESSING"), listOf(
+            "A different capture sharpening (upstream Rawr #223): it lifts fine texture only where it stands above the photo's own measured noise, so flat areas and grain aren't sharpened. It replaces the usual capture sharpening at the same Low … Sharpest level. JPEG only; DNGs are not changed. Photos made with it say so in their JPEG description, so you can compare. The DNG editor has its own Fine detail switch under Capture sharpening."
+        ), "Settings → Experimental → Fine Detail Sharpening; level: Capture Sharpening.",
+            listOf("sharpening", "fine detail", "texture", "capture sharpening", "experimental"), SettingsSection.Experimental),
         e("lut-strength", HelpTopic.Processing, "LUT strength", listOf("LOOK"), listOf(
             "An imported LUT can be mixed in from 0 to 100 %, kept per LUT. Greyed while film is on. Not in Settings: tap the Look button on the viewfinder (left end of the lens row), pick a LUT profile, then set STRENGTH."
         ), null, listOf("lut", "profile", "strength", "cube")),

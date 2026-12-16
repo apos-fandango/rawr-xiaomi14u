@@ -11,8 +11,10 @@
 #include "develop/render/DcpRenderStage.h"
 #include "develop/render/GainMapFitStage.h"
 #include "capture_sharpening/CaptureSharpening.h"
+#include "capture_sharpening/FineDetail.h"
 #include "local_tone/ExposureFusion.h"
 #include "post_demosaic/PostDemosaicProcessor.h"
+#include "post_demosaic/StillNoiseProbe.h"
 #include "vulkan/ImageResources.h"
 #include "vulkan/VulkanContext.h"
 namespace rawrcam::develop::rendered {
@@ -41,6 +43,8 @@ class RenderResources final {
     spektrafilm_native::SpektraFilm& film() { return *film_; }
     rawr::local_tone::ExposureFusionProcessor& localTone() { return *localTone_; }
     rawr::capsharp::CaptureSharpening& captureSharpening() { return *captureSharpening_; }
+    rawr::capsharp::FineDetail& fineDetail() { return *fineDetail_; }
+    rawr::post::StillNoiseProbe& noiseProbe() { return *noiseProbe_; }
     gainmap::GainmapCompute& gainmap() { return *gainmap_; }
     RenderImageView output() const noexcept { return {output_.image, output_.view}; }
     RenderImageView map() const noexcept { return {map_.image, map_.view}; }
@@ -62,6 +66,8 @@ class RenderResources final {
         return *dcpStage_;
     }
     void ensureCaptureSharpening();
+    // Fine-detail capture sharpening and the noise probe it gates on (experimental alternative to the above).
+    void ensureFineDetail();
     void createPixels(const RenderedStillContext& rendered);
     // After the transfer fence and before CPU reads.
     void invalidateReadback();
@@ -121,6 +127,9 @@ class RenderResources final {
     // released with the other per-capture pixels.
     std::unique_ptr<rawr::capsharp::CaptureSharpening> captureSharpening_;
     VkDevice captureSharpeningDevice_ = VK_NULL_HANDLE;
+    std::unique_ptr<rawr::capsharp::FineDetail> fineDetail_;
+    std::unique_ptr<rawr::post::StillNoiseProbe> noiseProbe_;
+    VkDevice fineDetailDevice_ = VK_NULL_HANDLE;
     // Rebuild match keys for engine persistence. Compared in start(); a
     // mismatch rebuilds that engine only (build-then-swap, so a failed build
     // keeps the previous engine).

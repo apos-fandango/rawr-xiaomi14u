@@ -17,6 +17,7 @@ struct OutputParameters {
     std::string chromaDenoiseLabel;  // multiframe burst chroma denoise only
     std::uint32_t fccSteps = 1;
     std::uint32_t captureSharpenIterations = 0;
+    bool captureSharpenFineDetail = false;  // experimental fine-detail stage at the level's strength
     bool lscEnabled = false;
     bool highlightReconstructionEnabled = true;
     std::string highlightMethodLabel;  // "Inpaint Opposed", "color propagation"
@@ -65,6 +66,11 @@ inline std::string formatOutputParameters(const OutputParameters& output) {
     const auto iterations = output.captureSharpenIterations;
     if (iterations == 0) {
         out << "off";
+    } else if (output.captureSharpenFineDetail) {
+        // Same level-to-strength map as develop::captureSharpenFineDetailStrength (this header stays engine-free).
+        const char* level = iterations >= 6 ? "Sharpest" : iterations >= 4 ? "Sharp" : iterations >= 3 ? "Medium" : "Low";
+        const char* strength = iterations >= 6 ? "1.30" : iterations >= 4 ? "1.00" : iterations >= 3 ? "0.75" : "0.50";
+        out << "Fine detail " << level << " (strength " << strength << ")";
     } else {
         const char* level = iterations == 2 ? "Low" : iterations == 3 ? "Medium" :
                             iterations == 4 ? "Sharp" : iterations == 6 ? "Sharpest" : "Custom";

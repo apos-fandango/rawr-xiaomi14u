@@ -90,6 +90,12 @@ struct RenderedStillContext {
     // post-demosaic (0 = off). The Renderer applies it to its full-resolution
     // demosaic cache instead and leaves this 0.
     uint32_t captureSharpenIterations = 0;
+    // Fine-detail stage instead of Richardson-Lucy (experimental); its strength follows the level the iterations
+    // encode (captureSharpenFineDetailStrength).
+    bool captureSharpenFineDetail = false;
+    // The render input is a multiframe merge whatever the denoise settings (chromaMerged is set only with chroma
+    // denoise on); the fine-detail noise probe picks the merged fine-band response from either.
+    bool mergedInput = false;
     // Axial-defringe strength, forwarded to PostDemosaicProcessor (0 = off).
     float defringeStrength = 0.0f;
     float defringeEdgeThreshold = 0.02f;

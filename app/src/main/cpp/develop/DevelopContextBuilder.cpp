@@ -16,5 +16,6 @@ void applyDevelopSettings(rendered::RenderedStillContext& context, const Develop
     context.highlightThreshold = settings.highlightThreshold;
     context.highlightCompression = settings.highlightCompression;
     context.captureSharpenIterations = settings.captureSharpenIterations;
+    context.captureSharpenFineDetail = settings.captureSharpenFineDetail;
 }
 }  // namespace rawrcam::develop

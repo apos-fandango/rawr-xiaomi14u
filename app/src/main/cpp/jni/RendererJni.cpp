@@ -126,6 +126,7 @@ rawrcam::renderer::RenderOptions options(JNIEnv* env, jstring recipe, int workin
     // Capture sharpening runs on the full-resolution demosaic cache
     // (RendererEngine::captureSharpened), never on the resampled preview.
     c.captureSharpenIterations = 0;
+    c.captureSharpenFineDetail = false;
     c.denoiseStrength = developSettings.denoiseStrength;
     c.denoiseDetail = developSettings.denoiseDetail;
     c.denoiseForceY = developSettings.denoiseForceY;
@@ -407,7 +408,8 @@ Java_com_rawr_camera_renderer_RendererNative_render(JNIEnv* e, jobject, jlong id
             engine.stage = 3;
             path = engine.captureSharpened(s->source, path, s->source.info().width / (o.bayerBin2x ? 2u : 1u),
                                            s->source.info().height / (o.bayerBin2x ? 2u : 1u),
-                                           o.develop.captureSharpenIterations);
+                                           o.develop.captureSharpenIterations, o.develop.captureSharpenFineDetail,
+                                           o.shading);
             captureSharpenMs = engine.lastCaptureSharpenMs();
             captureSharpenCached = engine.lastCaptureSharpenCached();
         }

@@ -45,6 +45,7 @@ inline OutputParameters outputParametersFrom(const develop::DevelopSettings& dev
     }
     out.fccSteps = develop.fccSteps;
     out.captureSharpenIterations = develop.captureSharpenIterations;
+    out.captureSharpenFineDetail = develop.captureSharpenFineDetail;
     out.lscEnabled = develop.lensShadingCorrectionEnabled;
     out.highlightReconstructionEnabled = develop.highlightReconstructionEnabled;
     out.highlightMethodLabel = highlightMethodLabel(develop.highlightReconstructionMethod);

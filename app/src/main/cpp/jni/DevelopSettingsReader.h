@@ -28,4 +28,6 @@ develop::DevelopSettings readRendererDevelopSettings(Json& json);
 // Recipe keys captureSharpeningEnabled / captureSharpeningLevel (Low, Medium, Sharp,
 // Sharpest) as Richardson-Lucy iterations; 0 = off.
 std::uint32_t captureSharpenIterations(Json& recipe);
+// Recipe key captureSharpeningMethod: "FineDetail" selects the experimental fine-detail stage.
+bool captureSharpenFineDetail(Json& recipe);
 }  // namespace rawrcam::jni

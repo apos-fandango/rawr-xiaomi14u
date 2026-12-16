@@ -24,6 +24,13 @@ internal fun ExperimentalSettings(state: SettingsUiState, dispatch: SettingsDisp
             )
             SettingDivider()
             SettingsSwitchRow(
+                title = "Fine Detail Sharpening",
+                checked = state.values.photoCaptureSharpeningFineDetail,
+                supportingText = "Capture sharpening boosts fine texture by its own noise level instead of deconvolving. JPEG only; uses the Capture Sharpening level.",
+                testTag = SettingsTestTags.row("Experimental", "fine_detail_sharpening")
+            ) { dispatch.invoke(SetPhotoCaptureSharpeningFineDetail(it)) }
+            SettingDivider()
+            SettingsSwitchRow(
                 title = "Persistent Engine",
                 checked = state.values.persistentEngineEnabled
             ) { dispatch.invoke(SetPersistentEngineEnabled(it)) }

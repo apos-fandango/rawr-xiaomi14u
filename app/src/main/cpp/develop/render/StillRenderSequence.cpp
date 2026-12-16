@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 
 #include "color/FilmExposure.h"
 #include "color/UltraHdrParams.h"
+#include "develop/DevelopSettings.h"
 #include "develop/render/FilmRenderStage.h"
 #include "develop/render/RenderReadback.h"
 
@@ -102,6 +104,58 @@ void recordPostDemosaic(RenderResources& resources, RenderCommandSession& comman
 // the viewfinder keeps the GPU; a last submission bounds the stage and makes
 // the GPU-chosen radius/contrast readable for the log.
 constexpr uint32_t kCaptureSharpenBandRows = 16;
+// Experimental fine-detail stage in the same slot (capture_sharpening/FineDetail.h). Its noise gate needs this image's
+// noise before anything changes it: the chroma denoise's tile statistics are recorded and fitted first (one short
+// submission), with the lens-shading map the image carries. Without a usable model the stage is skipped (the noise
+// gate is what keeps it off flat areas). The image barrier is the caller's.
+void recordFineDetail(RenderResources& resources, RenderCommandSession& commands, const RenderedStillContext& rendered,
+                      VkImage sourceImage, VkImageView sourceView, const RenderResources::Diagnostic& emit) {
+    const auto begin = std::chrono::steady_clock::now();
+    resources.ensureFineDetail();
+    const auto shading = rendered.lensShading.view();
+    const bool merged = rendered.mergedInput || rendered.chromaMerged;
+    resources.noiseProbe().record(commands.command(), sourceView, rendered.width, rendered.height);
+    commands.submitAndRestart("fine-detail-noise");
+    const raw_denoise::NoiseEstimate noise = resources.noiseProbe().fit(shading, merged);
+    const float strength = develop::captureSharpenFineDetailStrength(rendered.captureSharpenIterations);
+    bool recorded = false;
+    auto& fine = resources.fineDetail();
+    if (noise.valid) {
+        rawr::capsharp::FineDetailInfo info{};
+        info.commandBuffer = commands.command();
+        info.width = rendered.width;
+        info.height = rendered.height;
+        info.image = sourceImage;
+        info.view = sourceView;
+        for (int c = 0; c < 3; ++c) info.whiteBalance[c] = rendered.whiteBalanceRgb[c];
+        info.strength = strength;
+        info.noiseA = noise.a;
+        info.noiseB = noise.b;
+        if (shading.valid()) {
+            info.shading.gains = shading.gains;
+            info.shading.width = shading.width;
+            info.shading.height = shading.height;
+        }
+        recorded = fine.record(info);
+        if (recorded) commands.submitAndRestart("capture-sharpen");
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+    const auto g4 = [](float v) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%.4g", double(v));
+        return std::string(text);
+    };
+    // Logged directly: capture-side renderers run without a diagnostic sink.
+    const std::string line = "CAPTURE_SHARPENING requestId=" + std::to_string(rendered.requestId) +
+         " method=fine_detail strength=" + g4(strength) + " recorded=" + (recorded ? "1" : "0") +
+         " noiseValid=" + (noise.valid ? "1" : "0") + " noiseA=" + g4(noise.a) +
+         " noiseB=" + g4(noise.b) + " merged=" + (merged ? "1" : "0") +
+         " shading=" + (shading.valid() ? "1" : "0") + " strips=" + std::to_string(fine.lastStripCount()) +
+         " dims=" + std::to_string(rendered.width) + "x" + std::to_string(rendered.height) +
+         " scratchBytes=" + std::to_string(fine.scratchBytes()) + " wallMs=" + std::to_string(ms);
+    __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", "%s", line.c_str());
+    emit(line);
+}
 void recordCaptureSharpening(RenderResources& resources, RenderCommandSession& commands,
                              const RenderedStillContext& rendered, VkImage sourceImage, VkImageView sourceView,
                              VkImageView clipStateView, const RenderResources::Diagnostic& emit) {
@@ -124,6 +178,10 @@ void recordCaptureSharpening(RenderResources& resources, RenderCommandSession& c
     written.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdPipelineBarrier(commands.command(), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &written);
+    if (rendered.captureSharpenFineDetail) {
+        recordFineDetail(resources, commands, rendered, sourceImage, sourceView, emit);
+        return;
+    }
     rawr::capsharp::RecordInfo info{};
     info.commandBuffer = commands.command();
     info.width = rendered.width;

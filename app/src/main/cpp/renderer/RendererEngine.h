@@ -8,7 +8,8 @@
 #include "DngSource.h"
 #include "develop/render/StillImageRenderer.h"
 namespace image_scopes { class ImageScopes; }
-namespace rawr::capsharp { class CaptureSharpening; }
+namespace rawr::capsharp { class CaptureSharpening; class FineDetail; }
+namespace rawr::post { class StillNoiseProbe; }
 namespace rawrcam::renderer {
 struct RenderOptions {
     develop::rendered::RenderedStillContext context;
@@ -48,8 +49,10 @@ class RendererEngine {
     // demosaic cache (width x height RGBA16F, pre-WB) once per level and
     // returns the sharpened cache path; previews and exports resample from it,
     // so the still pipeline's own stage stays off here.
+    // fineDetail: the experimental fine-detail stage at the level's strength instead (noise measured from the cache;
+    // shading: the cache carries the file's lens-shading gains, as RenderOptions::shading).
     std::string captureSharpened(const DngSource& source, const std::string& cachePath, uint32_t width,
-                                 uint32_t height, uint32_t iterations);
+                                 uint32_t height, uint32_t iterations, bool fineDetail = false, bool shading = false);
     const std::vector<uint32_t>& waveform() const { return waveformPixels_; }
     // Last post-demosaic completion (GPU stage times, setup/gaps/readback).
     // Populated by render(); valid only when render() succeeded. Lets the
@@ -79,6 +82,8 @@ class RendererEngine {
     void renderWaveform(uint32_t width, uint32_t height, uint32_t orientation);
     std::unique_ptr<image_scopes::ImageScopes> scopeEngine_;
     std::unique_ptr<rawr::capsharp::CaptureSharpening> captureSharpening_;
+    std::unique_ptr<rawr::capsharp::FineDetail> fineDetail_;
+    std::unique_ptr<rawr::post::StillNoiseProbe> noiseProbe_;
     vulkan::OwnedImage scopeImage_{};
     std::vector<uint32_t> waveformPixels_;
     std::string filesDir_;

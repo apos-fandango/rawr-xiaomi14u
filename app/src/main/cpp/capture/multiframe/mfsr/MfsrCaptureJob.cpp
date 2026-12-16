@@ -265,6 +265,7 @@ void MfsrCaptureJob::runStages(Published& published) {
     outputInfo.dualLabel = "n/a";
     outputInfo.fccSteps = mergedJpeg.develop.fccSteps;
     outputInfo.captureSharpenIterations = mergedJpeg.develop.captureSharpenIterations;
+    outputInfo.captureSharpenFineDetail = mergedJpeg.develop.captureSharpenFineDetail;
     outputInfo.lscEnabled = mergedJpeg.develop.lensShadingCorrectionEnabled;
     outputInfo.highlightReconstructionEnabled = mergedJpeg.develop.highlightReconstructionEnabled;
     outputInfo.highlightMethodLabel =
@@ -1223,6 +1224,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                 renderedContext.filmLook = work->filmLook;
                 renderedContext.sensorToLinearSrgb = job->referenceColor.cameraToLinearSrgbRowMajor;
                 develop::applyDevelopSettings(renderedContext, mergedJpeg.develop);
+                renderedContext.mergedInput = true;
                 // The single-frame denoisers (Image > Denoise: wavelet) never
                 // runs here; Kotlin resolves them off and native
                 // enforces it. The multiframe Chroma Denoise toggle instead runs
