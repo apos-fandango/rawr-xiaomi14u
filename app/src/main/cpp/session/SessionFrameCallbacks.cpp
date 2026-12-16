@@ -1,5 +1,6 @@
 // Adapts narrow frame ports to session-owned domain collaborators.
 
+#include <android/log.h>
 #include <sys/system_properties.h>
 
 #include <algorithm>
@@ -85,6 +86,18 @@ std::optional<RawrFrameExposure> rawrFrameExposure(const rawrcam::metadata::Fram
 // Share of the Matrix key the focus area takes, in EV. Tuning:
 // `adb shell setprop debug.rawr.ae_focus_share 0..100` (percent; read once
 // per process).
+// Dec 16: highlight headroom cap (rawr AE runs the sensor up to this far under the shown exposure when highlights
+// need it; the post gain carries it back). adb debug.rawr.ae_headroom_ev, read live so 1 / 2 / 3 can be compared on
+// one scene: the DCG test (its shadows are clean enough that more headroom may cost little). Default 1 EV (upstream).
+static float rawrAeHeadroomCapEv() {
+    char value[PROP_VALUE_MAX]{};
+    if (__system_property_get("debug.rawr.ae_headroom_ev", value) > 0) {
+        const float v = float(std::atof(value));
+        if (std::isfinite(v)) return std::clamp(v, 0.0f, 3.0f);
+    }
+    return 1.0f;
+}
+
 static float rawrAeFocusShare() {
     static const float share = [] {
         char value[PROP_VALUE_MAX]{};
@@ -140,6 +153,7 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     settings.lockedShutterNs = context.lockedShutterNs;
     settings.lockedIso = context.lockedIso;
     settings.flickerPeriodNs = context.flickerPeriodNs;
+    settings.headroomEv = rawrAeHeadroomCapEv();
     // S: the user's shutter, up to what the sensor can do (not the handheld cap).
     const int64_t shutterMax =
         settings.mode == ae::Mode::ShutterPriority ? std::max(context.shutterMaxNs, context.sensorShutterMaxNs)
@@ -160,8 +174,18 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     }
     // A tapped spot meters with the default highlight handling.
     const auto meterPolicy = context.spotActive ? ae::MeterPolicy{} : ae::meterPolicyFor(context.config.metering);
-    if (const auto step = rawrAe_.update(f, settings, context.userEv, meterPolicy, ae::filterPolicyForSpeed(context.video ? 0 : context.config.speed)))
+    if (const auto step = rawrAe_.update(f, settings, context.userEv, meterPolicy, ae::filterPolicyForSpeed(context.video ? 0 : context.config.speed))) {
         controller->setRawrAeRequest(step->request.shutterNs, step->request.iso, step->request.digitalGainEv);
+        // Dec 16: what the highlights asked for and what the sensor got, when it moves by a quarter stop.
+        if (std::abs(step->headroomEv - lastLoggedHeadroomEv_) >= 0.25f) {
+            lastLoggedHeadroomEv_ = step->headroomEv;
+            __android_log_print(ANDROID_LOG_INFO, "RawrCamCameraNDK",
+                                "CAMERA_RAWR_AE_HEADROOM headroom=%.2f cap=%.2f need=%.2f guard=%.2f iso=%d shutterNs=%lld gainEv=%.2f",
+                                step->headroomEv, settings.headroomEv, step->metered.highlightNeedEv,
+                                step->metered.guardEv, step->request.iso,
+                                static_cast<long long>(step->request.shutterNs), step->request.digitalGainEv);
+        }
+    }
 }
 
 float SessionFrameCallbacks::postGainFor(const rawrcam::metadata::FrameMetadataSnapshot& metadata) {

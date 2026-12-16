@@ -97,6 +97,7 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     std::atomic<bool> nightProbeActive_{false};
     rawrcam::color::rawr_ae::Controller rawrAe_;
     std::uint64_t rawrAeCameraGeneration_ = 0;
+    float lastLoggedHeadroomEv_ = -1.0f;  // Dec 16: CAMERA_RAWR_AE_HEADROOM log throttle
     bool rawrAeEngaged() const;
     void updateRawrAe(const image_scopes::SceneExposureStatsData* stats, float clipLuma,
                       const rawrcam::metadata::FrameMetadataSnapshot& metadata, std::uint64_t timestampNs);
