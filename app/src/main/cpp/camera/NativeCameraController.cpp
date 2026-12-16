@@ -596,8 +596,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
             const int64_t waitMs = std::clamp<int64_t>(propInt("debug.rawr.af_prelock_ms", 600), 0, 2500);
             const int64_t start = monotonicMs();
             int stable = 0;
-            const int64_t epochTs = control.focusTimestampNs;
-            int64_t lastTs = epochTs;
+            const auto epochTs = control.focusTimestampNs;
+            auto lastTs = epochTs;
             while (waitMs > 0 && monotonicMs() - start < waitMs && valid()) {
                 captureChanged.wait_for(lock, std::chrono::milliseconds(20));
                 if (control.focusTimestampNs == lastTs) continue;
