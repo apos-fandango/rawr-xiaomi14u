@@ -30,6 +30,19 @@ inline bool legacyDenoiseRequested() {
     return false;
 #endif
 }
+// X14U (Dec 16, user's A/B at ISO 3200): on single frames (and video) the chroma denoise left a yellow-green cast
+// in the shadows (dark blue 13 vs 21 of 255 with the wavelet) and washed out fine colour (stripes lost); merges
+// came out the same as the wavelet's. Single frames, the editor and video keep the wavelet denoise until that is
+// fixed; adb debug.rawr.denoise_single_chroma 1 turns the chroma denoise on for them (to retest upstream fixes).
+inline bool singleFrameChromaRequested() {
+#ifdef __ANDROID__
+    char value[PROP_VALUE_MAX] = {};
+    return !legacyDenoiseRequested() && __system_property_get("debug.rawr.denoise_single_chroma", value) > 0 &&
+           value[0] == '1';
+#else
+    return false;
+#endif
+}
 struct RenderedStillContext {
     color::DcpProfilePtr dcpProfile;
     float dcpWeight1 = 1.0f;

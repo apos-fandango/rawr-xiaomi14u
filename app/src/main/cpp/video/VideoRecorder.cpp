@@ -195,7 +195,7 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
     const std::array<float, 3> gains{rawFrame.wb[0], 0.5f * (rawFrame.wb[1] + rawFrame.wb[2]), rawFrame.wb[3]};
     auto& stage = *resources_.post_[frameSlot];
     rawr::post::DenoiseRequest denoise{};
-    if (activeConfig.waveletDenoiseStrength > 0.0f && !develop::rendered::legacyDenoiseRequested()) {
+    if (activeConfig.waveletDenoiseStrength > 0.0f && develop::rendered::singleFrameChromaRequested()) {
         // Chroma denoise: the level is measured from the frames themselves and smoothed over time. The device noise profile is
         // not used (it is far off), so the first frame of a slot passes through nearly untouched.
         denoise.chroma = true;

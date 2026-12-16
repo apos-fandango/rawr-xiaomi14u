@@ -871,7 +871,7 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
     // Absent or invalid profiles force strength 0 (never hallucinate).
     context.denoiseNoiseA = 0.0f;
     context.denoiseNoiseB = 0.0f;
-    if (context.denoiseStrength > 0.0f && !develop::rendered::legacyDenoiseRequested()) {
+    if (context.denoiseStrength > 0.0f && develop::rendered::singleFrameChromaRequested()) {
         context.chromaDenoise = true;  // noise level measured from the image: no DNG noise profile needed
     } else if (context.denoiseStrength > 0.0f) {
         const int g0 = (source.cfa == 1u || source.cfa == 2u) ? 0 : 1;

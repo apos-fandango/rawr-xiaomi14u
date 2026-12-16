@@ -53,7 +53,7 @@ void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, co
         description = encoding::jpeg::buildPublicDescription(
             settings, frozen, jpeg_->output.rendererDisplayName, jpeg_->output.quality, jpeg_->output.subsampling,
             filmEnabled, jpeg_->output.filmDescription, strength, a, b, /*rendererExport=*/false,
-            settings.denoiseStrength > 0 && !develop::rendered::legacyDenoiseRequested());
+            settings.denoiseStrength > 0 && develop::rendered::singleFrameChromaRequested());
         jpeg_->output.imageDescription = description;
     }
     // X14U flash (Dec 5, user): a line when the flash fired (or the torch lit) this frame. ASCII only: EXIF
