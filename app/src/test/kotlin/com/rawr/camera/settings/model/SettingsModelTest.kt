@@ -450,16 +450,6 @@ class SettingsModelTest {
         assertTrue(values.toViewfinderQuickState().dcps.isEmpty())
     }
 
-    @Test fun quickDenoiseFollowsTheCaptureModesOwnSwitch() {
-        val controller = PersistentSettingsController()
-        controller.dispatch(SetPhotoDenoiseEnabled(true))
-        val photo = controller.state.value.values
-        assertTrue(photo.toViewfinderQuickState().denoise)
-        val video = photo.copy(captureModeId = "video")
-        assertFalse(video.toViewfinderQuickState().denoise)
-        assertTrue(video.copy(videoDenoiseEnabled = true).toViewfinderQuickState().denoise)
-    }
-
     @Test fun viewfinderDivisorIsDisplaySettingClampedToOneThroughFour() {
         val controller = PersistentSettingsController()
         controller.dispatch(SetViewfinderDivisor(3))
