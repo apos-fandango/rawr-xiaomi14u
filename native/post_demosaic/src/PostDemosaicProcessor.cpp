@@ -8,6 +8,10 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#ifdef __ANDROID__
+#include <cstdlib>
+#include <sys/system_properties.h>
+#endif
 
 #include "fcc_chroma_median.h"
 #include "fcc_fused.h"
@@ -661,6 +665,18 @@ void PostDemosaicProcessor::record(VkCommandBuffer cmd, VkImage sourceImage, VkI
         raw_denoise::ChromaParams prm{};
         prm.whiteBalance = gains;
         prm.mergedInput = denoise.merged;
+#ifdef __ANDROID__
+        // X14U (Dec 16) test switch: the single-frame black-clip bias correction (chroma_bias) is the one part that
+        // runs on single frames only, where the user's ISO 3200 A/B showed a yellow-green shadow cast (blue down
+        // most). adb debug.rawr.chroma_clip_bias 0 turns it off, any other number scales it; unset = upstream 1.
+        {
+            char value[PROP_VALUE_MAX] = {};
+            if (__system_property_get("debug.rawr.chroma_clip_bias", value) > 0) {
+                const float v = float(std::atof(value));
+                if (std::isfinite(v)) prm.clipBias = std::clamp(v, 0.0f, 2.0f);
+            }
+        }
+#endif
         // The source carries these lens-shading gains (the same map the highlight passes assume): the noise model holds for the unshaded values.
         if (shading.valid()) {
             prm.shading.gains = shading.gains;
