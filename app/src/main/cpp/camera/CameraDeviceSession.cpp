@@ -32,6 +32,10 @@
 namespace rawrcam::camera {
 namespace {
 bool ok(int status) { return status == ACAMERA_OK; }
+bool afStillHold() {
+    char value[PROP_VALUE_MAX] = {};
+    return __system_property_get("debug.rawr.af_still_hold", value) > 0 && value[0] == '1';
+}
 std::string statusText(int status) { return std::to_string(status); }
 
 // Detached device closes still in flight. ACameraDevice_close runs on its own thread so a wedged HAL cannot
@@ -1074,7 +1078,15 @@ bool CameraDeviceSession::captureFullSize(CameraRequestPipeline& pipeline, const
         if (request_->get(ACAMERA_CONTROL_AF_MODE, &af) != ACAMERA_OK || af.count != 1 ||
             !af.data.u8)
             return false;
-        const uint8_t afMode = af.data.u8[0];
+        uint8_t afMode = af.data.u8[0];
+        // Dec 16 test (user: 0.5x 50 MP softer than 12 MP; every 50 MP AF still reports the lens at its closest
+        // focus: 0.5x 20 D, 1x 6.67 D, 3x 10 D, whatever the viewfinder had): adb debug.rawr.af_still_hold 1 =
+        // an AF still is sent as MF at the viewfinder's distance (stillFocusDistance holds it in AF too).
+        if (afMode != ACAMERA_CONTROL_AF_MODE_OFF && control.capabilities.manualFocusSupported &&
+            control.stillFocusDistance && std::isfinite(*control.stillFocusDistance) && afStillHold()) {
+            afMode = ACAMERA_CONTROL_AF_MODE_OFF;
+            if (!keysLogged) diag("CAMERA_AF_STILL_HOLD diopters=" + std::to_string(*control.stillFocusDistance));
+        }
         if (request->setU8(ACAMERA_CONTROL_AF_MODE, 1, &afMode) != ACAMERA_OK) return false;
         RequestEntry region{};
         if (request_->get(ACAMERA_CONTROL_AF_REGIONS, &region) == ACAMERA_OK &&
