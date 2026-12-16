@@ -365,14 +365,8 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 }
                 EditorSection("Noise reduction") {
                 val denoise=v.photoDenoise
-                // X14U (Dec 16): the editor re-render uses the wavelet (single frames), so its sliders are back.
+                // X14U (Dec 16): the editor re-render uses the chroma denoise (measured per image): on / off only.
                 EditorToggle("Denoise",denoise is DenoiseConfig.Wavelet){send(SetPhotoDenoiseEnabled(it))}
-                if(denoise is DenoiseConfig.Wavelet) EditorNested {
-                    EditorNumber("Strength",denoise.config.strength,0f,8f,.05f,1f){send(SetPhotoDenoiseStrength(it))}
-                    EditorNumber("Detail",denoise.config.detail,0f,1.8f,.05f,1f){send(SetPhotoDenoiseDetail(it))}
-                    EditorNumber("Luma",denoise.config.luma,0f,1f,.01f,.25f){send(SetPhotoDenoiseLuma(it))}
-                    EditorNumber("Scales",denoise.config.scales.toFloat(),1f,7f,1f,7f){send(SetPhotoDenoiseScales(it.toInt()))}
-                }
                 }
             }
             RendererStage.RENDER -> {

@@ -10,7 +10,6 @@ import com.rawr.camera.settings.model.*
 internal fun DenoiseSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
     SettingsPageContainer {
         DenoiseTargetSelector(state, dispatch)
-        PhotoWaveletGroup(state, dispatch)
         VideoDenoiseGroup(state, dispatch)
     }
 }
@@ -18,7 +17,6 @@ internal fun DenoiseSettings(state: SettingsUiState, dispatch: SettingsDispatch)
 @Composable
 internal fun DenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch) {
     DenoiseTargetSelector(state, dispatch)
-    PhotoWaveletGroup(state, dispatch)
     VideoDenoiseGroup(state, dispatch)
 }
 
@@ -26,7 +24,7 @@ internal fun DenoiseGroup(state: SettingsUiState, dispatch: SettingsDispatch) {
 private fun DenoiseTargetSelector(state: SettingsUiState, dispatch: SettingsDispatch) {
     val v = state.values
     SettingsGroup(
-        description = "Photo: single-frame shots (wavelet). Merges have their own switch, Multiframe → Chroma Denoise. Video: per mode in Video Encoder → Real-time profiles."
+        description = "Photo (single shots): colour noise only, measured from each photo; brightness grain and detail kept. Merges: Multiframe → Chroma Denoise. Video: per mode in Video Encoder → Real-time profiles (wavelet, below)."
     ) {
         PhotoVideoTargetSelector(
             photoOn = v.photoDenoise is DenoiseConfig.Wavelet,
@@ -34,66 +32,6 @@ private fun DenoiseTargetSelector(state: SettingsUiState, dispatch: SettingsDisp
             onPhotoChange = { dispatch.invoke(SetPhotoDenoiseEnabled(it)) },
             onVideoChange = { dispatch.invoke(SetVideoDenoiseEnabled(it)) }
         )
-    }
-}
-
-@Composable
-private fun PhotoWaveletGroup(state: SettingsUiState, dispatch: SettingsDispatch) {
-    // Off parks the last values; show them greyed out, like video.
-    val on = state.values.photoDenoise is DenoiseConfig.Wavelet
-    val wavelet = state.values.photoDenoise.config
-    SettingsGroup(title = "Photo · Wavelet") {
-        StandaloneNumericSliderRow(
-            identity = "denoise_strength_photo",
-            label = "Strength",
-            minimum = 0f,
-            maximum = 8f,
-            step = 0.1f,
-            decimals = 1,
-            value = wavelet.strength,
-            // X14U (Dec 14, user): double tap resets, as everywhere else.
-            defaultValue = WaveletDenoise().strength,
-            enabled = on
-        ) { dispatch.invoke(SetPhotoDenoiseStrength(it)) }
-        SettingDivider()
-        StandaloneNumericSliderRow(
-            identity = "denoise_detail_photo",
-            label = "Detail",
-            minimum = 0f,
-            maximum = 1.8f,
-            step = 0.05f,
-            decimals = 2,
-            value = wavelet.detail,
-            // X14U (Dec 14, user): double tap resets, as everywhere else.
-            defaultValue = WaveletDenoise().detail,
-            enabled = on
-        ) { dispatch.invoke(SetPhotoDenoiseDetail(it)) }
-        SettingDivider()
-        StandaloneNumericSliderRow(
-            identity = "denoise_luma_photo",
-            label = "Luma",
-            minimum = 0f,
-            maximum = 1f,
-            step = 0.05f,
-            decimals = 2,
-            value = wavelet.luma,
-            // X14U (Dec 14, user): double tap resets, as everywhere else.
-            defaultValue = WaveletDenoise().luma,
-            enabled = on
-        ) { dispatch.invoke(SetPhotoDenoiseLuma(it)) }
-        SettingDivider()
-        StandaloneNumericSliderRow(
-            identity = "denoise_scales_photo",
-            label = "Scales",
-            minimum = 1f,
-            maximum = 7f,
-            step = 1f,
-            decimals = 0,
-            value = wavelet.scales.toFloat(),
-            // X14U (Dec 14, user): double tap resets, as everywhere else.
-            defaultValue = WaveletDenoise().scales.toFloat(),
-            enabled = on
-        ) { dispatch.invoke(SetPhotoDenoiseScales(it.toInt())) }
     }
 }
 

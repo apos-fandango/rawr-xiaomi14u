@@ -30,15 +30,24 @@ inline bool legacyDenoiseRequested() {
     return false;
 #endif
 }
-// X14U (Dec 16, user's A/B at ISO 3200): on single frames (and video) the chroma denoise left a yellow-green cast
-// in the shadows (dark blue 13 vs 21 of 255 with the wavelet) and washed out fine colour (stripes lost); merges
-// came out the same as the wavelet's. Single frames, the editor and video keep the wavelet denoise until that is
-// fixed; adb debug.rawr.single_chroma 1 turns the chroma denoise on for them (to retest upstream fixes).
+// X14U (Dec 16): single frames and the editor use the chroma denoise (its green cast was the black-clip bias
+// correction, now off by default; user's A/B: clean colour, detail kept, ~35 ms vs ~250 ms). adb
+// debug.rawr.single_chroma 0 (or denoise_legacy 1) puts them back on the wavelet.
 inline bool singleFrameChromaRequested() {
 #ifdef __ANDROID__
     char value[PROP_VALUE_MAX] = {};
-    return !legacyDenoiseRequested() && __system_property_get("debug.rawr.single_chroma", value) > 0 &&
-           value[0] == '1';
+    if (legacyDenoiseRequested()) return false;
+    return !(__system_property_get("debug.rawr.single_chroma", value) > 0 && value[0] == '0');
+#else
+    return true;
+#endif
+}
+// Video keeps the wavelet (user's 4K30 test: the chroma denoise dropped frames too, video post ~52 ms per frame);
+// adb debug.rawr.video_chroma 1 tries the chroma denoise there.
+inline bool videoChromaRequested() {
+#ifdef __ANDROID__
+    char value[PROP_VALUE_MAX] = {};
+    return !legacyDenoiseRequested() && __system_property_get("debug.rawr.video_chroma", value) > 0 && value[0] == '1';
 #else
     return false;
 #endif
