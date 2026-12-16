@@ -230,7 +230,7 @@ object HelpEntries {
             "JPEG is developed by Rawr; DNG keeps the RAW for editing elsewhere (with a preview so galleries show it). Ultra HDR JPEGs carry a gain map for HDR screens."
         ), "Settings → JPEG; Settings → DNG.", listOf("raw", "dng", "jpeg", "ultra hdr", "format"), SettingsSection.Jpeg),
         e("denoise-demosaic", HelpTopic.Processing, "Denoise, demosaic, highlights", listOf("PROCESSING"), listOf(
-            "Denoise (on / off). Merges get the chroma denoise (upstream Rawr #218): colour noise only, measured from each photo, brightness grain and detail kept. Single shots and video keep the earlier wavelet denoise for now (the chroma one left a green cast in dark single shots). Demosaic picks how colour is rebuilt from the sensor. Highlight reconstruction recovers clipped highlights."
+            "Denoise applies to single shots and video (wavelet). Merges have their own switch, Multiframe → Chroma Denoise: colour noise only, measured from the merged image, brightness grain and detail kept (upstream Rawr #218). Burst frames are single shots; stacks average them. Demosaic picks how colour is rebuilt from the sensor. Highlight reconstruction recovers clipped highlights."
         ), "Settings → Image → Denoise / Demosaic / Highlight Reconstruction.",
             listOf("noise reduction", "demosaic", "amaze", "rcd", "highlight reconstruction"), SettingsSection.Image),
         e("lut-strength", HelpTopic.Processing, "LUT strength", listOf("LOOK"), listOf(

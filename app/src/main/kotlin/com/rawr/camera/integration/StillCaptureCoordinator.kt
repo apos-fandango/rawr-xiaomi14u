@@ -341,8 +341,9 @@ class StillCaptureCoordinator(
                     dumpRzslRequested = zslPersistRequested,
                     multiframeTuning = current.multiframeTuning,
                     multiframeBaseFrameMode = current.multiframeBaseFrameMode,
-                    // One denoise switch (Image > Denoise) covers single frames, merges and video.
-                    multiframeChromaDenoise = current.photoDenoise is com.rawr.camera.settings.model.DenoiseConfig.Wavelet,
+                    // X14U (Dec 16, user): merges keep their own switch (Multiframe > Chroma Denoise), now running #218's
+                    // chroma denoise; Image > Denoise is the wavelet for single frames.
+                    multiframeChromaDenoise = current.multiframeChromaDenoise,
                     multiframeDetailRestore = current.multiframeRextureDetailRestore,
                     multiframeRextureFullStep = current.multiframeRextureGrain == com.rawr.camera.settings.model.MultiframeRextureGrain.Full,
                     multiframeCpuAlign = current.multiframeCpuAlign.nativeId

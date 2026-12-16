@@ -774,6 +774,9 @@ data class SettingsValues(
     val multiframeBaseFrameMode: MultiframeBaseFrameMode = MultiframeBaseFrameMode.Sharpest,
     // Rexture only: render the JPEG from the merged RGB (no re-mosaic, no demosaic setting). The DNG is unaffected. Off by
     // default in X14U (upstream #158 turns it on): with site chroma it is as clean and sharp as re-mosaic + AMaZE and ~210 ms faster per 12 MP capture.
+    // Merges' chroma-only denoise (JPEG). X14U (Dec 16): #218's measured chroma denoise behind the merge's own switch
+    // again; Image > Denoise (wavelet) stays for single frames. Off by default.
+    val multiframeChromaDenoise: Boolean = false,
     val multiframeRextureNativeRgb: Boolean = false,
     /** Rexturation (Rexture's detail fit, native rx_fit pass; off by default in X14U, upstream #158 has it on): merged image, so it is in the DNG and the JPEG. */
     val multiframeRextureDetailRestore: Boolean = false,

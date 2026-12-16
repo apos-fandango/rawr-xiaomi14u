@@ -59,6 +59,14 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
             title = "Output",
             description = "Double-tap any parameter label to restore its default."
         ) {
+            SettingsSwitchRow(
+                title = "Chroma Denoise",
+                checked = state.values.multiframeChromaDenoise,
+                supportingText =
+                    "JPEG only. Removes leftover colour noise from the merged image (colour only, brightness grain and detail untouched), with the noise level measured from the merged image. Separate from Image > Denoise, which applies to single frames.",
+                enabled = enabled
+            ) { dispatch.invoke(SetMultiframeChromaDenoise(it)) }
+            SettingDivider()
             if (rexture) {
                 SettingsSwitchRow(
                     title = "Rexture Native RGB",
