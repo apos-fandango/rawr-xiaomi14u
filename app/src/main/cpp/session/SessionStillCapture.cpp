@@ -38,11 +38,15 @@ constexpr uint64_t kFullSizeUltraPixels = 100'000'000;  // 200 MP stills
 void markChosenIso(const rawrcam::camera::NativeCameraController* camera, rawrcam::capture::JpegCaptureRequest& jpeg) {
     if (!camera) return;
     const auto state = camera->controlState();
-    if (state.exposureMode != rawrcam::camera::ExposureControlMode::IsoPriority &&
-        state.exposureMode != rawrcam::camera::ExposureControlMode::Manual)
-        return;
-    const int32_t iso = state.requestedExtendedSensitivity > 0 ? state.requestedExtendedSensitivity
-                                                               : state.requestedSensitivity;
+    using Mode = rawrcam::camera::ExposureControlMode;
+    int32_t iso = 0;
+    if (state.exposureMode == Mode::IsoPriority || state.exposureMode == Mode::Manual) {
+        iso = state.requestedExtendedSensitivity > 0 ? state.requestedExtendedSensitivity : state.requestedSensitivity;
+    } else if (state.rawrAeRequestIso > 0 && state.digitalGainEv > 0.05f) {
+        // Dec 16 (user: S at 1/320 with the ISO cell at ~11k wrote ISO 3200): in A / S rawr AE's ISO past the sensor
+        // (its request ISO x its digital gain, the value the ISO cell shows). Without gain the sensor's report stays.
+        iso = int32_t(std::lround(double(state.rawrAeRequestIso) * std::exp2(double(state.digitalGainEv))));
+    }
     if (iso > 0) jpeg.output.sensitivity = -std::min(iso, 65535);
 }
 }  // namespace

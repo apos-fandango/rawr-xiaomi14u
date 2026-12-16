@@ -224,7 +224,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // Frame lane -> camera lane: latest solved pair packed as
     // exposureNs << 24 | ISO, so a tick never reads a torn pair (0 = none).
     std::atomic<uint64_t> rawrAePending{0};
-    std::atomic<float> rawrAeDigitalGainEv{0.0f};  // the latest rawr AE solution's gain past the analog maximum
+    std::atomic<float> rawrAeDigitalGainEv{0.0f};
+    std::atomic<int32_t> rawrAeRequestIso{0};  // Dec 16: the latest rawr AE request ISO  // the latest rawr AE solution's gain past the analog maximum
     int64_t rawrAeHoldUntilMs = 0;  // X14U: live aperture change (guarded by mutex)
     // Last mains flicker Camera2 detected (1 = 50 Hz, 2 = 60 Hz); sticky,
     // AE OFF frames may stop reporting it.
@@ -1943,6 +1944,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
                                          : 0.0f;
         else
             snapshot.digitalGainEv = control.rawrAeActive ? rawrAeDigitalGainEv.load(std::memory_order_relaxed) : 0.0f;
+        snapshot.rawrAeRequestIso = control.rawrAeActive ? rawrAeRequestIso.load(std::memory_order_relaxed) : 0;
         if (control.focusObservedEpoch != control.focusEpoch || control.focusObservedAtMs <= 0 ||
             monotonicMs() - control.focusObservedAtMs > 1500)
             snapshot.afState.reset();
@@ -2726,6 +2728,7 @@ void NativeCameraController::setRawrAeRequest(int64_t exposureTimeNs, int32_t se
         return;
     impl_->rawrAeDigitalGainEv.store(std::isfinite(digitalGainEv) ? std::max(0.0f, digitalGainEv) : 0.0f,
                                      std::memory_order_relaxed);
+    impl_->rawrAeRequestIso.store(sensitivity, std::memory_order_relaxed);
     impl_->rawrAePending.store(uint64_t(exposureTimeNs) << 24 | uint64_t(sensitivity), std::memory_order_relaxed);
 }
 bool NativeCameraController::setWhiteBalanceMode(WhiteBalanceControlMode mode, int64_t requestId) {

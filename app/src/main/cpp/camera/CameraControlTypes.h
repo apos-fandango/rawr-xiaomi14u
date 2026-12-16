@@ -275,6 +275,7 @@ struct CameraControlState {
     int32_t extendedSensitivityMax = 0;
     // Digital gain in the frames now (EV): rawr AE's past the analog maximum, or the manual ISO's past the sensor's.
     float digitalGainEv = 0.0f;
+    int32_t rawrAeRequestIso = 0;  // Dec 16: rawr AE's latest sensor ISO (request scale), for the EXIF ISO in A / S
     int32_t requestedEvSteps = 0;
     // rawr auto exposure (opt-in): in Auto mode the app solves shutter + ISO
     // (color/RawrAutoExposure.h) and the repeating request runs AE OFF with
