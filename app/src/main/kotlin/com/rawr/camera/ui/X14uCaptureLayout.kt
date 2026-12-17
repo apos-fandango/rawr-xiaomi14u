@@ -2579,7 +2579,7 @@ internal fun X14uCaptureLayout(
                         enabled = true,
                         chipFor = { e ->
                             if (e != FrameEffect.StarTrails) null
-                            else Triple("build-up video", com.rawr.camera.night.NightSettings.trailsVideo) {
+                            else Triple("video", com.rawr.camera.night.NightSettings.trailsVideo) {
                                 com.rawr.camera.night.NightSettings.chooseTrailsVideo(!com.rawr.camera.night.NightSettings.trailsVideo)
                             }
                         }

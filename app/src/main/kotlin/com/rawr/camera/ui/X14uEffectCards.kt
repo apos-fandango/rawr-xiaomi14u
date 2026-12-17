@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -53,7 +54,7 @@ internal enum class FrameEffect(val title: String, val line: String, val ribbon:
     RemoveMovers("Remove movers", "People and cars disappear", Color(0xFF5A9A6A)),
     Astro("Astro", "Sharp stars and a clean sky, up to 4 min", Color(0xFF6B5FC4)),
     /** Dec 17: Night's STAR TRAILS (live build-up, any length). */
-    StarTrails("Star trails", "Stars draw arcs; watch them grow, stop when it looks right", Color(0xFF3F6FB0));
+    StarTrails("Star trails", "Stars draw arcs; stop when it looks right", Color(0xFF3F6FB0));
 }
 
 /** The effect a Night / Long exposure plan is. */
@@ -121,28 +122,33 @@ internal fun X14uEffectCard(
             .semantics { contentDescription = "${effect.title}: ${effect.line}" + if (selected) ". Selected" else "" }
     ) {
         Spacer(Modifier.height(CARD_RIBBON))
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+        // Clipped: the arcs reach past the drawing (they ran over the text, Dec 17).
+        Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
             Canvas(Modifier.fillMaxSize()) { drawEffect(effect) }
+        }
+        // Dec 17 (user's screenshot): on a short card the drawing is a few dp tall and squashed the chip to an empty
+        // line, so the chip sits on the title row.
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 5.dp, top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                effect.title, fontFamily = X14uFont, fontSize = dpText(12.5f),
+                color = if (selected) CaptureColors.Accent else engraved, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             chip?.let { (label, on, toggle) ->
                 Text(
                     (if (on) "✓ " else "+ ") + label, fontFamily = X14uFont, fontSize = dpText(10f),
-                    color = if (on) Color(0xFF111111) else CaptureColors.Accent, maxLines = 1,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
+                    color = if (on) Color(0xFF111111) else CaptureColors.Accent, maxLines = 1, softWrap = false,
+                    modifier = Modifier.padding(start = 4.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .background(if (on) CaptureColors.Accent else Color.Black.copy(alpha = .55f))
                         .border(1.dp, CaptureColors.Accent, RoundedCornerShape(9.dp))
                         .clickable(enabled = enabled) { haptics.selection(); toggle() }
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
                         .testTag("x14u_effect_chip_${effect.name}")
-                        .semantics { contentDescription = "$label: " + if (on) "on" else "off" }
+                        .semantics { contentDescription = "Build-up $label: " + if (on) "on" else "off" }
                 )
             }
         }
-        Text(
-            effect.title, fontFamily = X14uFont, fontSize = dpText(12.5f),
-            color = if (selected) CaptureColors.Accent else engraved, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 5.dp)
-        )
         Text(
             effect.line, fontFamily = X14uFont, fontSize = dpText(10.5f), color = engraved.copy(alpha = .55f),
             maxLines = 2, lineHeight = dpText(13f),
