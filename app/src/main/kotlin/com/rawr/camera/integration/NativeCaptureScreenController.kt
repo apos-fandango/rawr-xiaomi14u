@@ -61,6 +61,8 @@ class NativeCaptureScreenController(
         const val TRAILS_STOP_TEMP_C = 45f
         /** A frame not in by its exposure plus this is counted lost (three in a row end the run). */
         const val TRAILS_FRAME_MARGIN_MS = 15_000L
+        /** STAR TRAILS frames asked for ahead: one exposing, one waiting (back-to-back exposures). */
+        const val TRAILS_DEPTH = 2
     }
     private val captureQueue = StillCaptureDispatchQueue(scope, onCaptureQueued, ::captureStill,
         onRejected = { format, error ->
@@ -703,6 +705,9 @@ class NativeCaptureScreenController(
         var frames = 0
         var lost = 0
         var version = 0
+        var submitted = 0  // stills asked for
+        var resolved = 0   // frames added or refused
+        var dropped = 0    // asked for, never came
         var reason = "time"
         coordinator.trailsArm(frameNs, TRAILS_PREVIEW_WIDTH)
         com.rawr.camera.night.NightRun.trailsFrames = true
@@ -712,7 +717,36 @@ class NativeCaptureScreenController(
         android.util.Log.i("RawrNight", "TRAILS_START frame=${shot.frameShutterS}s iso=${shot.iso} frames=${shot.frames} folder=$folder")
         try {
             nightEnqueued = true
+            // Dec 17 (user's run): one frame at a time left ~1.4 s between 10 s frames (RAW delivery + the next
+            // request), dashes in the trails. Now the next frame is queued while one exposes (TRAILS_DEPTH), so the
+            // camera runs them back to back (the queue's long-exposure fix keeps the waiting one from timing out).
+            val frameMs = (shot.frameShutterS * 1000).toLong()
+            var lastProgress = android.os.SystemClock.uptimeMillis()
             while (currentCoroutineContext().isActive) {
+                val now = android.os.SystemClock.uptimeMillis()
+                val s = coordinator.trailsStatus()
+                val done = s[0] + s[1]
+                if (done > resolved) {
+                    val addedNow = s[0] - frames
+                    frames = s[0]
+                    lost = if (addedNow > 0) 0 else lost + (done - resolved)
+                    resolved = done
+                    lastProgress = now
+                    coordinator.trailsPreview(version)?.let { p ->
+                        version = p[3]
+                        com.rawr.camera.night.NightRun.trails(com.rawr.camera.night.NightRun.Trails(
+                            p[2], now - started, p[0], p[1], p.copyOfRange(4, p.size), version))
+                        com.rawr.camera.night.NightRun.trailsListener?.preview(folder, version, p)
+                    }
+                    android.util.Log.i("RawrNight", "TRAILS_FRAME n=$frames lost=$lost submitted=$submitted " +
+                        "status=${s.joinToString(",")}")
+                } else if (submitted > resolved + dropped && now - lastProgress > frameMs + TRAILS_FRAME_MARGIN_MS) {
+                    // The oldest frame never came: count it gone.
+                    dropped++
+                    lost++
+                    lastProgress = now
+                    android.util.Log.i("RawrNight", "TRAILS_FRAME_LOST n=$frames lost=$lost submitted=$submitted")
+                }
                 val run = com.rawr.camera.night.NightRun.run.value
                 if (run == null || run.stopping) { reason = "stop"; break }
                 if (shot.frames in 1..frames) { reason = "time"; break }
@@ -721,34 +755,28 @@ class NativeCaptureScreenController(
                 if (lost >= 3) { reason = "frames lost"; break }
                 // The camera screen went (app left, Settings opened): the camera closes, so end now and save.
                 if (foregroundToken() !== token) { reason = "camera left"; break }
-                val before = coordinator.trailsStatus()
-                com.rawr.camera.storage.CaptureFileNames.burstFrameQueued()
-                enqueueStillCapture(token)
-                // This frame's RAW in (added or refused), or given up after its exposure and a margin.
-                val limit = android.os.SystemClock.uptimeMillis() + (shot.frameShutterS * 1000).toLong() + TRAILS_FRAME_MARGIN_MS
-                var got = false
-                while (android.os.SystemClock.uptimeMillis() < limit) {
-                    delay(100L)
-                    val s = coordinator.trailsStatus()
-                    if (s[0] > before[0]) { got = true; break }
-                    if (s[1] > before[1]) break
-                    if (foregroundToken() !== token) break
+                val outstanding = submitted - resolved - dropped
+                if (outstanding < TRAILS_DEPTH && (shot.frames == 0 || frames + outstanding < shot.frames)) {
+                    com.rawr.camera.storage.CaptureFileNames.burstFrameQueued()
+                    enqueueStillCapture(token)
+                    submitted++
+                    if (outstanding == 0) lastProgress = now
+                    continue
                 }
-                if (got) { frames++; lost = 0 } else lost++
-                coordinator.trailsPreview(version)?.let { p ->
-                    version = p[3]
-                    com.rawr.camera.night.NightRun.trails(com.rawr.camera.night.NightRun.Trails(
-                        p[2], android.os.SystemClock.uptimeMillis() - started, p[0], p[1], p.copyOfRange(4, p.size), version))
-                    com.rawr.camera.night.NightRun.trailsListener?.preview(folder, version, p)
-                }
-                android.util.Log.i("RawrNight", "TRAILS_FRAME n=$frames got=$got lost=$lost status=${coordinator.trailsStatus().joinToString(",")}")
+                delay(100L)
             }
         } finally {
             withContext(NonCancellable) {
                 com.rawr.camera.night.NightRun.trails(com.rawr.camera.night.NightRun.trails.value?.copy(finishing = true, stopReason = reason))
-                // A frame still on its way (the stop came mid-exposure): let it in, up to its exposure.
-                val waitUntil = android.os.SystemClock.uptimeMillis() + (shot.frameShutterS * 1000).toLong() + 3_000L
-                while (coordinator.stillCaptureHoldsCamera() && android.os.SystemClock.uptimeMillis() < waitUntil) delay(200L)
+                // Frames still on their way (the stop came mid-exposure, one queued behind): let them in, up to their
+                // exposures, unless the camera is gone.
+                val waitUntil = android.os.SystemClock.uptimeMillis() +
+                    (submitted - resolved - dropped).coerceAtLeast(0) * (shot.frameShutterS * 1000).toLong() + 3_000L
+                while (android.os.SystemClock.uptimeMillis() < waitUntil && foregroundToken() === token) {
+                    val s = coordinator.trailsStatus()
+                    if (s[0] + s[1] >= submitted - dropped && !coordinator.stillCaptureHoldsCamera()) break
+                    delay(200L)
+                }
                 com.rawr.camera.storage.CaptureFileNames.endBurst()
                 trailsFormatOverride = null
                 val status = coordinator.trailsStatus()
