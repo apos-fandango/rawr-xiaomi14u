@@ -17,6 +17,11 @@ enum class NightFamily { Sky, Motion }
  */
 enum class NightPlan(val label: String, val family: NightFamily, /** On the button by the shutter. */ val short: String = label) {
     Astro("ASTRO", NightFamily.Sky),
+    /**
+     * Night STAR TRAILS (Dec 17): 10 s frames one after another for as long as the TIME (or until stopped), each added
+     * to a running combine as it comes in (stars draw their arcs, sky and ground averaged); the build-up shows live.
+     */
+    StarTrails("STAR TRAILS", NightFamily.Sky, "TRAILS"),
     /** Motion: frames averaged without alignment (water, clouds, traffic smoothed; one long exposure). */
     Smooth("SMOOTH MOTION", NightFamily.Motion, "SMOOTH"),
     /** Motion: each pixel's brightest moment where something passed (car lights, trails), else the average. */
@@ -84,14 +89,28 @@ object NightPlanner {
     const val MOTION_ISO_MIN = 50
     const val MOTION_ISO_MAX = 3200  // a short Smooth in the dark needs it (1 s = four 1/4 s frames)
 
+    /**
+     * STAR TRAILS TIME (Dec 17): 10 / 20 / 30 min / 1 h, or 0 = until stopped (■ or the 45 °C stop). The user's 20 min
+     * test on a cold night (Dec 17): the phone cooled from 13 to 11 °C, so heat doesn't cut these short in winter.
+     */
+    val STAR_TRAILS_TIMES = listOf(600, 1200, 1800, 3600, 0)
+    const val STAR_TRAILS_DEFAULT_S = 1200
+    /** STAR TRAILS frames: 10 s (stars move ~2 px a frame on the 1x: round dots in a continuous line). */
+    const val STAR_TRAILS_FRAME_S = 10.0
+    /** ISO 800 with DCG (the user's moonlit test: sky at 1.5% of clip); the probe lowers it for a bright sky. */
+    const val STAR_TRAILS_ISO = 800
+    const val STAR_TRAILS_ISO_MIN = 100
+
     /** The TIME / LENGTH choices for a plan (seconds; Night's 0 = Auto). */
     fun times(plan: NightPlan): List<Int> = when (plan) {
         NightPlan.Astro -> TIMES
+        NightPlan.StarTrails -> STAR_TRAILS_TIMES
         NightPlan.Smooth -> SMOOTH_LENGTHS
         NightPlan.Trails -> TRAILS_LENGTHS
     }
     fun defaultTime(plan: NightPlan): Int = when (plan) {
         NightPlan.Astro -> 0
+        NightPlan.StarTrails -> STAR_TRAILS_DEFAULT_S
         NightPlan.Smooth -> SMOOTH_DEFAULT_S
         NightPlan.Trails -> TRAILS_DEFAULT_S
     }
@@ -145,6 +164,9 @@ object NightPlanner {
                 val time = if (timeS > 0) timeS else ASTRO_AUTO_TIME_S
                 NightShot(asked, shutter, iso, (time / shutter).roundToInt().coerceIn(MIN_FRAMES, MAX_FRAMES))
             }
+            // frames = 0: until stopped (the run counts them).
+            NightPlan.StarTrails -> NightShot(asked, STAR_TRAILS_FRAME_S, STAR_TRAILS_ISO,
+                if (timeS > 0) (timeS / STAR_TRAILS_FRAME_S).roundToInt() else 0)
             NightPlan.Smooth, NightPlan.Trails -> {
                 val length = (if (timeS > 0) timeS else defaultTime(asked)).toDouble()
                 val minFrames = if (asked == NightPlan.Smooth) 4 else 3
@@ -182,6 +204,7 @@ object NightPlanner {
         probeKeyRelEv: Double,
         target: Double = ASTRO_SKY_TARGET,
     ): Pair<NightShot, Double> {
+        if (shot.plan == NightPlan.StarTrails) return trailsForProbe(shot, probeShutterS, probeIso, probeKeyRelEv, target)
         if (shot.plan != NightPlan.Astro || probeShutterS <= 0.0 || probeIso <= 0.0 || !probeKeyRelEv.isFinite()) return shot to Double.NaN
         val ratio = shot.frameShutterS * shot.iso / (probeShutterS * probeIso)
         val predicted = Math.pow(2.0, probeKeyRelEv) * ratio
@@ -197,6 +220,31 @@ object NightPlanner {
         // wall test clipped 12 M of 12.6 M pixels at 0.25 s ISO 800): no run, "Too bright" like Motion.
         val out = NightShot(NightPlan.Astro, shutter, iso, frames, tooBright = level > ASTRO_TOO_BRIGHT)
         return out to level
+    }
+
+    /**
+     * STAR TRAILS after the probe (Dec 17): the frame stays 10 s (the trail's look); a bright sky (moon, twilight,
+     * glow) brings the ISO down, to [STAR_TRAILS_ISO_MIN], then the frame. Too bright when even that is over half of clip.
+     */
+    fun trailsForProbe(
+        shot: NightShot,
+        probeShutterS: Double,
+        probeIso: Double,
+        probeKeyRelEv: Double,
+        target: Double = ASTRO_SKY_TARGET,
+    ): Pair<NightShot, Double> {
+        if (probeShutterS <= 0.0 || probeIso <= 0.0 || !probeKeyRelEv.isFinite()) return shot to Double.NaN
+        val predicted = Math.pow(2.0, probeKeyRelEv) * shot.frameShutterS * shot.iso / (probeShutterS * probeIso)
+        if (predicted <= target) return shot to predicted
+        val want = shot.frameShutterS * shot.iso * target / predicted
+        val iso = ISOS.filter { it in STAR_TRAILS_ISO_MIN..shot.iso }.lastOrNull { want / it >= shot.frameShutterS } ?: STAR_TRAILS_ISO_MIN
+        val shutter = if (want / iso >= shot.frameShutterS) shot.frameShutterS
+            else SHUTTERS.lastOrNull { it <= want / iso } ?: SHUTTERS.first()
+        // The same TIME: the frame count follows the frame.
+        val time = shot.frames * shot.frameShutterS
+        val frames = if (shot.frames > 0) (time / shutter).roundToInt().coerceAtLeast(1) else 0
+        val level = predicted * (shutter * iso) / (shot.frameShutterS * shot.iso)
+        return NightShot(NightPlan.StarTrails, shutter, iso, frames, tooBright = level > ASTRO_TOO_BRIGHT) to level
     }
 
     private fun nearestIso(want: Double, min: Int, max: Int): Int =
@@ -227,7 +275,8 @@ object NightPlanner {
     }
 
     /** "16 × 15\"" as on the plan plate. */
-    fun shotLabel(shot: NightShot): String = "${shot.frames} × ${shutterLabel(shot.frameShutterS)}"
+    fun shotLabel(shot: NightShot): String =
+        if (shot.frames <= 0) "∞ × ${shutterLabel(shot.frameShutterS)}" else "${shot.frames} × ${shutterLabel(shot.frameShutterS)}"
 
     /** "4:00" */
     fun durationLabel(s: Double): String {

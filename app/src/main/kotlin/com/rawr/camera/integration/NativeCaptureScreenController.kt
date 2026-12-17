@@ -55,6 +55,12 @@ class NativeCaptureScreenController(
         const val BRACKET_SETTLE_MS = 400L
         /** Shutters up to the viewfinder cap run in the viewfinder (no deferred long-exposure burst). */
         const val NIGHT_VIEWFINDER_MAX_S = 0.2
+        /** STAR TRAILS: the live build-up's width (1440 x 1080: the viewfinder, and the build-up video at 1080). */
+        const val TRAILS_PREVIEW_WIDTH = 1440
+        /** STAR TRAILS ends by itself at the red temperature, keeping what it has. */
+        const val TRAILS_STOP_TEMP_C = 45f
+        /** A frame not in by its exposure plus this is counted lost (three in a row end the run). */
+        const val TRAILS_FRAME_MARGIN_MS = 15_000L
     }
     private val captureQueue = StillCaptureDispatchQueue(scope, onCaptureQueued, ::captureStill,
         onRejected = { format, error ->
@@ -521,7 +527,7 @@ class NativeCaptureScreenController(
 
     private fun enqueueStillCapture(token: Any) {
         // A timed run saves in Burst's format (TimedBurstSettings.runFormat); a RAW-only lens stays RAW.
-        val format = com.rawr.camera.burst.TimedBurstSettings.runFormat
+        val format = (trailsFormatOverride ?: com.rawr.camera.burst.TimedBurstSettings.runFormat)
             ?.let { if (state.value.capabilities.dngOnly) CaptureOutputFormat.Dng else it }
             ?: CaptureOutputFormat.from(state.value.dngEnabled, state.value.jpegEnabled, state.value.capabilities.dngOnly)
         // Hold starts at the press; the capture serial hands ownership to native when submission begins.
@@ -588,6 +594,8 @@ class NativeCaptureScreenController(
         val run = com.rawr.camera.night.NightRun.run.value ?: return
         if (run.acquired || run.stopping) return
         com.rawr.camera.night.NightRun.stopping()
+        // STAR TRAILS: the run loop sees it, lets the frame in flight finish and saves what it has.
+        if (com.rawr.camera.night.NightRun.trailsFrames) return
         // Not handed to the capture yet (the settle wait): end the run here, no photo.
         if (!nightEnqueued) {
             android.util.Log.i("RawrNight", "NIGHT_STOP before the capture: cancelled")
@@ -650,6 +658,87 @@ class NativeCaptureScreenController(
         }
     }
 
+    /**
+     * Night STAR TRAILS (Dec 17): long stills one at a time (the next asked for when the last one's RAW is in, so none
+     * wait in a queue), each added to the native running combine; after each the live build-up is shown. Ends at the
+     * TIME, on ■, at 45 °C, or when frames stop coming; then the result is saved as the run's photo. The frames
+     * themselves go to Rawr's own storage as a timed run (TRAILS_<date>), so the burst viewer can play or stack them.
+     */
+    private suspend fun runTrails(shot: com.rawr.camera.night.NightShot, token: Any) {
+        val frameNs = (shot.frameShutterS * 1e9).toLong()
+        val startedWall = System.currentTimeMillis()
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(startedWall))
+        val folder = "TRAILS_$stamp"
+        val started = android.os.SystemClock.uptimeMillis()
+        var frames = 0
+        var lost = 0
+        var version = 0
+        var reason = "time"
+        coordinator.trailsArm(frameNs, TRAILS_PREVIEW_WIDTH)
+        com.rawr.camera.night.NightRun.trailsFrames = true
+        com.rawr.camera.storage.CaptureFileNames.startBurst("_TRAILS${stamp.substringAfter('_')}", folder, firstLive = 1)
+        trailsFormatOverride = CaptureOutputFormat.Dng
+        com.rawr.camera.night.NightRun.trails(com.rawr.camera.night.NightRun.Trails(0, 0L))
+        android.util.Log.i("RawrNight", "TRAILS_START frame=${shot.frameShutterS}s iso=${shot.iso} frames=${shot.frames} folder=$folder")
+        try {
+            nightEnqueued = true
+            while (currentCoroutineContext().isActive) {
+                val run = com.rawr.camera.night.NightRun.run.value
+                if (run == null || run.stopping) { reason = "stop"; break }
+                if (shot.frames in 1..frames) { reason = "time"; break }
+                val temp = com.rawr.camera.night.NightRun.phoneTempC
+                if (temp.isFinite() && temp >= TRAILS_STOP_TEMP_C) { reason = "heat ${"%.1f".format(java.util.Locale.ROOT, temp)}C"; break }
+                if (lost >= 3) { reason = "frames lost"; break }
+                val before = coordinator.trailsStatus()
+                com.rawr.camera.storage.CaptureFileNames.burstFrameQueued()
+                enqueueStillCapture(token)
+                // This frame's RAW in (added or refused), or given up after its exposure and a margin.
+                val limit = android.os.SystemClock.uptimeMillis() + (shot.frameShutterS * 1000).toLong() + TRAILS_FRAME_MARGIN_MS
+                var got = false
+                while (android.os.SystemClock.uptimeMillis() < limit) {
+                    delay(100L)
+                    val s = coordinator.trailsStatus()
+                    if (s[0] > before[0]) { got = true; break }
+                    if (s[1] > before[1]) break
+                }
+                if (got) { frames++; lost = 0 } else lost++
+                coordinator.trailsPreview(version)?.let { p ->
+                    version = p[3]
+                    com.rawr.camera.night.NightRun.trails(com.rawr.camera.night.NightRun.Trails(
+                        p[2], android.os.SystemClock.uptimeMillis() - started, p[0], p[1], p.copyOfRange(4, p.size), version))
+                    com.rawr.camera.night.NightRun.trailsListener?.preview(folder, version, p)
+                }
+                android.util.Log.i("RawrNight", "TRAILS_FRAME n=$frames got=$got lost=$lost status=${coordinator.trailsStatus().joinToString(",")}")
+            }
+        } finally {
+            withContext(NonCancellable) {
+                com.rawr.camera.night.NightRun.trails(com.rawr.camera.night.NightRun.trails.value?.copy(finishing = true, stopReason = reason))
+                // A frame still on its way (the stop came mid-exposure): let it in, up to its exposure.
+                val waitUntil = android.os.SystemClock.uptimeMillis() + (shot.frameShutterS * 1000).toLong() + 3_000L
+                while (coordinator.stillCaptureHoldsCamera() && android.os.SystemClock.uptimeMillis() < waitUntil) delay(200L)
+                com.rawr.camera.storage.CaptureFileNames.endBurst()
+                trailsFormatOverride = null
+                val status = coordinator.trailsStatus()
+                android.util.Log.i("RawrNight", "TRAILS_END reason=$reason frames=${status[0]} refused=${status[1]} hot=${status[2]} " +
+                    "minutes=${"%.1f".format(java.util.Locale.ROOT, (android.os.SystemClock.uptimeMillis() - started) / 60000.0)}")
+                // The result: the next still adopts it (DNG + JPEG in the photo's format, to the gallery).
+                if (status[0] > 0 && coordinator.trailsRequestResult()) {
+                    // The result needs no camera frame: back to the viewfinder's exposure first, so the still doesn't
+                    // ask the camera for another long one.
+                    coordinator.setExposureMode(ExposureMode.Auto.ordinal)
+                    delay(300L)
+                    enqueueStillCapture(token)
+                    delay(1_000L)
+                }
+                com.rawr.camera.night.NightRun.trailsFrames = false
+                coordinator.trailsDisarm()
+                com.rawr.camera.night.NightRun.trailsListener?.ended(folder, startedWall, shot.frameShutterS, frames)
+            }
+        }
+    }
+    /** A STAR TRAILS run's frames: DNG only, into the run's own storage. */
+    @Volatile private var trailsFormatOverride: CaptureOutputFormat? = null
+
     // The Night still has been handed to the capture queue (a stop then goes through the burst).
     @Volatile private var nightEnqueued = false
 
@@ -692,7 +781,7 @@ class NativeCaptureScreenController(
                 coordinator.setExposureMode(ExposureMode.Manual.ordinal)
                 coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
                 coordinator.setManualSensitivity(shot.iso)
-                if (shot.plan == com.rawr.camera.night.NightPlan.Astro) {
+                if (shot.plan == com.rawr.camera.night.NightPlan.Astro || shot.plan == com.rawr.camera.night.NightPlan.StarTrails) {
                     // Probe (Dec 9): the viewfinder now runs the plan at its 1/5 s with the ISO raised. Its scene
                     // median tells a bright sky (twilight, moon, city glow) from a dark one; a bright one gets a lower
                     // ISO, then shorter frames. A dark sky leaves the plan as it is.
@@ -708,6 +797,12 @@ class NativeCaptureScreenController(
                         coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
                         coordinator.setManualSensitivity(shot.iso)
                     }
+                }
+                if (shot.plan == com.rawr.camera.night.NightPlan.StarTrails) {
+                    com.rawr.camera.night.NightRun.takeShot()  // no Night merge: the run takes single frames
+                    delay(NIGHT_SETTLE_MS)
+                    runTrails(shot, token)
+                    return@launch
                 }
                 // Let the camera take the new exposure before the press (a frame at the old one is still in flight).
                 // Frames up to the viewfinder's 1/5 s (none in the plans now) would be the viewfinder's own: wait

@@ -756,6 +756,12 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     }
     fun precaptureHeld(): Int = if (nativeHandle != 0L) native.precaptureHeld(nativeHandle) else 0
     fun freezePrecapture(): Int = if (nativeHandle != 0L) native.freezePrecapture(nativeHandle) else 0
+    // Night STAR TRAILS (Dec 17): the native running combine beside the run's stills.
+    fun trailsArm(frameExposureNs: Long, previewWidth: Int) = native.trailsArm(frameExposureNs, previewWidth)
+    fun trailsDisarm() = native.trailsDisarm()
+    fun trailsStatus(): IntArray = native.trailsStatus()
+    fun trailsPreview(sinceVersion: Int): IntArray? = native.trailsPreview(sinceVersion)
+    fun trailsRequestResult(): Boolean = native.trailsRequestResult()
     fun beginPrecaptureDrain(): Int = if (nativeHandle != 0L) native.beginPrecaptureDrain(nativeHandle) else 0
     fun endPrecapture() {
         if (nativeHandle != 0L) native.endPrecapture(nativeHandle)

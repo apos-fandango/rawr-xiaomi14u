@@ -3,6 +3,9 @@ package com.rawr.camera.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.setValue
@@ -54,7 +57,7 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
         androidx.compose.foundation.layout.Box(Modifier.width(NightSlotWidth), contentAlignment = Alignment.Center) {
         CompactSidePill(
             // Dec 12 (user): each effect its own icon.
-            icon = if (!motion) X14uIcons.Moon
+            icon = if (!motion) (if (plan == NightPlan.StarTrails) X14uIcons.LightTrails else X14uIcons.Moon)
                 else if (plan == com.rawr.camera.night.NightPlan.Trails) X14uIcons.LightTrails else X14uIcons.Waves,
             label = if (classic) plan.short + if (motion) "\nEFFECT" else "\nPLAN" else plan.short,
             // Dec 12 (user): the chosen effect / plan is always in force, so its button shows in the accent colour.
@@ -101,6 +104,10 @@ internal fun X14uNightStrip(
         }
     }
     val shot = run.shot
+    if (shot.plan == NightPlan.StarTrails) {
+        TrailsStrip(run, orientation, modifier, now)
+        return
+    }
     val totalMs = (shot.totalS * 1000).toLong()
     val leftMs = longExposure.remainingMs(now) ?: (totalMs - (now - run.startedAtMs)).coerceIn(0L, totalMs)
     val done = when {
@@ -144,6 +151,86 @@ internal fun X14uNightStrip(
                 }
             }
         }
+    }
+}
+
+/**
+ * STAR TRAILS run (mockup Dec 17): LEFT (or ELAPSED when it runs until stopped) · FRAMES · S · ISO · PHONE °C over a
+ * progress bar; the frames are the ones in the combine. Its temperature goes to the run, which stops itself at 45 °C.
+ */
+@Composable
+private fun TrailsStrip(run: com.rawr.camera.night.NightRun.Run, orientation: com.rawr.camera.model.Orientation,
+                       modifier: Modifier, now: Long) {
+    val shot = run.shot
+    val live by com.rawr.camera.night.NightRun.trails.collectAsState()
+    val temp by rememberPhoneTemperature()
+    androidx.compose.runtime.LaunchedEffect(temp) { temp?.let { com.rawr.camera.night.NightRun.phoneTempC = it } }
+    val elapsedMs = (now - run.startedAtMs).coerceAtLeast(0L)
+    val totalMs = (shot.frames * shot.frameShutterS * 1000).toLong()
+    val frames = live?.frames ?: 0
+    fun clock(ms: Long): String {
+        val s = (ms / 1000).toInt()
+        return if (s >= 3600) "${s / 3600}:${(s / 60 % 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}"
+        else "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+    }
+    val finishing = run.stopping || live?.finishing == true
+    androidx.compose.foundation.layout.Box(modifier.background(androidx.compose.ui.graphics.Color.Black), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                when {
+                    finishing -> NightCell("…", "SAVING", orientation)
+                    shot.frames > 0 -> NightCell(clock((totalMs - elapsedMs).coerceAtLeast(0L) + 999), "LEFT", orientation)
+                    else -> NightCell(clock(elapsedMs), "ELAPSED", orientation)
+                }
+                NightCell(if (shot.frames > 0) "$frames / ${shot.frames}" else "$frames", "FRAMES", orientation)
+                NightCell(com.rawr.camera.night.NightPlanner.shutterLabel(shot.frameShutterS), "S", orientation)
+                NightCell("${shot.iso}", "ISO", orientation)
+                temp?.let { t ->
+                    NightCell("${t.toInt()}°", "PHONE", orientation, color = when {
+                        t >= 45f -> androidx.compose.ui.graphics.Color(0xFFE5483B)
+                        t >= 40f -> androidx.compose.ui.graphics.Color(0xFFE08A3C)
+                        else -> NightRed
+                    })
+                }
+            }
+            // The time's bar (until stopped: none, the elapsed time counts up).
+            if (shot.frames > 0) {
+                val share = (elapsedMs.toFloat() / totalMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(.8f).height(5.dp)
+                    .background(NightRed.copy(alpha = .25f), androidx.compose.foundation.shape.RoundedCornerShape(2.dp))) {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(share).height(5.dp)
+                        .background(NightRed, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * STAR TRAILS (Dec 17, the OM System way): the live build-up in true colour over the viewfinder, the screen at its
+ * lowest brightness; the label in the run's red. The combine's preview is the sensor's way up: turned for portrait.
+ */
+@Composable
+internal fun X14uTrailsLive(live: com.rawr.camera.night.NightRun.Trails, portrait: Boolean, modifier: Modifier) {
+    val bitmap = androidx.compose.runtime.remember(live.version) {
+        live.argb?.takeIf { live.width > 0 && live.height > 0 && it.size >= live.width * live.height }?.let { px ->
+            val b = android.graphics.Bitmap.createBitmap(px, live.width, live.height, android.graphics.Bitmap.Config.ARGB_8888)
+            if (!portrait) b else android.graphics.Bitmap.createBitmap(b, 0, 0, b.width, b.height,
+                android.graphics.Matrix().apply { postRotate(90f) }, true)
+        }
+    }
+    androidx.compose.foundation.layout.Box(modifier.background(androidx.compose.ui.graphics.Color.Black)) {
+        bitmap?.let {
+            androidx.compose.foundation.Image(it.asImageBitmap(), contentDescription = "Star trails so far",
+                modifier = Modifier.matchParentSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        }
+        val s = (live.elapsedMs / 1000).toInt()
+        androidx.compose.material3.Text("LIVE · ${live.frames} frames · ${s / 60}:${(s % 60).toString().padStart(2, '0')}",
+            color = NightRed, fontFamily = X14uFont, fontSize = dpText(12f),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .5f), androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 2.dp))
     }
 }
 

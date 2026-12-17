@@ -82,12 +82,21 @@ object NightSettings {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_night", Context.MODE_PRIVATE)
         prefs = p
+        trailsVideo = p.getBoolean("trails_video", false)
         // Dec 11: Motion hidden in releases (X14uModeOrder.motionEnabled): a saved Motion opens Night instead.
         val family = p.getString("family", null)?.let { n -> NightFamily.entries.firstOrNull { it.name == n } }
             ?.takeIf { it != NightFamily.Motion || com.rawr.camera.ui.X14uModeOrder.motionEnabled } ?: NightFamily.Sky
         familyFlow.value = family
         familyNow = family
         load()
+    }
+
+    /** STAR TRAILS (Dec 17, user): save the build-up as a short video beside the photo ("+ build-up video" chip). */
+    var trailsVideo by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    fun setTrailsVideo(on: Boolean) {
+        trailsVideo = on
+        prefs?.edit()?.putBoolean("trails_video", on)?.apply()
     }
 
     /** Dec 12: a plan picked on its card (Night / Long exposure strips). */
@@ -122,9 +131,11 @@ object NightSettings {
         prefs?.edit()?.putInt(if (plan == NightPlan.Astro) "time" else "time_${plan.name}", s)?.apply()
     }
 
-    /** "Auto", "30 s", "4 min": the time row's chips. */
+    /** "Auto", "30 s", "4 min": the time row's chips (STAR TRAILS' 0: "Until stop"). */
     fun timeChip(s: Int): String = when {
+        s <= 0 && planFlow.value == NightPlan.StarTrails -> "Until stop"
         s <= 0 -> "Auto"
+        s >= 3600 && s % 3600 == 0 -> "${s / 3600} h"
         s < 60 -> "$s s"
         s % 60 == 0 -> "${s / 60} min"
         else -> "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
@@ -132,7 +143,9 @@ object NightSettings {
 
     /** "AUTO", "30 S", "4 MIN" as on the TIME button. */
     fun timeLabel(s: Int): String = when {
+        s <= 0 && planFlow.value == NightPlan.StarTrails -> "∞"
         s <= 0 -> "AUTO"
+        s >= 3600 && s % 3600 == 0 -> "${s / 3600} H"
         s < 60 -> "$s S"
         s % 60 == 0 -> "${s / 60} MIN"
         else -> "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
@@ -189,7 +202,40 @@ object NightRun {
     fun clear() {
         pendingShot = null
         runFlow.value = null
+        trailsFlow.value = null
+        trailsFrames = false
     }
+
+    /**
+     * STAR TRAILS (Dec 17): the live build-up after each frame (an ARGB image the size of the screen or less), the
+     * frames in and the time since the first. Null outside a STAR TRAILS run.
+     */
+    data class Trails(val frames: Int, val elapsedMs: Long, val width: Int = 0, val height: Int = 0,
+                      val argb: IntArray? = null, val version: Int = 0, val finishing: Boolean = false,
+                      val stopReason: String? = null) {
+        override fun equals(other: Any?) = other is Trails && other.version == version && other.frames == frames &&
+            other.elapsedMs == elapsedMs && other.finishing == finishing && other.stopReason == stopReason
+        override fun hashCode() = version * 31 + frames
+    }
+    private val trailsFlow = MutableStateFlow<Trails?>(null)
+    val trails: StateFlow<Trails?> = trailsFlow.asStateFlow()
+    fun trails(t: Trails?) { trailsFlow.value = t }
+
+    /**
+     * STAR TRAILS run events for the app side (the run's manifest in Rawr's storage, the build-up video): each new
+     * preview ([preview]: [width, height, frames, version, ARGB...]) and the end.
+     */
+    interface TrailsListener {
+        fun preview(folder: String, version: Int, preview: IntArray)
+        fun ended(folder: String, startedAtWallMs: Long, frameS: Double, frames: Int)
+    }
+    @Volatile var trailsListener: TrailsListener? = null
+
+    /** A STAR TRAILS run's stills are single frames (no merge), whatever the merge setting. */
+    @Volatile var trailsFrames = false
+
+    /** The phone's (battery) temperature as the run screen last read it, °C; NaN before. */
+    @Volatile var phoneTempC = Float.NaN
 }
 
 /**

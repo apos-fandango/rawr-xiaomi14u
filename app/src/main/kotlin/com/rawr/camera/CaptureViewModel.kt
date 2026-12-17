@@ -919,6 +919,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                         )
                         // Timed burst shooting single frames (merge Off, or Auto at a short interval).
                         com.rawr.camera.burst.TimedBurstSettings.runSingleFrame -> s.copy(experimentalMultiframeEnabled = false)
+                        // Night STAR TRAILS (Dec 17): its frames are single long exposures, added to the run's combine.
+                        com.rawr.camera.night.NightRun.trailsFrames -> s.copy(experimentalMultiframeEnabled = false)
                         digitalZoomCrop > 1.01f && s.experimentalMultiframeEnabled && zoomMerge != null -> s.copy(
                             multiframeTuning = s.multiframeTuning.copy(mergeAlgorithm = zoomMerge)
                         )
@@ -1036,7 +1038,59 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Night STAR TRAILS (Dec 17): the run's manifest and the build-up video, off the camera's threads. */
+    private val trailsIo = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private fun registerTrailsListener(app: Application) {
+        com.rawr.camera.night.NightRun.trailsListener = object : com.rawr.camera.night.NightRun.TrailsListener {
+            override fun preview(folder: String, version: Int, preview: IntArray) {
+                if (!com.rawr.camera.night.NightSettings.trailsVideo) return
+                val w = preview[0]
+                val h = preview[1]
+                val n = preview[2]
+                if (w <= 0 || h <= 0 || preview.size < 4 + w * h) return
+                // Turned as the photo is held (the combine's preview is the sensor's way up).
+                val turn = if (controller.state.value.orientation == com.rawr.camera.model.Orientation.Portrait) 90f else 0f
+                trailsIo.execute {
+                    runCatching {
+                        val dir = java.io.File(app.filesDir, "trails_buildup/$folder").apply { mkdirs() }
+                        var bmp = android.graphics.Bitmap.createBitmap(preview, 4, w, w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                        if (turn != 0f) bmp = android.graphics.Bitmap.createBitmap(bmp, 0, 0, w, h,
+                            android.graphics.Matrix().apply { postRotate(turn) }, true)
+                        java.io.File(dir, "f_%05d.jpg".format(java.util.Locale.US, n)).outputStream().use {
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it)
+                        }
+                    }
+                }
+            }
+
+            override fun ended(folder: String, startedAtWallMs: Long, frameS: Double, frames: Int) {
+                val video = com.rawr.camera.night.NightSettings.trailsVideo
+                trailsIo.execute {
+                    runCatching {
+                        // The frames as a timed run in the burst viewer (play, stack, time-lapse).
+                        com.rawr.camera.burst.BurstStore.writeTimedManifest(app, folder, startedAtWallMs,
+                            Math.round(frameS).toInt().coerceAtLeast(1), frames)
+                    }
+                    val dir = java.io.File(app.filesDir, "trails_buildup/$folder")
+                    val files = dir.listFiles()?.filter { it.name.endsWith(".jpg") }?.sortedBy { it.name }.orEmpty()
+                    if (video && files.size >= 2) runCatching {
+                        val built = files.mapIndexed { i, f -> com.rawr.camera.burst.BurstFrame(i + 1, f, null) }
+                        val info = com.rawr.camera.burst.BurstInfo(folder = "${folder}_BUILDUP", startedAt = startedAtWallMs, fps = 24,
+                            preFrames = 0, pressNumber = 1, cover = built.size, format = "JPEG", rawKeepDays = 0, frames = built,
+                            intervalS = Math.round(frameS).toInt().coerceAtLeast(1))
+                        val r = com.rawr.camera.burst.FrameVideoExport.export(app, info, built,
+                            com.rawr.camera.burst.FrameVideoExport.Options(com.rawr.camera.burst.FrameVideoExport.Format.H264, 24, 1080)) { _, _ -> true }
+                        android.util.Log.i("RawrNight", "TRAILS_VIDEO frames=${files.size} ${r.message} uri=${r.uri}")
+                    }.onFailure { android.util.Log.e("RawrNight", "TRAILS_VIDEO failed", it) }
+                    dir.deleteRecursively()
+                }
+            }
+        }
+    }
+
     init {
+        registerTrailsListener(application)
         com.rawr.camera.burst.BurstSettings.init(application)
         com.rawr.camera.video.VideoLockSettings.init(application)
         com.rawr.camera.burst.TimedBurstSettings.init(application)

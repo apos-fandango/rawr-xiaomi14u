@@ -665,7 +665,9 @@ internal fun X14uCaptureLayout(
     val nightLongRun = nightRunning
     // Astro run: the screen at its lowest brightness until the frames are in (eyes kept dark-adapted, no glow on the
     // scene). Dec 12 (user): Long exp. runs, in the hand or on a tripod, keep the screen as it is.
-    val nightDimRun = nightLongRun && nightRun?.shot?.plan == com.rawr.camera.night.NightPlan.Astro
+    // Dec 17: STAR TRAILS runs dim the screen too (its live build-up shows in true colour, OM System's way).
+    val trailsRun = nightLongRun && nightRun?.shot?.plan == com.rawr.camera.night.NightPlan.StarTrails
+    val nightDimRun = nightLongRun && (nightRun?.shot?.plan == com.rawr.camera.night.NightPlan.Astro || trailsRun)
     androidx.compose.runtime.DisposableEffect(nightDimRun) {
         var context = hostView.context
         while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
@@ -680,7 +682,9 @@ internal fun X14uCaptureLayout(
         }
     }
     // Astro: the 1x only (the other lenses leave the pill), focus at infinity.
-    val astroLock = night && nightPlanAsked == com.rawr.camera.night.NightPlan.Astro
+    // Dec 17: STAR TRAILS shares Astro's 1x, infinity focus and loupe.
+    val astroLock = night && (nightPlanAsked == com.rawr.camera.night.NightPlan.Astro ||
+        nightPlanAsked == com.rawr.camera.night.NightPlan.StarTrails)
     val nightSteady by rememberNightSteady(night && !nightRunning)
     val nightPressScope = androidx.compose.runtime.rememberCoroutineScope()
     val nightSteadyNow = androidx.compose.runtime.rememberUpdatedState(nightSteady)
@@ -2009,6 +2013,14 @@ internal fun X14uCaptureLayout(
 
             // Recipe editor: the picture moved and runs edge to edge (no brackets, scopes or badges over it).
             if (!filmFull) Box(Modifier.align(Alignment.TopCenter).offset(y = top).size(frame)) {
+                // Night STAR TRAILS (Dec 17): the build-up so far over the picture, after each frame.
+                if (trailsRun) {
+                    val live by com.rawr.camera.night.NightRun.trails.collectAsState()
+                    live?.takeIf { it.argb != null }?.let {
+                        // The screen stays upright in both holds (the controls turn): the picture is the sensor's, turned 90°.
+                        X14uTrailsLive(it, portrait = true, Modifier.fillMaxSize())
+                    }
+                }
                 if (!isVideo) FrameBrackets(Modifier.fillMaxSize())
                 val tools = LocalCaptureExtras.current.tools
                 if (!isVideo && !pano) X14uAspectMask(tools.photoAspect, Modifier.fillMaxSize())
@@ -2550,7 +2562,13 @@ internal fun X14uCaptureLayout(
                         title = if (family == com.rawr.camera.night.NightFamily.Motion) "Long exposure effects" else "Night plans",
                         effects = plans.map { it.effect() },
                         selected = planNow.effect(),
-                        enabled = true
+                        enabled = true,
+                        chipFor = { e ->
+                            if (e != FrameEffect.StarTrails) null
+                            else Triple("build-up video", com.rawr.camera.night.NightSettings.trailsVideo) {
+                                com.rawr.camera.night.NightSettings.setTrailsVideo(!com.rawr.camera.night.NightSettings.trailsVideo)
+                            }
+                        }
                     ) { picked ->
                         plans.firstOrNull { it.effect() == picked }?.let(com.rawr.camera.night.NightSettings::selectPlan)
                         X14uEffectStripState.open = false
@@ -2766,7 +2784,7 @@ internal fun X14uCaptureLayout(
             }
             // Astro run (mockup v2): everything dim red over the screen at its lowest brightness (night vision).
             // Dec 12 (user): not for Long exp. runs, which keep the viewfinder as it is.
-            if (nightDimRun) {
+            if (nightDimRun && !trailsRun) {
                 Box(Modifier.fillMaxSize().zIndex(40f).background(Color(0xFF3A0000).copy(alpha = .55f)))
             }
         }

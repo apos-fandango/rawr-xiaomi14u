@@ -51,12 +51,15 @@ internal enum class FrameEffect(val title: String, val line: String, val ribbon:
     /** The viewer's name for the same lighten stack: a night-sky run gives star trails. */
     LightAndStarTrails("Light and star trails", "Moving lights and stars draw lines", Color(0xFFD1513B)),
     RemoveMovers("Remove movers", "People and cars disappear", Color(0xFF5A9A6A)),
-    Astro("Astro", "Sharp stars and a clean sky, up to 4 min", Color(0xFF6B5FC4));
+    Astro("Astro", "Sharp stars and a clean sky, up to 4 min", Color(0xFF6B5FC4)),
+    /** Dec 17: Night's STAR TRAILS (live build-up, any length). */
+    StarTrails("Star trails", "Stars draw arcs; watch them grow, stop when it looks right", Color(0xFF3F6FB0));
 }
 
 /** The effect a Night / Long exposure plan is. */
 internal fun com.rawr.camera.night.NightPlan.effect(): FrameEffect = when (this) {
     com.rawr.camera.night.NightPlan.Astro -> FrameEffect.Astro
+    com.rawr.camera.night.NightPlan.StarTrails -> FrameEffect.StarTrails
     com.rawr.camera.night.NightPlan.Smooth -> FrameEffect.SmoothMotion
     com.rawr.camera.night.NightPlan.Trails -> FrameEffect.LightTrails
 }
@@ -92,6 +95,8 @@ internal fun X14uEffectCard(
     enabled: Boolean,
     width: Dp?,
     modifier: Modifier = Modifier,
+    /** Dec 17: a toggle chip on the drawing (STAR TRAILS' "+ build-up video"): its label, on, and the toggle. */
+    chip: Triple<String, Boolean, () -> Unit>? = null,
     onClick: () -> Unit
 ) {
     val haptics = LocalCaptureHaptics.current
@@ -116,7 +121,23 @@ internal fun X14uEffectCard(
             .semantics { contentDescription = "${effect.title}: ${effect.line}" + if (selected) ". Selected" else "" }
     ) {
         Spacer(Modifier.height(CARD_RIBBON))
-        Canvas(Modifier.fillMaxWidth().weight(1f)) { drawEffect(effect) }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            Canvas(Modifier.fillMaxSize()) { drawEffect(effect) }
+            chip?.let { (label, on, toggle) ->
+                Text(
+                    (if (on) "✓ " else "+ ") + label, fontFamily = X14uFont, fontSize = dpText(10f),
+                    color = if (on) Color(0xFF111111) else CaptureColors.Accent, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (on) CaptureColors.Accent else Color.Black.copy(alpha = .55f))
+                        .border(1.dp, CaptureColors.Accent, RoundedCornerShape(9.dp))
+                        .clickable(enabled = enabled) { haptics.selection(); toggle() }
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .testTag("x14u_effect_chip_${effect.name}")
+                        .semantics { contentDescription = "$label: " + if (on) "on" else "off" }
+                )
+            }
+        }
         Text(
             effect.title, fontFamily = X14uFont, fontSize = dpText(12.5f),
             color = if (selected) CaptureColors.Accent else engraved, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -137,6 +158,7 @@ internal fun X14uEffectStrip(
     effects: List<FrameEffect>,
     selected: FrameEffect?,
     enabled: Boolean,
+    chipFor: (FrameEffect) -> Triple<String, Boolean, () -> Unit>? = { null },
     onPick: (FrameEffect) -> Unit
 ) {
     val engraved = if (isClassicStyle()) ClassicColors.Engraved else Color.White
@@ -150,7 +172,7 @@ internal fun X14uEffectStrip(
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             effects.forEach { e ->
-                X14uEffectCard(e, selected = e == selected, enabled = enabled, width = 150.dp) { onPick(e) }
+                X14uEffectCard(e, selected = e == selected, enabled = enabled, width = 150.dp, chip = chipFor(e)) { onPick(e) }
             }
         }
     }
@@ -198,6 +220,22 @@ private fun DrawScope.drawEffect(effect: FrameEffect) {
             drawRect(Color(0xFF6F8A76), topLeft = Offset(w * .36f, h * .2f), size = Size(w * .28f, h * .7f))
             drawCircle(Color(0xFFCCCCCC).copy(alpha = .22f), h * .12f, Offset(w * .2f, h * .68f))
             drawCircle(Color(0xFFCCCCCC).copy(alpha = .22f), h * .12f, Offset(w * .8f, h * .64f))
+        }
+        FrameEffect.StarTrails -> {
+            drawRect(Color(0xFF0E1220))
+            // Arcs around a pole above the top left, as a real trails photo turns.
+            val pole = Offset(w * .2f, -h * .15f)
+            listOf(.35f to Color(0xFFDDE4FF), .55f to Color(0xFFFFE2B8), .75f to Color.White, .95f to Color(0xFFC9D4FF), 1.15f to Color(0xFFFFFFFF))
+                .forEachIndexed { k, (r, c) ->
+                    val rad = w * r
+                    drawArc(c.copy(alpha = .85f), 35f + k * 4, 45f, false,
+                        topLeft = Offset(pole.x - rad, pole.y - rad), size = Size(rad * 2, rad * 2), style = Stroke((1.1f + k % 2 * .5f) * density))
+                }
+            val ground = Path().apply {
+                moveTo(0f, h * .9f); lineTo(w * .3f, h * .78f); lineTo(w * .55f, h * .86f); lineTo(w * .8f, h * .74f)
+                lineTo(w, h * .82f); lineTo(w, h); lineTo(0f, h); close()
+            }
+            drawPath(ground, Color(0xFF262626))
         }
         FrameEffect.Astro -> {
             drawRect(Color(0xFF11131C))
