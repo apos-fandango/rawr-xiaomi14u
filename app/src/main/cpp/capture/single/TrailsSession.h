@@ -42,6 +42,7 @@ public:
     struct Status {
         uint32_t frames = 0, refused = 0, hotPixels = 0;
         double lastAddMs = 0;
+        bool resultPending = false;  // requested, not yet taken by a still
     };
     Status status() const;
 

@@ -149,6 +149,7 @@ TrailsSession::Status TrailsSession::status() const {
     std::lock_guard<std::mutex> lock(mutex_);
     Status s = status_;
     if (stack_) s.hotPixels = stack_->hotPixels();
+    s.resultPending = resultRequested_;
     return s;
 }
 

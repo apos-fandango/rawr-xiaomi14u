@@ -719,6 +719,8 @@ class NativeCaptureScreenController(
                 val temp = com.rawr.camera.night.NightRun.phoneTempC
                 if (temp.isFinite() && temp >= TRAILS_STOP_TEMP_C) { reason = "heat ${"%.1f".format(java.util.Locale.ROOT, temp)}C"; break }
                 if (lost >= 3) { reason = "frames lost"; break }
+                // The camera screen went (app left, Settings opened): the camera closes, so end now and save.
+                if (foregroundToken() !== token) { reason = "camera left"; break }
                 val before = coordinator.trailsStatus()
                 com.rawr.camera.storage.CaptureFileNames.burstFrameQueued()
                 enqueueStillCapture(token)
@@ -730,6 +732,7 @@ class NativeCaptureScreenController(
                     val s = coordinator.trailsStatus()
                     if (s[0] > before[0]) { got = true; break }
                     if (s[1] > before[1]) break
+                    if (foregroundToken() !== token) break
                 }
                 if (got) { frames++; lost = 0 } else lost++
                 coordinator.trailsPreview(version)?.let { p ->
@@ -756,9 +759,26 @@ class NativeCaptureScreenController(
                     // The result needs no camera frame: back to the viewfinder's exposure first, so the still doesn't
                     // ask the camera for another long one.
                     coordinator.setExposureMode(ExposureMode.Auto.ordinal)
-                    delay(300L)
-                    enqueueStillCapture(token)
-                    delay(1_000L)
+                    // Dec 17 (user's run): the app was left mid-run (Settings), the camera closed, the run ended on
+                    // lost frames and the still went to the old screen's token: no photo. Now: wait (up to 30 min,
+                    // SAVING shown) for the camera screen to be back, take the still with its token, and try again
+                    // until a still has taken the result.
+                    val giveUp = android.os.SystemClock.uptimeMillis() + 30 * 60_000L
+                    var tries = 0
+                    fun pending() = coordinator.trailsStatus().getOrElse(4) { 0 } == 1
+                    while (pending() && tries < 5 && android.os.SystemClock.uptimeMillis() < giveUp) {
+                        val now = foregroundToken()
+                        if (now == null) { delay(1_000L); continue }
+                        delay(if (now === token && tries == 0) 300L else 2_000L)  // a reopened camera settles first
+                        if (foregroundToken() !== now) continue
+                        enqueueStillCapture(now)
+                        tries++
+                        val wait = android.os.SystemClock.uptimeMillis() + 15_000L
+                        while (pending() && android.os.SystemClock.uptimeMillis() < wait) delay(200L)
+                    }
+                    android.util.Log.i("RawrNight", "TRAILS_RESULT_SAVE taken=${!pending()} tries=$tries " +
+                        "sameScreen=${foregroundToken() === token}")
+                    delay(500L)
                 }
                 com.rawr.camera.night.NightRun.trailsFrames = false
                 coordinator.trailsDisarm()
