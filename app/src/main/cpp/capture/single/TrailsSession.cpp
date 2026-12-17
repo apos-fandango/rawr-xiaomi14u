@@ -87,7 +87,7 @@ bool TrailsSession::offer(const SingleFrameSnapshot& snapshot) {
         }
         cfg.white = md.effectiveWhiteLevel > 0 ? md.effectiveWhiteLevel : 1023.0f;
         cfg.outputScale = 1.0f;
-        // adb debug.rawr.trails_colour: groups around a trail group whose colour it takes (0 = its own; default 3).
+        // adb debug.rawr.trails_colour: groups around a trail group whose colour it takes (default 0 = its own; 3 tried Dec 18).
         {
             char v[PROP_VALUE_MAX] = {};
             if (__system_property_get("debug.rawr.trails_colour", v) > 0) cfg.colourRadius = uint32_t(std::clamp(std::atoi(v), 0, 16));
