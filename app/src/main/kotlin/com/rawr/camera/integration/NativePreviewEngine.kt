@@ -337,6 +337,14 @@ class NativePreviewEngine {
     external fun armPrecapture(handle: Long, maxFrames: Int, intervalMs: Int)
     external fun precaptureHeld(handle: Long): Int
     external fun freezePrecapture(handle: Long): Int
+    // Night STAR TRAILS (Dec 17): the running combine beside an ordinary run of long stills.
+    external fun trailsArm(frameExposureNs: Long, previewWidth: Int)
+    external fun trailsDisarm()
+    /** [frames, refused, hot pixels, last add ms]. */
+    external fun trailsStatus(): IntArray
+    /** [width, height, frames, version, ARGB...] when newer than [sinceVersion], else null. */
+    external fun trailsPreview(sinceVersion: Int): IntArray?
+    external fun trailsRequestResult(): Boolean
     external fun beginPrecaptureDrain(handle: Long): Int
     external fun endPrecapture(handle: Long)
 

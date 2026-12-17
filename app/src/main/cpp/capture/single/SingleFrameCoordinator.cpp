@@ -1,6 +1,7 @@
 #include "capture/single/SingleFrameCoordinator.h"
 #include "capture/single/RawBufferPool.h"
 #include "capture/single/PrecaptureRing.h"
+#include "capture/single/TrailsSession.h"
 
 #include <android/log.h>
 #include <sys/resource.h>
@@ -76,6 +77,10 @@ class SingleFrameCoordinator::Impl {
         // Held until a recovery job takes them; still held here means not yet handed off.
         encoding::OutputFd recoveryDng, recoveryMerged, recoveryJpeg;
         std::chrono::steady_clock::time_point accepted = std::chrono::steady_clock::now();
+        // Dec 17 (user's 10 s Timed burst: 35 of 120 shots timed out, 3 took a 0.2 s viewfinder frame): a long
+        // exposure queued behind another waits its turn; its timeout and its own-frame deadline count from when it
+        // reached the head of the queue, not from the press.
+        std::optional<std::chrono::steady_clock::time_point> headSince;
         ~Entry() {
             if (preparation.joinable()) preparation.join();
         }
@@ -172,6 +177,8 @@ class SingleFrameCoordinator::Impl {
         // Burst pre-capture: while draining, the request takes a frame from before the shutter (already copied)
         // instead of waiting for a camera frame.
         auto adopted = precapture_.takeFrozen();
+        // Night STAR TRAILS: the run's result, asked for just before this request.
+        if (!adopted) adopted = TrailsSession::instance().takeResult();
         if (adopted) {
             entry->shot->adoptPrecaptured(std::move(*adopted));
             entry->prepared.store(true);
@@ -224,11 +231,22 @@ class SingleFrameCoordinator::Impl {
         changed_.notify_one();
     }
     void advance() {
+        bool first = true;
+        const auto now = std::chrono::steady_clock::now();
         for (const auto& entry : entries()) {
-            if (entry->handedOff.load() || !entry->prepared.load()) continue;
+            if (entry->handedOff.load()) continue;
+            const bool head = first;
+            first = false;
+            if (!entry->prepared.load()) continue;
             auto& shot = *entry->shot;
+            // A long exposure behind another isn't due yet (see Entry::headSince).
+            if (entry->optimized && entry->optimizedWait.count() > 0) {
+                if (!head) continue;
+                if (!entry->headSince) entry->headSince = now;
+            }
+            const auto since = entry->headSince ? std::max(entry->accepted, *entry->headSince) : entry->accepted;
             if (!entry->preparationError.empty() ||
-                std::chrono::steady_clock::now() - entry->accepted > std::chrono::seconds(10) + entry->optimizedWait) {
+                now - since > std::chrono::seconds(10) + entry->optimizedWait) {
                 // No copy worker exists before handoff, so cancelling a missing frame
                 // cannot race an AHB read. Every accepted request receives failure events.
                 shot.cancelAcquisition(entry->preparationError.empty() ? "raw_acquisition_timeout"

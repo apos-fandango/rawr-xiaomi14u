@@ -25,6 +25,7 @@
 #include "camera/CameraVideoCapabilities.h"
 #include "camera/NativeCameraController.h"
 #include "capture/CaptureRequest.h"
+#include "capture/single/TrailsSession.h"
 #include "color/DcpProfile.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
 #include "jni/CaptureGps.h"
@@ -1333,4 +1334,49 @@ Java_com_rawr_camera_integration_NativePreviewEngine_installJavaCameraBackend(JN
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setBracketPreviewEv(
     JNIEnv*, jobject, jfloat ev) {
     x14u::bracketPreviewEv().store(float(ev), std::memory_order_relaxed);
+}
+
+// ---- Night STAR TRAILS (Dec 17) ------------------------------------------------------------------------------------
+// The run's stills are ordinary long exposures; while armed, each one's RAW also goes into the running combine.
+extern "C" JNIEXPORT void JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_trailsArm(JNIEnv*, jobject, jlong frameExposureNs, jint previewWidth) {
+    rawrcam::capture::TrailsSession::instance().arm(frameExposureNs, static_cast<uint32_t>(std::max(64, previewWidth)));
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_trailsDisarm(JNIEnv*, jobject) {
+    rawrcam::capture::TrailsSession::instance().disarm();
+}
+// [frames, refused, hotPixels, lastAddMs]
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_trailsStatus(JNIEnv* env, jobject) {
+    const auto s = rawrcam::capture::TrailsSession::instance().status();
+    const jint v[4] = {jint(s.frames), jint(s.refused), jint(s.hotPixels), jint(std::lround(s.lastAddMs))};
+    jintArray out = env->NewIntArray(4);
+    if (out) env->SetIntArrayRegion(out, 0, 4, v);
+    return out;
+}
+// The live build-up newer than `sinceVersion`: [width, height, frames, version, ARGB pixels...], or null.
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_trailsPreview(JNIEnv* env, jobject, jint sinceVersion) {
+    rawrcam::capture::TrailsSession::Preview p;
+    if (!rawrcam::capture::TrailsSession::instance().preview(static_cast<uint32_t>(sinceVersion), p)) return nullptr;
+    const std::size_t n = std::size_t(p.width) * p.height;
+    if (n == 0 || p.rgba.size() < n * 4) return nullptr;
+    std::vector<jint> v(n + 4);
+    v[0] = jint(p.width);
+    v[1] = jint(p.height);
+    v[2] = jint(p.frames);
+    v[3] = jint(p.version);
+    for (std::size_t i = 0; i < n; ++i) {
+        const uint8_t* px = &p.rgba[i * 4];
+        v[i + 4] = jint((0xFFu << 24) | (uint32_t(px[0]) << 16) | (uint32_t(px[1]) << 8) | uint32_t(px[2]));
+    }
+    jintArray out = env->NewIntArray(jsize(v.size()));
+    if (out) env->SetIntArrayRegion(out, 0, jsize(v.size()), v.data());
+    return out;
+}
+// The run is over: the next still request takes the result. False when no frame was added.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_rawr_camera_integration_NativePreviewEngine_trailsRequestResult(JNIEnv*, jobject) {
+    return rawrcam::capture::TrailsSession::instance().requestResult() ? JNI_TRUE : JNI_FALSE;
 }

@@ -144,6 +144,9 @@ bool SingleShotSlot::captureMatchedFrame(AImage* image, AHardwareBuffer* ahb, in
         (!metadata.optimizedStillRequestId || *metadata.optimizedStillRequestId != *expectedOptimizedRequestId_)) {
         ++optimizedWaitFrames_;
         if ((optimizedLong_ || optimizedWaitFrames_ < 8) && std::chrono::steady_clock::now() < optimizedDeadline_) return false;
+        // Dec 17 (user's 10 s Timed burst: three photos were 0.2 s viewfinder frames, dark, pink and noisy): a long
+        // exposure never falls back to a viewfinder frame; it keeps waiting for its own until the request times out.
+        if (optimizedLong_) return false;
         emit("RAW_STILL_CAPTURE_OPTIMIZED_TIMEOUT requestId=" + std::to_string(requestId) +
              " action=fallback_to_camera2_frame");
         expectedOptimizedRequestId_.reset();
