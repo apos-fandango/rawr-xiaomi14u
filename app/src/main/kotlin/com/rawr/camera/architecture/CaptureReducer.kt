@@ -40,6 +40,7 @@ object CaptureReducer {
         CycleOutputFormat -> {
             // A DNG-only lens shows DNG; the saved choice returns on other lenses.
             if (state.capabilities.dngOnly) state
+            else if (CaptureOutputFormat.dngAndJpegLocked) state.copy(dngEnabled = true, jpegEnabled = true)
             else CaptureOutputFormat.from(state.dngEnabled, state.jpegEnabled).next()
                 // X14U: Pano with the merge on needs JPEG frames, so DNG only is skipped.
                 .let { if (it == CaptureOutputFormat.Dng && CaptureOutputFormat.jpegRequired) it.next() else it }

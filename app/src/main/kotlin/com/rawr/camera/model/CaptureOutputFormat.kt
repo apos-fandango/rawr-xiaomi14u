@@ -11,6 +11,9 @@ enum class CaptureOutputFormat(val dng: Boolean, val jpeg: Boolean, val label: S
         /** X14U: Pano with the merge on (DNG only isn't offered then). */
         @Volatile var jpegRequired = false
 
+        /** X14U Night STAR TRAILS (Dec 18, user): the format is held at RAW + JPEG (the frames are DNG anyway). */
+        @Volatile var dngAndJpegLocked = false
+
         fun from(dng: Boolean, jpeg: Boolean) = when {
             !jpeg -> Dng
             dng -> DngAndJpeg

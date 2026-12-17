@@ -1237,6 +1237,34 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
         }
+        // Night STAR TRAILS (Dec 18, user): the format is locked at RAW + JPEG (the result photo gets both; the run's
+        // frames are DNG whatever the format); the format chosen before comes back after.
+        viewModelScope.launch {
+            var prior: com.rawr.camera.model.CaptureOutputFormat? = null
+            kotlinx.coroutines.flow.combine(nightFlow, com.rawr.camera.night.NightSettings.plan) { night, plan ->
+                night && plan == com.rawr.camera.night.NightPlan.StarTrails
+            }.distinctUntilChanged().collect { trails ->
+                val state = controller.state.value
+                val format = com.rawr.camera.model.CaptureOutputFormat.from(state.dngEnabled, state.jpegEnabled)
+                if (trails) {
+                    if (prior == null) prior = format
+                    com.rawr.camera.model.CaptureOutputFormat.dngAndJpegLocked = true
+                    if (format != com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg)
+                        controller.dispatch(com.rawr.camera.architecture.CycleOutputFormat)  // locked: sets RAW + JPEG
+                } else {
+                    com.rawr.camera.model.CaptureOutputFormat.dngAndJpegLocked = false
+                    val back = prior
+                    prior = null
+                    if (back != null && back != format) {
+                        // Cycle to it (at most two steps; Pano's rule may skip DNG only).
+                        repeat(2) {
+                            val now = controller.state.value.let { com.rawr.camera.model.CaptureOutputFormat.from(it.dngEnabled, it.jpegEnabled) }
+                            if (now != back) controller.dispatch(com.rawr.camera.architecture.CycleOutputFormat)
+                        }
+                    }
+                }
+            }
+        }
         // Video shutter display (time or angle) for the shutter labels.
         viewModelScope.launch {
             settingsEditor.values.map { it.videoShutterAngle }.distinctUntilChanged().collect {
