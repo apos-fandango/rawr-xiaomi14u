@@ -2069,6 +2069,9 @@ internal fun X14uCaptureLayout(
                     val nightLine = listOfNotNull(
                         // A tripod run: the viewfinder shows each finished long frame as it comes in.
                         nightRun?.takeIf { nightLongRun }?.let { run ->
+                            // STAR TRAILS (Dec 17): the frames in the combine; the live picture says the rest.
+                            if (run.shot.plan == com.rawr.camera.night.NightPlan.StarTrails)
+                                return@let "frame ${com.rawr.camera.night.NightRun.trails.value?.frames ?: 0}"
                             val done = if (run.acquired) run.shot.frames
                                 else (state.longExposure.progressAt(android.os.SystemClock.uptimeMillis()) * run.shot.frames).toInt()
                             "frame ${done.coerceIn(0, run.shot.frames)} of ${run.shot.frames}"
@@ -2084,7 +2087,9 @@ internal fun X14uCaptureLayout(
                             // Dec 12 (user: the time cut off beside TRIPOD NEEDED): the short name (SMOOTH, TRAILS, ASTRO);
                             // the cards carry the full one.
                             else "${shot.plan.short} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
-                                com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
+                                // STAR TRAILS until stopped (Dec 17): no end time.
+                                (if (shot.plan == com.rawr.camera.night.NightPlan.StarTrails && shot.frames <= 0) "until stop"
+                                else com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS))
                         }
                     )
                     val chips = when {
