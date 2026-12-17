@@ -689,6 +689,10 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
 /**
  * Dec 14 (user, approved mockup): the burst's exports. Top bar: back, "EXPORTS · time" / "n files", Open and Share
  * on the right. The selected export large (swipe to step), its kind and time on it; tiles below.
+ * Dec 17 (user, approved mockup): in portrait Open and Share sit at the right of the info row at the picture's foot
+ * (landscape keeps them in the top bar). Photos zoom and pan (pinch up to 5x, double tap fit / 2.5x, a sharper
+ * decode once zoomed; a swipe steps only at fit). Videos play in place, muted (exports carry no sound) and without
+ * taking audio focus: tap to play / pause, a scrubber with the time.
  */
 @Composable
 private fun ExportsView(burst: BurstInfo, exports: List<BurstExports.Export>, landscape: Boolean, onBack: () -> Unit) {
@@ -697,6 +701,19 @@ private fun ExportsView(burst: BurstInfo, exports: List<BurstExports.Export>, la
     val current = exports[index.coerceIn(0, exports.lastIndex)]
     val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    val actions: @Composable () -> Unit = {
+        Text("OPEN", color = CaptureColors.Accent, fontFamily = Mono, fontSize = 12.sp, letterSpacing = 1.sp,
+            modifier = Modifier.testTag("burst_exports_open")
+                .background(Card, RoundedCornerShape(6.dp))
+                .clickable { if (!BurstExports.open(context, current)) toast("Couldn't open it") }
+                .padding(horizontal = 10.dp, vertical = 6.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("SHARE", color = Color.White, fontFamily = Mono, fontSize = 12.sp, letterSpacing = 1.sp,
+            modifier = Modifier.testTag("burst_exports_share")
+                .background(Card, RoundedCornerShape(6.dp))
+                .clickable { if (!BurstExports.share(context, current)) toast("Couldn't share it") }
+                .padding(horizontal = 10.dp, vertical = 6.dp))
+    }
     val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().padding(vertical = if (landscape) 4.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", color = Color.White, fontSize = 26.sp,
@@ -705,46 +722,164 @@ private fun ExportsView(burst: BurstInfo, exports: List<BurstExports.Export>, la
                 Text("EXPORTS · ${clock.format(Date(burst.startedAt))}", color = Color.White, fontFamily = Mono, fontSize = 13.sp)
                 Text(if (exports.size == 1) "1 file" else "${exports.size} files", color = Muted, fontSize = 11.sp)
             }
-            Text("OPEN", color = CaptureColors.Accent, fontFamily = Mono, fontSize = 12.sp, letterSpacing = 1.sp,
-                modifier = Modifier.testTag("burst_exports_open")
-                    .background(Card, RoundedCornerShape(6.dp))
-                    .clickable { if (!BurstExports.open(context, current)) toast("Couldn't open it") }
-                    .padding(horizontal = 10.dp, vertical = 6.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("SHARE", color = Color.White, fontFamily = Mono, fontSize = 12.sp, letterSpacing = 1.sp,
-                modifier = Modifier.testTag("burst_exports_share")
-                    .background(Card, RoundedCornerShape(6.dp))
-                    .clickable { if (!BurstExports.share(context, current)) toast("Couldn't share it") }
-                    .padding(horizontal = 10.dp, vertical = 6.dp))
+            if (landscape) actions()
         }
     }
     val large: @Composable (Modifier) -> Unit = { placement ->
         var bitmap by remember(current.uri) { mutableStateOf<Bitmap?>(null) }
         LaunchedEffect(current.uri) { bitmap = BurstExports.thumbnail(context, current, 1600) }
-        var dragged by remember { mutableStateOf(0f) }
+        var zoom by remember(current.uri) { mutableStateOf(1f) }
+        var pan by remember(current.uri) { mutableStateOf(Offset.Zero) }
+        var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+        var detail by remember(current.uri) { mutableStateOf<Bitmap?>(null) }
+        val wantDetail = !current.isVideo && zoom > 1.5f
+        LaunchedEffect(current.uri, wantDetail) {
+            if (wantDetail && detail == null) detail = BurstExports.thumbnail(context, current, 4096)
+        }
+        fun clampPan(p: Offset, z: Float): Offset {
+            val maxX = viewSize.width * (z - 1f) / 2f
+            val maxY = viewSize.height * (z - 1f) / 2f
+            return Offset(p.x.coerceIn(-maxX, maxX), p.y.coerceIn(-maxY, maxY))
+        }
+        // Video: an Android VideoView, muted, no audio focus.
+        var video by remember(current.uri) { mutableStateOf<android.widget.VideoView?>(null) }
+        var playingVideo by remember(current.uri) { mutableStateOf(false) }
+        var videoMs by remember(current.uri) { mutableStateOf(0) }
+        var videoTotalMs by remember(current.uri) { mutableStateOf(0) }
+        LaunchedEffect(current.uri, playingVideo) {
+            while (playingVideo) {
+                video?.let { v -> videoMs = v.currentPosition; if (!v.isPlaying) playingVideo = false }
+                delay(100)
+            }
+        }
         Box(
             placement.background(Color(0xFF1C1A17)).clipToBounds()
-                .pointerInput(exports.size) {
-                    detectDragGestures(
-                        onDragStart = { dragged = 0f },
-                        onDragEnd = {
-                            if (dragged < -80f && index < exports.lastIndex) index++
-                            else if (dragged > 80f && index > 0) index--
+                .onSizeChanged { viewSize = it }
+                .pointerInput(current.uri) {
+                    detectTapGestures(
+                        onDoubleTap = { at ->
+                            if (current.isVideo) Unit
+                            else if (zoom > 1.01f) { zoom = 1f; pan = Offset.Zero }
+                            else {
+                                val z = 2.5f
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                zoom = z
+                                pan = clampPan((center - at) * (z - 1f), z)
+                            }
+                        },
+                        onTap = {
+                            video?.let { v ->
+                                if (v.isPlaying) { v.pause(); playingVideo = false } else { v.start(); playingVideo = true }
+                            }
                         }
-                    ) { change, amount -> change.consume(); dragged += amount.x }
+                    )
                 }
-                .pointerInput(current.uri) { detectTapGestures(onDoubleTap = { BurstExports.open(context, current) }) },
+                .pointerInput(current.uri, exports.size) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var swipe = 0f
+                        var pinched = false
+                        do {
+                            val event = awaitPointerEvent()
+                            val pointers = event.changes.count { it.pressed }
+                            // A child (the video scrubber) took it.
+                            if (event.changes.any { it.isConsumed }) continue
+                            if (!current.isVideo && (pointers >= 2 || (pointers == 1 && zoom > 1.01f))) {
+                                if (pointers >= 2) pinched = true
+                                val centroid = event.calculateCentroid(useCurrent = true)
+                                val newZoom = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val k = newZoom / zoom
+                                val p = (pan - (centroid - center)) * k + (centroid - center) + event.calculatePan()
+                                zoom = newZoom
+                                pan = if (newZoom <= 1.01f) Offset.Zero else clampPan(p, newZoom)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } else if (pointers == 1) {
+                                swipe += event.calculatePan().x
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        } while (event.changes.any { it.pressed })
+                        if (zoom <= 1.01f) {
+                            zoom = 1f; pan = Offset.Zero
+                            if (!pinched) {
+                                if (swipe < -80f && index < exports.lastIndex) index++
+                                else if (swipe > 80f && index > 0) index--
+                            }
+                        }
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
-            bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                ?: Text("…", color = Muted)
-            if (current.isVideo) Text("▶", color = Color.White, fontSize = 40.sp)
+            val zoomLayer = Modifier.graphicsLayer {
+                scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y
+            }
+            if (current.isVideo) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.widget.VideoView(ctx).apply {
+                            setAudioFocusRequest(android.media.AudioManager.AUDIOFOCUS_NONE)
+                            setOnPreparedListener { mp ->
+                                mp.setVolume(0f, 0f)
+                                videoTotalMs = mp.duration
+                                seekTo(1)
+                            }
+                            setOnCompletionListener { playingVideo = false; videoMs = videoTotalMs }
+                            setVideoURI(current.uri)
+                            video = this
+                        }
+                    },
+                    onRelease = { it.stopPlayback() },
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (!playingVideo) Box(
+                    Modifier.size(56.dp).background(Color.Black.copy(alpha = .55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Text("▶", color = Color.White, fontSize = 24.sp) }
+            } else {
+                (detail ?: bitmap)?.let {
+                    Image(it.asImageBitmap(), null, Modifier.fillMaxSize().then(zoomLayer), contentScale = ContentScale.Fit)
+                } ?: Text("…", color = Muted)
+            }
             Box(Modifier.align(Alignment.TopStart).padding(8.dp)) {
                 Badge("${index + 1} / ${exports.size} · ${current.kind}", Color.White)
             }
-            Box(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
-                Badge(listOf(clock.format(Date(current.takenAt)), current.name.substringAfterLast('.').uppercase(),
-                    "%.1f MB".format(Locale.US, current.bytes / 1_048_576.0)).joinToString(" · "), Color.White)
+            if (zoom > 1.01f) Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                Badge("%.1f×".format(Locale.US, zoom))
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)) {
+                if (current.isVideo && videoTotalMs > 0) {
+                    fun mmss(ms: Int) = "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                        Text(mmss(videoMs), color = Color.White, fontFamily = Mono, fontSize = 11.sp)
+                        var barWidth by remember { mutableStateOf(1) }
+                        fun seekAt(x: Float) {
+                            val ms = (x / barWidth).coerceIn(0f, 1f) * videoTotalMs
+                            videoMs = ms.toInt(); video?.seekTo(videoMs)
+                        }
+                        Box(
+                            Modifier.weight(1f).height(24.dp).padding(horizontal = 8.dp)
+                                .onSizeChanged { barWidth = maxOf(1, it.width) }
+                                .pointerInput(current.uri, videoTotalMs) {
+                                    detectTapGestures { seekAt(it.x) }
+                                }
+                                .pointerInput(current.uri, videoTotalMs) {
+                                    detectDragGestures { change, _ -> change.consume(); seekAt(change.position.x) }
+                                },
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            val f = (videoMs.toFloat() / videoTotalMs).coerceIn(0f, 1f)
+                            Box(Modifier.fillMaxWidth().height(3.dp).background(Color(0xFF555555), RoundedCornerShape(2.dp)))
+                            Box(Modifier.fillMaxWidth(f).height(3.dp).background(CaptureColors.Accent, RoundedCornerShape(2.dp)))
+                        }
+                        Text(mmss(videoTotalMs), color = Color.White, fontFamily = Mono, fontSize = 11.sp)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Badge(listOf(clock.format(Date(current.takenAt)), current.name.substringAfterLast('.').uppercase(),
+                        "%.1f MB".format(Locale.US, current.bytes / 1_048_576.0)).joinToString(" · "), Color.White)
+                    Spacer(Modifier.weight(1f))
+                    if (!landscape) actions()
+                }
             }
         }
     }
