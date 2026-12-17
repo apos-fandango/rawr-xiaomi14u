@@ -490,7 +490,13 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
             }
             // Frame number and its time (from the shutter press, or the clock for a timed run); what it is.
             Box(Modifier.align(Alignment.TopStart).padding(8.dp)) {
-                Badge(if (selecting) "${selected.size} selected" else "${index + 1} / ${burst.frames.size} · ${frameTime(index)}", Color.White)
+                // Dec 17 (user): while selecting the frame number stays (it was replaced by the count), in the accent
+                // colour with a tick when this frame is one of the selected.
+                val here = "${index + 1} / ${burst.frames.size} · ${frameTime(index)}"
+                if (selecting) {
+                    val on = frame.number in selected
+                    Badge("${if (on) "✓ " else ""}$here · ${selected.size} selected", if (on) CaptureColors.Accent else Color.White)
+                } else Badge(here, Color.White)
             }
             Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!burst.isTimed && frame.number == burst.pressNumber) Badge("◉ SHUTTER")
@@ -524,6 +530,12 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                         })
                 ) {
                     FrameImage(f.view, 200, Modifier.fillMaxSize())
+                    // Dec 17 (user): numbered while selecting, to find frames to tick in a long run.
+                    if (selecting) Text("${i + 1}", color = if (f.number in selected) CaptureColors.Accent else Color.White,
+                        fontSize = 9.sp, fontFamily = Mono,
+                        modifier = Modifier.align(Alignment.TopStart)
+                            .background(Color.Black.copy(alpha = .6f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 3.dp))
                     if (f.number in selected) Box(Modifier.align(Alignment.BottomEnd).padding(2.dp).size(12.dp)
                         .background(CaptureColors.Accent, CircleShape))
                 }
