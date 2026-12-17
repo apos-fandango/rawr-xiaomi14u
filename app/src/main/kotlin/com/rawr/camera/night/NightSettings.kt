@@ -94,7 +94,7 @@ object NightSettings {
     /** STAR TRAILS (Dec 17, user): save the build-up as a short video beside the photo ("+ build-up video" chip). */
     var trailsVideo by androidx.compose.runtime.mutableStateOf(false)
         private set
-    fun setTrailsVideo(on: Boolean) {
+    fun chooseTrailsVideo(on: Boolean) {
         trailsVideo = on
         prefs?.edit()?.putBoolean("trails_video", on)?.apply()
     }
