@@ -36,6 +36,10 @@ struct TrailsConfig {
     float marginSigma = 1.5f;
     float hotSigma = 6.0f;          // a lone pixel this far above its same-colour neighbours counts as an outlier
     float hotShare = 0.3f;          // ...in this share of the frames (and at least 3) is hot
+    // Trail colour taken over this many 2x2 groups around (0 = each group's own). A star's light falls on different
+    // colour sites from frame to frame, so one group's colour is noisy (speckled trails, user's run Dec 17); each trail
+    // group keeps its own brightness and takes the colour of the trail light around it.
+    std::uint32_t colourRadius = 3;
     std::uint32_t threads = 0;      // 0 = hardware concurrency
 };
 

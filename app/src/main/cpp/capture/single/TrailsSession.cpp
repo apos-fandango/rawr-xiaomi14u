@@ -1,6 +1,8 @@
 #include "capture/single/TrailsSession.h"
 
 #include <android/log.h>
+#include <sys/system_properties.h>
+#include <cstdlib>
 
 #include <algorithm>
 #include <chrono>
@@ -85,6 +87,11 @@ bool TrailsSession::offer(const SingleFrameSnapshot& snapshot) {
         }
         cfg.white = md.effectiveWhiteLevel > 0 ? md.effectiveWhiteLevel : 1023.0f;
         cfg.outputScale = 1.0f;
+        // adb debug.rawr.trails_colour: groups around a trail group whose colour it takes (0 = its own; default 3).
+        {
+            char v[PROP_VALUE_MAX] = {};
+            if (__system_property_get("debug.rawr.trails_colour", v) > 0) cfg.colourRadius = uint32_t(std::clamp(std::atoi(v), 0, 16));
+        }
         try {
             stack_ = std::make_unique<rawr::astro_stack::TrailsStack>(
                 cfg, [](const std::string& line) { TRAILS_LOG("%s", line.c_str()); });

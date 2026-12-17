@@ -198,21 +198,60 @@ TrailsResult TrailsStack::render() const {
     std::vector<float> out(P);
     std::vector<std::uint8_t> full(P, 0);
     std::atomic<std::uint32_t> trails{0};
+    const std::size_t G = std::size_t(s.W2) * s.H2;
+    std::vector<float> rise(G * 4, 0.0f);   // per group and position: the trail's rise over the average
+    std::vector<std::uint8_t> isTrail(G, 0);
     parallelRows(s.H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
         std::uint32_t t = 0;
         for (std::uint32_t gy = a; gy < b; ++gy)
             for (std::uint32_t gx = 0; gx < s.W2; ++gx) {
                 float o[4];
                 bool clipped = false;
-                if (s.combine(gx, gy, o, clipped)) ++t;
+                const bool tr = s.combine(gx, gy, o, clipped);
+                if (tr) ++t;
+                const std::size_t g = std::size_t(gy) * s.W2 + gx;
                 for (int j = 0; j < 4; ++j) {
                     const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                    const float avg = s.sum[p] / float(s.n);
                     out[p] = o[j];
                     full[p] = clipped ? 1 : 0;
+                    if (tr && !clipped) rise[g * 4 + j] = o[j] - avg;
                 }
+                isTrail[g] = tr && !clipped;
             }
         trails.fetch_add(t, std::memory_order_relaxed);
     });
+    // Trail colour over a neighbourhood: a star's light lands on different colour sites from frame to frame, so a
+    // single group's colour is noisy; its rise keeps its own brightness but takes the colour of its trail around it.
+    const int R = int(std::min<std::uint32_t>(s.cfg.colourRadius, 16u));
+    if (R > 0) {
+        std::vector<double> integ((std::size_t(s.W2) + 1) * (s.H2 + 1) * 4, 0.0);
+        auto I = [&](std::uint32_t x, std::uint32_t y, int j) -> double& { return integ[((std::size_t(y) * (s.W2 + 1)) + x) * 4 + j]; };
+        for (std::uint32_t y = 0; y < s.H2; ++y)
+            for (std::uint32_t x = 0; x < s.W2; ++x)
+                for (int j = 0; j < 4; ++j)
+                    I(x + 1, y + 1, j) = rise[(std::size_t(y) * s.W2 + x) * 4 + j] + I(x, y + 1, j) + I(x + 1, y, j) - I(x, y, j);
+        parallelRows(s.H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t gy = a; gy < b; ++gy)
+                for (std::uint32_t gx = 0; gx < s.W2; ++gx) {
+                    const std::size_t g = std::size_t(gy) * s.W2 + gx;
+                    if (!isTrail[g]) continue;
+                    const std::uint32_t x0 = gx >= std::uint32_t(R) ? gx - R : 0, y0 = gy >= std::uint32_t(R) ? gy - R : 0;
+                    const std::uint32_t x1 = std::min(s.W2, gx + R + 1), y1 = std::min(s.H2, gy + R + 1);
+                    double c[4], tot = 0, own = 0;
+                    for (int j = 0; j < 4; ++j) {
+                        c[j] = std::max(0.0, I(x1, y1, j) - I(x0, y1, j) - I(x1, y0, j) + I(x0, y0, j));
+                        tot += c[j];
+                        own += rise[g * 4 + j];
+                    }
+                    if (tot <= 0 || own <= 0) continue;
+                    for (int j = 0; j < 4; ++j) {
+                        const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                        out[p] = out[p] - rise[g * 4 + j] + float(own * c[j] / tot);
+                    }
+                }
+        });
+    }
     // Hot pixels, and what they leak into a neighbour (about 30% on the X14U's dark frames: steady, so it averages
     // in like scenery): both from their same-colour neighbours that aren't hot.
     const std::uint8_t need = std::uint8_t(std::min<std::uint32_t>(s.hotCount(), 255u));
