@@ -205,6 +205,13 @@ data class SetFlashMode(val mode: Int) : ApplicationCaptureAction
 /** X14U Night: stop the run now and merge the frames already taken. */
 data object StopNight : ApplicationCaptureAction
 
+/**
+ * X14U Night (Dec 17, user): before a sky run (ASTRO / STAR TRAILS) the viewfinder shows the plan's frame exposure
+ * (as M with a long shutter: the viewfinder's own cap at raised ISO, the rest as gain), so stars show for focusing.
+ * null = back to the mode's own exposure.
+ */
+data class NightFocusView(val plan: com.rawr.camera.night.NightPlan?) : ApplicationCaptureAction
+
 /** X14U Burst: the shutter is let go. */
 data object StopBurst : ApplicationCaptureAction
 

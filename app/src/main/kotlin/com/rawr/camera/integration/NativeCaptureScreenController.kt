@@ -309,6 +309,7 @@ class NativeCaptureScreenController(
             is com.rawr.camera.architecture.PreviewBracketFrame -> previewBracket(action.ev)
             is StartNight -> startNight(action)
             StopNight -> stopNight()
+            is com.rawr.camera.architecture.NightFocusView -> nightFocusView(action.plan)
             is SetFlashMode -> {
                 com.rawr.camera.flash.FlashSettings.applied = action.mode
                 coordinator.setFlashMode(action.mode)
@@ -590,6 +591,35 @@ class NativeCaptureScreenController(
     // the frames are in, the exposure goes back to auto.
     private var nightJob: Job? = null
 
+    // Night sky plans before the run (Dec 17, user: Auto's viewfinder stays dark under the stars, EV or not; Burst at
+    // M 10 s showed them): the camera runs the plan's frame exposure as M (viewfinder cap at raised ISO + the deficit
+    // as gain, SessionFrameCallbacks::postGainFor); the controls keep showing the mode's own exposure. A run sets its
+    // own exposure and puts the mode's back; the screen asks again after it.
+    private var nightFocusViewOn = false
+
+    private fun nightFocusView(plan: com.rawr.camera.night.NightPlan?) {
+        if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
+        if (plan != null) {
+            val shot = com.rawr.camera.night.NightPlanner.plan(plan, com.rawr.camera.night.NightSettings.timeS.value,
+                NIGHT_F_NUMBER, 0.1, 100)
+            coordinator.setExposureMode(ExposureMode.Manual.ordinal)
+            coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
+            coordinator.setManualSensitivity(shot.iso)
+            nightFocusViewOn = true
+            android.util.Log.i("RawrNight", "NIGHT_FOCUS_VIEW on plan=$plan ${shot.frameShutterS}s iso${shot.iso}")
+        } else if (nightFocusViewOn) {
+            nightFocusViewOn = false
+            val current = state.value
+            val mode = current.exposureControl.mode
+            coordinator.setExposureMode(mode.ordinal)
+            if (mode != ExposureMode.Auto) snapshotPresentation.exposureProjectionFor(current)?.let { p ->
+                p.shutterValuesNs[current.exposureControl.requestedShutterId]?.let(coordinator::setManualExposureTimeNs)
+                p.isoValues[current.exposureControl.requestedIsoId]?.let(coordinator::setManualSensitivity)
+            }
+            android.util.Log.i("RawrNight", "NIGHT_FOCUS_VIEW off mode=$mode")
+        }
+    }
+
     private fun stopNight() {
         val run = com.rawr.camera.night.NightRun.run.value ?: return
         if (run.acquired || run.stopping) return
@@ -753,8 +783,11 @@ class NativeCaptureScreenController(
         if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
         val current = state.value
         val p = snapshotPresentation.exposureProjectionFor(current) ?: return
+        // Sky plans don't use the meter (and the focus view runs the camera at the plan's exposure).
+        val sky = action.plan == com.rawr.camera.night.NightPlan.Astro || action.plan == com.rawr.camera.night.NightPlan.StarTrails
         val shutterNs = current.exposureApplied.shutter?.sourceCandidateId?.let { p.shutterValuesNs[it] }
-        val iso = current.exposureApplied.iso?.sourceCandidateId?.let { p.isoValues[it] }
+            ?: if (sky) 100_000_000L else null
+        val iso = current.exposureApplied.iso?.sourceCandidateId?.let { p.isoValues[it] } ?: if (sky) 100 else null
         if (shutterNs == null || iso == null) {
             android.util.Log.w("RawrNight", "NIGHT_NO_METER shutter=${current.exposureApplied.shutter} iso=${current.exposureApplied.iso}")
             capturePresentation.rejected(current.jpegEnabled)

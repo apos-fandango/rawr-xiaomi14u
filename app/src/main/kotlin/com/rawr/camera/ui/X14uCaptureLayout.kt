@@ -835,6 +835,15 @@ internal fun X14uCaptureLayout(
             }
         }
     }
+    // Night sky plans (Dec 17, user): the viewfinder at the plan's frame exposure before the run, so stars show for
+    // focusing (Auto stays dark under the stars). Asked again after a run, a camera restart (DCG) or an exposure change.
+    LaunchedEffect(astroLock, nightRunning, nightPlanAsked, state.exposureControl.mode, state.selectedLensId,
+        lensOptions?.picks, isVideo) {
+        if (astroLock && !nightRunning && !isVideo) {
+            kotlinx.coroutines.delay(300L)  // after a restart / the mode's own exposure lands
+            dispatch(com.rawr.camera.architecture.NightFocusView(nightPlanAsked))
+        } else if (!nightRunning) dispatch(com.rawr.camera.architecture.NightFocusView(null))
+    }
     // Astro (mockup v4): the focus loupe opens for star focus (drag its box onto a star), and closes for the run and
     // when Astro goes (if Astro opened it).
     val astroLoupe = remember { booleanArrayOf(false) }
