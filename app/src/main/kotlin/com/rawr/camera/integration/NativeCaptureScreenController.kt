@@ -61,8 +61,6 @@ class NativeCaptureScreenController(
         const val TRAILS_STOP_TEMP_C = 45f
         /** A frame not in by its exposure plus this is counted lost (three in a row end the run). */
         const val TRAILS_FRAME_MARGIN_MS = 15_000L
-        /** STAR TRAILS frames asked for ahead: one exposing, one waiting (back-to-back exposures). */
-        const val TRAILS_DEPTH = 2
     }
     private val captureQueue = StillCaptureDispatchQueue(scope, onCaptureQueued, ::captureStill,
         onRejected = { format, error ->
@@ -718,8 +716,13 @@ class NativeCaptureScreenController(
         try {
             nightEnqueued = true
             // Dec 17 (user's run): one frame at a time left ~1.4 s between 10 s frames (RAW delivery + the next
-            // request), dashes in the trails. Now the next frame is queued while one exposes (TRAILS_DEPTH), so the
+            // request). With depth 2 the next frame is queued while one exposes, so the
             // camera runs them back to back (the queue's long-exposure fix keeps the waiting one from timing out).
+            // User's LIGHTEN of the first run at full size: the 1.4 s gaps (~0.5 px of star movement on the 1x) don't
+            // show (stars are ~3 px wide), so one at a time stays the default; `adb shell setprop debug.rawr.trails_depth 2`
+            // tries back to back (untested on the phone).
+            val depth = DebugProps.int("debug.rawr.trails_depth", 1).coerceIn(1, 3)
+            android.util.Log.i("RawrNight", "TRAILS_DEPTH $depth")
             val frameMs = (shot.frameShutterS * 1000).toLong()
             var lastProgress = android.os.SystemClock.uptimeMillis()
             while (currentCoroutineContext().isActive) {
@@ -756,7 +759,7 @@ class NativeCaptureScreenController(
                 // The camera screen went (app left, Settings opened): the camera closes, so end now and save.
                 if (foregroundToken() !== token) { reason = "camera left"; break }
                 val outstanding = submitted - resolved - dropped
-                if (outstanding < TRAILS_DEPTH && (shot.frames == 0 || frames + outstanding < shot.frames)) {
+                if (outstanding < depth && (shot.frames == 0 || frames + outstanding < shot.frames)) {
                     com.rawr.camera.storage.CaptureFileNames.burstFrameQueued()
                     enqueueStillCapture(token)
                     submitted++
