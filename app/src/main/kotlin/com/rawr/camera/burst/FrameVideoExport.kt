@@ -93,7 +93,10 @@ object FrameVideoExport {
 
     /** Mean luma (0..255) of a small decode of each frame. */
     private fun lumaOf(file: File): Float {
-        val bmp = BurstStore.decode(file, 64) ?: return 0f
+        // Dec 18 (user: a 203-frame RAW-only time-lapse sat idle ~1 min before the bar moved): a DNG decodes in full
+        // before it's scaled, so its embedded preview (512 px) is used when it has one.
+        val bmp = (if (!file.extension.equals("jpg", true)) dngThumb(file) else null)
+            ?: BurstStore.decode(file, 64) ?: return 0f
         val px = IntArray(bmp.width * bmp.height)
         bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         bmp.recycle()
@@ -102,9 +105,20 @@ object FrameVideoExport {
         return (sum / px.size).toFloat()
     }
 
-    /** Per frame gain toward a moving average (9 frames) of the brightness: the trend stays, the jumps go. */
-    private fun deflickerGains(files: List<File>): FloatArray {
-        val luma = FloatArray(files.size) { lumaOf(files[it]) }
+    private fun dngThumb(file: File): Bitmap? = runCatching {
+        android.media.ExifInterface(file.absolutePath).thumbnailBitmap
+    }.getOrNull()
+
+    /**
+     * Per frame gain toward a moving average (9 frames) of the brightness: the trend stays, the jumps go. Its own pass
+     * on the progress bar (it read every frame before the bar moved); null when stopped.
+     */
+    private fun deflickerGains(files: List<File>, progress: (Int, Int) -> Boolean): FloatArray? {
+        val luma = FloatArray(files.size)
+        for (i in files.indices) {
+            luma[i] = lumaOf(files[i])
+            if (!progress(i + 1, files.size)) return null
+        }
         val half = 4
         return FloatArray(files.size) { i ->
             val from = (i - half).coerceAtLeast(0)
@@ -173,7 +187,8 @@ object FrameVideoExport {
                           progress: (Int, Int) -> Boolean): Result {
         val mime = if (options.format == Format.Hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val (w, h) = frameSize(files.first(), options.shortSide, mime) ?: return Result(null, "No encoder for that size")
-        val gains = if (options.deflicker) deflickerGains(files) else FloatArray(files.size) { 1f }
+        val gains = if (options.deflicker) deflickerGains(files, progress) ?: return Result(null, "Stopped")
+            else FloatArray(files.size) { 1f }
         val temp = File(context.cacheDir, "export_${System.currentTimeMillis()}.mp4")
         val pixels = w.toLong() * h
         val codec = MediaCodec.createEncoderByType(mime)
@@ -345,7 +360,8 @@ object FrameVideoExport {
         probe.recycle()
         val (w, h) = if (aspect >= 1f) GIF_LONG_SIDE to (GIF_LONG_SIDE / aspect).roundToInt()
             else (GIF_LONG_SIDE * aspect).roundToInt() to GIF_LONG_SIDE
-        val gains = if (options.deflicker) deflickerGains(files) else FloatArray(files.size) { 1f }
+        val gains = if (options.deflicker) deflickerGains(files, progress) ?: return Result(null, "Stopped")
+            else FloatArray(files.size) { 1f }
         // One palette for the whole loop, from a few frames spread over it.
         val samples = mutableListOf<Int>()
         listOf(0, files.size / 3, 2 * files.size / 3, files.size - 1).distinct().forEach { i ->
