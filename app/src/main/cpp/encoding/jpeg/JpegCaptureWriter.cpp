@@ -31,6 +31,26 @@
 
 namespace rawrcam::encoding::jpeg {
 namespace {
+// Dec 17 (user's report "25MP shows false colours when UHDR kicks in"): the gain map's second half holds the HDR
+// tap's chromaticity as two 16-bit values per texel (r = c0 | c1 << 8, g = c2 | c3 << 8; 65535/65535 = no tap).
+// Resampling it byte by byte (Lanczos) mixed low and high bytes, so restoreHighlightColor read nonsense colour in
+// clipped highlights (window light came out yellow-green; GainMapMin -6.25). Nearest texel keeps every value whole;
+// the colour only matters in smooth clipped areas. Used by the "25MP" scale and the digital-zoom upscale.
+std::vector<unsigned char> resizePackedNearest(const unsigned char* src, std::uint32_t w, std::uint32_t h,
+                                               std::uint32_t tw, std::uint32_t th) {
+    std::vector<unsigned char> out;
+    if (!src || !w || !h || !tw || !th) return out;
+    out.resize(std::size_t(tw) * th * 4u);
+    for (std::uint32_t y = 0; y < th; ++y) {
+        const std::uint32_t sy = std::min<std::uint32_t>(h - 1u, std::uint32_t((std::uint64_t(y) * 2u + 1u) * h / (2u * th)));
+        for (std::uint32_t x = 0; x < tw; ++x) {
+            const std::uint32_t sx =
+                std::min<std::uint32_t>(w - 1u, std::uint32_t((std::uint64_t(x) * 2u + 1u) * w / (2u * tw)));
+            std::memcpy(&out[(std::size_t(y) * tw + x) * 4u], src + (std::size_t(sy) * w + sx) * 4u, 4u);
+        }
+    }
+    return out;
+}
 
 bool writeAll(int fd, const unsigned char* data, std::size_t size, std::size_t* written = nullptr) {
     while (size > 0) {
@@ -506,8 +526,8 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                     std::vector<unsigned char> map = resizeRgba8Lanczos3(mapPixels, mapWidth, mapHeight,
                                                                          std::size_t(mapWidth) * 4u, tw, th, false);
                     if (hasCaptureColor) {
-                        auto colour = resizeRgba8Lanczos3(mapPixels + std::size_t(mapWidth) * mapHeight * 4u, mapWidth,
-                                                          mapHeight, std::size_t(mapWidth) * 4u, tw, th, false);
+                        auto colour = resizePackedNearest(mapPixels + std::size_t(mapWidth) * mapHeight * 4u, mapWidth,
+                                                          mapHeight, tw, th);
                         map.insert(map.end(), colour.begin(), colour.end());
                     }
                     if (!base.empty() && !map.empty()) {
@@ -533,8 +553,8 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                 std::vector<unsigned char> map = resizeRgba8Lanczos3(mapPixels, mapWidth, mapHeight,
                                                                      std::size_t(mapWidth) * 4u, mw, mh, false);
                 if (hasCaptureColor) {
-                    auto colour = resizeRgba8Lanczos3(mapPixels + std::size_t(mapWidth) * mapHeight * 4u, mapWidth,
-                                                      mapHeight, std::size_t(mapWidth) * 4u, mw, mh, false);
+                    auto colour = resizePackedNearest(mapPixels + std::size_t(mapWidth) * mapHeight * 4u, mapWidth,
+                                                      mapHeight, mw, mh);
                     map.insert(map.end(), colour.begin(), colour.end());
                 }
                 if (base.size() == std::size_t(tw) * th * 4u &&
