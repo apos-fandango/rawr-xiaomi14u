@@ -253,7 +253,7 @@ void StarPeakTracker::measure(const float* cfa, int w, int h, float clip, float 
 void StarPeakTracker::refit() {
     // Shared b and D0, an intercept per star: A = c_i + b D^2 - 2 b D0 D. Taking each star's weighted means off leaves
     // two shared unknowns (b, e = -2 b D0): weighted least squares on the centred values.
-    double sxx = 0, sxy = 0, syy = 0, sxa = 0, sya = 0, saa = 0, wsum = 0;
+    double sxx = 0, sxy = 0, syy = 0, sxa = 0, sya = 0, saa = 0;
     int points = 0, stars = 0;
     float minD = 1e9f, maxD = -1e9f;
     for (const auto& t : tracks_) {
@@ -281,7 +281,6 @@ void StarPeakTracker::refit() {
             sxa += p.weight * x * a;
             sya += p.weight * y * a;
             saa += p.weight * a * a;
-            wsum += p.weight;
             ++points;
             minD = std::min(minD, p.d);
             maxD = std::max(maxD, p.d);
