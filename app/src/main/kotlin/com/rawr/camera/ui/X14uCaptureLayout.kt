@@ -605,7 +605,8 @@ internal fun X14uCaptureLayout(
         val meterS = com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel)
         val meterIso = state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() }?.toIntOrNull()
         if (meterS != null && meterIso != null && meterIso > 0)
-            com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso) else null
+            com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso,
+                state.selectedLensId) else null
     }
     // ---- X14U flash (Dec 5): Photo / Pro OFF · AUTO · ON, Video torch; none in Night, Burst, Pano ----
     remember(LocalContext.current) { com.rawr.camera.flash.FlashSettings.init(hostView.context) }
@@ -773,16 +774,20 @@ internal fun X14uCaptureLayout(
         hostView.context.getSharedPreferences("x14u_lens_memory", android.content.Context.MODE_PRIVATE)
     }
     val lensRestored = remember { mutableSetOf<String>() }
+    // Night sky plans' lenses (Dec 18, user): the 1x and the 3x (75 mm f/1.8).
+    val astroLenses = zoomChain.map { it.first }
+        .filter { it == ASTRO_LENS || com.rawr.camera.night.NightPlanner.isSkyTele(it) }.toSet()
     val lensSet = LocalCaptureExtras.current.tools.lensButtons.forMode(com.rawr.camera.settings.model.LensMode.of(isVideo, pano))
         .let { set ->
             if (!astroLock) set
-            else com.rawr.camera.settings.model.LensButtonSet(hidden = zoomChain.map { it.first }.filter { it != ASTRO_LENS }.toSet())
+            else com.rawr.camera.settings.model.LensButtonSet(hidden = zoomChain.map { it.first }.filter { it !in astroLenses }.toSet())
         }
     // Night sky plans (Dec 18, user): onto the 1x at its own zoom, at the focus last set in Night on that lens
     // (NightSettings.nightFocusD; 1.6 m the first time on the X14U, whose scale reads true infinity at ~1.6 m), in MF;
     // AF back when the sky plan goes, if it set MF. No AF in Night: moving the loupe's box only zooms (AF hunted on faint
     // stars and moved the lens off the setting, Dec 17).
-    val astroSetFocus = remember { booleanArrayOf(false) }
+    // The lens whose Night focus was set on entering (a lens change sets the new lens's own).
+    val astroSetFocus = remember { arrayOf<String?>(null) }
     val astroNow by androidx.compose.runtime.rememberUpdatedState(astroLock)
     val nightNormalized: (Float) -> Float = { d ->
         com.rawr.camera.model.mfNormalizedFromDiopters(d, latestState.capabilities.manualFocus.minimumFocusDistance) ?: 1f
@@ -824,11 +829,14 @@ internal fun X14uCaptureLayout(
     val astroDcgRow = lensOptions?.options?.indexOfFirst { it.toggle && it.name.trim().contains("dcg", ignoreCase = true) } ?: -1
     LaunchedEffect(astroLock, state.selectedLensId, state.capabilities.manualFocus.supported, astroDcgRow, lensOptions?.picks) {
         if (astroLock) {
-            if (state.selectedLensId != ASTRO_LENS && zoomChain.any { it.first == ASTRO_LENS }) {
-                zoom = 1f
-                dispatch(SelectLens(ASTRO_LENS))
+            if (state.selectedLensId !in astroLenses && zoomChain.any { it.first == ASTRO_LENS }) {
+                // The sky lens used last (the 1x the first time), at its own zoom.
+                val lens = com.rawr.camera.night.NightSettings.skyLens()?.takeIf { it in astroLenses } ?: ASTRO_LENS
+                zoom = zoomChain.firstOrNull { it.first == lens }?.second ?: 1f
+                dispatch(SelectLens(lens))
                 return@LaunchedEffect
             }
+            if (state.selectedLensId in astroLenses) com.rawr.camera.night.NightSettings.setSkyLens(state.selectedLensId)
             val o = lensOptions
             if (o != null && astroDcgRow >= 0 && astroDcgRow !in o.unavailable && astroDcgPrior[0] < 0) {
                 val pick = o.picks.getOrElse(astroDcgRow) { 0 }
@@ -840,17 +848,17 @@ internal fun X14uCaptureLayout(
                     return@LaunchedEffect  // the camera restarts with DCG; focus is set when it is back
                 }
             }
-            if (state.capabilities.manualFocus.supported && !astroSetFocus[0]) {
+            if (state.capabilities.manualFocus.supported && astroSetFocus[0] != state.selectedLensId) {
                 // Wherever the lens was (AF, Pro), the start is reached from the near side too.
                 nightFocusSettled[0] = Float.NaN
                 val start = com.rawr.camera.night.NightSettings.nightFocusD(state.selectedLensId)
                 android.util.Log.i("RawrNight", "NIGHT_FOCUS_START lens=${state.selectedLensId} d=$start")
                 setNightFocus(start)
-                astroSetFocus[0] = true
+                astroSetFocus[0] = state.selectedLensId
             }
         } else {
-            if (astroSetFocus[0]) {
-                astroSetFocus[0] = false
+            if (astroSetFocus[0] != null) {
+                astroSetFocus[0] = null
                 nightFocusAsk = null
                 nightFocusSettled[0] = Float.NaN
                 dispatch(SetFocusMode(FocusMode.Af))
@@ -1473,7 +1481,7 @@ internal fun X14uCaptureLayout(
                 else if (key == "wb" && night && !motionFamily) nightWbEditor(state, dispatch, wbTint, { wbTint = !wbTint })
                 else if (key == "af" && astroLock) nightFocusRuler(state, nightAskedD, setNightFocus)
                 else if (key == NIGHT_SS_KEY) X14uEditor.Message(
-                    "${nightShot?.plan?.label ?: "Night"} sets its frames: ${nightShot?.let { nightShutterLabel(it.frameShutterS) } ?: "–"} at ISO ${nightShot?.iso ?: "–"}, f/1.63")
+                    "${nightShot?.plan?.label ?: "Night"} sets its frames: ${nightShot?.let { nightShutterLabel(it.frameShutterS) } ?: "–"} at ISO ${nightShot?.iso ?: "–"}, ${if (com.rawr.camera.night.NightPlanner.isSkyTele(state.selectedLensId)) "f/1.8" else "f/1.63"}")
                 else if (key == NIGHT_VF_KEY) {
                     val opts = com.rawr.camera.night.NightSettings.FOCUS_VIEW_MS
                     X14uEditor.Chips(

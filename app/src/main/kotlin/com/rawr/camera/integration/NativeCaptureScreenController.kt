@@ -604,7 +604,7 @@ class NativeCaptureScreenController(
         if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
         if (plan != null) {
             val shot = com.rawr.camera.night.NightPlanner.plan(plan, com.rawr.camera.night.NightSettings.timeS.value,
-                NIGHT_F_NUMBER, 0.1, 100)
+                NIGHT_F_NUMBER, 0.1, 100, state.value.selectedLensId)
             // Star focus (Dec 18): the viewfinder's frame time while focusing, picked in the exposure row (VF: 1/10,
             // 1/5, 1/2, 1 s; default 1/5). Star peaking sums the frames since the lens last moved (up to 1.6 s).
             // `adb shell setprop debug.rawr.star_view_ms N` overrides it (100 … 1000).
@@ -858,8 +858,9 @@ class NativeCaptureScreenController(
             return
         }
         val motion = com.rawr.camera.night.NightMotion.reading.value
-        var shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso)
-        android.util.Log.i("RawrNight", "NIGHT_PLAN asked=${action.plan} time=${action.timeS} meter=${shutterNs / 1e9}s/iso$iso " +
+        var shot = com.rawr.camera.night.NightPlanner.plan(action.plan, action.timeS, NIGHT_F_NUMBER, shutterNs / 1e9, iso,
+            current.selectedLensId)
+        android.util.Log.i("RawrNight", "NIGHT_PLAN asked=${action.plan} lens=${current.selectedLensId} time=${action.timeS} meter=${shutterNs / 1e9}s/iso$iso " +
             "-> ${shot.plan} ${shot.frames} x ${shot.frameShutterS}s iso${shot.iso} tooBright=${shot.tooBright} " +
             "steady=${motion.steady} shake=${motion.shakeRadS}")
         // Motion (Dec 10): too bright for frames past the viewfinder's 1/5 s (the plan line says so): no shot.

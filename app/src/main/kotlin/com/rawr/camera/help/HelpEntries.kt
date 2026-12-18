@@ -58,9 +58,10 @@ object HelpEntries {
             listOf("manual", "shutter", "iso", "aperture", "white balance", "m mode")),
         e("night", HelpTopic.Shooting, "Night", listOf("MODE"), listOf(
             "For dark scenes and the night sky. It plans a set of long frames for the light and the phone's steadiness, then aligns and merges them. Astro (Auto) runs about 4 minutes; shorter times are on the time row above the shutter. Use a tripod.",
-            "Star trails: the stars' arcs drawn over a long run, the sky and ground kept clean. Keep some ground in view: if the phone sags or is touched, each frame is put back onto the first by it, and a frame shaken while it was exposing is left out and rebuilt from the frames on either side. The burst viewer's Star trails stack does the same from a run's DNGs."
+            "Star trails: the stars' arcs drawn over a long run, the sky and ground kept clean. Keep some ground in view: if the phone sags or is touched, each frame is put back onto the first by it, and a frame shaken while it was exposing is left out and rebuilt from the frames on either side. The burst viewer's Star trails stack does the same from a run's DNGs.",
+            "Astro and Star trails run on the 1x or the 3x (pick it on the lens pill; Night remembers it). The 1x sees the wide sky and is the cleanest. The 3x (75 mm f/1.8) takes in more of each star and draws them as smaller points, for constellations up close, the Milky Way's core or tighter circles around Polaris, but is noisier per pixel and has no DCG, so Star trails runs it at ISO 1600. Each lens keeps its own Night focus."
         ), "Time: Auto, 30 s … 4 min. Stop merges the frames already taken.",
-            listOf("astro", "stars", "dark", "tripod", "sky", "milky way", "star trails", "trails")),
+            listOf("astro", "stars", "dark", "tripod", "sky", "milky way", "star trails", "trails", "3x", "telephoto", "lens")),
         e("long-exposure", HelpTopic.Shooting, "Long exposure", listOf("MODE"), listOf(
             "Its own mode on the mode strip (not part of Night). It blends many frames into one long exposure. Smooth averages them, so water, clouds and crowds turn silky. Light trails keep each spot's brightest moment, so car lights and fireworks draw lines. Still things stay sharp; a tripod helps for longer ones."
         ), "Plan: Smooth / Light trails. Length: on the time row above the shutter.",
@@ -226,7 +227,7 @@ object HelpEntries {
         e("night-vf", HelpTopic.Viewfinder, "Viewfinder speed while focusing (Night)", listOf("NIGHT", "FOCUS"), listOf(
             "VF in Night's exposure row sets how long each viewfinder frame is while you focus on stars: 1/10, 1/5 (default), 1/2 or 1 s.",
             "Faster frames make framing and turning the focus smooth but show fewer faint stars; slower frames show more stars but the picture lags. Star peaking adds up the frames since the lens last moved, so the rings work at any speed. The photo itself is not affected.",
-            "S next to it shows the frame the plan takes (Star trails: 10 s), with a lock: Night sets it, and Night always shoots wide open at f/1.63."
+            "S next to it shows the frame the plan takes (Star trails: 10 s), with a lock: Night sets it, and Night always shoots wide open (f/1.63 on the 1x; the 3x is f/1.8)."
         ), "Night → Astro or Star trails: VF in the exposure row.",
             listOf("viewfinder speed", "fps", "frame rate", "laggy", "slow viewfinder", "vf", "refresh", "aperture")),
         e("level", HelpTopic.Viewfinder, "Level", listOf("TOOLS"), listOf(

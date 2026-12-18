@@ -118,6 +118,12 @@ object NightSettings {
         focusViewMs = ms
         prefs?.edit()?.putInt("focus_view_ms", ms)?.apply()
     }
+    /** Night sky plans (Dec 18, user): the lens last used for them (the 1x or the 3x); null: the 1x. */
+    fun skyLens(): String? = prefs?.getString("sky_lens", null)
+    fun setSkyLens(lensId: String) {
+        if (prefs?.getString("sky_lens", null) != lensId) prefs?.edit()?.putString("sky_lens", lensId)?.apply()
+    }
+
     fun focusViewLabel(ms: Int): String = if (ms >= 1000) "${ms / 1000} s" else "1/${1000 / ms}"
 
     /** Dec 12: a plan picked on its card (Night / Long exposure strips). */

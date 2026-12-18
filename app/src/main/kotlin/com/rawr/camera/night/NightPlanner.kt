@@ -100,6 +100,17 @@ object NightPlanner {
     /** ISO 800 with DCG (the user's moonlit test: sky at 1.5% of clip); the probe lowers it for a bright sky. */
     const val STAR_TRAILS_ISO = 800
     const val STAR_TRAILS_ISO_MIN = 100
+    /**
+     * The 3x in the sky (Dec 18, user): 75 mm f/1.8 on a 1/2.51" IMX858, no DCG. Its lens opening (~12.4 mm / 1.8 =
+     * 6.9 mm) takes in more of each star than the 1x's (8.7 / 1.63 = 5.3 mm), but each binned 1.4 µm pixel gets ~2.7
+     * stops less sky, without DCG's headroom: STAR TRAILS goes a stop up (1600). Astro keeps its 8 s ISO 3200 (NPF on
+     * the 3x: ~8.5 s). Stars cross the frame ~3.3x faster (10 s frames: ~6.5 px a frame).
+     */
+    const val STAR_TRAILS_TELE_ISO = 1600
+
+    /** The sky plans' lenses (Dec 18): the 1x and the 3x (a lens named 2.5x … 4x). */
+    fun isSkyTele(lensId: String?): Boolean =
+        lensId != null && (com.rawr.camera.settings.model.ZoomChain.factorOf(lensId)?.let { it in 2.5f..4f } == true)
 
     /** The TIME / LENGTH choices for a plan (seconds; Night's 0 = Auto). */
     fun times(plan: NightPlan): List<Int> = when (plan) {
@@ -155,6 +166,8 @@ object NightPlanner {
         fNumber: Double,
         meteredShutterS: Double,
         meteredIso: Int,
+        /** The lens the run takes (sky plans: the 1x or the 3x). */
+        lensId: String? = null,
     ): NightShot {
         val exposure = meteredShutterS * meteredIso  // shutter x ISO the scene needs
         return when (asked) {
@@ -165,7 +178,8 @@ object NightPlanner {
                 NightShot(asked, shutter, iso, (time / shutter).roundToInt().coerceIn(MIN_FRAMES, MAX_FRAMES))
             }
             // frames = 0: until stopped (the run counts them).
-            NightPlan.StarTrails -> NightShot(asked, STAR_TRAILS_FRAME_S, STAR_TRAILS_ISO,
+            NightPlan.StarTrails -> NightShot(asked, STAR_TRAILS_FRAME_S,
+                if (isSkyTele(lensId)) STAR_TRAILS_TELE_ISO else STAR_TRAILS_ISO,
                 if (timeS > 0) (timeS / STAR_TRAILS_FRAME_S).roundToInt() else 0)
             NightPlan.Smooth, NightPlan.Trails -> {
                 val length = (if (timeS > 0) timeS else defaultTime(asked)).toDouble()
