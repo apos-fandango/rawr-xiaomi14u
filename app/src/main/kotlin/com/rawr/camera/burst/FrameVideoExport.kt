@@ -73,6 +73,10 @@ object FrameVideoExport {
     const val GIF_LONG_SIDE = 480
     const val GIF_MAX_FRAMES = 150
 
+    /** Frames decoded at once for a video, and the most waiting decoded for the encoder (~6 MB each at 1440 px). */
+    private const val EXPORT_THREADS = 3
+    private const val EXPORT_AHEAD = 6
+
     data class Result(val uri: Uri?, val message: String)
 
     /** Runs on the caller's (background) thread; [progress] gets (done, total) and returns false to stop. */
@@ -185,6 +189,7 @@ object FrameVideoExport {
 
     private fun exportMp4(context: Context, info: BurstInfo, files: List<File>, options: Options, steady: Steady?,
                           progress: (Int, Int) -> Boolean): Result {
+        val startedMs = android.os.SystemClock.uptimeMillis()
         val mime = if (options.format == Format.Hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val (w, h) = frameSize(files.first(), options.shortSide, mime) ?: return Result(null, "No encoder for that size")
         val gains = if (options.deflicker) deflickerGains(files, progress) ?: return Result(null, "Stopped")
@@ -219,7 +224,20 @@ object FrameVideoExport {
         var muxer: MediaMuxer? = null
         var track = -1
         var written = 0
+        // Dec 18 (user: a 203-frame RAW-only time-lapse took ~1 s a frame): each frame was decoded (a DNG in full) on
+        // the encoder's thread, one after another. Frames are now decoded on a few threads ahead of the encoder (in
+        // order, at most EXPORT_AHEAD waiting); DNG decoding is most of the time.
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(EXPORT_THREADS)
+        val ahead = java.util.ArrayDeque<java.util.concurrent.Future<Bitmap?>>()
+        var submitted = 0
+        fun fill() {
+            while (submitted < files.size && ahead.size < EXPORT_AHEAD) {
+                val i = submitted++
+                ahead.add(pool.submit<Bitmap?> { frameBitmap(files[i], w, h, gains[i], steady, i) })
+            }
+        }
         try {
+            fill()
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
             val mux = MediaMuxer(temp.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -237,7 +255,8 @@ object FrameVideoExport {
                             codec.queueInputBuffer(index, 0, 0, queued * frameUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            val bmp = frameBitmap(files[queued], w, h, gains[queued], steady, queued)
+                            val bmp = runCatching { ahead.poll()?.get() }.getOrNull()
+                            fill()
                             val image = codec.getInputImage(index)
                             if (bmp != null && image != null) {
                                 writeYuv(bmp, image)
@@ -275,6 +294,8 @@ object FrameVideoExport {
             temp.delete()
             return Result(null, "Video failed: ${e.message}")
         } finally {
+            pool.shutdownNow()
+            while (ahead.isNotEmpty()) runCatching { ahead.poll()?.let { f -> if (f.isDone) f.get()?.recycle() else f.cancel(true) } }
             runCatching { codec.stop() }
             runCatching { codec.release() }
             runCatching { if (track >= 0) muxer?.stop() }
@@ -284,7 +305,7 @@ object FrameVideoExport {
         val seconds = files.size / options.fps.toFloat()
         val label = "${options.format.label} ${w}x${h} ${options.fps} fps ${bitrate / 1_000_000} Mbps" +
             (if (options.deflicker) ", deflickered" else "") + (if (steady != null) ", steadied" else "")
-        android.util.Log.i("RawrBurst", "BURST_VIDEO_EXPORT frames=${files.size} size=${w}x$h fps=${options.fps} " +
+        android.util.Log.i("RawrBurst", "BURST_VIDEO_EXPORT ms=${android.os.SystemClock.uptimeMillis() - startedMs} frames=${files.size} size=${w}x$h fps=${options.fps} " +
             "format=${options.format} bitrate=$bitrate profile=${format.getIntegerOrNull(MediaFormat.KEY_PROFILE)} written=$written")
         val uri = publish(context, info, temp, "video/mp4", MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             "RAWR_${info.folder}_${if (info.isTimed) "TIMELAPSE" else "BURST"}.mp4")
