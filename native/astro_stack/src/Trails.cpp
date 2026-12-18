@@ -302,6 +302,7 @@ struct TrailsStack::State {
     // Sharpness of the recent frames.
     std::deque<float> sharpHist;
     std::deque<double> zoomHist, rollHist;  // recent frames' zoom and roll (they change slowly)
+    double zoomApplied = 0;            // the zoom the frames are moved by (rate-limited)
     std::deque<double> skyDx, skyDy;   // recent frames' sky step at the picture's centre (per frame)
     std::uint32_t starFixed = 0;       // frames whose trails were put where the stars said
     double pendFixX = 0, pendFixY = 0; // the pending frame's correction by the stars
@@ -797,7 +798,14 @@ double TrailsStack::add(const std::uint16_t* frame) {
                         std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 2), v.end());
                         return v[v.size() / 2];
                     };
-                    const double kS = med(s.zoomHist), rS = med(s.rollHist);
+                    // The zoom is focus breathing as the phone cools: ~0.08% over 35 min on the user's run (~0.0004% a
+                    // frame). Measured on the ground along the bottom, trees swaying at its ends read as zoom: frame to
+                    // frame it jumped up to 0.045% (over 1 px at the top corners: the steps that stayed, Dec 18 21:16).
+                    // The zoom applied follows the measurement by at most 0.002% a frame.
+                    const double kTarget = med(s.zoomHist);
+                    const double kS = s.zoomApplied + std::clamp(kTarget - s.zoomApplied, -2e-5, 2e-5);
+                    s.zoomApplied = kS;
+                    const double rS = med(s.rollHist);
                     // The offset at the centre refitted with the smoothed zoom / roll (mean over the agreeing tiles).
                     double sx = 0, sy = 0;
                     for (std::size_t i = 0; i < tx.size(); ++i)
