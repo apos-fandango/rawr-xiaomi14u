@@ -13,7 +13,9 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <chrono>
 #include <fstream>
+#include <future>
 #include <cmath>
 #include <memory>
 #include <thread>
@@ -1101,12 +1103,46 @@ NightStackResult stackNightDng(const std::vector<std::string>& paths, const std:
         }
         cfg.white = float(refInfo.white);
         rawr::astro_stack::TrailsStack stack(cfg, night.log);
-        std::vector<uint16_t> codes;
+        // Dec 18 (user: ~1 s a frame for 203 frames): the next DNG is read while this one is stacked.
+        std::vector<uint16_t> cur, next;
+        bool okCur = read(0, &cur);
+        double readMs = 0, addMs = 0;
+        const auto clock0 = std::chrono::steady_clock::now();
         for (size_t k = 0; k < count; ++k) {
-            if (stop()) return result;
-            if (!read(k, &codes)) return result;
-            stack.add(codes.data());
+            if (!okCur || stop()) return result;
+            std::future<std::pair<bool, double>> ahead;
+            if (k + 1 < count)
+                ahead = std::async(std::launch::async, [&, k]() {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    std::string error;
+                    Source source;
+                    bool ok = source.open(paths[k + 1], &error);
+                    if (ok && (source.info->width != w || source.info->height != h)) {
+                        error = "The frames' sizes differ";
+                        ok = false;
+                    }
+                    if (ok) ok = decode(source, 0, 0, w, h, &next, &error);
+                    if (!ok) result.error = error;  // read only after get()
+                    return std::make_pair(ok, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                });
+            addMs += stack.add(cur.data());
+            bool okNext = true;
+            if (ahead.valid()) {
+                const auto r = ahead.get();
+                okNext = r.first;
+                readMs += r.second;
+            }
             if (progress) progress(uint32_t(k + 1), steps);
+            if ((k + 1) % 25 == 0 && night.log) {
+                char line[200];
+                std::snprintf(line, sizeof line, "NIGHT_STACK_TIMING frames=%zu readMs=%.0f addMs=%.0f wallMs=%.0f", k + 1,
+                              readMs / double(k + 1), addMs / double(k + 1),
+                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - clock0).count() /
+                                  double(k + 1));
+                night.log(line);
+            }
+            std::swap(cur, next);
+            okCur = okNext;
         }
         auto rendered = stack.render();
         out = std::move(rendered.cfa);

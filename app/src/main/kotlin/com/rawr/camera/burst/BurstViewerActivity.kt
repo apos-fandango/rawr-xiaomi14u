@@ -343,6 +343,11 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
         else "%+.2f s".format(Locale.US, (burst.frames[i].number - burst.pressNumber) / burst.fps.coerceAtLeast(1).toFloat())
     fun runJob(title: String, work: (progress: (Int, Int) -> Boolean) -> String) {
         sheet = null
+        // Dec 18 (user: no notification, slow when minimised): without notification permission the job's notification
+        // is hidden, and HyperOS treats the app as in the background. Asked here, where the job starts.
+        if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context,
+                android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            (context as? android.app.Activity)?.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4211)
         if (!BurstJobs.start(context.applicationContext, title, work)) toast("Still working on the last one")
     }
 
