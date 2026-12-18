@@ -384,7 +384,8 @@ target_compile_options(rawrcam_dng_capture PRIVATE -Wall -Wextra -Wpedantic -Wer
 add_library(rawrcam_dng_convert STATIC convert/DngConverter.cpp convert/DngProbe.cpp)
 target_compile_features(rawrcam_dng_convert PRIVATE cxx_std_20)
 target_include_directories(rawrcam_dng_convert PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ../../../../native/tinydng)
-target_link_libraries(rawrcam_dng_convert PRIVATE rawr_tinydng)
+# Dec 18: night stacks from a run's DNGs (burst viewer: Star trails, Astro).
+target_link_libraries(rawrcam_dng_convert PRIVATE rawr_tinydng rawr::astro_stack)
 # Pixel loops stay optimized in debug builds used for device validation.
 target_compile_options(rawrcam_dng_convert PRIVATE -Wall -Wextra -Wpedantic -Werror -O3)
 
@@ -513,7 +514,7 @@ if(ANDROID)
   find_package(OpenCV REQUIRED CONFIG PATHS ${OpenCV_DIR} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
   message(STATUS "X14U: OpenCV ${OpenCV_VERSION} from ${OpenCV_DIR}: ${OpenCV_LIBS}")
   # Dec 13: renderer/SourceCaptureExif.cpp: the DNG converter's lens EXIF helper (the bracket RAW merge).
-  add_library(rawrcam_pano SHARED pano/PanoStitchJni.cpp pano/PanoStitchCore.cpp pano/StackJni.cpp renderer/SourceCaptureExif.cpp)
+  add_library(rawrcam_pano SHARED pano/PanoStitchJni.cpp pano/PanoStitchCore.cpp pano/StackJni.cpp renderer/SourceCaptureExif.cpp camera/WhiteBalanceMath.cpp)
   target_compile_features(rawrcam_pano PRIVATE cxx_std_17)
   # SYSTEM: OpenCV's own headers stay out of our -Werror (Stack adds calib3d.hpp).
   target_include_directories(rawrcam_pano SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})

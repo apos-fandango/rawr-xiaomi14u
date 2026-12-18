@@ -213,7 +213,9 @@ private fun BurstLibrary(bursts: List<BurstInfo>, onOpen: (String) -> Unit, onDe
                         Text(SimpleDateFormat("d MMM · HH:mm:ss", Locale.getDefault()).format(Date(info.startedAt)),
                             color = Color.White, fontSize = 15.sp)
                         if (info.isTimed) {
-                            Text("Timed · ${info.frames.size} × ${info.intervalS} s", color = Muted, fontSize = 12.sp)
+                            // Dec 18: Night's runs say so (Star trails / Astro), Burst's intervalometer runs "Timed".
+                            Text("${info.kind.label.lowercase().replaceFirstChar { it.uppercase() }} · ${info.frames.size} × ${info.intervalS} s",
+                                color = Muted, fontSize = 12.sp)
                         } else {
                             Text("%.1f s · %d fps".format(Locale.US, info.lengthSeconds, info.fps), color = Muted, fontSize = 12.sp)
                             if (info.preFrames > 0) Text("${info.preFrames} before the press", color = Muted, fontSize = 12.sp)
@@ -355,7 +357,8 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                 modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp))
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    if (burst.isTimed) "TIMED ${clock.format(Date(burst.startedAt))} · ${burst.frames.size} × ${burst.intervalS} s"
+                    // Dec 18 (user): the run says what it is (STAR TRAILS / ASTRO from Night, TIMED, BURST).
+                    if (burst.isTimed) "${burst.kind.label} ${clock.format(Date(burst.startedAt))} · ${burst.frames.size} × ${burst.intervalS} s"
                     else "BURST ${clock.format(Date(burst.startedAt))} · ${burst.frames.size} × ${burst.fps} fps",
                     color = Color.White, fontFamily = Mono, fontSize = 13.sp
                 )
@@ -669,10 +672,13 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     }
     if (sheet == "stack") {
         Box(sheetBox, contentAlignment = sheetAlign) { Box(sheetWidth) {
-            StackSheet(burst, chosenFrames.size, onClose = { sheet = null }) { mode, align, onlySelected ->
+            StackSheet(burst, chosenFrames.size, onClose = { sheet = null }, onStack = { mode, align, onlySelected ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
                 runJob("Stacking (${mode.label})") { progress -> FrameStack.stack(context, burst, frames, mode, align, progress).message }
-            }
+            }, onNightStack = { night, kelvin, onlySelected ->
+                val frames = if (onlySelected) chosenFrames else burst.frames
+                runJob("Stacking (${night.label})") { progress -> FrameStack.stackNight(context, burst, frames, night, kelvin, progress).message }
+            })
         } }
     }
     if (confirmKeep) {
@@ -1008,49 +1014,120 @@ private fun VideoSheet(
     }
 }
 
-/** Stack into one photo: Average / Lighten / Clean, which frames, and alignment for handheld runs. */
+/**
+ * Dec 18 (user, mockup v2): the stacks a run offers, as effect cards (all visible, at most four): night runs and long
+ * frames get Star trails (the run's own blend) and Astro (sharp stars) from their DNGs.
+ */
+private enum class StackChoice(
+    val effect: com.rawr.camera.ui.FrameEffect, val line: String? = null,
+    val mode: FrameStack.Mode? = null, val night: FrameStack.NightStack? = null
+) {
+    Smooth(com.rawr.camera.ui.FrameEffect.SmoothMotion, mode = FrameStack.Mode.Average),
+    LightTrails(com.rawr.camera.ui.FrameEffect.LightTrails, mode = FrameStack.Mode.Lighten),
+    LightAndStarTrails(com.rawr.camera.ui.FrameEffect.LightAndStarTrails, mode = FrameStack.Mode.Lighten),
+    Movers(com.rawr.camera.ui.FrameEffect.RemoveMovers, mode = FrameStack.Mode.Clean),
+    StarTrails(com.rawr.camera.ui.FrameEffect.StarTrails, "Arcs and light trails, the frames you pick",
+        night = FrameStack.NightStack.StarTrails),
+    Astro(com.rawr.camera.ui.FrameEffect.Astro, "Sharp stars and a clean sky, up to ${FrameStack.ASTRO_MAX_FRAMES} frames",
+        night = FrameStack.NightStack.Astro)
+}
+
+/** A run's first frame's exposure in seconds (its manifest's, else the EXIF), 0 when unknown. */
+private fun frameSeconds(burst: BurstInfo): Double {
+    if (burst.frameS > 0) return burst.frameS
+    val file = burst.frames.firstOrNull()?.let { it.jpeg?.takeIf { f -> f.length() > 0 } ?: it.dng } ?: return 0.0
+    return runCatching { android.media.ExifInterface(file.path).getAttributeDouble(android.media.ExifInterface.TAG_EXPOSURE_TIME, 0.0) }
+        .getOrDefault(0.0)
+}
+
+/** Dec 18: the cards for this run, the one selected first. */
+private fun stackChoices(burst: BurstInfo, frameS: Double): List<StackChoice> {
+    val raw = burst.frames.count { it.dng?.let { f -> f.length() > 0 } == true } >= 2
+    return when {
+        raw && burst.kind == RunKind.StarTrails -> listOf(StackChoice.StarTrails, StackChoice.Astro, StackChoice.Smooth)
+        raw && burst.kind == RunKind.Astro -> listOf(StackChoice.Astro, StackChoice.StarTrails)
+        raw && frameS >= 1.0 -> listOf(StackChoice.Smooth, StackChoice.StarTrails, StackChoice.Movers, StackChoice.Astro)
+        frameS >= 1.0 || burst.isNight -> listOf(StackChoice.Smooth, StackChoice.LightAndStarTrails, StackChoice.Movers)
+        else -> listOf(StackChoice.Smooth, StackChoice.LightTrails, StackChoice.Movers)
+    }
+}
+
+/** Stack into one photo: the run's stacks, which frames, and the stack's own options. */
 @Composable
 private fun StackSheet(
     burst: BurstInfo,
     selectedCount: Int,
     onClose: () -> Unit,
-    onStack: (FrameStack.Mode, align: FrameStack.Align, onlySelected: Boolean) -> Unit
+    onStack: (FrameStack.Mode, align: FrameStack.Align, onlySelected: Boolean) -> Unit,
+    onNightStack: (FrameStack.NightStack, kelvin: Int, onlySelected: Boolean) -> Unit
 ) {
-    val modes = FrameStack.Mode.entries
-    var mode by remember { mutableStateOf(FrameStack.Mode.Average) }
+    val frameS = remember(burst.folder) { frameSeconds(burst) }
+    val choices = remember(burst.folder, frameS) { stackChoices(burst, frameS) }
+    var choice by remember(burst.folder) { mutableStateOf(choices.first()) }
     // Dec 13: a timed run is a tripod run (shift only); a burst is handheld.
     var align by remember { mutableStateOf(if (burst.isTimed) FrameStack.Align.Tripod else FrameStack.Align.Handheld) }
+    // Astro: aligned on the stars, or a plain average (Off).
+    var starAlign by remember { mutableStateOf(true) }
+    // Astro's white balance: as shot, or a Night preset.
+    var kelvin by remember { mutableStateOf(0) }
     var onlySelected by remember { mutableStateOf(false) }
     val frames = if (onlySelected) selectedCount else burst.frames.size
+    val tooMany = choice == StackChoice.Astro && frames > FrameStack.ASTRO_MAX_FRAMES
     com.rawr.camera.ui.X14uSheet("STACK INTO ONE PHOTO", onClose) {
-        // Dec 12 (user, mockup approved): the shared effect cards (Long exposure and Night use the same ones).
-        Row(Modifier.fillMaxWidth().height(118.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            modes.forEach { m ->
+        // Dec 12 (user, mockup approved): the shared effect cards (Long exposure and Night use the same ones). Dec 18
+        // (user): all visible, never scrolled.
+        Row(Modifier.fillMaxWidth().height(118.dp), horizontalArrangement = Arrangement.spacedBy(if (choices.size > 3) 5.dp else 7.dp)) {
+            choices.forEach { c ->
                 com.rawr.camera.ui.X14uEffectCard(
-                    m.effect, selected = m == mode, enabled = true, width = null, modifier = Modifier.weight(1f)
-                ) { mode = m }
+                    c.effect, selected = c == choice, enabled = true, width = null, modifier = Modifier.weight(1f),
+                    line = c.line ?: c.effect.line
+                ) { choice = c }
             }
         }
         com.rawr.camera.ui.X14uSheetLabel("Frames")
         com.rawr.camera.ui.X14uSegments(listOf("All ${burst.frames.size}", "Selected $selectedCount"), if (onlySelected) 1 else 0,
             { onlySelected = it == 1 }, enabled = { it == 0 || selectedCount >= 2 })
-        com.rawr.camera.ui.X14uSheetLabel("Align")
-        val aligns = FrameStack.Align.entries
-        com.rawr.camera.ui.X14uSegments(aligns.map { it.label }, aligns.indexOf(align), { align = aligns[it] })
+        when {
+            choice == StackChoice.Astro -> {
+                com.rawr.camera.ui.X14uSheetLabel("Align")
+                com.rawr.camera.ui.X14uSegments(listOf("On the stars", "Off"), if (starAlign) 0 else 1, { starAlign = it == 0 })
+                com.rawr.camera.ui.X14uSheetLabel("White balance")
+                val presets = listOf("As shot" to 0) + com.rawr.camera.ui.NIGHT_WB_PRESETS.map { (name, k) ->
+                    (if (name == "Moonlight") "Moon" else if (name == "Daylight") "Day" else name) to k }
+                com.rawr.camera.ui.X14uSegments(presets.map { it.first }, presets.indexOfFirst { it.second == kelvin }.coerceAtLeast(0),
+                    { kelvin = presets[it].second })
+            }
+            choice.mode != null -> {
+                com.rawr.camera.ui.X14uSheetLabel("Align")
+                val aligns = FrameStack.Align.entries
+                com.rawr.camera.ui.X14uSegments(aligns.map { it.label }, aligns.indexOf(align), { align = aligns[it] })
+            }
+        }
         com.rawr.camera.ui.X14uSheetDivider()
+        val span = ((frames - 1).coerceAtLeast(0) * burst.intervalS).let { if (it >= 60) "${(it + 30) / 60} min" else "$it s" }
         Text(
-            if (frames < 2) "Needs 2 frames or more" else when (mode) {
-                FrameStack.Mode.Average -> if (burst.isTimed) "Like one %s exposure".format(
-                    ((frames - 1).coerceAtLeast(0) * burst.intervalS).let { if (it >= 60) "${(it + 30) / 60} min" else "$it s" })
-                    else "Less noise, motion blurred"
-                FrameStack.Mode.Lighten -> "The brightest of each point: trails of moving lights"
-                FrameStack.Mode.Clean -> "What stays still: passers-by and cars go (two passes)"
+            if (frames < 2) "Needs 2 frames or more"
+            else if (tooMany) "Astro takes up to ${FrameStack.ASTRO_MAX_FRAMES} frames (about 10 min): select fewer"
+            else when (choice) {
+                StackChoice.Smooth -> if (burst.isTimed) "Like one $span exposure" else "Less noise, motion blurred"
+                StackChoice.LightTrails, StackChoice.LightAndStarTrails -> "The brightest of each point: trails of moving lights"
+                StackChoice.Movers -> "What stays still: passers-by and cars go (two passes)"
+                StackChoice.StarTrails -> "$frames frames · $span of sky turning · as the run's own photo · DNG + JPEG"
+                StackChoice.Astro -> "$frames frames · $span · sky and ground stacked apart, hot pixels out · DNG + JPEG"
             } + " · to " + BurstStore.exportDir(burst).removeSuffix("/"),
             color = Color.White.copy(alpha = .7f), fontSize = 12.sp
         )
         com.rawr.camera.ui.X14uSegments(listOf("Cancel", "Stack"), null, { i ->
-            if (i == 0) onClose() else onStack(mode, align, onlySelected)
-        }, enabled = { it == 0 || frames >= 2 }, emphasis = 1)
+            if (i == 0) onClose()
+            else {
+                val mode = choice.mode
+                val night = choice.night
+                if (mode != null) onStack(mode, align, onlySelected)
+                else if (night != null) onNightStack(
+                    if (night == FrameStack.NightStack.Astro && !starAlign) FrameStack.NightStack.Average else night,
+                    if (night == FrameStack.NightStack.Astro) kelvin else 0, onlySelected)
+            }
+        }, enabled = { it == 0 || (frames >= 2 && !tooMany) }, emphasis = 1)
     }
 }
 

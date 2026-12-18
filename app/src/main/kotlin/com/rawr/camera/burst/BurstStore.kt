@@ -9,6 +9,17 @@ import android.provider.MediaStore
 import org.json.JSONObject
 import java.io.File
 
+/** Dec 18 (user): a run says what it is: its label, its stacks and where its exports go. */
+enum class RunKind(val id: String, val label: String) {
+    Burst("burst", "BURST"), Timed("timed", "TIMED"), StarTrails("trails", "STAR TRAILS"), Astro("astro", "ASTRO");
+    companion object {
+        fun of(id: String?, folder: String, intervalS: Int): RunKind = entries.firstOrNull { it.id == id && it != Timed }
+            // Runs written before Dec 18 say "timed"; Night's STAR TRAILS runs are named TRAILS_…
+            ?: if (folder.startsWith("TRAILS_")) StarTrails else if (folder.startsWith("ASTRO_")) Astro
+            else if (intervalS > 0 || id == "timed") Timed else Burst
+    }
+}
+
 /** One frame of a burst: its file number (time order; pre-capture frames first) and its files. */
 data class BurstFrame(val number: Int, val jpeg: File?, val dng: File?) {
     /** The file to look at (JPEG when there is one). */
@@ -34,9 +45,15 @@ data class BurstInfo(
     /** Dec 13: an exposure bracket set: each frame's EV from the meter, in file order (null: not a bracket set). */
     val bracketEvs: List<Double>? = null,
     /** Dec 13: a bracket set taken as Tripod (OIS off), else Handheld. */
-    val bracketTripod: Boolean = true
+    val bracketTripod: Boolean = true,
+    /** Dec 18 (user): what made the run: Burst, Timed (Burst's intervalometer), or Night's STAR TRAILS / ASTRO. */
+    val kind: RunKind = if (intervalS > 0) RunKind.Timed else RunKind.Burst,
+    /** Dec 18: a night run's frame exposure in seconds (0 = unknown; then the frames' EXIF tells). */
+    val frameS: Double = 0.0
 ) {
     val isTimed: Boolean get() = intervalS > 0
+    /** Night's own runs (STAR TRAILS, ASTRO): their exports go to DCIM/Rawr Night. */
+    val isNight: Boolean get() = kind == RunKind.StarTrails || kind == RunKind.Astro
     val isBracket: Boolean get() = bracketEvs != null
     val coverFrame: BurstFrame? get() = frames.firstOrNull { it.number == cover } ?: frames.firstOrNull()
     val lengthSeconds: Float get() = if (fps > 0) frames.size / fps.toFloat() else 0f
@@ -98,25 +115,33 @@ object BurstStore {
             frames = frames,
             intervalS = json?.optInt("intervalS", 0) ?: 0,
             bracketEvs = json?.optJSONArray("bracketEv")?.let { a -> List(a.length()) { a.optDouble(it) } },
-            bracketTripod = json?.optBoolean("bracketTripod", true) ?: true
+            bracketTripod = json?.optBoolean("bracketTripod", true) ?: true,
+            kind = RunKind.of(json?.optString("kind"), folder, json?.optInt("intervalS", 0) ?: 0),
+            frameS = json?.optDouble("frameS", 0.0)?.takeIf { it.isFinite() } ?: 0.0
         )
     }
 
     /** A timed burst run ended: its manifest (the viewer plays it at [playFps]). */
-    fun writeTimedManifest(context: Context, folder: String, startedAt: Long, intervalS: Int, photos: Int, playFps: Int = 24) {
+    fun writeTimedManifest(context: Context, folder: String, startedAt: Long, intervalS: Int, photos: Int, playFps: Int = 24,
+                           kind: RunKind = RunKind.Timed, frameS: Double = 0.0) {
         runCatching {
             val file = manifestFile(context, folder)
             file.parentFile?.mkdirs()
             file.writeText(JSONObject()
-                .put("folder", folder).put("kind", "timed").put("startedAt", startedAt)
+                .put("folder", folder).put("kind", kind.id).put("frameS", frameS).put("startedAt", startedAt)
                 .put("intervalS", intervalS).put("fps", playFps).put("preFrames", 0)
                 .put("pressNumber", 1).put("cover", 1).put("liveFrames", photos)
                 .put("format", "Jpeg").put("rawKeepDays", 0).toString(2))
         }
     }
 
-    /** Where a run's exports go: DCIM/Rawr Bursts or DCIM/Rawr Timed. */
-    fun exportDir(info: BurstInfo): String = if (info.isTimed) "DCIM/Rawr Timed/${info.folder}/" else "DCIM/Rawr Bursts/${info.folder}/"
+    /** Where a run's exports go: DCIM/Rawr Bursts, DCIM/Rawr Timed or (Dec 18, Night's runs) DCIM/Rawr Night. */
+    fun exportDir(info: BurstInfo): String = when {
+        // The run's build-up video (…_BUILDUP) goes next to its other exports.
+        info.isNight -> "DCIM/Rawr Night/${info.folder.removeSuffix("_BUILDUP")}/"
+        info.isTimed -> "DCIM/Rawr Timed/${info.folder}/"
+        else -> "DCIM/Rawr Bursts/${info.folder}/"
+    }
 
     fun setCover(context: Context, folder: String, number: Int) {
         val file = manifestFile(context, folder)

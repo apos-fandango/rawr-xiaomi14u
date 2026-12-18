@@ -1070,7 +1070,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                     runCatching {
                         // The frames as a timed run in the burst viewer (play, stack, time-lapse).
                         com.rawr.camera.burst.BurstStore.writeTimedManifest(app, folder, startedAtWallMs,
-                            Math.round(frameS).toInt().coerceAtLeast(1), frames)
+                            Math.round(frameS).toInt().coerceAtLeast(1), frames,
+                            kind = com.rawr.camera.burst.RunKind.StarTrails, frameS = frameS)
                     }
                     val dir = java.io.File(app.filesDir, "trails_buildup/$folder")
                     val files = dir.listFiles()?.filter { it.name.endsWith(".jpg") }?.sortedBy { it.name }.orEmpty()
@@ -1078,7 +1079,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                         val built = files.mapIndexed { i, f -> com.rawr.camera.burst.BurstFrame(i + 1, f, null) }
                         val info = com.rawr.camera.burst.BurstInfo(folder = "${folder}_BUILDUP", startedAt = startedAtWallMs, fps = 24,
                             preFrames = 0, pressNumber = 1, cover = built.size, format = "JPEG", rawKeepDays = 0, frames = built,
-                            intervalS = Math.round(frameS).toInt().coerceAtLeast(1))
+                            intervalS = Math.round(frameS).toInt().coerceAtLeast(1), kind = com.rawr.camera.burst.RunKind.StarTrails)
                         val r = com.rawr.camera.burst.FrameVideoExport.export(app, info, built,
                             com.rawr.camera.burst.FrameVideoExport.Options(com.rawr.camera.burst.FrameVideoExport.Format.H264, 24, 1080)) { _, _ -> true }
                         android.util.Log.i("RawrNight", "TRAILS_VIDEO frames=${files.size} ${r.message} uri=${r.uri}")

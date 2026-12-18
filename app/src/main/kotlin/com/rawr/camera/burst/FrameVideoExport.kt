@@ -308,7 +308,9 @@ object FrameVideoExport {
         android.util.Log.i("RawrBurst", "BURST_VIDEO_EXPORT ms=${android.os.SystemClock.uptimeMillis() - startedMs} frames=${files.size} size=${w}x$h fps=${options.fps} " +
             "format=${options.format} bitrate=$bitrate profile=${format.getIntegerOrNull(MediaFormat.KEY_PROFILE)} written=$written")
         val uri = publish(context, info, temp, "video/mp4", MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-            "RAWR_${info.folder}_${if (info.isTimed) "TIMELAPSE" else "BURST"}.mp4")
+            // Dec 18: a STAR TRAILS build-up video is named by its folder (…_BUILDUP), the rest TIMELAPSE / BURST.
+            if (info.folder.endsWith("_BUILDUP")) "RAWR_${info.folder}.mp4"
+            else "RAWR_${info.folder}_${if (info.isTimed) "TIMELAPSE" else "BURST"}.mp4")
         temp.delete()
         return Result(uri, if (uri != null) "Saved %.1f s video (%s)".format(java.util.Locale.US, seconds, label) else "Can't save the video")
     }

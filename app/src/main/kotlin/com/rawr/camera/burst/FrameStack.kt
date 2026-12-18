@@ -46,6 +46,13 @@ internal object FrameStackNative {
     external fun setJpegSampling(sampling: Int)
 
     external fun mergeRawHdr(paths: Array<String>, evs: DoubleArray, ref: Int, alignMode: Int, outPath: String, deghost: Boolean, progress: Progress?): String
+
+    /**
+     * Dec 18: a night run's DNGs stacked into one DNG ([NightStack.id]: 0 star trails, 1 astro on the stars, 2 average);
+     * [kelvin] > 0 = that white balance. Decoded frames wait in [tempDir] (astro / average). "OK|frames|aligned|hot".
+     */
+    external fun stackNight(paths: Array<String>, mode: Int, kelvin: Int, tempDir: String, outPath: String,
+                            description: String, progress: Progress?): String
 }
 
 /**
@@ -266,6 +273,79 @@ object FrameStack {
             return Result(uri, "Saved DNG: RAW merge of ${summary.removePrefix("OK|")}")
         } finally {
             temp.delete()
+        }
+    }
+
+    /** Dec 18 (user, mockup v2): the viewer's night stacks, from a run's DNGs. */
+    enum class NightStack(val id: Int, val suffix: String, val label: String) {
+        StarTrails(0, "TRAILS", "Star trails"), Astro(1, "ASTRO", "Astro"), Average(2, "ASTRO", "Astro (no alignment)")
+    }
+
+    /** Astro stacks at most this many frames (~10 min of 10 s frames: the sky turns, the ground blurs past it). */
+    const val ASTRO_MAX_FRAMES = 60
+
+    /**
+     * Dec 18: STAR TRAILS (the run's own blend, TrailsStack) or Astro (AstroStack: the sky aligned on the stars, the
+     * ground fixed; [stack] Average = no alignment) from the run's DNGs, saved with the run's exports as
+     * RAWR_<folder>_TRAILS / _ASTRO .dng and a .jpg developed from it (the phone's own DNG rendering, as the viewer
+     * shows RAW frames; Rawr's DNG editor develops the DNG fully). [kelvin] > 0: a Night white balance preset.
+     */
+    fun stackNight(context: Context, info: BurstInfo, frames: List<BurstFrame>, stack: NightStack, kelvin: Int,
+                   progress: (Int, Int) -> Boolean): Result {
+        if (!FrameStackNative.available) return Result(null, "Stacking isn't available on this build")
+        val dngs = frames.sortedBy { it.number }.mapNotNull { it.dng?.takeIf { f -> f.length() > 0 } }
+        if (dngs.size < 2) return Result(null, "Needs at least 2 DNG frames")
+        if (stack != NightStack.StarTrails && dngs.size > ASTRO_MAX_FRAMES)
+            return Result(null, "Astro takes up to $ASTRO_MAX_FRAMES frames: select fewer")
+        val stamp = System.currentTimeMillis()
+        val temp = File(context.cacheDir, "night_$stamp.dng")
+        val jpeg = File(context.cacheDir, "night_$stamp.jpg")
+        val tempDir = File(context.cacheDir, "night_frames_$stamp").apply { mkdirs() }
+        val wb = if (kelvin > 0) ", ${kelvin} K" else ""
+        val how = "${stack.label} stack of ${dngs.size} frames$wb (Rawr ${info.kind.label.lowercase()} run ${info.folder})"
+        try {
+            val summary = FrameStackNative.stackNight(dngs.map { it.absolutePath }.toTypedArray(), stack.id, kelvin,
+                tempDir.absolutePath, temp.absolutePath, how,
+                object : FrameStackNative.Progress {
+                    // The JPEG afterwards is the last step.
+                    override fun onProgress(done: Int, total: Int) = progress(done, total + 1)
+                })
+            if (!summary.startsWith("OK|")) return Result(null, summary)
+            val parts = summary.removePrefix("OK|").split('|')
+            val aligned = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            val resolver = context.contentResolver
+            val name = "RAWR_${info.folder}_${stack.suffix}"
+            fun publish(file: File, display: String, mime: String): Uri? {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, display)
+                    put(MediaStore.Images.Media.MIME_TYPE, mime)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, BurstStore.exportDir(info))
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+                resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                return uri
+            }
+            val dngUri = publish(temp, "$name.dng", "image/x-adobe-dng") ?: return Result(null, "Can't save the DNG")
+            // The JPEG: the DNG as the phone renders it (upright), the first frame's EXIF.
+            var jpegUri: Uri? = null
+            BurstStore.decode(temp, 8192)?.let { bitmap ->
+                runCatching { jpeg.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, OutputPrefs.jpegQuality(context), it) } }
+                bitmap.recycle()
+                if (jpeg.length() > 0) {
+                    copyExif(dngs.first(), jpeg, how)
+                    jpegUri = publish(jpeg, "$name.jpg", "image/jpeg")
+                }
+            }
+            progress(1, 1)
+            val alignedNote = if (stack == NightStack.Astro) ", $aligned aligned on the stars" else ""
+            return Result(jpegUri ?: dngUri, "Saved: ${stack.label} of ${dngs.size} frames$alignedNote (DNG" +
+                (if (jpegUri != null) " + JPEG" else "") + ")")
+        } finally {
+            temp.delete()
+            jpeg.delete()
+            tempDir.deleteRecursively()
         }
     }
 

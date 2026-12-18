@@ -5,12 +5,15 @@
 #include "metadata/ExifTime.h"
 #include "metadata/GpsMetadata.h"
 #include "renderer/SourceCaptureExif.h"
+#include "rawr/astro_stack/AstroStack.h"
+#include "rawr/astro_stack/Trails.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <fstream>
 #include <cmath>
 #include <memory>
 #include <thread>
@@ -986,6 +989,206 @@ BracketMergeResult mergeBracketDng(const std::vector<std::string>& paths, const 
     result.ok = true;
     result.headroomEv = std::log2(headroom);
     result.clippedPercent = 100.0 * double(clipped) / double(outCodes.size());
+    return result;
+}
+
+
+namespace {
+
+// The bracket merge's writer, for any full-size CFA codes with the given metadata.
+bool writeCodesDng(Source& ref, tinydng_raw_info& raw, tinydng_exif& exif, const std::vector<uint16_t>& codes,
+                   uint32_t w, uint32_t h, const std::string& destination, std::string* error) {
+    tinydng_write_image image{};
+    image.width = w;
+    image.height = h;
+    image.samples_per_pixel = 1;
+    image.bits_per_sample = 16;
+    image.sample_format = 1;
+    image.cfa = &ref.info->cfa;
+    image.raw = &raw;
+    image.exif = &exif;
+    image.gps = ref.gps.gps ? &*ref.gps.gps : nullptr;
+    const uint32_t across = (w + kRecompressTile - 1) / kRecompressTile;
+    const uint32_t down = (h + kRecompressTile - 1) / kRecompressTile;
+    std::vector<uint16_t> tile;
+    auto cut = [&](uint32_t x, uint32_t y, uint32_t tw, uint32_t th) {
+        tile.resize(size_t(tw) * th);
+        for (uint32_t r = 0; r < th; ++r)
+            std::memcpy(tile.data() + size_t(r) * tw, codes.data() + size_t(y + r) * w + x, size_t(tw) * 2);
+    };
+    const uint32_t sw = std::min(kRecompressTile, w) & ~1u, sh = std::min(kRecompressTile, h) & ~1u;
+    cut(((w - sw) / 2) & ~1u, ((h - sh) / 2) & ~1u, sw, sh);
+    const uint8_t predictor = choosePredictor(ref.ctx, tile.data(), sw, sh);
+    Writer writer;
+    if (!writer.create(ref.ctx, destination, image, predictor, kRecompressTile, error)) {
+        std::remove(destination.c_str());
+        return false;
+    }
+    for (uint32_t ty = 0; ty < down; ++ty) {
+        for (uint32_t tx = 0; tx < across; ++tx) {
+            const uint32_t x = tx * kRecompressTile, y = ty * kRecompressTile;
+            cut(x, y, std::min(kRecompressTile, w - x), std::min(kRecompressTile, h - y));
+            if (!writer.tile(ty * across + tx, tile.data(), error)) {
+                std::remove(destination.c_str());
+                return false;
+            }
+        }
+    }
+    if (!writer.finish(error)) {
+        std::remove(destination.c_str());
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+NightStackResult stackNightDng(const std::vector<std::string>& paths, const std::string& destination,
+                               const NightStackOptions& night, const ConvertProgress& progress,
+                               const ConvertCancelled& cancelled, const ConvertOptions& options) {
+    NightStackResult result;
+    const size_t count = paths.size();
+    if (count < 2) {
+        result.error = "Needs at least 2 DNG frames";
+        return result;
+    }
+    auto stop = [&]() {
+        if (cancelled && cancelled()) {
+            result.cancelled = true;
+            result.error = "Stopped";
+            return true;
+        }
+        return false;
+    };
+    Source ref;
+    if (!ref.open(paths.front(), &result.error)) return result;
+    BracketInfo refInfo;
+    if (!bracketInfo(ref, &refInfo, &result.error)) return result;
+    uint8_t anchoredColors[4], colors[4];
+    if (!bayerColors(ref.info->cfa, anchoredColors)) {
+        result.error = "Needs an RGB Bayer pattern";
+        return result;
+    }
+    const tinydng_raw_info& refRaw = ref.info->raw;
+    const uint32_t top = refRaw.has_active_area ? refRaw.active_area[0] : 0;
+    const uint32_t left = refRaw.has_active_area ? refRaw.active_area[1] : 0;
+    reanchor(anchoredColors, colors, top, left);
+    const uint32_t w = ref.info->width, h = ref.info->height;
+    const uint32_t steps = uint32_t(count) + 1;
+    // Each frame's codes, checked against the first frame's size.
+    auto read = [&](size_t k, std::vector<uint16_t>* codes) {
+        Source source;
+        if (!source.open(paths[k], &result.error)) return false;
+        if (source.info->width != w || source.info->height != h) {
+            result.error = "The frames' sizes differ";
+            return false;
+        }
+        return decode(source, 0, 0, w, h, codes, &result.error);
+    };
+    std::vector<uint16_t> out;
+    float outputScale = 1.0f;
+    if (night.mode == 0) {
+        rawr::astro_stack::TrailsConfig cfg;
+        cfg.width = w;
+        cfg.height = h;
+        for (int i = 0; i < 4; ++i) {
+            cfg.black[i] = float(refInfo.black[i]);
+            cfg.colorAt[i] = colors[i];
+        }
+        cfg.white = float(refInfo.white);
+        rawr::astro_stack::TrailsStack stack(cfg);
+        std::vector<uint16_t> codes;
+        for (size_t k = 0; k < count; ++k) {
+            if (stop()) return result;
+            if (!read(k, &codes)) return result;
+            stack.add(codes.data());
+            if (progress) progress(uint32_t(k + 1), steps);
+        }
+        auto rendered = stack.render();
+        out = std::move(rendered.cfa);
+        result.frames = rendered.frames;
+        result.hotPixels = rendered.hotPixels;
+    } else {
+        // AstroStack reads the frames in row windows several times: they wait decoded in the temp folder.
+        std::vector<std::string> files;
+        auto cleanup = [&]() { for (const auto& f : files) std::remove(f.c_str()); };
+        std::vector<uint16_t> codes;
+        for (size_t k = 0; k < count; ++k) {
+            if (stop()) { cleanup(); return result; }
+            if (!read(k, &codes)) { cleanup(); return result; }
+            files.push_back(night.tempDir + "/night_stack_" + std::to_string(k) + ".raw");
+            std::ofstream f(files.back(), std::ios::binary);
+            f.write(reinterpret_cast<const char*>(codes.data()), std::streamsize(codes.size() * 2));
+            if (!f) {
+                result.error = "Not enough space for the frames";
+                cleanup();
+                return result;
+            }
+            if (progress) progress(uint32_t(k + 1), steps);
+        }
+        rawr::astro_stack::Config cfg;
+        cfg.combine = night.mode == 1 ? 0 : 1;
+        cfg.width = w;
+        cfg.height = h;
+        for (int i = 0; i < 4; ++i) cfg.black[i] = float(refInfo.black[i]);
+        cfg.white = float(refInfo.white);
+        // Averaging gains precision: codes widened 4x while they fit 16 bits (as Night's ASTRO DNG).
+        outputScale = float(std::max(1.0, std::floor(65535.0 / std::max(1.0, refInfo.white))));
+        outputScale = std::min(outputScale, 4.0f);
+        cfg.outputScale = outputScale;
+        cfg.reference = uint32_t(count / 2);
+        // The lens: focal from the 35 mm equivalent (36 mm across), else the X14U 1x's.
+        const tinydng_exif* e = &ref.info->exif;
+        if (!e->has_focal_length_35mm) e = tinydng_document_exif(ref.doc);
+        if (e && e->has_focal_length_35mm && e->focal_length_35mm > 0)
+            cfg.focalPx = float(double(e->focal_length_35mm) * w / 36.0);
+        std::vector<std::ifstream> streams(count);
+        for (size_t k = 0; k < count; ++k) streams[k].open(files[k], std::ios::binary);
+        try {
+            auto stacked = rawr::astro_stack::stack(cfg, uint32_t(count),
+                [&](uint32_t index, uint32_t y0, uint32_t rows, uint16_t* dst) {
+                    auto& f = streams[index];
+                    f.clear();
+                    f.seekg(std::streamoff(size_t(y0) * w * 2));
+                    f.read(reinterpret_cast<char*>(dst), std::streamsize(size_t(rows) * w * 2));
+                });
+            out = std::move(stacked.cfa);
+            result.frames = uint32_t(count);
+            result.aligned = stacked.alignedFrames;
+            result.hotPixels = stacked.hotPixels;
+        } catch (const std::exception& error) {
+            result.error = error.what();
+            streams.clear();
+            cleanup();
+            return result;
+        }
+        streams.clear();
+        cleanup();
+    }
+    if (out.size() != size_t(w) * h) {
+        result.error = "Stack failed";
+        return result;
+    }
+    tinydng_raw_info raw = ref.info->raw;
+    ref.preserveLensInfo(raw);
+    double black[4];
+    if (!blackByPhase(raw, black, &result.error)) return result;
+    for (double& b : black) b *= outputScale;
+    if (raw.black_level_present || outputScale != 1.0f) ensureExactBlack(raw, black);
+    for (int i = 0; i < 4; ++i) raw.white_level[i] = int32_t(std::min(65535.0, refInfo.white * outputScale));
+    raw.white_level_present = 1;
+    // Averaged frames: no longer one frame's noise.
+    if (night.mode != 0) raw.noise_profile_count = 0;
+    if (night.neutralSet) {
+        for (int i = 0; i < 3; ++i) raw.as_shot_neutral[i] = night.neutral[i];
+        raw.has_as_shot_neutral = 1;
+    }
+    tinydng_exif exif = ref.exif(options);
+    std::string description = night.description;
+    exif.image_description = description.empty() ? nullptr : description.data();
+    if (!writeCodesDng(ref, raw, exif, out, w, h, destination, &result.error)) return result;
+    if (progress) progress(steps, steps);
+    result.ok = true;
     return result;
 }
 

@@ -98,6 +98,8 @@ internal fun X14uEffectCard(
     modifier: Modifier = Modifier,
     /** Dec 17: a toggle chip on the drawing (STAR TRAILS' "+ build-up video"): its label, on, and the toggle. */
     chip: Triple<String, Boolean, () -> Unit>? = null,
+    /** Dec 18: the card's line where it means something else (the burst viewer's Star trails / Astro stacks). */
+    line: String = effect.line,
     onClick: () -> Unit
 ) {
     val haptics = LocalCaptureHaptics.current
@@ -150,7 +152,7 @@ internal fun X14uEffectCard(
             }
         }
         Text(
-            effect.line, fontFamily = X14uFont, fontSize = dpText(10.5f), color = engraved.copy(alpha = .55f),
+            line, fontFamily = X14uFont, fontSize = dpText(10.5f), color = engraved.copy(alpha = .55f),
             maxLines = 2, lineHeight = dpText(13f),
             modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 1.dp, bottom = 7.dp)
         )

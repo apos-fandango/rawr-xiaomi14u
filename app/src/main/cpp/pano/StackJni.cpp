@@ -12,6 +12,7 @@
 // frames: land, not clouds or water), the patches' agreeing median; Lanczos resampling. The same measurement
 // steadies the video export (shifts()).
 #include <android/log.h>
+#include "camera/WhiteBalanceMath.h"
 #include "convert/DngConverter.h"
 #include "pano/JpegParams.h"
 #include <jni.h>
@@ -1153,6 +1154,52 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
 }
 
 // Dec 13: Settings' chroma subsampling for this library's JPEGs (0 = 4:4:4, 1 = 4:2:2, 2 = 4:2:0).
+// Dec 18 (burst viewer): a night run's DNGs stacked into one DNG: [mode] 0 star trails, 1 astro (aligned on the
+// stars), 2 average; [kelvin] > 0 = that white balance (a Night preset) in AsShotNeutral. "OK|frames|aligned|hot" or why not.
+extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative_stackNight(
+    JNIEnv* env, jobject, jobjectArray jpaths, jint mode, jint kelvin, jstring jtemp, jstring jout, jstring jdescription,
+    jobject progress) {
+    std::vector<std::string> paths;
+    const jsize n = env->GetArrayLength(jpaths);
+    for (jsize i = 0; i < n; ++i) {
+        auto s = static_cast<jstring>(env->GetObjectArrayElement(jpaths, i));
+        paths.push_back(jstr(env, s));
+        env->DeleteLocalRef(s);
+    }
+    jmethodID onProgress = nullptr;
+    if (progress) {
+        jclass cls = env->GetObjectClass(progress);
+        onProgress = env->GetMethodID(cls, "onProgress", "(II)Z");
+        env->DeleteLocalRef(cls);
+    }
+    bool stopped = false;
+    rawrcam::convert::NightStackOptions night;
+    night.mode = int(mode);
+    night.tempDir = jstr(env, jtemp);
+    night.description = jstr(env, jdescription);
+    if (kelvin > 0) {
+        const auto gains = rawrcam::camera::whiteBalanceGainsForTempTint(int32_t(kelvin), 0);
+        const double g = 0.5 * (double(gains[1]) + double(gains[2]));
+        night.neutralSet = true;
+        night.neutral[0] = g / double(gains[0]);
+        night.neutral[1] = 1.0;
+        night.neutral[2] = g / double(gains[3]);
+    }
+    const auto result = rawrcam::convert::stackNightDng(
+        paths, jstr(env, jout), night,
+        [&](uint32_t done, uint32_t total) {
+            if (onProgress && env->CallBooleanMethod(progress, onProgress, jint(done), jint(total)) != JNI_TRUE) stopped = true;
+        },
+        [&] { return stopped; });
+    __android_log_print(ANDROID_LOG_INFO, "RawrStack", "NIGHT_STACK mode=%d frames=%u aligned=%u hot=%u kelvin=%d ok=%d %s",
+                        int(mode), result.frames, result.aligned, result.hotPixels, int(kelvin), result.ok ? 1 : 0,
+                        result.error.c_str());
+    if (!result.ok) return env->NewStringUTF(result.error.empty() ? "Stack failed" : result.error.c_str());
+    const std::string ok = "OK|" + std::to_string(result.frames) + "|" + std::to_string(result.aligned) + "|" +
+                           std::to_string(result.hotPixels);
+    return env->NewStringUTF(ok.c_str());
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_burst_FrameStackNative_setJpegSampling(JNIEnv*, jobject, jint sampling) {
     x14u::jpegSampling().store(std::clamp(int(sampling), 0, 2));
 }

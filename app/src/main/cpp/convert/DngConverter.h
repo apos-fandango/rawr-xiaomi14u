@@ -81,6 +81,31 @@ BracketMergeResult mergeBracketDng(const std::vector<std::string>& paths, const 
                                    const std::vector<std::vector<float>>* ghost = nullptr, uint32_t ghostWidth = 0,
                                    uint32_t ghostHeight = 0);
 
+// ---- X14U night stacks from a run's DNGs (Dec 18, burst viewer) -----------------------------------------------
+// A STAR TRAILS / ASTRO / night Timed run's DNGs (same camera, size and CFA) stacked into one CFA DNG with the first
+// frame's metadata: star trails (the run's own TrailsStack), Astro (AstroStack: sky aligned on the stars, ground
+// fixed) or a plain average (Astro with alignment Off).
+struct NightStackOptions {
+    int mode = 0;               // 0 star trails, 1 astro (aligned on the stars), 2 average (no alignment)
+    bool neutralSet = false;    // white balance for the DNG's AsShotNeutral (a Night preset); else the frame's own
+    double neutral[3] = {1, 1, 1};
+    std::string tempDir;        // astro / average: the decoded frames are kept here while stacking
+    std::string description;    // ImageDescription
+};
+
+struct NightStackResult {
+    bool ok = false;
+    bool cancelled = false;
+    std::string error;
+    uint32_t frames = 0;
+    uint32_t aligned = 0;       // astro: frames aligned on the stars
+    uint32_t hotPixels = 0;
+};
+
+NightStackResult stackNightDng(const std::vector<std::string>& paths, const std::string& destination,
+                               const NightStackOptions& night, const ConvertProgress& progress = {},
+                               const ConvertCancelled& cancelled = {}, const ConvertOptions& options = {});
+
 // Raw metadata of a downscaled image. Owns the rewritten opcode parameters.
 class BinnedRaw {
    public:
