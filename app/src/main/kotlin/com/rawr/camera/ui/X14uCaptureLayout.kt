@@ -161,10 +161,81 @@ internal val X14uFont = FontFamily.Default
 /** X14U Night: Astro runs on the 1x lens only (its largest sensor, f/1.63). */
 private const val ASTRO_LENS = "1x"
 /** Night sky fine focus (Dec 18): one − / + tap in the loupe, dioptres (the 1x's sharp zone is about ±0.07 D). */
-private const val NIGHT_FINE_STEP_D = .01f
 /** Night sky's exposure row (Dec 18): the plan's frame shutter (locked) and the focusing viewfinder's speed. */
-/** STAR TRAILS with the build-up video on (Dec 18): a filled chip in the Night line. */
-private const val NIGHT_VIDEO_CHIP = "▶ VIDEO"
+/** Night line icons (Dec 19, user: the text got cut off): tripod (steady / needed), until stopped, build-up video. */
+private const val NIGHT_TRIPOD_STEADY = "icon:tripod-steady"
+private const val NIGHT_TRIPOD_NEEDED = "icon:tripod-needed"
+private const val NIGHT_UNTIL_STOP = "icon:until-stop"
+private const val NIGHT_VIDEO_ON = "icon:video-on"
+private const val NIGHT_VIDEO_OFF = "icon:video-off"
+private val NIGHT_ICON_CHIPS = setOf(NIGHT_TRIPOD_STEADY, NIGHT_TRIPOD_NEEDED, NIGHT_UNTIL_STOP, NIGHT_VIDEO_ON, NIGHT_VIDEO_OFF)
+
+/** One icon chip of the Night line, the same size as its text chips; the video one turns the build-up video on / off. */
+@Composable
+private fun NightIconChip(kind: String) {
+    val haptics = LocalCaptureHaptics.current
+    val videoOn = kind == NIGHT_VIDEO_ON
+    val video = videoOn || kind == NIGHT_VIDEO_OFF
+    val tint = when (kind) {
+        NIGHT_TRIPOD_STEADY -> Color(0xFF5BD16A)
+        NIGHT_TRIPOD_NEEDED -> Color(0xFFE08A3C)
+        NIGHT_VIDEO_ON -> Color.Black
+        NIGHT_VIDEO_OFF -> CaptureColors.Accent.copy(alpha = .7f)
+        else -> CaptureColors.Accent
+    }
+    Box(
+        Modifier
+            .height(20.dp)
+            .background(if (videoOn) CaptureColors.Accent else Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
+            .then(if (kind == NIGHT_VIDEO_OFF) Modifier.border(1.dp, CaptureColors.Accent.copy(alpha = .55f), RoundedCornerShape(6.dp))
+                else Modifier)
+            .then(if (!video) Modifier else Modifier
+                .clickable {
+                    haptics.selection()
+                    com.rawr.camera.night.NightSettings.chooseTrailsVideo(!videoOn)
+                }
+                .testTag("x14u_night_video_toggle"))
+            .semantics {
+                contentDescription = when (kind) {
+                    NIGHT_TRIPOD_STEADY -> "Steady"
+                    NIGHT_TRIPOD_NEEDED -> "Tripod needed"
+                    NIGHT_UNTIL_STOP -> "Until stopped"
+                    NIGHT_VIDEO_ON -> "Build-up video on. Tap to turn off."
+                    else -> "Build-up video off. Tap to turn on."
+                }
+            }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (kind == NIGHT_UNTIL_STOP) {
+            Text("∞", fontFamily = CaptureMono, fontSize = dpText(13f), lineHeight = dpText(14f), color = tint, maxLines = 1)
+        } else androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
+            val w = size.width
+            val h = size.height
+            val stroke = 1.4.dp.toPx()
+            if (video) {
+                // A camera body and its lens cone.
+                drawRoundRect(tint, Offset(0f, h * .25f), androidx.compose.ui.geometry.Size(w * .62f, h * .5f),
+                    androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()))
+                val cone = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * .66f, h * .5f)
+                    lineTo(w, h * .27f)
+                    lineTo(w, h * .73f)
+                    close()
+                }
+                drawPath(cone, tint)
+            } else {
+                // A tripod: the head, the centre column and two legs.
+                drawRoundRect(tint, Offset(w * .25f, 0f), androidx.compose.ui.geometry.Size(w * .5f, h * .2f),
+                    androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+                val top = Offset(w * .5f, h * .2f)
+                drawLine(tint, top, Offset(w * .5f, h * .8f), stroke)
+                drawLine(tint, top, Offset(w * .12f, h), stroke)
+                drawLine(tint, top, Offset(w * .88f, h), stroke)
+            }
+        }
+    }
+}
 private const val NIGHT_SS_KEY = "night_ss"
 private const val NIGHT_VF_KEY = "night_vf"
 private fun nightShutterLabel(s: Double): String =
@@ -176,7 +247,8 @@ private const val NIGHT_RULER_STEP_D = .005f
 
 /** "1.62 m" (the lens's own scale), "∞" at 0 D. */
 private fun nightFocusLabel(d: Float): String =
-    if (d <= .001f) "∞" else "%.2f m".format(java.util.Locale.ROOT, 1f / d)
+    // Dec 19 (user: "★ 100.00 m" on the 3x): past 80 m reads as infinity.
+    if (d <= .0125f) "∞" else "%.2f m".format(java.util.Locale.ROOT, 1f / d)
 
 /** The locks in force (timed burst, video lock) as Pano's badges (Dec 11, user: one style): AE-L AF-L WB-L. */
 @Composable
@@ -703,9 +775,14 @@ internal fun X14uCaptureLayout(
     // Dec 17: STAR TRAILS shares Astro's 1x, infinity focus and loupe.
     val astroLock = night && (nightPlanAsked == com.rawr.camera.night.NightPlan.Astro ||
         nightPlanAsked == com.rawr.camera.night.NightPlan.StarTrails)
-    // Night sky split view (Dec 18, user's mockup): with the loupe open the live frame takes the top two thirds and
-    // the loupe with − / + the bottom third; X gives the whole viewfinder back, double-tap brings the split again.
-    val nightSplit = astroLock && loupeOpen && !nightRunning
+    // Night sky focusing (Dec 19, user's mockup v9): while the loupe is open (and no run goes) the F ruler shows in the
+    // slot under the exposure row, as F opens it; closing the loupe closes it.
+    val nightFocusing = astroLock && loupeOpen && !nightRunning
+    LaunchedEffect(nightFocusing) {
+        if (nightFocusing) {
+            if (panel == null) selected = "af"
+        } else if (selected == "af") selected = null
+    }
     val nightSteady by rememberNightSteady(night && !nightRunning)
     val nightPressScope = androidx.compose.runtime.rememberCoroutineScope()
     val nightSteadyNow = androidx.compose.runtime.rememberUpdatedState(nightSteady)
@@ -2065,7 +2142,6 @@ internal fun X14uCaptureLayout(
                 onViewfinderPinch = if (!zoomOn) null else { factor -> setZoom(zoom * factor) },
                 // Night sky (Dec 18, user): double-tap always brings the loupe back (it opens there on its own).
                 longExposureHint = !night,
-                frameScale = if (nightSplit) SPLIT_FRAME else 1f,
                 onViewfinderDoubleTap = if ((!loupeSettings.doubleTap && !astroLock) || isVideo) null else { fx, fy ->
                     if (loupeOpen) {
                         loupeOpen = false
@@ -2111,13 +2187,7 @@ internal fun X14uCaptureLayout(
                     onFinish = panoDone,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (tools.level) X14uLevel(Modifier.fillMaxSize().then(
-                    // Night split view (Dec 18): on the smaller live frame.
-                    if (!nightSplit) Modifier else Modifier.graphicsLayer {
-                        scaleX = SPLIT_FRAME
-                        scaleY = SPLIT_FRAME
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f)
-                    }))
+                if (tools.level) X14uLevel(Modifier.fillMaxSize())
                 // Status badges in one place, clear of the histogram (top right as held; Nov 17 the timed badge sat on it
                 // in landscape): portrait top left; landscape the top right as held (the screen's bottom right, above
                 // the lens row). A line per mode badge (level lock / stabilise, timed burst), then the locks in force.
@@ -2161,14 +2231,17 @@ internal fun X14uCaptureLayout(
                                 else (state.longExposure.progressAt(android.os.SystemClock.uptimeMillis()) * run.shot.frames).toInt()
                             "frame ${done.coerceIn(0, run.shot.frames)} of ${run.shot.frames}"
                         },
-                        // Night is for a tripod (Dec 4, user): STEADY when still, else a reminder.
+                        // Night is for a tripod (Dec 4, user): STEADY when still, else a reminder. Dec 19 (user: the
+                        // line got cut off): a tripod icon, green when still, orange until then.
                         // Dec 12: daylight Smooth motion is taken in the hand (frames lined up in the stack).
-                        if (night && !nightRunning) (if (nightSteady) "● STEADY" else if (nightShot?.handheld == true) "HOLD STILL"
-                            else "TRIPOD NEEDED") else null,
+                        if (night && !nightRunning) (if (nightSteady) NIGHT_TRIPOD_STEADY
+                            else if (nightShot?.handheld == true) "HOLD STILL" else NIGHT_TRIPOD_NEEDED) else null,
                         nightShot?.takeIf { !nightRunning }?.let { shot ->
                             // Motion (Dec 10): a scene too bright for frames past the viewfinder's 1/5 s says so.
                             // Dec 12 (user: cut off at the screen's edge): the advice goes on a row of its own below.
                             if (shot.tooBright) "${shot.plan.label} · TOO BRIGHT"
+                            // Night sky (Dec 19, user's mockup v9): the plan and its ISO; the frame is S in the row.
+                            else if (shot.plan.family == com.rawr.camera.night.NightFamily.Sky) "${shot.plan.short} · ISO ${shot.iso}"
                             // Dec 12 (user: the time cut off beside TRIPOD NEEDED): the short name (SMOOTH, TRAILS, ASTRO);
                             // the cards carry the full one.
                             else "${shot.plan.short} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
@@ -2176,9 +2249,16 @@ internal fun X14uCaptureLayout(
                                 (if (shot.plan == com.rawr.camera.night.NightPlan.StarTrails && shot.frames <= 0) "until stop"
                                 else com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS))
                         },
-                        // Dec 18 (user): the build-up video chosen on the STAR TRAILS card shows here too.
-                        if (!nightRunning && nightPlanAsked == com.rawr.camera.night.NightPlan.StarTrails &&
-                            com.rawr.camera.night.NightSettings.trailsVideo) NIGHT_VIDEO_CHIP else null
+                        // Night sky (Dec 19): how long, as an icon when until stopped (∞), else the time.
+                        nightShot?.takeIf { !nightRunning && !it.tooBright && it.plan.family == com.rawr.camera.night.NightFamily.Sky }
+                            ?.let { shot ->
+                                if (shot.plan == com.rawr.camera.night.NightPlan.StarTrails && shot.frames <= 0) NIGHT_UNTIL_STOP
+                                else com.rawr.camera.night.NightPlanner.durationLabel(shot.totalS)
+                            },
+                        // STAR TRAILS' build-up video (Dec 18, user; Dec 19: an icon, tap to turn it on or off before the
+                        // start; filled = on).
+                        if (night && !nightRunning && nightPlanAsked == com.rawr.camera.night.NightPlan.StarTrails)
+                            (if (com.rawr.camera.night.NightSettings.trailsVideo) NIGHT_VIDEO_ON else NIGHT_VIDEO_OFF) else null
                     )
                     val chips = when {
                         isVideo && videoControls.recording && videoLock.active -> videoLock.chips
@@ -2187,9 +2267,7 @@ internal fun X14uCaptureLayout(
                     }
                     // 3x 50 MP: the viewfinder is the camera's own processing; the look applies to the photo.
                     val cameraPreview = state.companionViewfinder && !isVideo
-                    val nightRows = if (nightLine.isEmpty()) 0 else if (nightSplit && orientation == Orientation.Landscape)
-                        (nightLine.size + 1) / 2 else 1
-                    val rowsNow = (if (cameraPreview) 1 else 0) + nightRows +
+                    val rowsNow = (if (cameraPreview) 1 else 0) + (if (nightLine.isNotEmpty()) 1 else 0) +
                         (if (nightShot?.tooBright == true && !nightRunning) 1 else 0) +
                         maxOf(lines.size, if (chips.isNotEmpty()) 1 else 0)
                     androidx.compose.runtime.SideEffect { if (statusRows != rowsNow) statusRows = rowsNow }
@@ -2199,9 +2277,6 @@ internal fun X14uCaptureLayout(
                                 // The top left as held (Night Dec 4; everything Dec 9, user: the timed burst row too):
                                 // the screen's top right with the phone turned one way, bottom left the other.
                                 if (DeviceLandscapeSide.turnDegrees > 0f) Modifier.align(Alignment.TopEnd).padding(8.dp)
-                                // Night split view (Dec 18): the screen's bottom holds the loupe and − / +, so the top
-                                // right as held (the screen's top left), over the frame.
-                                else if (nightSplit) Modifier.align(Alignment.TopStart).padding(8.dp)
                                 // Turned the other way the lens row is on the left as held: clear its round button.
                                 else Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 64.dp)
                             } else Modifier.align(Alignment.TopStart).padding(8.dp))
@@ -2214,26 +2289,19 @@ internal fun X14uCaptureLayout(
                                 modifier = Modifier.background(Color.Black.copy(alpha = .45f), RoundedCornerShape(8.dp))
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             )
-                            // Split view in landscape (Dec 18): the band over the frame is short, so a line each.
-                            if (nightLine.isNotEmpty()) nightLine.chunked(
-                                if (nightSplit && orientation == Orientation.Landscape) 2 else nightLine.size
-                            ).forEach { rowLines -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                rowLines.forEach { line ->
-                                    if (line == NIGHT_VIDEO_CHIP) {
-                                        // Filled (Dec 18 mockup): on, chosen on the card.
-                                        Text(
-                                            line, fontFamily = CaptureMono, fontSize = dpText(10.5f), color = Color.Black,
-                                            maxLines = 1, softWrap = false,
-                                            modifier = Modifier.background(CaptureColors.Accent, RoundedCornerShape(6.dp))
-                                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                                        )
+                            if (nightLine.isNotEmpty()) Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                nightLine.forEach { line ->
+                                    if (line in NIGHT_ICON_CHIPS) {
+                                        NightIconChip(line)
                                         return@forEach
                                     }
                                     Text(
                                         line, fontFamily = CaptureMono, fontSize = dpText(10.5f),
                                         color = when {
-                                            line == "● STEADY" -> Color(0xFF5BD16A)
-                                            line == "TRIPOD NEEDED" || line == "HOLD STILL" -> Color(0xFFE08A3C)
+                                            line == "HOLD STILL" -> Color(0xFFE08A3C)
                                             line.startsWith("frame ") -> NightRed
                                             else -> CaptureColors.Accent
                                         },
@@ -2242,7 +2310,7 @@ internal fun X14uCaptureLayout(
                                             .padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
                                 }
-                            } }
+                            }
                             if (nightShot?.tooBright == true && !nightRunning) Text(
                                 "Wait for dusk or use an ND filter", fontFamily = CaptureMono, fontSize = dpText(10.5f),
                                 color = CaptureColors.Accent, maxLines = 1, softWrap = false,
@@ -2320,14 +2388,8 @@ internal fun X14uCaptureLayout(
                             else -> 3
                         },
                         startTopInset = if (astroLock && orientation != Orientation.Landscape) 28.dp else 0.dp,
-                        onFineFocus = if (!astroLock) null else { dir ->
-                            // + = farther (fewer dioptres), one fine step, inside the ruler's range.
-                            val (near, far) = com.rawr.camera.night.NightSettings.nightFocusRange(state.selectedLensId)
-                            setNightFocus((nightAskedD - dir * NIGHT_FINE_STEP_D).coerceIn(far, near))
-                        },
                         // Night sky (Dec 18): star peaking on the RAW under the box while no run goes.
                         starFocusD = if (astroLock && !nightRunning) nightAskedD else null,
-                        split = nightSplit,
                         // Let go: focus there (AF / AF-L; MF keeps its distance, peaking shows in the loupe). Not
                         // during a pano set, whose focus is locked. Night (Dec 18, user): moving the box only zooms.
                         onMoveEnd = { spot ->

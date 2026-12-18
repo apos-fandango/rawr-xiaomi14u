@@ -65,18 +65,11 @@ internal fun X14uFocusLoupe(
     startCorner: Int = 0,
     /** Extra room above it when it opens in a top corner (Dec 9: Astro in portrait opens under the status line). */
     startTopInset: Dp = 0.dp,
-    /** X14U Night Astro (Dec 4): − / + fine focus steps (-1 / +1) at the window's sides; null: none. */
-    onFineFocus: ((Int) -> Unit)? = null,
     /**
      * X14U Night star peaking (Dec 18): the lens position asked (dioptres) while it measures the stars under the box on
      * the RAW; null: off. Each star measured well enough gets a ring, red (soft) → yellow → green (sharpest).
      */
-    starFocusD: Float? = null,
-    /**
-     * X14U Night split view (Dec 18, user's mockup): the live frame drawn smaller in the top two thirds (centred), a
-     * square loupe centred in the bottom third with − (near) and + (far) at its sides. Not movable.
-     */
-    split: Boolean = false
+    starFocusD: Float? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right.
@@ -90,16 +83,9 @@ internal fun X14uFocusLoupe(
         val landscape = orientation == Orientation.Landscape
         val long = fw * .56f
         val short = long * .66f
+        val w = if (landscape) short else long
+        val h = if (landscape) long else short
         val margin = 8.dp
-        // Split: the frame keeps the viewfinder's shape (so the window fractions below mean the same), the loupe is a
-        // square as big as the bottom third allows, at most 42% of the width (room for − / + at its sides).
-        val frW = if (split) fw * SPLIT_FRAME else fw
-        val frH = if (split) fh * SPLIT_FRAME else fh
-        val frX = (fw - frW) / 2f
-        val frY = 0.dp
-        val side = minOf(fh - frH - margin * 2f, fw * .42f)
-        val w = if (split) side else if (landscape) short else long
-        val h = if (split) side else if (landscape) long else short
         val zoom = settings.zoom.coerceAtLeast(1).toFloat()
         // Source window, kept inside the frame.
         val ww = (w / zoom) / fw
@@ -117,21 +103,18 @@ internal fun X14uFocusLoupe(
             if (overlaps) corner xor 1 else corner
         }
         val (ox, oy) = cornerOrigin(chosen)
-        val x = if (split) (fw - w) / 2f else (moved?.first ?: ox).coerceIn(margin, (fw - w - margin).coerceAtLeast(margin))
-        val y = if (split) frH + (fh - frH - h) / 2f
-            else (moved?.second ?: oy).coerceIn(margin, (fh - h - margin).coerceAtLeast(margin))
+        val x = (moved?.first ?: ox).coerceIn(margin, (fw - w - margin).coerceAtLeast(margin))
+        val y = (moved?.second ?: oy).coerceIn(margin, (fh - h - margin).coerceAtLeast(margin))
         val density = androidx.compose.ui.platform.LocalDensity.current
         val currentPos by rememberUpdatedState(x to y)
         val values = floatArrayOf(
             x / fw, y / fh, w / fw, h / fh,
             window[0], window[1], window[2], window[3],
-            (12.dp / minOf(w, h)),
-            if (split) frX / fw else 0f, if (split) frY / fh else 0f, if (split) SPLIT_FRAME else 0f,
-            if (split) SPLIT_FRAME else 0f
+            (12.dp / minOf(w, h))
         )
         val latestOnLoupe by rememberUpdatedState(preview.onLoupe)
-        // Astro has no meter: none measured.
-        val meterOn = settings.meter && onFineFocus == null
+        // Night has its own bar (the stars): no meter measured.
+        val meterOn = settings.meter && starFocusD == null
         LaunchedEffect(values.toList(), meterOn) { latestOnLoupe(values, meterOn) }
         DisposableEffect(Unit) { onDispose { latestOnLoupe(null, false) } }
         // Star peaking: on with the lens position (a new one restarts the average natively), read ~6 times a second.
@@ -155,8 +138,8 @@ internal fun X14uFocusLoupe(
             }
         }
 
-        // The magnified spot on the main view (split: on the smaller frame).
-        Canvas(Modifier.offset(frX, frY).size(frW, frH)) {
+        // The magnified spot on the main view.
+        Canvas(Modifier.fillMaxSize()) {
             val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
             drawRect(
                 Color.White.copy(alpha = .9f),
@@ -169,17 +152,17 @@ internal fun X14uFocusLoupe(
         val latestCenter by rememberUpdatedState(Offset(cx, cy))
         val latestMove by rememberUpdatedState(onMoveCenter)
         val latestMoveEnd by rememberUpdatedState(onMoveEnd)
-        val boxW = frW * (window[2] - window[0])
-        val boxH = frH * (window[3] - window[1])
+        val boxW = fw * (window[2] - window[0])
+        val boxH = fh * (window[3] - window[1])
         val padX = ((48.dp - boxW) / 2f).coerceAtLeast(10.dp)
         val padY = ((48.dp - boxH) / 2f).coerceAtLeast(10.dp)
         Box(
             Modifier
-                .offset(frX + frW * window[0] - padX, frY + frH * window[1] - padY)
+                .offset(fw * window[0] - padX, fh * window[1] - padY)
                 .size(boxW + padX * 2f, boxH + padY * 2f)
-                .pointerInput(ww, wh, split) {
-                    val fwPx = frW.toPx()
-                    val fhPx = frH.toPx()
+                .pointerInput(ww, wh) {
+                    val fwPx = fw.toPx()
+                    val fhPx = fh.toPx()
                     var last = latestCenter
                     detectDragGestures(
                         onDragStart = { last = latestCenter },
@@ -217,7 +200,7 @@ internal fun X14uFocusLoupe(
                 .offset(x, y)
                 .size(w, h)
                 .border(2.dp, Color.White.copy(alpha = .85f), RoundedCornerShape(12.dp))
-                .then(if (split) Modifier else Modifier.pointerInput(w, h, fw, fh) {
+                .pointerInput(w, h, fw, fh) {
                     var px = 0f
                     var py = 0f
                     detectDragGestures(
@@ -233,7 +216,7 @@ internal fun X14uFocusLoupe(
                         py = (py + delta.y).coerceIn(margin.toPx(), (fh - h - margin).toPx().coerceAtLeast(margin.toPx()))
                         moved = with(density) { px.toDp() to py.toDp() }
                     }
-                })
+                }
                 .testTag("x14u_focus_loupe")
                 .semantics { contentDescription = "Focus loupe, ${settings.zoom} times" }
         ) {
@@ -265,85 +248,10 @@ internal fun X14uFocusLoupe(
             ) {
                 Text("✕", fontFamily = X14uFont, fontSize = dpText(13f), color = Color.White)
             }
-            if (split && distanceLabel != null) {
-                // Split (Dec 18 mockup): the lens position at the top centre, between the zoom and the close button.
-                Text(
-                    distanceLabel,
-                    fontFamily = X14uFont,
-                    fontSize = dpText(12f),
-                    color = CaptureColors.Accent,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 7.dp)
-                        .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(7.dp))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                )
-            }
             if (starOn) {
-                // The rings' key (Dec 18 mockup): soft ▬ sharpest.
-                androidx.compose.foundation.layout.Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = if (split) 8.dp else 44.dp)
-                        .background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("soft", fontFamily = X14uFont, fontSize = dpText(10f), color = Color.White.copy(alpha = .8f))
-                    Box(
-                        Modifier
-                            .padding(horizontal = 5.dp)
-                            .size(54.dp, 5.dp)
-                            .background(
-                                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                    listOf(StarRed, StarYellow, StarGreen)
-                                ),
-                                RoundedCornerShape(3.dp)
-                            )
-                    )
-                    Text("sharpest", fontFamily = X14uFont, fontSize = dpText(10f), color = Color.White.copy(alpha = .8f))
-                }
-            }
-            if (split) Unit
-            else if (onFineFocus != null) {
-                // Astro (Dec 4, user): no sharpness bar (dark sky and noise swamp it); one row instead:
-                // [ − ]  ★ 1.62 m  [ + ], the preview above it left clear.
-                androidx.compose.foundation.layout.Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(40.dp)
-                        .background(Color.Black.copy(alpha = .5f), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
-                ) {
-                    listOf(-1, 1).forEach { dir ->
-                        if (dir > 0) Text(
-                            distanceLabel ?: "",
-                            fontFamily = X14uFont,
-                            fontSize = dpText(12f),
-                            color = CaptureColors.Accent,
-                            maxLines = 1
-                        )
-                        Box(
-                            Modifier
-                                .size(32.dp)
-                                .background(Color.Black.copy(alpha = .6f), CircleShape)
-                                .border(1.dp, CaptureColors.Accent, CircleShape)
-                                .captureClickable(shape = CircleShape) {
-                                    haptics.selection()
-                                    onFineFocus(dir)
-                                }
-                                .semantics { contentDescription = if (dir < 0) "Focus nearer" else "Focus farther" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(if (dir < 0) "−" else "+", fontFamily = X14uFont, fontSize = dpText(17f), color = CaptureColors.Accent)
-                        }
-                    }
-                }
+                // Night (Dec 19, user's mockup v9): Photo's meter place, filled red → yellow → green by how sharp the
+                // measured stars are (their rings' mean), no tick: full and green = at the sharpest found.
+                X14uStarFocusBar(stars, distanceLabel, Modifier.align(Alignment.BottomCenter))
             } else {
             if (distanceLabel != null && !settings.meter) {
                 Text(
@@ -360,48 +268,8 @@ internal fun X14uFocusLoupe(
             }
           }
         }
-        if (split && onFineFocus != null) {
-            // − (near) and + (far) centred in the room at the loupe's sides. Landscape: + above as held, − below (the
-            // screen's sides swap with the way the phone is turned).
-            val plusOnRight = orientation != Orientation.Landscape || DeviceLandscapeSide.turnDegrees > 0f
-            val sideW = x
-            listOf(-1, 1).forEach { dir ->
-                val right = (dir > 0) == plusOnRight
-                Box(
-                    Modifier
-                        .offset(if (right) x + w else 0.dp, y)
-                        .size(sideW, h)
-                        .uprightLayoutInLandscape(orientation),
-                    contentAlignment = Alignment.Center
-                ) {
-                    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier
-                                .size(56.dp)
-                                .background(Color.Black.copy(alpha = .6f), CircleShape)
-                                .border(1.5.dp, CaptureColors.Accent, CircleShape)
-                                .captureClickable(shape = CircleShape) {
-                                    haptics.selection()
-                                    onFineFocus(dir)
-                                }
-                                .testTag(if (dir < 0) "x14u_night_focus_near" else "x14u_night_focus_far")
-                                .semantics { contentDescription = if (dir < 0) "Focus nearer" else "Focus farther" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(if (dir < 0) "−" else "+", fontFamily = X14uFont, fontSize = dpText(26f),
-                                color = CaptureColors.Accent)
-                        }
-                        Text(if (dir < 0) "near" else "far", fontFamily = X14uFont, fontSize = dpText(11f),
-                            color = Color.White.copy(alpha = .6f), modifier = Modifier.padding(top = 5.dp))
-                    }
-                }
-            }
-        }
     }
 }
-
-/** Night split view: the live frame's share of the viewfinder's width and height (Dec 18 mockup: two thirds). */
-internal const val SPLIT_FRAME = 2f / 3f
 
 /** Sharpness of the loupe area (relative), with a tick at the highest level since the loupe opened. */
 @Composable
@@ -442,6 +310,41 @@ private fun X14uFocusMeter(preview: CapturePreview, distanceLabel: String?, modi
                 val px = barW / 1.12f
                 drawLine(CaptureColors.Accent, Offset(px, top - 4.dp.toPx()), Offset(px, top + bh + 4.dp.toPx()), 2.dp.toPx())
             }
+        }
+        if (distanceLabel != null) {
+            Text(distanceLabel, fontFamily = X14uFont, fontSize = dpText(10.5f), color = Color.White,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier.align(Alignment.CenterEnd))
+        }
+    }
+}
+
+/**
+ * Night's focus bar (Dec 19): the stars' sharpness under the loupe as one bar, from the rings' colours (0 soft … 1
+ * sharpest, as star peaking judges them: the best so far, then near the fitted best focus once found). Empty while no
+ * star is measured.
+ */
+@Composable
+private fun X14uStarFocusBar(stars: List<StarRing>, distanceLabel: String?, modifier: Modifier) {
+    val level = if (stars.isEmpty()) 0f else stars.map { it.colour.coerceIn(0f, 1f) }.average().toFloat()
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .background(Color.Black.copy(alpha = .45f), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+            .padding(start = 10.dp, end = 10.dp)
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val labelW = if (distanceLabel != null) 62.dp.toPx() else 0f
+            val barW = size.width - labelW
+            val bh = 6.dp.toPx()
+            val top = (size.height - bh) / 2f
+            val r = androidx.compose.ui.geometry.CornerRadius(bh / 2f)
+            drawRoundRect(Color.White.copy(alpha = .22f), Offset(0f, top), Size(barW, bh), r)
+            if (level > 0f) drawRoundRect(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(StarRed, StarYellow, StarGreen), 0f, barW),
+                Offset(0f, top), Size(barW * level, bh), r
+            )
         }
         if (distanceLabel != null) {
             Text(distanceLabel, fontFamily = X14uFont, fontSize = dpText(10.5f), color = Color.White,

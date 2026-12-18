@@ -21,9 +21,6 @@ struct LoupeDraw {
     float x = 0, y = 0, width = 0, height = 0;
     float wx0 = 0, wy0 = 0, wx1 = 1, wy1 = 1;
     float cornerRadius = 0.0f;
-    // X14U Night split view (Dec 18): the live frame drawn as a smaller copy of the whole viewfinder at this rect
-    // (viewfinder fractions, same shape as the viewfinder, so the window above keeps its meaning); width 0 = full.
-    float frameX = 0, frameY = 0, frameWidth = 0, frameHeight = 0;
 };
 struct RecordInfo {
     VkCommandBuffer command = VK_NULL_HANDLE;

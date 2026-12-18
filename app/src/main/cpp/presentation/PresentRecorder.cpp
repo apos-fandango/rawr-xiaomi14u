@@ -135,31 +135,8 @@ void PresentRecorder::record(const RecordInfo& i) {
         pcWarp.rollSin = float(m.rollSin);
     }
     static_assert(sizeof(PresentPush) <= 128, "push constants beyond the guaranteed minimum");
-    // X14U Night split view: the live frame as a smaller copy of the viewfinder (same shape: the aspect fit and the
-    // loupe's window fractions are unchanged), the rest left black.
-    const bool frameRect = i.loupe.enabled && i.diagnosticMode == 0u && i.exifOrientation == 0u &&
-                           i.loupe.frameWidth > 0.0f && i.loupe.frameHeight > 0.0f;
-    if (frameRect) {
-        const float W = static_cast<float>(i.swapExtent.width), H = static_cast<float>(i.swapExtent.height);
-        const auto& l = i.loupe;
-        const int32_t fx0 = std::clamp(static_cast<int32_t>(l.frameX * W), 0, static_cast<int32_t>(i.swapExtent.width) - 1),
-                      fy0 = std::clamp(static_cast<int32_t>(l.frameY * H), 0, static_cast<int32_t>(i.swapExtent.height) - 1);
-        const int32_t fx1 = std::clamp(static_cast<int32_t>((l.frameX + l.frameWidth) * W), fx0 + 1,
-                                       static_cast<int32_t>(i.swapExtent.width)),
-                      fy1 = std::clamp(static_cast<int32_t>((l.frameY + l.frameHeight) * H), fy0 + 1,
-                                       static_cast<int32_t>(i.swapExtent.height));
-        VkViewport fvp{static_cast<float>(fx0), static_cast<float>(fy0), static_cast<float>(fx1 - fx0),
-                       static_cast<float>(fy1 - fy0), 0, 1};
-        VkRect2D fsc{{fx0, fy0}, {static_cast<uint32_t>(fx1 - fx0), static_cast<uint32_t>(fy1 - fy0)}};
-        vkCmdSetViewport(i.command, 0, 1, &fvp);
-        vkCmdSetScissor(i.command, 0, 1, &fsc);
-    }
     vkCmdPushConstants(i.command, i.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pcWarp), &pcWarp);
     vkCmdDraw(i.command, 3, 1, 0, 0);
-    if (frameRect) {
-        vkCmdSetViewport(i.command, 0, 1, &full);
-        vkCmdSetScissor(i.command, 0, 1, &fullScissor);
-    }
     bool scopePipelineBound = false;
     for (const auto& s : i.scopes) {
         if (!s.enabled || s.descriptor == VK_NULL_HANDLE || s.width <= 0 || s.height <= 0) continue;

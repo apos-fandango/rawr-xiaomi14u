@@ -2,6 +2,7 @@
 #include "rawr/astro_stack/Trails.h"
 
 #include <algorithm>
+#include <bitset>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -303,6 +304,15 @@ struct TrailsStack::State {
     std::deque<float> sharpHist;
     std::deque<double> zoomHist, rollHist;  // recent frames' zoom and roll (they change slowly)
     double zoomApplied = 0;            // the zoom the frames are moved by (rate-limited)
+    // Dec 19 (user: steps still in the trails; the log showed the ground's offset jumping up to 1 px and back on frames
+    // where fewer tiles agreed): the recent measured offsets (the median of 3 is used) and, per tile, the last 10
+    // frames' outcome (bit set: didn't match or disagreed with the fit), so tiles that keep disagreeing (branches)
+    // stop counting.
+    std::deque<double> offHistX, offHistY;
+    std::vector<std::uint16_t> tileMiss;
+    std::size_t tilesOut = 0;          // tiles left out this frame for disagreeing too often
+    double lastGain = 1;               // how far this frame's offset followed its measurement (0.2 … 1)
+    double measTx = 0, measTy = 0;     // this frame's offset as measured (before the median and the gain)
     std::deque<double> skyDx, skyDy;   // recent frames' sky step at the picture's centre (per frame)
     std::uint32_t starFixed = 0;       // frames whose trails were put where the stars said
     double pendFixX = 0, pendFixY = 0; // the pending frame's correction by the stars
@@ -700,7 +710,19 @@ double TrailsStack::add(const std::uint16_t* frame) {
             s.last.shiftFound = s.ground;
         } else if (s.ground) {
             std::vector<double> qx, qy, tx, ty;  // tile centres (full resolution) and their offsets
+            std::vector<std::size_t> tid;        // each offset's tile
             std::vector<float> detailRatio;
+            if (s.tileMiss.size() != s.tilesQ.size()) s.tileMiss.assign(s.tilesQ.size(), 0);
+            // Tiles that disagreed in 4 or more of the last 10 frames sit out, while at least 6 others remain.
+            std::vector<std::uint8_t> out(s.tilesQ.size(), 0);
+            {
+                std::size_t nOut = 0;
+                for (std::size_t ti = 0; ti < s.tilesQ.size(); ++ti)
+                    if (std::bitset<10>(s.tileMiss[ti] & 0x3FFu).count() >= 4) { out[ti] = 1; ++nOut; }
+                if (s.tilesQ.size() - nOut < 6) std::fill(out.begin(), out.end(), 0), nOut = 0;
+                s.tilesOut = nOut;
+            }
+            std::vector<std::uint8_t> matched(s.tilesQ.size(), 0);
             for (std::size_t ti = 0; ti < s.tilesQ.size(); ++ti) {
                 const Tile& t = s.tilesQ[ti];
                 float ox, oy;
@@ -716,11 +738,20 @@ double TrailsStack::add(const std::uint16_t* frame) {
                                                 s.tileDetail[ti]));
                 tx.push_back(2.0 * hx);
                 ty.push_back(2.0 * hy);
+                tid.push_back(ti);
+                matched[ti] = 1;
             }
-            if (tx.size() >= 3) {
+            std::size_t inPlay = 0;  // matched tiles not sitting out
+            for (std::size_t i = 0; i < tid.size(); ++i) inPlay += out[tid[i]] ? 0 : 1;
+            if (inPlay >= 3) {
                 // Offset first (median), then zoom and turn when the tiles spread wide enough to tell, least squares on
                 // the tiles that agree; tiles more than 0.75 px off the fit are left out (a tree in the wind, a cloud).
-                std::vector<float> fx(tx.begin(), tx.end()), fy(ty.begin(), ty.end());
+                std::vector<float> fx, fy;
+                for (std::size_t i = 0; i < tx.size(); ++i)
+                    if (!out[tid[i]]) {
+                        fx.push_back(float(tx[i]));
+                        fy.push_back(float(ty[i]));
+                    }
                 double bx = median(fx), by = median(fy), k = 0, r = 0;
                 std::vector<std::uint8_t> use(tx.size(), 0);
                 double minX = 1e30, maxX = -1e30, minY = 1e30, maxY = -1e30;
@@ -731,7 +762,7 @@ double TrailsStack::add(const std::uint16_t* frame) {
                     for (std::size_t i = 0; i < tx.size(); ++i) {
                         const double rx = qx[i] - cxF, ry = qy[i] - cyF;
                         const double ex = bx + k * rx - r * ry - tx[i], ey = by + k * ry + r * rx - ty[i];
-                        use[i] = (std::fabs(ex) < 0.75 && std::fabs(ey) < 0.75) ? 1 : 0;
+                        use[i] = (!out[tid[i]] && std::fabs(ex) < 0.75 && std::fabs(ey) < 0.75) ? 1 : 0;
                         if (use[i]) {
                             ++agree;
                             minX = std::min(minX, qx[i]);
@@ -785,7 +816,18 @@ double TrailsStack::add(const std::uint16_t* frame) {
                 // trees swayed, the last move was kept while the camera crept on, and the next good frame jumped
                 // (~1-1.4 px). A quarter (the house, the horizon) is enough. Zoom and roll change slowly (focus
                 // breathing, sag).
-                if (agree >= 3 && agree * 4 >= tx.size()) {
+                // Each tile's outcome against this fit (tiles sitting out too: one that calms down comes back).
+                {
+                    std::vector<std::uint8_t> ok(s.tilesQ.size(), 0);
+                    for (std::size_t i = 0; i < tx.size(); ++i) {
+                        const double rx = qx[i] - cxF, ry = qy[i] - cyF;
+                        const double ex = bx + k * rx - r * ry - tx[i], ey = by + k * ry + r * rx - ty[i];
+                        ok[tid[i]] = (std::fabs(ex) < 0.75 && std::fabs(ey) < 0.75) ? 1 : 0;
+                    }
+                    for (std::size_t ti = 0; ti < s.tilesQ.size(); ++ti)
+                        s.tileMiss[ti] = std::uint16_t(((s.tileMiss[ti] << 1) | (matched[ti] && ok[ti] ? 0u : 1u)) & 0x3FFu);
+                }
+                if (agree >= 3 && agree * 4 >= inPlay) {
                     s.zoomHist.push_back(k);
                     s.rollHist.push_back(r);
                     if (s.zoomHist.size() > 3) s.zoomHist.pop_front();
@@ -814,8 +856,27 @@ double TrailsStack::add(const std::uint16_t* frame) {
                             sx += tx[i] - (kS * rx - rS * ry);
                             sy += ty[i] - (kS * ry + rS * rx);
                         }
-                    mTx = sx / double(agree);
-                    mTy = sy / double(agree);
+                    // Dec 19: a strong fit (90% or more of the tiles in play agree) is taken as measured (a knock is
+                    // followed at once). A weaker one (the user's frames 122-186: ~20 of 25, the offset jumping up to
+                    // 1 px and back) goes through the median of the last 3 and is followed by a share that falls with
+                    // the agreement, down to a fifth at 60% or fewer: a weak fit can't jump the trails, slow sag is
+                    // still followed.
+                    s.measTx = sx / double(agree);
+                    s.measTy = sy / double(agree);
+                    s.offHistX.push_back(s.measTx);
+                    s.offHistY.push_back(s.measTy);
+                    if (s.offHistX.size() > 3) {
+                        s.offHistX.pop_front();
+                        s.offHistY.pop_front();
+                    }
+                    const double frac = double(agree) / double(std::max<std::size_t>(inPlay, 1));
+                    const bool strong = frac >= 0.9 || s.offHistX.size() < 3;
+                    const double gain = strong ? 1.0 : std::clamp((frac - 0.6) / 0.3, 0.2, 1.0);
+                    const double tX = strong ? s.measTx : med(s.offHistX);
+                    const double tY = strong ? s.measTy : med(s.offHistY);
+                    mTx = s.lastTx + gain * (tX - s.lastTx);
+                    mTy = s.lastTy + gain * (tY - s.lastTy);
+                    s.lastGain = gain;
                     mK = kS;
                     mR = rS;
                     s.last.shiftFound = true;
@@ -831,9 +892,11 @@ double TrailsStack::add(const std::uint16_t* frame) {
     s.last.turn = float(mR);
     if (s.log) {
         char line[220];
-        std::snprintf(line, sizeof line, "TRAILS_FRAME i=%u found=%d tiles=%u agree=%u dx=%.2f dy=%.2f zoom=%.4f%% roll=%.5f sharp=%.3f",
-                      s.n + s.dropped, s.last.shiftFound ? 1 : 0, s.last.tiles, s.last.agree, mTx, mTy, mK * 100.0, mR,
-                      double(s.last.sharpness));
+        std::snprintf(line, sizeof line,
+                      "TRAILS_FRAME i=%u found=%d tiles=%u agree=%u out=%zu dx=%.2f dy=%.2f meas=%.2f,%.2f g=%.2f zoom=%.4f%% "
+                      "roll=%.5f sharp=%.3f",
+                      s.n + s.dropped, s.last.shiftFound ? 1 : 0, s.last.tiles, s.last.agree, s.tilesOut, mTx, mTy,
+                      s.measTx, s.measTy, s.lastGain, mK * 100.0, mR, double(s.last.sharpness));
         s.log(line);
     }
     const float dx = float(mTx), dy = float(mTy);
@@ -1040,6 +1103,18 @@ double TrailsStack::add(const std::uint16_t* frame) {
         // The turn from the pending frame as it went into the trails to this one as it will.
         turn.ex += s.pendFixX - fixX;
         turn.ey += s.pendFixY - fixY;
+        if (s.log) {
+            char line[200];
+            std::snprintf(line, sizeof line, "TRAILS_STARCHECK i=%u ok=1 tiles=%zu step=%.2f,%.2f fix=%.2f,%.2f",
+                          s.n + s.dropped, turnTiles, stepX, stepY, fixX, fixY);
+            s.log(line);
+        }
+    } else if (s.log && s.hasPend) {
+        // Dec 19: why a frame went unchecked (too few stars matched: haze, cloud, a dim frame).
+        char line[160];
+        std::snprintf(line, sizeof line, "TRAILS_STARCHECK i=%u ok=0 found=%d tiles=%zu", s.n + s.dropped, turnOk ? 1 : 0,
+                      turnTiles);
+        s.log(line);
     }
     const std::vector<float>& YT = Yfixed.empty() ? YY : Yfixed;  // this frame for the trails
     if (s.hasPend) {

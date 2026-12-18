@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,9 +74,7 @@ internal fun CaptureViewfinder(
     /** X14U video: the sound meter, kept on the histogram's top edge as the phone is held. */
     scopeHeader: (@Composable () -> Unit)? = null,
     /** X14U Night (Dec 18): false = no "Long exposure · …" pill before the press. */
-    longExposureHint: Boolean = true,
-    /** X14U Night split view (Dec 18): the live frame's share of the viewfinder (top centre); the grid follows it. */
-    frameScale: Float = 1f
+    longExposureHint: Boolean = true
 ) {
     val haptics = LocalCaptureHaptics.current
     val latestViewfinderTap by rememberUpdatedState(onViewfinderTap)
@@ -96,12 +93,7 @@ internal fun CaptureViewfinder(
         if (!preview.nativeContent) {
             MonitoringOverlay(state.armedOverlays, state.falseColorManual, Modifier.matchParentSize())
         }
-        GridOverlay(state.grid, Modifier.matchParentSize().then(
-            if (frameScale >= 1f) Modifier else Modifier.graphicsLayer {
-                scaleX = frameScale
-                scaleY = frameScale
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f)
-            }))
+        GridOverlay(state.grid, Modifier.matchParentSize())
 
         var viewfinderSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         // Focus selector swaps the bottom slot to focus controls instead of
