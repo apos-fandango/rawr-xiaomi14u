@@ -523,6 +523,9 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
     fun setFocusLoupe(values: FloatArray?, meter: Boolean) = postNative { native.setFocusLoupe(nativeHandle, values?.copyOf(), meter) }
     fun focusMeterValue(): Float = native.focusMeterValue(nativeHandle)
+    fun setStarPeak(on: Boolean, focusD: Float) = postNative { native.setStarPeak(nativeHandle, on, focusD) }
+    fun starPeakSnapshot(): String = if (nativeHandle != 0L) native.starPeakSnapshot(nativeHandle) else "{}"
+    fun setViewfinderManualMaxNs(ns: Long) = native.setViewfinderManualMaxNs(ns)
 
     fun setScopePresentationState(types: IntArray, modes: IntArray, rotations: IntArray, rects: FloatArray) =
         postNative {

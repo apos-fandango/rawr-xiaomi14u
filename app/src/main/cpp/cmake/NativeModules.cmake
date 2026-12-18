@@ -263,6 +263,8 @@ rawrcam_module(session
     session/SessionHighlightReplay.cpp
     session/SessionFrameCallbacks.cpp
     session/AstroFlatSampler.cpp
+    session/StarPeak.cpp
+    session/StarPeakSampler.cpp
     session/SessionDiagnostics.cpp
     session/SessionSurfaces.cpp
     session/SessionCompanionViewfinder.cpp

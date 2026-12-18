@@ -39,6 +39,7 @@
 #include "pipeline/PreviewLookController.h"
 #include "pipeline/RealtimePipeline.h"
 #include "session/AstroFlatSampler.h"
+#include "session/StarPeakSampler.h"
 #include "presentation/PresentationSurface.h"
 #include "presentation/SwapchainRenderer.h"
 #include "session/SessionFrameCallbacks.h"
@@ -122,6 +123,10 @@ class SessionEngine {
     // Face detections in display-normalized coordinates for the viewfinder
     // overlay, as a JSON array [[x,y,w,h,score],...]. Empty array when none.
     std::string faceDetectionsDisplaySnapshot();
+    // X14U Night star peaking (Dec 18): on while Night's loupe is open on a sky plan, with the lens position asked
+    // (dioptres); the stars under the loupe as JSON in loupe-window fractions (SessionExposureControls.cpp).
+    void setStarPeak(bool on, float focusD);
+    std::string starPeakSnapshot();
     [[nodiscard]] bool rawCpuIngressActive() const noexcept { return realtime_.coordinator().cpuIngressActive(); }
     [[nodiscard]] capture::multiframe::MultiframeCaptureCoordinator::BracketHold bracketHold() const noexcept {
         return capture_.multiframe().bracketHold();
@@ -314,6 +319,12 @@ class SessionEngine {
     rawrcam::camera::CameraControlCapabilities cameraCapabilities_{};
     rawrcam::diagnostics::RawCpuCopyProbe rawCpuCopyProbe_{[this](const std::string& line) { appendDiagnostic(line); }};
     AstroFlatSampler astroFlat_{filesDir_};
+    // Star peaking (mu_ for the loupe and the switch; the sampler has its own lock).
+    StarPeakSampler starPeak_;
+    rawrcam::presentation::LoupeDraw loupe_{};
+    bool starPeakOn_ = false;
+    float starPeakFocusD_ = 0.0f;
+    void updateStarPeakLocked();
     rawrcam::monitoring::MonitoringCoordinator monitoringCoordinator_{
         [this](const std::string& line) { appendDiagnostic(line); }};
     rawrcam::diagnostics::RawIntegrityProbe rawIntegrityProbe_{

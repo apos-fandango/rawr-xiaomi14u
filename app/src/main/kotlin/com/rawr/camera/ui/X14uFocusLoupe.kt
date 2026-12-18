@@ -66,7 +66,12 @@ internal fun X14uFocusLoupe(
     /** Extra room above it when it opens in a top corner (Dec 9: Astro in portrait opens under the status line). */
     startTopInset: Dp = 0.dp,
     /** X14U Night Astro (Dec 4): − / + fine focus steps (-1 / +1) at the window's sides; null: none. */
-    onFineFocus: ((Int) -> Unit)? = null
+    onFineFocus: ((Int) -> Unit)? = null,
+    /**
+     * X14U Night star peaking (Dec 18): the lens position asked (dioptres) while it measures the stars under the box on
+     * the RAW; null: off. Each star measured well enough gets a ring, red (soft) → yellow → green (sharpest).
+     */
+    starFocusD: Float? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right.
@@ -114,6 +119,26 @@ internal fun X14uFocusLoupe(
         val meterOn = settings.meter && onFineFocus == null
         LaunchedEffect(values.toList(), meterOn) { latestOnLoupe(values, meterOn) }
         DisposableEffect(Unit) { onDispose { latestOnLoupe(null, false) } }
+        // Star peaking: on with the lens position (a new one restarts the average natively), read ~6 times a second.
+        val starOn = starFocusD != null
+        val latestStarPeak by rememberUpdatedState(preview.onStarPeak)
+        val latestStars by rememberUpdatedState(preview.starPeak)
+        LaunchedEffect(starOn, starFocusD) { latestStarPeak(starOn, starFocusD ?: Float.NaN) }
+        DisposableEffect(starOn) { onDispose { if (starOn) latestStarPeak(false, Float.NaN) } }
+        var stars by remember { mutableStateOf<List<StarRing>>(emptyList()) }
+        LaunchedEffect(starOn) {
+            stars = emptyList()
+            var seq = -1L
+            while (starOn) {
+                val read = parseStarRings(latestStars())
+                if (read == null) stars = emptyList()
+                else if (read.first != seq) {
+                    seq = read.first
+                    stars = read.second
+                }
+                kotlinx.coroutines.delay(160L)
+            }
+        }
 
         // The magnified spot on the main view.
         Canvas(Modifier.fillMaxSize()) {
@@ -159,6 +184,18 @@ internal fun X14uFocusLoupe(
                 .testTag("x14u_focus_loupe_spot")
                 .semantics { contentDescription = "Magnified spot, drag to move" }
         )
+        if (starOn && stars.isNotEmpty()) {
+            // Rings over the magnified stars: the window maps the box's spot linearly onto [x, x+w] × [y, y+h].
+            Canvas(Modifier.offset(x, y).size(w, h)) {
+                val stroke = 2.dp.toPx()
+                val minR = 9.dp.toPx()
+                for (s in stars) {
+                    val r = (minR + s.radius * size.width).coerceAtMost(size.minDimension * .3f)
+                    drawCircle(starRingColour(s.colour), radius = r, center = Offset(s.u * size.width, s.v * size.height),
+                        style = Stroke(stroke))
+                }
+            }
+        }
         // Frame, labels and meter over the natively drawn window.
         Box(
             Modifier
@@ -213,9 +250,34 @@ internal fun X14uFocusLoupe(
             ) {
                 Text("✕", fontFamily = X14uFont, fontSize = dpText(13f), color = Color.White)
             }
+            if (starOn) {
+                // The rings' key (Dec 18 mockup): soft ▬ sharpest.
+                androidx.compose.foundation.layout.Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 44.dp)
+                        .background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("soft", fontFamily = X14uFont, fontSize = dpText(10f), color = Color.White.copy(alpha = .8f))
+                    Box(
+                        Modifier
+                            .padding(horizontal = 5.dp)
+                            .size(54.dp, 5.dp)
+                            .background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    listOf(StarRed, StarYellow, StarGreen)
+                                ),
+                                RoundedCornerShape(3.dp)
+                            )
+                    )
+                    Text("sharpest", fontFamily = X14uFont, fontSize = dpText(10f), color = Color.White.copy(alpha = .8f))
+                }
+            }
             if (onFineFocus != null) {
                 // Astro (Dec 4, user): no sharpness bar (dark sky and noise swamp it); one row instead:
-                // [ − ]  ★ 0.08 D  [ + ], the preview above it left clear.
+                // [ − ]  ★ 1.62 m  [ + ], the preview above it left clear.
                 androidx.compose.foundation.layout.Row(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -316,3 +378,29 @@ private fun X14uFocusMeter(preview: CapturePreview, distanceLabel: String?, modi
         }
     }
 }
+
+/** A star under the loupe (Dec 18): place in the window (0..1), ring size (share of the window's width), colour 0..1. */
+internal data class StarRing(val u: Float, val v: Float, val radius: Float, val colour: Float, val compared: Boolean)
+
+private val StarRed = Color(0xFFD9534F)
+private val StarYellow = Color(0xFFE8C14A)
+private val StarGreen = Color(0xFF4CAF50)
+
+/** 0 red → 0.5 yellow → 1 green. */
+private fun starRingColour(t: Float): Color {
+    val k = t.coerceIn(0f, 1f)
+    return if (k < .5f) androidx.compose.ui.graphics.lerp(StarRed, StarYellow, k * 2f)
+    else androidx.compose.ui.graphics.lerp(StarYellow, StarGreen, (k - .5f) * 2f)
+}
+
+/** The native snapshot (NativePreviewEngine.starPeakSnapshot) → (reading number, rings); null: none yet. */
+internal fun parseStarRings(json: String): Pair<Long, List<StarRing>>? = runCatching {
+    val o = org.json.JSONObject(json)
+    if (!o.has("seq")) return@runCatching null
+    val a = o.getJSONArray("stars")
+    o.getLong("seq") to (0 until a.length()).map { i ->
+        val s = a.getJSONArray(i)
+        StarRing(s.getDouble(0).toFloat(), s.getDouble(1).toFloat(), s.getDouble(2).toFloat(), s.getDouble(3).toFloat(),
+            s.getInt(4) == 1)
+    }
+}.getOrNull()

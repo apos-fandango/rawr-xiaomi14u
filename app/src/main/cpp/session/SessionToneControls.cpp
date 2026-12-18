@@ -56,6 +56,8 @@ void SessionEngine::setFocusLoupe(const rawrcam::presentation::LoupeDraw& loupe,
     std::lock_guard<std::mutex> lock(mu_);
     swapchainRenderer_.setLoupe(loupe);
     monitoringCoordinator_.scopes().setFocusMeter(loupe.enabled && meter, loupe.wx0, loupe.wy0, loupe.wx1, loupe.wy1);
+    loupe_ = loupe;
+    updateStarPeakLocked();
 }
 float SessionEngine::focusMeterValue() { return monitoringCoordinator_.scopes().focusValue(); }
 void SessionEngine::setViewfinderZoom(float crop) {

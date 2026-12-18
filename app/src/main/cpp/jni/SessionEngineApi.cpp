@@ -8,6 +8,8 @@
 // Split from SessionEngine.cpp; pure code motion.
 #include "diagnostics/logging/NativeLog.h"
 #include "jni/SessionEngineApi.h"
+
+#include "camera/ViewfinderExposure.h"
 #include "session/SessionEngine.h"
 
 namespace rawrcam::session {
@@ -255,6 +257,13 @@ void setFocusLoupe(EngineHandle h, const rawrcam::presentation::LoupeDraw& loupe
     if (h) engine(h)->setFocusLoupe(loupe, meter);
 }
 float focusMeterValue(EngineHandle h) noexcept { return h ? engine(h)->focusMeterValue() : -1.0f; }
+void setStarPeak(EngineHandle h, bool on, float focusD) noexcept {
+    if (h) engine(h)->setStarPeak(on, focusD);
+}
+std::string starPeakSnapshot(EngineHandle h) { return h ? engine(h)->starPeakSnapshot() : std::string("{}"); }
+void setViewfinderManualMaxNs(int64_t ns) noexcept {
+    rawrcam::camera::viewfinderManualOverrideNs().store(ns > 0 ? ns : 0, std::memory_order_relaxed);
+}
 void setViewfinderZoom(EngineHandle h, float crop) noexcept {
     if (h) engine(h)->setViewfinderZoom(crop);
 }

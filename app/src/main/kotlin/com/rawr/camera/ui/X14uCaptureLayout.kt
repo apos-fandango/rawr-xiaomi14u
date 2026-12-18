@@ -160,8 +160,16 @@ internal val X14uFont = FontFamily.Default
 
 /** X14U Night: Astro runs on the 1x lens only (its largest sensor, f/1.63). */
 private const val ASTRO_LENS = "1x"
-/** Astro fine focus: one − / + tap (normalized lens travel; 1 = the far end). */
-private const val ASTRO_FOCUS_STEP = .003f
+/** Night sky fine focus (Dec 18): one − / + tap in the loupe, dioptres (the 1x's sharp zone is about ±0.07 D). */
+private const val NIGHT_FINE_STEP_D = .01f
+/** Night's near-side settle (Dec 18): centi-dioptres past the value, towards near (debug.rawr.night_settle). */
+private const val NIGHT_SETTLE_CD = 10
+/** Night's focus ruler: one step, dioptres (1 m … 5 m in 161 steps on the X14U's 1x). */
+private const val NIGHT_RULER_STEP_D = .005f
+
+/** "1.62 m" (the lens's own scale), "∞" at 0 D. */
+private fun nightFocusLabel(d: Float): String =
+    if (d <= .001f) "∞" else "%.2f m".format(java.util.Locale.ROOT, 1f / d)
 
 /** The locks in force (timed burst, video lock) as Pano's badges (Dec 11, user: one style): AE-L AF-L WB-L. */
 @Composable
@@ -758,40 +766,44 @@ internal fun X14uCaptureLayout(
             if (!astroLock) set
             else com.rawr.camera.settings.model.LensButtonSet(hidden = zoomChain.map { it.first }.filter { it != ASTRO_LENS }.toSet())
         }
-    // Astro: onto the 1x at its own zoom, focus at the lens's learned infinity (manual, once on the 1x; Dec 8: 0 D is
-    // soft on the X14U, see NightSettings.astroInfinityD; per lens Dec 9); AF back when Astro goes, if Astro set it.
+    // Night sky plans (Dec 18, user): onto the 1x at its own zoom, at the focus last set in Night on that lens
+    // (NightSettings.nightFocusD; 1.6 m the first time on the X14U, whose scale reads true infinity at ~1.6 m), in MF;
+    // AF back when the sky plan goes, if it set MF. No AF in Night: moving the loupe's box only zooms (AF hunted on faint
+    // stars and moved the lens off the setting, Dec 17).
     val astroSetFocus = remember { booleanArrayOf(false) }
-    val astroInfinityNormalized = {
-        com.rawr.camera.model.mfNormalizedFromDiopters(
-            com.rawr.camera.night.NightSettings.astroInfinityD(latestState.selectedLensId),
-            state.capabilities.manualFocus.minimumFocusDistance
-        ) ?: 1f
-    }
-    // Astro (Dec 8): letting go of the loupe box runs AF there; a far result (< 1.5 D) is locked in manual focus and
-    // kept as Astro's infinity; anything else (near, failed, 5 s) goes back to the infinity it had.
-    var astroAfAt by remember { mutableStateOf<Long?>(null) }
     val astroNow by androidx.compose.runtime.rememberUpdatedState(astroLock)
-    LaunchedEffect(astroAfAt) {
-        val started = astroAfAt ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(600L)
-        while (android.os.SystemClock.uptimeMillis() - started < 5_000L) {
-            val f = latestState.focus
-            if (f.status == com.rawr.camera.model.TargetStatus.Settled || f.status == com.rawr.camera.model.TargetStatus.Failed) {
-                val d = f.appliedFocusDiopters
-                if (f.status == com.rawr.camera.model.TargetStatus.Settled && d != null) com.rawr.camera.night.NightSettings.learnAstroInfinity(latestState.selectedLensId, d)
-                android.util.Log.i("RawrNight", "ASTRO_FOCUS lens=${latestState.selectedLensId} af=${f.status} d=$d " +
-                    "infinityD=${com.rawr.camera.night.NightSettings.astroInfinityD(latestState.selectedLensId)}")
-                break
-            }
-            kotlinx.coroutines.delay(100L)
-        }
-        // Astro left meanwhile: its own exit puts AF back.
-        if (astroNow) {
-            dispatch(SetFocusMode(FocusMode.Mf))
-            dispatch(SetManualFocus(astroInfinityNormalized()))
-        }
-        astroAfAt = null
+    val nightNormalized: (Float) -> Float = { d ->
+        com.rawr.camera.model.mfNormalizedFromDiopters(d, latestState.capabilities.manualFocus.minimumFocusDistance) ?: 1f
     }
+    // Night's focus as asked (dioptres) and its near-side settle (Dec 18, tripod test: the same 1.6 m reached from 5 m had
+    // ~58% of the detail of the one reached from 1 m: MF backlash). Once the slider rests after a move towards near, the
+    // lens goes NIGHT_SETTLE_D nearer and comes back, so every value is reached moving towards far, as from 1 m. Then the
+    // value is kept as this lens's Night focus. `adb shell setprop debug.rawr.night_settle 0` = no settle (else
+    // centi-dioptres past, default 10).
+    var nightFocusAsk by remember { mutableStateOf<Float?>(null) }
+    val nightFocusSettled = remember { floatArrayOf(Float.NaN) }
+    val setNightFocus: (Float) -> Unit = { d ->
+        if (latestState.focus.mode != FocusMode.Mf) dispatch(SetFocusMode(FocusMode.Mf))
+        dispatch(SetManualFocus(nightNormalized(d)))
+        nightFocusAsk = d
+    }
+    LaunchedEffect(nightFocusAsk) {
+        val d = nightFocusAsk ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(250L)  // the slider still moving: wait for it to rest
+        val from = nightFocusSettled[0]
+        val settle = com.rawr.camera.integration.DebugProps.int("debug.rawr.night_settle", NIGHT_SETTLE_CD)
+            .coerceIn(0, 50) / 100f
+        if (settle > 0f && (from.isNaN() || d > from + .0005f)) {
+            dispatch(SetManualFocus(nightNormalized(d + settle)))
+            kotlinx.coroutines.delay(300L)
+            dispatch(SetManualFocus(nightNormalized(d)))
+            android.util.Log.i("RawrNight", "NIGHT_FOCUS_SETTLE d=$d from=$from past=${d + settle}")
+        }
+        nightFocusSettled[0] = d
+        if (astroNow) com.rawr.camera.night.NightSettings.setNightFocusD(latestState.selectedLensId, d)
+    }
+    // Where the lens was asked to be (dioptres): the loupe's label and the star peaking's lens position.
+    val nightAskedD = (1f - state.focus.mfNormalized) * state.capabilities.manualFocus.minimumFocusDistance.coerceAtLeast(0f)
     // Astro (Dec 9, user): DCG on for the run's lens (ISO 800 analog in 14 bits: the same noise as ISO 3200 in 10 bits,
     // 2 stops more room before bright stars clip), the user's pick put back when Astro goes. The lens's on/off row
     // named DCG; nothing happens on a lens without one.
@@ -817,13 +829,18 @@ internal fun X14uCaptureLayout(
                 }
             }
             if (state.capabilities.manualFocus.supported && !astroSetFocus[0]) {
-                dispatch(SetFocusMode(FocusMode.Mf))
-                dispatch(SetManualFocus(astroInfinityNormalized()))
+                // Wherever the lens was (AF, Pro), the start is reached from the near side too.
+                nightFocusSettled[0] = Float.NaN
+                val start = com.rawr.camera.night.NightSettings.nightFocusD(state.selectedLensId)
+                android.util.Log.i("RawrNight", "NIGHT_FOCUS_START lens=${state.selectedLensId} d=$start")
+                setNightFocus(start)
                 astroSetFocus[0] = true
             }
         } else {
             if (astroSetFocus[0]) {
                 astroSetFocus[0] = false
+                nightFocusAsk = null
+                nightFocusSettled[0] = Float.NaN
                 dispatch(SetFocusMode(FocusMode.Af))
             }
             val lens = astroDcgLens[0]
@@ -1423,6 +1440,7 @@ internal fun X14uCaptureLayout(
                 else if (key == "f" && fiftyMp && apertureRow(lensOptions).let { it >= 0 && it in lensOptions!!.locked })
                     X14uEditor.Message("f/2 while 50 MP is on")
                 else if (key == "wb" && night && !motionFamily) nightWbEditor(state, dispatch, wbTint, { wbTint = !wbTint })
+                else if (key == "af" && astroLock) nightFocusRuler(state, nightAskedD, setNightFocus)
                 else exposureEditor(key, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive, f2OwnCamera = f2OwnCamera)
             }
         }
@@ -1650,6 +1668,7 @@ internal fun X14uCaptureLayout(
                 val editor = when {
                     panoLocked || (recordingLock && (k == ZOOM_KEY || (k == "f" && !apertureLive))) -> null
                     k == ZOOM_KEY -> if (zoomOn) zoomRuler(zoom, zoomChain, setZoom) else null
+                    k == "af" && astroLock -> nightFocusRuler(state, nightAskedD, setNightFocus)
                     else -> exposureEditor(k, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive, f2OwnCamera = f2OwnCamera)
                 }
                 if (stepEditor(editor, steps)) {
@@ -2205,8 +2224,8 @@ internal fun X14uCaptureLayout(
                         settings = loupeSettings,
                         preview = preview,
                         distanceLabel = when {
-                            // Astro: the lens position in dioptres (∞ = 0 D), what − / + move.
-                            astroLock -> "★ " + (state.focus.appliedFocusDiopters?.let { "%.2f D".format(java.util.Locale.ROOT, it) } ?: "∞")
+                            // Night sky (Dec 18 mockup): the focus asked, on the lens's own scale, what − / + move.
+                            astroLock -> "★ " + nightFocusLabel(nightAskedD)
                             state.focus.mode == FocusMode.Mf -> state.focusDistanceLabel()
                             else -> null
                         },
@@ -2224,18 +2243,17 @@ internal fun X14uCaptureLayout(
                         },
                         startTopInset = if (astroLock && orientation != Orientation.Landscape) 28.dp else 0.dp,
                         onFineFocus = if (!astroLock) null else { dir ->
-                            if (state.focus.mode != FocusMode.Mf) dispatch(SetFocusMode(FocusMode.Mf))
-                            dispatch(SetManualFocus((state.focus.mfNormalized + dir * ASTRO_FOCUS_STEP).coerceIn(0f, 1f)))
+                            // + = farther (fewer dioptres), one fine step, inside the ruler's range.
+                            val (near, far) = com.rawr.camera.night.NightSettings.nightFocusRange(state.selectedLensId)
+                            setNightFocus((nightAskedD - dir * NIGHT_FINE_STEP_D).coerceIn(far, near))
                         },
+                        // Night sky (Dec 18): star peaking on the RAW under the box while no run goes.
+                        starFocusD = if (astroLock && !nightRunning) nightAskedD else null,
                         // Let go: focus there (AF / AF-L; MF keeps its distance, peaking shows in the loupe). Not
-                        // during a pano set, whose focus is locked.
+                        // during a pano set, whose focus is locked. Night (Dec 18, user): moving the box only zooms.
                         onMoveEnd = { spot ->
-                            if (astroLock && !nightRunning && state.capabilities.tapAfSupported) {
-                                // Astro: AF on the far light / star under the box, then back to manual (above).
-                                dispatch(SetFocusMode(FocusMode.Af))
-                                dispatch(com.rawr.camera.architecture.FocusAt(com.rawr.camera.model.NormalizedPoint(spot.x, spot.y)))
-                                astroAfAt = android.os.SystemClock.uptimeMillis()
-                            } else if (state.focus.mode != FocusMode.Mf && !panoLocked) {
+                            if (astroLock) Unit
+                            else if (state.focus.mode != FocusMode.Mf && !panoLocked) {
                                 dispatch(com.rawr.camera.architecture.FocusAt(com.rawr.camera.model.NormalizedPoint(spot.x, spot.y)))
                             }
                         },
@@ -4078,6 +4096,31 @@ private fun focusRuler(state: CaptureUiState, dispatch: CaptureDispatch, onMfTou
             onMfTouch()
             dispatch(SetManualFocus(1f - far(new) * far(new)))
         }
+    )
+}
+
+/**
+ * Night sky plans' focus ruler (Dec 18, user): only the range stars need, about 1 m … 5 m on the X14U's 1x (its scale
+ * reads true infinity at ~1.6 m), linear in dioptres, 0.005 D a step (the sharp zone is about ±0.07 D: ~28 steps).
+ * No AF (A) in Night. A double tap goes back to the first-time focus (1.6 m on the X14U).
+ */
+private fun nightFocusRuler(state: CaptureUiState, askedD: Float, onFocus: (Float) -> Unit): X14uEditor {
+    val lens = state.selectedLensId
+    val (near, far) = com.rawr.camera.night.NightSettings.nightFocusRange(lens)
+    val steps = ((near - far) / NIGHT_RULER_STEP_D).roundToInt().coerceAtLeast(1)
+    val dAt: (Int) -> Float = { i -> near - (near - far) * i / steps }
+    val indexOf: (Float) -> Int = { d -> ((near - d) / (near - far) * steps).roundToInt().coerceIn(0, steps) }
+    val marks = listOf(1f, 1.6f, 2f, 3f, 5f).map { 1f / it }.filter { it in far..near }.associateBy { indexOf(it) }
+    return X14uEditor.Ruler(
+        count = steps + 1,
+        index = indexOf(askedD),
+        valueText = "★ " + nightFocusLabel(askedD),
+        label = { i -> marks[i]?.let { d -> "%.1f".format(java.util.Locale.ROOT, 1f / d).removeSuffix(".0") + if (i == 0 || i == steps) " m" else "" } },
+        major = { i -> i in marks || i == 0 || i == steps },
+        spacing = 6.dp,
+        enabled = state.capabilities.manualFocus.supported,
+        onReset = { onFocus(com.rawr.camera.night.NightSettings.defaultNightFocus(lens).coerceIn(far, near)) },
+        onIndex = { new, _ -> onFocus(dAt(new)) }
     )
 }
 

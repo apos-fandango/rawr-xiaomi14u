@@ -54,28 +54,33 @@ object NightSettings {
     }
 
     /**
-     * Astro's infinity in dioptres, per lens (Dec 8–9). The 1x's 0 D is not sharp at infinity on the user's X14U: tap
-     * AF on lights a few km away locked at 0.47 D and gave pinpoint lights where 0 D gave soft discs. That default is
-     * for the X14U's 1x only (Build.DEVICE "aurora"); any other phone or lens starts at 0 D until it learns its own:
-     * AF on a far light or star from the loupe (let go of its box) stores the result for that lens.
+     * Night's sky focus in dioptres, per lens (Dec 18, user: start at the focus last set in Night on that lens). The X14U
+     * 1x's scale is offset: true infinity reads ~1.6–1.7 m (0.6 D): sharpest at 1.6 m by day (level and 45° up), stars
+     * ~25% narrower at 1.68 m than at 22 m on Dec 17. So the first time it is 1.6 m on the X14U's 1x (Build.DEVICE
+     * "aurora"), 0 D elsewhere. Replaces the AF-learned infinity (Dec 8: 0.47 D; AF hunted on faint stars).
      */
-    const val ASTRO_INFINITY_X14U_1X_D = 0.47f
-    /** An AF result counts as "far" (stored as infinity) under this. */
-    const val ASTRO_INFINITY_MAX_D = 1.5f
+    const val NIGHT_FOCUS_X14U_1X_D = 0.625f
+    /** The Night sky ruler's range (Dec 18, user): about 1 m … 5 m on the X14U's scale. */
+    const val NIGHT_FOCUS_NEAR_D = 1.0f
+    const val NIGHT_FOCUS_FAR_D = 0.2f
 
-    private fun defaultInfinity(lensId: String): Float =
-        if (android.os.Build.DEVICE == "aurora" && lensId == "1x") ASTRO_INFINITY_X14U_1X_D else 0f
+    /** The ruler's ends (near, far) in dioptres: 1 m … 5 m on the X14U's 1x; 2 m … ∞ elsewhere (a true scale). */
+    fun nightFocusRange(lensId: String): Pair<Float, Float> =
+        if (android.os.Build.DEVICE == "aurora" && lensId == "1x") NIGHT_FOCUS_NEAR_D to NIGHT_FOCUS_FAR_D else .5f to 0f
 
-    private fun key(lensId: String) = "astro_inf_d_$lensId"
+    fun defaultNightFocus(lensId: String): Float =
+        if (android.os.Build.DEVICE == "aurora" && lensId == "1x") NIGHT_FOCUS_X14U_1X_D else 0f
 
-    /** The stored (or default) infinity for this lens. */
-    fun astroInfinityD(lensId: String): Float =
-        prefs?.getFloat(key(lensId), Float.NaN)?.takeIf { it.isFinite() && it >= 0f && it < ASTRO_INFINITY_MAX_D }
-            ?: defaultInfinity(lensId)
+    private fun focusKey(lensId: String) = "night_focus_d_$lensId"
 
-    fun learnAstroInfinity(lensId: String, diopters: Float) {
-        if (!diopters.isFinite() || diopters < 0f || diopters >= ASTRO_INFINITY_MAX_D) return
-        prefs?.edit()?.putFloat(key(lensId), diopters)?.apply()
+    /** Where Night's sky plans start on this lens: the last focus set there, else the default. */
+    fun nightFocusD(lensId: String): Float =
+        prefs?.getFloat(focusKey(lensId), Float.NaN)?.takeIf { it.isFinite() && it >= 0f && it <= 2f }
+            ?: defaultNightFocus(lensId)
+
+    fun setNightFocusD(lensId: String, diopters: Float) {
+        if (!diopters.isFinite() || diopters < 0f || diopters > 2f) return
+        prefs?.edit()?.putFloat(focusKey(lensId), diopters)?.apply()
     }
 
     fun init(context: Context) {
