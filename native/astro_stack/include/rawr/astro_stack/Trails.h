@@ -20,7 +20,10 @@
 // - A frame whose ground is clearly softer than in the run's recent frames (the phone moved while it was exposing) is
 //   left out, and frames left out between two good ones are rebuilt from them along the sky's measured turn (the
 //   darker of the two neighbours, so a plane or meteor isn't copied): the trail goes on without a gap.
-// - Hot pixels are hidden in each frame before it is moved (they stay on the sensor while the picture moves).
+// - Hot pixels are hidden in each frame before it is moved (they stay on the sensor while the picture moves); warm
+//   ones too: 2.5 sigma over their neighbours' mean in 40% of the frames.
+// - Light kept only where the neighbouring frames, turned with the sky, have light too (user: plane / satellite trails
+//   and red dashes from warm pixels drawn along the camera's drift). Each frame waits for the next one.
 //
 // Hot pixels: a pixel standing out alone (its same-colour neighbours and its four different-colour neighbours not
 // following it) is counted in each frame; stars move a few pixels a frame, so a pixel found again and again is hot.
@@ -55,6 +58,7 @@ struct TrailsConfig {
     std::uint32_t colourRadius = 0;  // Dec 18: no longer used (the trail colour is now always taken over its neighbours)
     // White balance gains by 2x2 position (green 1): each site's level times its gain is the trail's brightness.
     float wbGains[4] = {1, 1, 1, 1};
+    bool removeStreaks = true;      // light kept only where the neighbouring frames (turned with the sky) have it too
     bool trailSoften = true;        // trails' light softened by a 3 x 3 binomial (no false colour from the demosaic)
     bool align = true;              // move frames back onto the first by the ground (when the view has enough of it)
     float smearRatio = 0.85f;       // ground edge energy below this share of the recent frames': left out (0 = keep all)

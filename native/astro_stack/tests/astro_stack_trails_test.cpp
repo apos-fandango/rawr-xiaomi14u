@@ -27,6 +27,7 @@ constexpr float kBlack = 64, kWhite = 1023;
 constexpr double kSky = 25, kHorizon = 0.68 * H, kPsf = 1.0, kExposed = 0.9;
 constexpr double kPoleX = 0.72 * W, kPoleY = -0.45 * H, kOmega = 2.0 / 900.0;  // rad per frame
 constexpr std::uint32_t kSmeared = 70;
+constexpr std::uint32_t kSatellite = 33;
 
 double ground(std::uint32_t x, std::uint32_t y) {
     return 70 + 35 * std::sin(x * 0.045) * std::cos(y * 0.07) + 15 * std::sin((x + y) * 0.21);
@@ -118,6 +119,17 @@ int main() {
             for (std::uint32_t y = H - 1; y >= 2; --y)
                 std::copy(frame.begin() + std::ptrdiff_t(std::size_t(y - 2) * W), frame.begin() + std::ptrdiff_t(std::size_t(y - 1) * W),
                           frame.begin() + std::ptrdiff_t(std::size_t(y) * W));
+        }
+        // Dec 18: a satellite across the sky in one frame (a straight line at its own angle, 2 px wide).
+        if (i == kSatellite) {
+            for (int k = 0; k < 4000; ++k) {
+                const double t = k / 4000.0;
+                const int x = int(40 + t * (W - 80)), y = int(30 + t * (H * 0.35));
+                for (int d = 0; d < 2; ++d) {
+                    const std::size_t p = std::size_t(y + d) * W + std::size_t(x);
+                    frame[p] = std::uint16_t(std::min(int(kWhite), int(frame[p]) + 300));
+                }
+            }
         }
         if (i == kSmeared) {
             std::vector<std::uint16_t> src(frame);
@@ -258,6 +270,21 @@ int main() {
                 r.filled, r.ground ? 1 : 0);
     check(r.ground && r.moved >= 4 && r.maxShift > 1.5f && r.maxShift < 2.6f, "frames moved at the end put back onto the first");
     check(r.dropped == 1 && r.filled == 1, "the smeared frame left out and rebuilt");
+
+    // Dec 18: the satellite gone: along its line (away from star paths and the ground) the result is at the sky's level.
+    {
+        int samples = 0, bright = 0;
+        for (int k = 0; k < 4000; k += 7) {
+            const double t = k / 4000.0;
+            const int x = int(40 + t * (W - 80)), y = int(30 + t * (H * 0.35));
+            const std::size_t p = std::size_t(y) * W + std::size_t(x);
+            if (nearStar[p] || nearHot[p]) continue;
+            ++samples;
+            if (double(r.cfa[p]) - kBlack - kSky > 60.0) ++bright;
+        }
+        std::printf("  satellite line: %d of %d samples still bright\n", bright, samples);
+        check(samples > 50 && bright * 50 < samples, "a satellite in one frame removed");
+    }
 
     // Mid-run result: half the run, fewer trail groups.
     check(mid.frames == N / 2 - (kSmeared < N / 2 ? 1 : 0) && mid.trailGroups > 0 && mid.trailGroups < r.trailGroups,

@@ -144,17 +144,132 @@ struct Turn {
     double a = 0, cx = 0, cy = 0, tx = 0, ty = 0;  // pure shift (tx, ty) when the angle is ~0
     bool pure = true;
     // Where the point p goes after the share s of the turn.
-    void apply(double s, double x, double y, double& ox, double& oy) const {
-        if (pure) {
-            ox = x + s * tx;
-            oy = y + s * ty;
-            return;
+    void apply(double s, double x, double y, double& ox, double& oy) const { at(s).apply(x, y, ox, oy); }
+    // The share s of the turn, its sine and cosine worked out once (per pixel they cost more than the rest).
+    struct At {
+        double c = 1, sn = 0, cx = 0, cy = 0, tx = 0, ty = 0;
+        void apply(double x, double y, double& ox, double& oy) const {
+            ox = cx + c * (x - cx) - sn * (y - cy) + tx;
+            oy = cy + sn * (x - cx) + c * (y - cy) + ty;
         }
-        const double c = std::cos(s * a), sn = std::sin(s * a);
-        ox = cx + c * (x - cx) - sn * (y - cy);
-        oy = cy + sn * (x - cx) + c * (y - cy);
+    };
+    At at(double s) const {
+        At r;
+        if (pure) {
+            r.tx = s * tx;
+            r.ty = s * ty;
+        } else {
+            r.c = std::cos(s * a);
+            r.sn = std::sin(s * a);
+            r.cx = cx;
+            r.cy = cy;
+        }
+        return r;
     }
 };
+
+// Stars alone at half resolution: each group's white-balanced sum minus its opening (wider than a star).
+std::vector<float> starsOf(const std::vector<float>& Y, std::uint32_t W, std::uint32_t H, unsigned T) {
+    const std::uint32_t W2 = W / 2, H2 = H / 2;
+    std::vector<float> h(std::size_t(W2) * H2);
+    for (std::uint32_t gy = 0; gy < H2; ++gy)
+        for (std::uint32_t gx = 0; gx < W2; ++gx) {
+            float L = 0;
+            for (int j = 0; j < 4; ++j) L += Y[std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1)];
+            h[std::size_t(gy) * W2 + gx] = L;
+        }
+    const auto o = rankFilter(rankFilter(h, W2, H2, 2, false, T), W2, H2, 2, true, T);
+    for (std::size_t i = 0; i < h.size(); ++i) h[i] = std::max(0.0f, h[i] - o[i]);
+    return h;
+}
+
+// The sky's turn from the stars image A (earlier) to B (m frames later), fitted on star tiles: full resolution.
+bool estimateTurn(const std::vector<float>& A, const std::vector<float>& B, std::uint32_t W2, std::uint32_t H2,
+                  std::uint32_t m, float sigmaL, Turn& turn, std::size_t& tiles) {
+    const int S = 64;
+    const int range = std::clamp(int(std::ceil(2.0f * float(m))) + 3, 4, 24);
+    std::vector<double> px, py, ddx, ddy;
+    // Tiles with a few stars at least; up to 48 of them, spread over the frame (each match costs ~(2 range + 1)^2 x S^2).
+    std::vector<std::pair<int, int>> cand;
+    for (int y = range + 4; y + S + range + 4 <= int(H2); y += S)
+        for (int x = range + 4; x + S + range + 4 <= int(W2); x += S) {
+            double light = 0;
+            for (int yy = 0; yy < S; yy += 2)
+                for (int xx = 0; xx < S; xx += 2) light += A[std::size_t(y + yy) * W2 + std::size_t(x + xx)];
+            if (light >= 4.0 * 12.0 * sigmaL) cand.emplace_back(x, y);
+        }
+    const std::size_t step = std::max<std::size_t>(1, cand.size() / 48);
+    for (std::size_t ci = 0; ci < cand.size(); ci += step) {
+        const int x = cand[ci].first, y = cand[ci].second;
+        {
+            float ox, oy;
+            if (!matchTile(B, A, W2, H2, Tile{x, y, S}, 0, 0, range, ox, oy)) continue;
+            // A(p + o) matches B(p): the point at p + o in the earlier frame is at p in this one.
+            px.push_back(2.0 * (x + S / 2.0) + 2.0 * ox);
+            py.push_back(2.0 * (y + S / 2.0) + 2.0 * oy);
+            ddx.push_back(-2.0 * ox);
+            ddy.push_back(-2.0 * oy);
+        }
+    }
+    tiles = px.size();
+    if (px.size() < 4) return false;
+    // d = (-a (y - y0) + tx, a (x - x0) + ty) around the centroid, least squares, one pass without outliers.
+    std::vector<std::uint8_t> use(px.size(), 1);
+    double a = 0, tx = 0, ty = 0, x0 = 0, y0 = 0;
+    bool ok = false;
+    for (int pass = 0; pass < 2; ++pass) {
+        double sx = 0, sy = 0, k = 0;
+        for (std::size_t i = 0; i < px.size(); ++i)
+            if (use[i]) {
+                sx += px[i];
+                sy += py[i];
+                ++k;
+            }
+        if (k < 4) break;
+        x0 = sx / k;
+        y0 = sy / k;
+        double num = 0, den = 0, mdx = 0, mdy = 0;
+        for (std::size_t i = 0; i < px.size(); ++i)
+            if (use[i]) {
+                mdx += ddx[i];
+                mdy += ddy[i];
+            }
+        mdx /= k;
+        mdy /= k;
+        for (std::size_t i = 0; i < px.size(); ++i)
+            if (use[i]) {
+                const double rx = px[i] - x0, ry = py[i] - y0;
+                num += -(ddx[i] - mdx) * ry + (ddy[i] - mdy) * rx;
+                den += rx * rx + ry * ry;
+            }
+        a = den > 0 ? num / den : 0;
+        tx = mdx;
+        ty = mdy;
+        for (std::size_t i = 0; i < px.size(); ++i) {
+            const double ex = -a * (py[i] - y0) + tx - ddx[i], ey = a * (px[i] - x0) + ty - ddy[i];
+            use[i] = (ex * ex + ey * ey) < 1.0 ? 1 : 0;
+        }
+        ok = true;
+    }
+    if (!ok) return false;
+    // As a turn about a centre: p' = x0 + R(a)(p - x0) + t  =>  centre c with (I - R) c = (I - R) x0 + t.
+    turn = Turn{};
+    if (std::fabs(a) < 1e-6) {
+        turn.pure = true;
+        turn.tx = tx;
+        turn.ty = ty;
+    } else {
+        turn.pure = false;
+        turn.a = a;
+        const double ca = std::cos(a), sa = std::sin(a);
+        const double m00 = 1 - ca, m01 = sa, m10 = -sa, m11 = 1 - ca;  // I - R
+        const double bx = m00 * x0 + m01 * y0 + tx, by = m10 * x0 + m11 * y0 + ty;
+        const double det = m00 * m11 - m01 * m10;
+        turn.cx = (m11 * bx - m01 * by) / det;
+        turn.cy = (-m10 * bx + m00 * by) / det;
+    }
+    return true;
+}
 }  // namespace
 
 struct TrailsStack::State {
@@ -183,9 +298,16 @@ struct TrailsStack::State {
     double lastTx = 0, lastTy = 0, lastK = 0, lastR = 0;
     // Sharpness of the recent frames.
     std::deque<float> sharpHist;
-    // Gap filling.
-    std::vector<float> prevY;          // the last used frame, white balanced, aligned
-    bool hasPrev = false;
+    // Light that moves with the sky only (Dec 18, user: hot pixels and plane / satellite trails): a frame's light is
+    // added once the next frame is in, kept where its neighbours (turned with the sky) also have light.
+    std::vector<float> prevY;          // the used frame before the pending one, white balanced, aligned
+    std::vector<float> pendY;          // the last used frame, not added to the trails yet
+    std::vector<float> pendStars;      // its stars at half resolution
+    bool hasPrev = false, hasPend = false;
+    Turn prevTurn;                     // the sky's turn from prevY to pendY
+    bool prevTurnOk = false;
+    float pendSigmaL = 1;
+    std::vector<std::uint8_t> warm;    // per pixel (sensor): frames in which it stood 2.5 sigma over its neighbours' mean
     std::uint32_t pending = 0;         // frames left out since the last used one
     // Counters.
     std::uint32_t dropped = 0, filled = 0, moved = 0;
@@ -200,11 +322,12 @@ struct TrailsStack::State {
     float kSigma() const { return std::sqrt(2.0f * std::log(float(std::max<std::uint32_t>(n, 2u)))) + cfg.marginSigma; }
 
     // The share of a group's rise over the average that counts as trail (0 = not a trail).
-    float trailShare(std::size_t g, float avgL) const {
+    float trailShare(std::size_t g, float avgL) const { return trailShareOf(maxL[g], avgL); }
+    float trailShareOf(float maxLg, float avgL) const {
         if (n < 2) return 0;
         const float sigmaL = 2.0f * noiseNow() * wbNorm * 0.5f;  // four sites summed, each with its gain
         const float need = kSigma() * std::max(sigmaL, 1e-3f);
-        const float rise = maxL[g] - avgL;
+        const float rise = maxLg - avgL;
         if (rise <= need) return 0;
         return (rise - need) / rise;
     }
@@ -252,6 +375,69 @@ struct TrailsStack::State {
         const double mean = (c[0] + 2 * c[1] + c[2]) / 4;
         for (int ch = 0; ch < 3; ++ch) gain[ch] = mean > 0 ? float(std::clamp(c[ch] / mean, 0.0, 4.0)) : 1.0f;
     }
+
+    // The pending frame kept where its neighbours, turned with the sky, also have light (3 x 3 slack for the turn's
+    // error): stars stay; a plane, satellite or meteor (one frame, or moving its own way) and a hot pixel (still on the
+    // sensor while frames are moved back and the sky turns) go. One side alone at the run's ends.
+    std::vector<float> cleanPending(const std::vector<float>* nextY, const Turn* nextTurn) const {
+        const std::size_t P = std::size_t(W) * H;
+        const bool useA = hasPrev && prevTurnOk && cfg.removeStreaks;
+        const bool useB = nextY && nextTurn && cfg.removeStreaks;
+        if (!useA && !useB) return pendY;
+        std::vector<float> m(P);
+        const Turn::At back = prevTurn.at(-1.0), fwd = nextTurn ? nextTurn->at(1.0) : Turn::At{};
+        parallelRows(H, T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t y = a; y < b; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    float v = -std::numeric_limits<float>::infinity();
+                    double sx, sy;
+                    if (useA) {
+                        back.apply(x, y, sx, sy);  // where this point was in the frame before
+                        v = std::max(v, bilinear(prevY.data(), W, H, float(sx), float(sy)));
+                    }
+                    if (useB) {
+                        fwd.apply(x, y, sx, sy);  // where it is in the frame after
+                        v = std::max(v, bilinear(nextY->data(), W, H, float(sx), float(sy)));
+                    }
+                    m[std::size_t(y) * W + x] = v;
+                }
+        });
+        // 3 x 3 slack, then the pending frame no brighter than its neighbours there.
+        std::vector<float> d(P);
+        parallelRows(H, T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t y = a; y < b; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    float v = -std::numeric_limits<float>::infinity();
+                    for (int dy = -1; dy <= 1; ++dy) {
+                        const int yy = std::clamp(int(y) + dy, 0, int(H) - 1);
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            const int xx = std::clamp(int(x) + dx, 0, int(W) - 1);
+                            v = std::max(v, m[std::size_t(yy) * W + std::size_t(xx)]);
+                        }
+                    }
+                    const std::size_t p = std::size_t(y) * W + x;
+                    d[p] = std::min(pendY[p], v);
+                }
+        });
+        return d;
+    }
+    // A frame's (or a rebuilt frame's) light into the trails.
+    static void commitInto(const std::vector<float>& Yc, std::vector<float>& ymaxTo, std::vector<float>& maxLTo,
+                           std::uint32_t W, std::uint32_t H2, std::uint32_t W2, unsigned T) {
+        parallelRows(H2, T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t gy = a; gy < b; ++gy)
+                for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                    float L = 0;
+                    for (int j = 0; j < 4; ++j) {
+                        const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                        ymaxTo[p] = std::max(ymaxTo[p], Yc[p]);
+                        L += Yc[p];
+                    }
+                    const std::size_t g = std::size_t(gy) * W2 + gx;
+                    maxLTo[g] = std::max(maxLTo[g], L);
+                }
+        });
+    }
 };
 
 TrailsStack::TrailsStack(const TrailsConfig& config, TrailsLog log) : s_(new State) {
@@ -279,6 +465,7 @@ TrailsStack::TrailsStack(const TrailsConfig& config, TrailsLog log) : s_(new Sta
     s.maxL.assign(G, -std::numeric_limits<float>::infinity());
     s.clip.assign(G, 0);
     s.lone.assign(P, 0);
+    s.warm.assign(P, 0);
     double w2 = 0;
     for (int j = 0; j < 4; ++j) {
         s.clipCode[j] = config.clipFraction > 0 ? config.clipFraction * config.white : std::numeric_limits<float>::max();
@@ -346,6 +533,33 @@ double TrailsStack::add(const std::uint16_t* frame) {
                     for (int dy = -2; dy <= 2; dy += 2)
                         for (int dx = -2; dx <= 2; dx += 2)
                             if (dx || dy) m = std::max(m, val(x + dx, y + dy));
+                    // Warm pixels (Dec 18: red / green dashes once frames are moved): over its neighbours' mean by
+                    // 2.5 sigma, frame after frame (noise: ~1% of frames; a passing star: 1-3 frames of a run).
+                    {
+                        float mean8 = 0;
+                        for (int dy = -2; dy <= 2; dy += 2)
+                            for (int dx = -2; dx <= 2; dx += 2)
+                                if (dx || dy) mean8 += val(x + dx, y + dy);
+                        mean8 *= 0.125f;
+                        const float ex = vv - mean8;
+                        if (ex > 2.5f * sigma && x >= 3 && y >= 3 && x + 3 < W && y + 3 < H) {
+                            // Real detail (a lit edge, a lamp) is seen by the different-colour neighbours too.
+                            float follow = 0;
+                            const int fx[4] = {-1, 1, 0, 0}, fy[4] = {0, 0, -1, 1};
+                            for (int k = 0; k < 4; ++k) {
+                                const int nx = int(x) + fx[k], ny = int(y) + fy[k];
+                                float nm = 0;
+                                for (int dy = -2; dy <= 2; dy += 2)
+                                    for (int dx = -2; dx <= 2; dx += 2)
+                                        if (dx || dy) nm += val(std::uint32_t(nx + dx), std::uint32_t(ny + dy));
+                                follow = std::max(follow, val(std::uint32_t(nx), std::uint32_t(ny)) - 0.125f * nm);
+                            }
+                            if (follow < 0.4f * ex) {
+                                std::uint8_t& w = s.warm[std::size_t(y) * W + x];
+                                if (w < 255) ++w;
+                            }
+                        }
+                    }
                     const float rise = vv - m;
                     if (rise <= hotRise) continue;
                     float follow = 0;
@@ -377,7 +591,8 @@ double TrailsStack::add(const std::uint16_t* frame) {
         const std::uint32_t need = std::max<std::uint32_t>(2u, std::uint32_t(std::ceil(c.hotShare * float(seen))));
         std::vector<std::size_t> hide;
         for (std::size_t p = 0; p < P; ++p) {
-            const bool hot = s.n == 0 ? loneNow[p] != 0 : s.lone[p] >= need;
+            const std::uint32_t warmNeed = std::max<std::uint32_t>(3u, std::uint32_t(std::ceil(0.4f * float(seen))));
+            const bool hot = s.n == 0 ? loneNow[p] != 0 : (s.lone[p] >= need || s.warm[p] >= warmNeed);
             if (!hot) continue;
             hide.push_back(p);
             const std::uint32_t x = std::uint32_t(p % W), y = std::uint32_t(p / W);
@@ -608,7 +823,8 @@ double TrailsStack::add(const std::uint16_t* frame) {
         moveAt(x, y, ox, oy);
         far = std::max(far, std::hypot(ox - x, oy - y));
     }
-    const bool move = far > 0.15 || std::fabs(dx) > 0.15f || std::fabs(dy) > 0.15f;
+    // Under 0.3 px anywhere: left as it is (the ground's fit scatters ~0.1-0.2 px; resampling would soften the frame).
+    const bool move = far > 0.3 || std::fabs(dx) > 0.3f || std::fabs(dy) > 0.3f;
     std::vector<float> vs, Ys;
     if (move) {
         ++s.moved;
@@ -649,18 +865,15 @@ double TrailsStack::add(const std::uint16_t* frame) {
         for (std::uint32_t gy = a; gy < b; ++gy)
             for (std::uint32_t gx = 0; gx < W2; ++gx) {
                 const std::size_t g = std::size_t(gy) * W2 + gx;
-                float L = 0, col[3] = {0, 0, 0};
+                float col[3] = {0, 0, 0};
                 int cnt[3] = {0, 0, 0};
                 for (int j = 0; j < 4; ++j) {
                     const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
                     s.sum[p] += V[p];
-                    s.ymax[p] = std::max(s.ymax[p], YY[p]);
-                    L += YY[p];
                     col[c.colorAt[j]] += V[p] * c.wbGains[j];
                     ++cnt[c.colorAt[j]];
                     if (V[p] + c.black[j] >= s.clipCode[j]) s.clip[g] = 1;
                 }
-                s.maxL[g] = std::max(s.maxL[g], L);
                 for (int ch = 0; ch < 3; ++ch) colPlane[g * 3 + ch] = cnt[ch] ? col[ch] / float(cnt[ch]) : 0.0f;
             }
     });
@@ -705,145 +918,56 @@ double TrailsStack::add(const std::uint16_t* frame) {
         });
     }
 
-    // Frames left out between the last used one and this one: rebuilt along the sky's turn between the two (measured
-    // on the stars), the darker of the two neighbours taken (a plane or meteor in one of them isn't copied).
-    if (s.pending > 0 && s.hasPrev && c.fillGaps > 0 && s.pending <= c.fillGaps) {
-        const std::uint32_t m = s.pending + 1;  // steps from the previous used frame to this one
-        // Stars alone, at half resolution, for both.
-        auto starsOf = [&](const std::vector<float>& Yfull) {
-            std::vector<float> h(G);
-            for (std::uint32_t gy = 0; gy < H2; ++gy)
-                for (std::uint32_t gx = 0; gx < W2; ++gx) {
-                    float L = 0;
-                    for (int j = 0; j < 4; ++j) L += Yfull[std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1)];
-                    h[std::size_t(gy) * W2 + gx] = L;
-                }
-            const auto o = rankFilter(rankFilter(h, W2, H2, 2, false, s.T), W2, H2, 2, true, s.T);
-            for (std::size_t i = 0; i < G; ++i) h[i] = std::max(0.0f, h[i] - o[i]);
-            return h;
-        };
-        const std::vector<float> A = starsOf(s.prevY), B = starsOf(YY);
-        // Star displacement over tiles (half resolution), then a turn fitted to them (full resolution).
-        const int S = 64;
-        const int range = std::clamp(int(std::ceil(2.0f * float(m))) + 3, 4, 24);
-        std::vector<double> px, py, ddx, ddy;
-        for (int y = range + 4; y + S + range + 4 <= int(H2); y += S)
-            for (int x = range + 4; x + S + range + 4 <= int(W2); x += S) {
-                double light = 0;
-                for (int yy = 0; yy < S; yy += 2)
-                    for (int xx = 0; xx < S; xx += 2) light += A[std::size_t(y + yy) * W2 + std::size_t(x + xx)];
-                if (light < 4.0 * 12.0 * sigmaL) continue;  // a few stars at least
-                float ox, oy;
-                if (!matchTile(B, A, W2, H2, Tile{x, y, S}, 0, 0, range, ox, oy)) continue;
-                // A(p + o) matches B(p): the point at p + o in the earlier frame is at p in this one.
-                px.push_back(2.0 * (x + S / 2.0) + 2.0 * ox);
-                py.push_back(2.0 * (y + S / 2.0) + 2.0 * oy);
-                ddx.push_back(-2.0 * ox);
-                ddy.push_back(-2.0 * oy);
-            }
-        Turn turn;
-        bool ok = false;
-        if (px.size() >= 4) {
-            // d = (-a (y - y0) + tx, a (x - x0) + ty) around the centroid, least squares, one pass without outliers.
-            std::vector<std::uint8_t> use(px.size(), 1);
-            double a = 0, tx = 0, ty = 0, x0 = 0, y0 = 0;
-            for (int pass = 0; pass < 2; ++pass) {
-                double sx = 0, sy = 0, k = 0;
-                for (std::size_t i = 0; i < px.size(); ++i)
-                    if (use[i]) {
-                        sx += px[i];
-                        sy += py[i];
-                        ++k;
-                    }
-                if (k < 4) break;
-                x0 = sx / k;
-                y0 = sy / k;
-                double num = 0, den = 0, mdx = 0, mdy = 0;
-                for (std::size_t i = 0; i < px.size(); ++i)
-                    if (use[i]) {
-                        mdx += ddx[i];
-                        mdy += ddy[i];
-                    }
-                mdx /= k;
-                mdy /= k;
-                for (std::size_t i = 0; i < px.size(); ++i)
-                    if (use[i]) {
-                        const double rx = px[i] - x0, ry = py[i] - y0;
-                        num += -(ddx[i] - mdx) * ry + (ddy[i] - mdy) * rx;
-                        den += rx * rx + ry * ry;
-                    }
-                a = den > 0 ? num / den : 0;
-                tx = mdx;
-                ty = mdy;
-                for (std::size_t i = 0; i < px.size(); ++i) {
-                    const double ex = -a * (py[i] - y0) + tx - ddx[i], ey = a * (px[i] - x0) + ty - ddy[i];
-                    use[i] = (ex * ex + ey * ey) < 1.0 ? 1 : 0;
-                }
-                ok = true;
-            }
-            if (ok) {
-                // As a turn about a centre: p' = x0 + R(a)(p - x0) + t  =>  centre c with (I - R) c = (I - R) x0 + t.
-                if (std::fabs(a) < 1e-6) {
-                    turn.pure = true;
-                    turn.tx = tx;
-                    turn.ty = ty;
-                } else {
-                    turn.pure = false;
-                    turn.a = a;
-                    const double ca = std::cos(a), sa = std::sin(a);
-                    const double m00 = 1 - ca, m01 = sa, m10 = -sa, m11 = 1 - ca;  // I - R
-                    const double bx = m00 * x0 + m01 * y0 + tx, by = m10 * x0 + m11 * y0 + ty;
-                    const double det = m00 * m11 - m01 * m10;
-                    turn.cx = (m11 * bx - m01 * by) / det;
-                    turn.cy = (-m10 * bx + m00 * by) / det;
-                }
-            }
-        }
-        if (ok) {
+    // The sky's turn from the pending frame to this one (m steps: frames left out in between).
+    const std::vector<float> curStars = starsOf(YY, W, H, s.T);
+    Turn turn;
+    bool turnOk = false;
+    std::size_t turnTiles = 0;
+    const std::uint32_t m = s.pending + 1;
+    if (s.hasPend) turnOk = estimateTurn(s.pendStars, curStars, W2, H2, m, sigmaL, turn, turnTiles);
+    if (s.hasPend) {
+        // The pending frame into the trails, kept where its neighbours have light too.
+        State::commitInto(s.cleanPending(&YY, turnOk ? &turn : nullptr), s.ymax, s.maxL, W, H2, W2, s.T);
+        // Frames left out between the two: rebuilt along the turn, the darker of the two neighbours (a plane or meteor
+        // in one of them isn't copied).
+        if (s.pending > 0 && turnOk && c.fillGaps > 0 && s.pending <= c.fillGaps) {
             std::vector<float> fill(P);
             for (std::uint32_t k = 1; k < m; ++k) {
                 const double sk = double(k) / m;
+                const Turn::At ta = turn.at(-sk), tb = turn.at(1.0 - sk);
                 parallelRows(H, s.T, [&](std::uint32_t a, std::uint32_t b) {
                     for (std::uint32_t y = a; y < b; ++y)
                         for (std::uint32_t x = 0; x < W; ++x) {
-                            // Where this point was in the previous frame, and where it is in this one.
+                            // Where this point was in the earlier frame, and where it is in this one.
                             double ax, ay, bx, by;
-                            turn.apply(-sk, x, y, ax, ay);
-                            turn.apply(1.0 - sk, x, y, bx, by);
-                            const float va = bilinear(s.prevY.data(), W, H, float(ax), float(ay));
+                            ta.apply(x, y, ax, ay);
+                            tb.apply(x, y, bx, by);
+                            const float va = bilinear(s.pendY.data(), W, H, float(ax), float(ay));
                             const float vb = bilinear(YY.data(), W, H, float(bx), float(by));
                             fill[std::size_t(y) * W + x] = std::min(va, vb);
                         }
                 });
-                parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
-                    for (std::uint32_t gy = a; gy < b; ++gy)
-                        for (std::uint32_t gx = 0; gx < W2; ++gx) {
-                            float L = 0;
-                            for (int j = 0; j < 4; ++j) {
-                                const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
-                                s.ymax[p] = std::max(s.ymax[p], fill[p]);
-                                L += fill[p];
-                            }
-                            const std::size_t g = std::size_t(gy) * W2 + gx;
-                            s.maxL[g] = std::max(s.maxL[g], L);
-                        }
-                });
+                State::commitInto(fill, s.ymax, s.maxL, W, H2, W2, s.T);
             }
             s.last.filled = m - 1;
             s.filled += m - 1;
             if (s.log) {
                 char line[200];
                 std::snprintf(line, sizeof line, "TRAILS_FILL frames=%u turnDeg=%.4f tiles=%zu", m - 1,
-                              double(turn.a) * 180.0 / M_PI, px.size());
+                              double(turn.a) * 180.0 / M_PI, turnTiles);
                 s.log(line);
             }
         }
-    }
-    s.pending = 0;
-    if (c.fillGaps > 0) {
-        s.prevY = YY;
+        s.prevY = std::move(s.pendY);
         s.hasPrev = true;
+        s.prevTurn = turn;
+        s.prevTurnOk = turnOk;
     }
+    s.pendY = YY;
+    s.pendStars = curStars;
+    s.pendSigmaL = sigmaL;
+    s.hasPend = true;
+    s.pending = 0;
     s.noiseSum += sigmaFrame;
     ++s.n;
     s.last.used = true;
@@ -857,6 +981,9 @@ TrailsResult TrailsStack::render() const {
     const std::uint32_t W = s.W, H = s.H, W2 = s.W2, H2 = s.H2;
     const std::size_t P = std::size_t(W) * H, G = std::size_t(W2) * H2;
     const float inv = 1.0f / float(s.n);
+    // The last frame isn't in the trails yet (it waits for its next neighbour): added here with the one before.
+    std::vector<float> ymax = s.ymax, maxL = s.maxL;
+    if (s.hasPend) State::commitInto(s.cleanPending(nullptr, nullptr), ymax, maxL, W, H2, W2, s.T);
     // Trail groups and their share.
     std::vector<float> share(G, 0.0f);
     std::atomic<std::uint32_t> trails{0};
@@ -865,7 +992,7 @@ TrailsResult TrailsStack::render() const {
         for (std::uint32_t gy = a; gy < b; ++gy)
             for (std::uint32_t gx = 0; gx < W2; ++gx) {
                 const std::size_t g = std::size_t(gy) * W2 + gx;
-                share[g] = s.trailShare(g, s.avgL(gx, gy));
+                share[g] = s.trailShareOf(maxL[g], s.avgL(gx, gy));
                 if (share[g] > 0) ++t;
             }
         trails.fetch_add(t, std::memory_order_relaxed);
@@ -881,7 +1008,7 @@ TrailsResult TrailsStack::render() const {
                 if (share[g] <= 0) continue;
                 for (int j = 0; j < 4; ++j) {
                     const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
-                    rise[p] = share[g] * std::max(0.0f, s.ymax[p] - s.sum[p] * inv * s.cfg.wbGains[j]);
+                    rise[p] = share[g] * std::max(0.0f, ymax[p] - s.sum[p] * inv * s.cfg.wbGains[j]);
                 }
             }
     });
@@ -946,6 +1073,31 @@ TrailsResult TrailsStack::render() const {
                 for (int j = 0; j < 4; ++j) full[std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1)] = white ? 1 : 0;
             }
     });
+    // Hot and warm pixels found over the run, hidden at their own place too: in the first frames they weren't known
+    // yet, and the first frame is where the others are moved to (a pair two pixels apart, the stars' step, also gets
+    // past the neighbours' check: user's green dash, Dec 18).
+    {
+        const std::uint32_t needHot = s.hotCount();
+        const std::uint32_t needWarm = std::max<std::uint32_t>(3u, std::uint32_t(std::ceil(0.4f * float(s.n))));
+        std::vector<std::uint8_t> bad(P, 0);
+        for (std::size_t p = 0; p < P; ++p) bad[p] = (s.lone[p] >= needHot || s.warm[p] >= needWarm) ? 1 : 0;
+        for (std::uint32_t y = 2; y + 2 < H; ++y)
+            for (std::uint32_t x = 2; x + 2 < W; ++x) {
+                const std::size_t p = std::size_t(y) * W + x;
+                if (!bad[p]) continue;
+                double acc = 0;
+                int cnt = 0;
+                for (int dy = -2; dy <= 2; dy += 2)
+                    for (int dx = -2; dx <= 2; dx += 2) {
+                        if (!dx && !dy) continue;
+                        const std::size_t q = std::size_t(int(y) + dy) * W + std::size_t(int(x) + dx);
+                        if (bad[q]) continue;
+                        acc += out[q];
+                        ++cnt;
+                    }
+                if (cnt) out[p] = float(acc / cnt);
+            }
+    }
     TrailsResult r;
     r.frames = s.n;
     r.hotPixels = hotPixels();
