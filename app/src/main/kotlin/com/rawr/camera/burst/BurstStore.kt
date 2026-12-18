@@ -261,6 +261,31 @@ object BurstStore {
      * A playback frame for [file]: longest side about [maxSide] (a JPEG decodes at the power-of-two step at or above
      * 0.7x of it), 16-bit colour (half the memory; fine for motion), EXIF orientation applied.
      */
+    /**
+     * Dec 18 (user: every visit to a run decoded all its frames again; 203 DNGs ~1 s each): a decoded playback frame
+     * is kept as a small JPEG in the app's cache (by run, frame, size and the file's length / time), so the next visit
+     * reads that instead. The cache is Android's to clear.
+     */
+    fun decodePlayback(file: File, maxSide: Int, cacheRoot: File?): Bitmap? {
+        val cached = cacheRoot?.let {
+            File(File(it, "burst_playback/${file.parentFile?.name ?: "run"}"),
+                "${file.nameWithoutExtension}_${maxSide}_${file.length()}_${file.lastModified()}.jpg")
+        }
+        if (cached != null && cached.length() > 0) {
+            runCatching {
+                BitmapFactory.decodeFile(cached.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
+            }.getOrNull()?.let { return it }
+        }
+        val bitmap = decodePlayback(file, maxSide) ?: return null
+        if (cached != null) runCatching {
+            cached.parentFile?.mkdirs()
+            val tmp = File(cached.path + ".tmp")
+            tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            tmp.renameTo(cached)
+        }
+        return bitmap
+    }
+
     fun decodePlayback(file: File, maxSide: Int): Bitmap? = runCatching {
         if (file.length() == 0L) return@runCatching null
         val decoded = if (file.extension.equals("jpg", true)) {

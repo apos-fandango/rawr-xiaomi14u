@@ -77,6 +77,7 @@ struct TrailsResult {
     std::uint32_t dropped = 0;       // frames left out (moved while exposing)
     std::uint32_t filled = 0;        // left-out frames rebuilt from their neighbours
     std::uint32_t moved = 0;         // frames moved back onto the first
+    std::uint32_t starFixed = 0;     // frames whose trails the stars put elsewhere than the ground said
     float maxShift = 0;              // the largest move, px
     bool ground = false;             // ground found to align on
     double ms = 0;
@@ -90,6 +91,7 @@ struct TrailsFrame {
     float zoom = 0, turn = 0;        // its zoom and turn against the first (fractions; 0.001 = 0.1%)
     bool shiftFound = false;         // the ground gave the offset this time
     std::uint32_t tiles = 0, agree = 0;  // ground tiles matched / agreeing with the fit
+    float starFixX = 0, starFixY = 0;    // the trails moved by the stars' check (0 = the ground's move stood)
     float sharpness = 0;             // the ground's edge energy against the first frame's (0 = no ground to tell)
     std::uint32_t filled = 0;        // frames rebuilt before this one
 };

@@ -284,6 +284,9 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     val playback = remember(folder, views) { mutableStateListOf<Bitmap?>().apply { repeat(burst.frames.size) { add(null) } } }
     var prepared by remember(folder, views) { mutableStateOf(0) }
     val allPrepared = prepared >= burst.frames.size
+    // Dec 18 (user: every visit reloads the frames, long on big runs): playback is prepared in the background without
+    // covering the frame; its progress shows only once Play is pressed, and playback starts when it's ready.
+    var playWanted by remember(folder) { mutableStateOf(false) }
     LaunchedEffect(folder, views) {
         val files = burst.frames.map { it.view }
         // About 192 MB of 16-bit frames in all: the long side shrinks for long bursts (480..1600 px).
@@ -292,13 +295,19 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
         kotlinx.coroutines.coroutineScope {
             files.forEachIndexed { i, file ->
                 launch(Dispatchers.IO) {
-                    val bitmap = gate.withPermit { file?.let { BurstStore.decodePlayback(it, side) } }
+                    val bitmap = gate.withPermit { file?.let { BurstStore.decodePlayback(it, side, context.cacheDir) } }
                     withContext(Dispatchers.Main) {
                         playback[i] = bitmap
                         prepared++
                     }
                 }
             }
+        }
+    }
+    LaunchedEffect(allPrepared, playWanted) {
+        if (allPrepared && playWanted) {
+            playWanted = false
+            playing = true
         }
     }
     // Paced by the display clock from the press of Play: frame k shows at k / fps, none skipped (all decoded).
@@ -328,8 +337,17 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     // on the frame once there is one; it opens the exports view (back returns to the frames). Re-read when a job ends.
     var exports by remember(folder) { mutableStateOf<List<BurstExports.Export>>(emptyList()) }
     var showExports by remember(folder) { mutableStateOf(false) }
+    // Dec 18 (user: to see a stack's result they had to leave, come back, wait for playback again): a job that adds an
+    // export opens the exports view on it (the newest is shown first).
+    var jobRan by remember(folder) { mutableStateOf(false) }
+    LaunchedEffect(job != null) { if (job != null) jobRan = true }
     LaunchedEffect(folder, job == null, reload) {
-        if (job == null) exports = withContext(Dispatchers.IO) { BurstExports.list(context, burst) }
+        if (job == null) {
+            val before = exports.size
+            exports = withContext(Dispatchers.IO) { BurstExports.list(context, burst) }
+            if (jobRan && exports.size > before) showExports = true
+            jobRan = false
+        }
     }
     if (showExports && exports.isNotEmpty()) {
         BackHandler { showExports = false }
@@ -463,7 +481,7 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
             }
             // Progress: playback preparing, or an export / stack running (Stop cancels it).
             val running = job
-            if (running != null || !allPrepared) {
+            if (running != null || (!allPrepared && playWanted)) {
                 Column(
                     Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth()
                         .background(Color.Black.copy(alpha = .62f), RoundedCornerShape(12.dp))
@@ -488,7 +506,7 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
                     Badge(String.format(Locale.US, "%.1f×", zoom), Color.White)
                 }
-            } else if (exports.isNotEmpty() && !selecting && running == null && allPrepared) {
+            } else if (exports.isNotEmpty() && !selecting && running == null) {
                 Text("View exports ${exports.size}", color = CaptureColors.Accent, fontSize = 11.sp, fontFamily = Mono,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).testTag("burst_view_exports")
                         .background(Color.Black.copy(alpha = .62f), RoundedCornerShape(6.dp))
@@ -554,9 +572,9 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
         val busy = job != null
         if (!selecting) {
             Row(Modifier.fillMaxWidth().padding(vertical = if (landscape) 2.dp else 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
-                BarItem(if (playing) "❚❚" else "▶", if (playing) "Pause" else "Play", enabled = (allPrepared || playing) && !busy) {
+                BarItem(if (playing) "❚❚" else "▶", if (playing) "Pause" else "Play", enabled = !busy) {
                     if (!playing && index >= burst.frames.lastIndex) position = 0
-                    playing = !playing
+                    if (!playing && !allPrepared) playWanted = !playWanted else playing = !playing
                 }
                 BarItem("✓", "Select", enabled = !busy) { playing = false; selecting = true; selected = setOf(frame.number) }
                 BarItem("◎", "Develop", enabled = frame.dng != null && !busy) {

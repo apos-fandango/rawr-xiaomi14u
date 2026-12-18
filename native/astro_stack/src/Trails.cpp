@@ -142,6 +142,7 @@ double edgeEnergy(const std::vector<float>& img, std::uint32_t w, std::uint32_t 
 // A turn about (cx, cy) by angle a, in full-resolution pixels.
 struct Turn {
     double a = 0, cx = 0, cy = 0, tx = 0, ty = 0;  // pure shift (tx, ty) when the angle is ~0
+    double ex = 0, ey = 0;                         // a shift added after the turn (the stars' correction)
     bool pure = true;
     // Where the point p goes after the share s of the turn.
     void apply(double s, double x, double y, double& ox, double& oy) const { at(s).apply(x, y, ox, oy); }
@@ -164,6 +165,8 @@ struct Turn {
             r.cx = cx;
             r.cy = cy;
         }
+        r.tx += s * ex;
+        r.ty += s * ey;
         return r;
     }
 };
@@ -299,6 +302,9 @@ struct TrailsStack::State {
     // Sharpness of the recent frames.
     std::deque<float> sharpHist;
     std::deque<double> zoomHist, rollHist;  // recent frames' zoom and roll (they change slowly)
+    std::deque<double> skyDx, skyDy;   // recent frames' sky step at the picture's centre (per frame)
+    std::uint32_t starFixed = 0;       // frames whose trails were put where the stars said
+    double pendFixX = 0, pendFixY = 0; // the pending frame's correction by the stars
     // Light that moves with the sky only (Dec 18, user: hot pixels and plane / satellite trails): a frame's light is
     // added once the next frame is in, kept where its neighbours (turned with the sky) also have light.
     std::vector<float> prevY;          // the used frame before the pending one, white balanced, aligned
@@ -777,13 +783,15 @@ double TrailsStack::add(const std::uint16_t* frame) {
                 // Dec 18 (user: steps all along the trails): needing half the tiles to agree failed on frames where
                 // trees swayed, the last move was kept while the camera crept on, and the next good frame jumped
                 // (~1-1.4 px). A quarter (the house, the horizon) is enough. Zoom and roll change slowly (focus
-                // breathing, sag): the median of the last 9 frames' (frame to frame they scattered ~0.8 px at the
-                // corners).
+                // breathing, sag).
                 if (agree >= 3 && agree * 4 >= tx.size()) {
                     s.zoomHist.push_back(k);
                     s.rollHist.push_back(r);
-                    if (s.zoomHist.size() > 9) s.zoomHist.pop_front();
-                    if (s.rollHist.size() > 9) s.rollHist.pop_front();
+                    if (s.zoomHist.size() > 3) s.zoomHist.pop_front();
+                    if (s.rollHist.size() > 3) s.rollHist.pop_front();
+                    // The median of the last 3: one odd frame left out, a real change followed within two (a median
+                    // of 9 switched over late and at once: 2 px at the corner, frame 30 of the user's run; raw values
+                    // scatter only ~0.1 px at the corners).
                     auto med = [](const std::deque<double>& d) {
                         std::vector<double> v(d.begin(), d.end());
                         std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 2), v.end());
@@ -962,15 +970,73 @@ double TrailsStack::add(const std::uint16_t* frame) {
     }
 
     // The sky's turn from the pending frame to this one (m steps: frames left out in between).
+    // Stars of this frame as moved by the ground (the sky's turn is measured between these, before any correction).
     const std::vector<float> curStars = starsOf(YY, W, H, s.T);
     Turn turn;
     bool turnOk = false;
     std::size_t turnTiles = 0;
     const std::uint32_t m = s.pending + 1;
     if (s.hasPend) turnOk = estimateTurn(s.pendStars, curStars, W2, H2, m, sigmaL, turn, turnTiles);
+    // The stars check the ground (Dec 18, user: steps all along the trails; the log showed the ground's move jumping
+    // 0.5-1 px between frames mid-run): after the ground's move the stars should have stepped as the sky turns, the
+    // same as in the recent frames. This frame's error e = the step's difference from the recent median plus the
+    // pending frame's own correction (both were moved by the ground). Over 0.3 px: the ground misled (trees in a
+    // gust, a light changing) and this frame's trails are put where the stars say; the average (house, trees) keeps
+    // the ground's move.
+    std::vector<float> Yfixed;
+    double fixX = 0, fixY = 0;
+    if (turnOk && turnTiles >= 12) {
+        const double midX = 0.5 * double(W), midY = 0.5 * double(H);
+        double ox, oy;
+        turn.apply(1.0, midX, midY, ox, oy);
+        const double stepX = (ox - midX) / m, stepY = (oy - midY) / m;  // ground-moved to ground-moved, per frame
+        if (s.skyDx.size() >= 4 && c.align) {
+            std::vector<double> hx(s.skyDx.begin(), s.skyDx.end()), hy(s.skyDy.begin(), s.skyDy.end());
+            std::nth_element(hx.begin(), hx.begin() + std::ptrdiff_t(hx.size() / 2), hx.end());
+            std::nth_element(hy.begin(), hy.begin() + std::ptrdiff_t(hy.size() / 2), hy.end());
+            // A jump of the stars over 0.3 px starts a correction; corrections fade back to the ground's move by
+            // 15% a frame (the ground stays the long-term reference: a correction from noise mustn't stay, and a
+            // jump undone gradually leaves no step).
+            double ix = (stepX - hx[hx.size() / 2]) * m, iy = (stepY - hy[hy.size() / 2]) * m;
+            if (std::hypot(ix, iy) < 0.3) ix = iy = 0;
+            const double keep = std::pow(0.85, double(m));
+            fixX = keep * s.pendFixX + ix;
+            fixY = keep * s.pendFixY + iy;
+            if (std::hypot(fixX, fixY) < 0.05) fixX = fixY = 0;
+        }
+        // The sky's own step joins the history: the measured one less the two frames' corrections.
+        s.skyDx.push_back(stepX - (fixX - s.pendFixX) / m);
+        s.skyDy.push_back(stepY - (fixY - s.pendFixY) / m);
+        if (s.skyDx.size() > 9) {
+            s.skyDx.pop_front();
+            s.skyDy.pop_front();
+        }
+        if (fixX != 0 || fixY != 0) {
+            // This frame's stars are fix too far along: sample them from there.
+            Yfixed.resize(P);
+            parallelRows(H, s.T, [&](std::uint32_t a, std::uint32_t b) {
+                for (std::uint32_t y = a; y < b; ++y)
+                    for (std::uint32_t x = 0; x < W; ++x)
+                        Yfixed[std::size_t(y) * W + x] = bilinear(YY.data(), W, H, float(x + fixX), float(y + fixY));
+            });
+            ++s.starFixed;
+            s.last.starFixX = float(fixX);
+            s.last.starFixY = float(fixY);
+            if (s.log) {
+                char line[160];
+                std::snprintf(line, sizeof line, "TRAILS_STARFIX i=%u by=%.2f,%.2f tiles=%zu", s.n + s.dropped, fixX, fixY,
+                              turnTiles);
+                s.log(line);
+            }
+        }
+        // The turn from the pending frame as it went into the trails to this one as it will.
+        turn.ex += s.pendFixX - fixX;
+        turn.ey += s.pendFixY - fixY;
+    }
+    const std::vector<float>& YT = Yfixed.empty() ? YY : Yfixed;  // this frame for the trails
     if (s.hasPend) {
         // The pending frame into the trails, kept where its neighbours have light too.
-        State::commitInto(s.cleanPending(&YY, turnOk ? &turn : nullptr), s.ymax, s.maxL, W, H2, W2, s.T);
+        State::commitInto(s.cleanPending(&YT, turnOk ? &turn : nullptr), s.ymax, s.maxL, W, H2, W2, s.T);
         // Frames left out between the two: rebuilt along the turn, the darker of the two neighbours (a plane or meteor
         // in one of them isn't copied).
         if (s.pending > 0 && turnOk && c.fillGaps > 0 && s.pending <= c.fillGaps) {
@@ -986,7 +1052,7 @@ double TrailsStack::add(const std::uint16_t* frame) {
                             ta.apply(x, y, ax, ay);
                             tb.apply(x, y, bx, by);
                             const float va = bilinear(s.pendY.data(), W, H, float(ax), float(ay));
-                            const float vb = bilinear(YY.data(), W, H, float(bx), float(by));
+                            const float vb = bilinear(YT.data(), W, H, float(bx), float(by));
                             fill[std::size_t(y) * W + x] = std::min(va, vb);
                         }
                 });
@@ -1006,7 +1072,9 @@ double TrailsStack::add(const std::uint16_t* frame) {
         s.prevTurn = turn;
         s.prevTurnOk = turnOk;
     }
-    s.pendY = YY;
+    s.pendY = YT;
+    s.pendFixX = fixX;
+    s.pendFixY = fixY;
     s.pendStars = curStars;
     s.pendSigmaL = sigmaL;
     s.hasPend = true;
@@ -1154,6 +1222,7 @@ TrailsResult TrailsStack::render() const {
     r.moved = s.moved;
     r.maxShift = s.maxShift;
     r.ground = s.ground;
+    r.starFixed = s.starFixed;
     r.cfa.resize(P);
     const auto fullScale = std::uint16_t(std::clamp(std::lround(s.cfg.white * s.cfg.outputScale), 0L, 65535L));
     std::uint32_t clippedOut = 0;
@@ -1173,9 +1242,9 @@ TrailsResult TrailsStack::render() const {
     if (s.log) {
         char line[320];
         std::snprintf(line, sizeof line,
-                      "TRAILS_RENDER frames=%u dropped=%u filled=%u moved=%u maxShift=%.2f ground=%d hot=%u trailGroups=%u "
+                      "TRAILS_RENDER frames=%u dropped=%u filled=%u moved=%u starFixed=%u maxShift=%.2f ground=%d hot=%u trailGroups=%u "
                       "clippedOut=%u noise=%.2f k=%.2f ms=%.0f",
-                      r.frames, r.dropped, r.filled, r.moved, double(r.maxShift), r.ground ? 1 : 0, r.hotPixels,
+                      r.frames, r.dropped, r.filled, r.moved, r.starFixed, double(r.maxShift), r.ground ? 1 : 0, r.hotPixels,
                       r.trailGroups, r.clippedOut, double(r.noise), double(r.thresholdSigma), r.ms);
         s.log(line);
     }
