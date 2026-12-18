@@ -677,11 +677,18 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
     }
     if (sheet == "stack") {
         Box(sheetBox, contentAlignment = sheetAlign) { Box(sheetWidth) {
-            StackSheet(burst, chosenFrames.size, onClose = { sheet = null }, onStack = { mode, align, onlySelected ->
+            StackSheet(burst, chosenFrames.size, index, onClose = { sheet = null }, onStack = { mode, align, onlySelected ->
                 val frames = if (onlySelected) chosenFrames else burst.frames
                 runJob("Stacking (${mode.label})") { progress -> FrameStack.stack(context, burst, frames, mode, align, progress).message }
             }, onNightStack = { night, kelvin, onlySelected ->
-                val frames = if (onlySelected) chosenFrames else burst.frames
+                // Dec 18 (user: Astro's Stack greyed out on a 203-frame run): past Astro's limit, "All" stacks the
+                // limit's worth of frames around the frame shown.
+                val frames = if (onlySelected) chosenFrames
+                    else if (night != FrameStack.NightStack.StarTrails && burst.frames.size > FrameStack.ASTRO_MAX_FRAMES) {
+                        val n = FrameStack.ASTRO_MAX_FRAMES
+                        val start = (index - n / 2).coerceIn(0, burst.frames.size - n)
+                        burst.frames.subList(start, start + n)
+                    } else burst.frames
                 runJob("Stacking (${night.label})") { progress -> FrameStack.stackNight(context, burst, frames, night, kelvin, progress).message }
             })
         } }
@@ -1062,6 +1069,7 @@ private fun stackChoices(burst: BurstInfo, frameS: Double): List<StackChoice> {
 private fun StackSheet(
     burst: BurstInfo,
     selectedCount: Int,
+    shownIndex: Int,
     onClose: () -> Unit,
     onStack: (FrameStack.Mode, align: FrameStack.Align, onlySelected: Boolean) -> Unit,
     onNightStack: (FrameStack.NightStack, kelvin: Int, onlySelected: Boolean) -> Unit
@@ -1076,7 +1084,11 @@ private fun StackSheet(
     // Astro's white balance: as shot, or a Night preset.
     var kelvin by remember { mutableStateOf(0) }
     var onlySelected by remember { mutableStateOf(false) }
-    val frames = if (onlySelected) selectedCount else burst.frames.size
+    // Astro on a run past its limit: "All" means the limit's worth around the frame shown (see onNightStack).
+    val astroWindow = choice == StackChoice.Astro && burst.frames.size > FrameStack.ASTRO_MAX_FRAMES
+    val windowStart = if (astroWindow)
+        (shownIndex - FrameStack.ASTRO_MAX_FRAMES / 2).coerceIn(0, burst.frames.size - FrameStack.ASTRO_MAX_FRAMES) else 0
+    val frames = if (onlySelected) selectedCount else if (astroWindow) FrameStack.ASTRO_MAX_FRAMES else burst.frames.size
     val tooMany = choice == StackChoice.Astro && frames > FrameStack.ASTRO_MAX_FRAMES
     com.rawr.camera.ui.X14uSheet("STACK INTO ONE PHOTO", onClose) {
         // Dec 12 (user, mockup approved): the shared effect cards (Long exposure and Night use the same ones). Dec 18
@@ -1090,7 +1102,9 @@ private fun StackSheet(
             }
         }
         com.rawr.camera.ui.X14uSheetLabel("Frames")
-        com.rawr.camera.ui.X14uSegments(listOf("All ${burst.frames.size}", "Selected $selectedCount"), if (onlySelected) 1 else 0,
+        com.rawr.camera.ui.X14uSegments(listOf(
+            if (astroWindow) "${FrameStack.ASTRO_MAX_FRAMES} around this one" else "All ${burst.frames.size}",
+            "Selected $selectedCount"), if (onlySelected) 1 else 0,
             { onlySelected = it == 1 }, enabled = { it == 0 || selectedCount >= 2 })
         when {
             choice == StackChoice.Astro -> {
@@ -1118,7 +1132,9 @@ private fun StackSheet(
                 StackChoice.LightTrails, StackChoice.LightAndStarTrails -> "The brightest of each point: trails of moving lights"
                 StackChoice.Movers -> "What stays still: passers-by and cars go (two passes)"
                 StackChoice.StarTrails -> "$frames frames · $span of sky turning · as the run's own photo · DNG + JPEG"
-                StackChoice.Astro -> "$frames frames · $span · sky and ground stacked apart, hot pixels out · DNG + JPEG"
+                StackChoice.Astro -> (if (astroWindow && !onlySelected)
+                    "Frames ${burst.frames[windowStart].number}–${burst.frames[windowStart + frames - 1].number} of ${burst.frames.size} (Astro takes up to ${FrameStack.ASTRO_MAX_FRAMES}) · "
+                    else "$frames frames · ") + "$span · sky and ground stacked apart, hot pixels out · DNG + JPEG"
             } + " · to " + BurstStore.exportDir(burst).removeSuffix("/"),
             color = Color.White.copy(alpha = .7f), fontSize = 12.sp
         )
