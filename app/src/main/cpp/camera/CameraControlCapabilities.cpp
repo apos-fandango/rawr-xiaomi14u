@@ -282,6 +282,8 @@ std::string describeCameraControlCapabilities(const CameraControlState& state) {
          << " isoPriority=" << c.isoPrioritySupported << " tapAf=" << c.tapAfSupported
          << " faceDetect=" << c.faceDetectSupported << (c.faceDetectFullMode ? "(full)" : "(simple)")
           << " manualFocus=" << c.manualFocusSupported << " focusCalibrated=" << c.focusDistanceReadoutTrustworthy
+          // Dec 18 (user: what the lens reports for infinity, for Night's focus range): diopters.
+          << " minFocusD=" << c.minimumFocusDistance << " hyperfocalD=" << c.hyperfocalDistance
          << " ois=" << c.oisSupported << " awbModes=[";
     for (size_t i = 0; i < c.supportedAwbModes.size(); ++i) {
         if (i) out << ',';
