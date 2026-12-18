@@ -272,6 +272,15 @@ class NativePreviewEngine {
     /** X14U focus meter in the loupe window (relative; < 0 = none yet). */
     external fun focusMeterValue(handle: Long): Float
 
+    /** X14U Night star peaking (Dec 18): on while Night's loupe is open on a sky plan; the lens position asked (D). */
+    external fun setStarPeak(handle: Long, on: Boolean, focusD: Float)
+
+    /** The stars under the loupe: JSON {seq, focusD, frames, fit, d0, err, stars: [[u, v, r, colour, compared]]}. */
+    external fun starPeakSnapshot(handle: Long): String
+
+    /** X14U Night star focus (Dec 18): M's viewfinder frames up to this long (0 = the usual 1/5 s cap). */
+    external fun setViewfinderManualMaxNs(ns: Long)
+
     external fun setScopePresentationState(
         handle: Long,
         types: IntArray,

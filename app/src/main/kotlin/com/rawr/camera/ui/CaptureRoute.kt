@@ -96,6 +96,8 @@ fun CaptureRoute(
             },
             onLoupe = { values, meter -> previewCoordinator.setFocusLoupe(values, meter) },
             focusMeter = { previewCoordinator.focusMeterValue() },
+            onStarPeak = { on, d -> previewCoordinator.setStarPeak(on, d) },
+            starPeak = { previewCoordinator.starPeakSnapshot() },
             snapshot = { deliver -> copyPreview(surfaceView[0], deliver) },
             astroFlatCommand = { previewCoordinator.astroFlatCommand(it) },
             astroFlatStatus = { previewCoordinator.astroFlatStatus() }

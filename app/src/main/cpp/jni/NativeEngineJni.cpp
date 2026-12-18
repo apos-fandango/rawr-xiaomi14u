@@ -752,6 +752,20 @@ extern "C" JNIEXPORT jfloat JNICALL Java_com_rawr_camera_integration_NativePrevi
                                                                                                         jlong h) {
     return rawrcam::session::focusMeterValue(handle(h));
 }
+// X14U Night star peaking (Dec 18).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setStarPeak(JNIEnv*, jobject,
+                                                                                                    jlong h, jboolean on,
+                                                                                                    jfloat focusD) {
+    rawrcam::session::setStarPeak(handle(h), on == JNI_TRUE, focusD);
+}
+extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_starPeakSnapshot(JNIEnv* env,
+                                                                                                         jobject, jlong h) {
+    return env->NewStringUTF(rawrcam::session::starPeakSnapshot(handle(h)).c_str());
+}
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setViewfinderManualMaxNs(
+    JNIEnv*, jobject, jlong ns) {
+    rawrcam::session::setViewfinderManualMaxNs(ns);
+}
 static std::optional<spektrafilm_native::FilmLook> decodeFilmLook(JNIEnv* env, jfloatArray values, jintArray enums) {
     constexpr jsize kFloatCount = 98;
     constexpr jsize kIntCount = 27;

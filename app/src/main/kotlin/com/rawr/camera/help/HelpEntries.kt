@@ -215,6 +215,13 @@ object HelpEntries {
             "Magnifies the focus point while you focus manually, with a focus meter. Double-tap the picture to open it, once it's switched on."
         ), "Settings → Display & Control → Monitoring → Focus loupe.",
             listOf("loupe", "magnify", "zoom in focus", "double tap"), SettingsSection.Monitoring),
+        e("star-focus", HelpTopic.Viewfinder, "Star focus (Night)", listOf("NIGHT", "FOCUS"), listOf(
+            "In Night's Astro and Star trails the loupe opens for focusing on stars. Drag its box onto a few stars; moving it only zooms, it never focuses.",
+            "Turn the F ruler (about 1 m … 5 m; on the 1x the scale reads true infinity at about 1.6 m) or tap − / + in the loupe. Each star bright enough to measure gets a ring: red is soft, yellow closer, green sharpest. The rings are measured on the RAW at full resolution over the last second or two, so wait a moment after each move. Faint stars get no ring rather than a guess.",
+            "At first green means the sharpest that star has been so far. Once you have turned past the sharpest point on both sides, Rawr finds that point from all the rings, and green then means close to it: turn back until they go green.",
+            "Night starts at the focus you last set there on that lens. After a move towards near, the lens goes a little past and comes back, so every value is reached the same way (the focus motor has a little play). While the loupe is open the viewfinder runs up to 1 s frames, so the stars show and can be measured."
+        ), "Night → Astro or Star trails: the loupe, and F in the exposure row.",
+            listOf("star focus", "star peaking", "infinity", "focus on stars", "astro focus", "loupe", "rings")),
         e("level", HelpTopic.Viewfinder, "Level", listOf("TOOLS"), listOf(
             "A horizon line that turns into a bubble when you point up or down; it locks green when level."
         ), null, listOf("level", "horizon", "tilt", "bubble")),

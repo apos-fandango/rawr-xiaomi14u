@@ -15,6 +15,10 @@ data class CapturePreview(
     val onLoupe: (FloatArray?, Boolean) -> Unit = { _, _ -> },
     /** Latest focus meter value (relative; < 0 = none). */
     val focusMeter: () -> Float = { -1f },
+    /** X14U Night star peaking (Dec 18): on / off with the lens position asked (dioptres). */
+    val onStarPeak: (Boolean, Float) -> Unit = { _, _ -> },
+    /** The stars under the loupe (JSON, see NativePreviewEngine.starPeakSnapshot); "{}" = none yet. */
+    val starPeak: () -> String = { "{}" },
     /** A copy of what the viewfinder shows now (half size), or null; delivered on the main thread. */
     val snapshot: ((android.graphics.Bitmap?) -> Unit) -> Unit = { it(null) },
     /** Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture; status JSON. */

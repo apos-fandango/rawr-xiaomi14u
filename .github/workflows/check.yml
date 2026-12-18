@@ -57,6 +57,12 @@ jobs:
           ./build/astro_stack_host/astro_stack_motion_test
           ./build/astro_stack_host/astro_stack_handheld_test
           ./build/astro_stack_host/astro_stack_trails_test
+      # Night star peaking (Dec 18): the star measure and focus fit on a synthetic sky sweep (~10 s, no device).
+      - name: Star peaking host test
+        run: |
+          mkdir -p build
+          g++ -O2 -std=c++17 -Wall -Wextra -Iapp/src/main/cpp tests/native/star_peak_test.cpp app/src/main/cpp/session/StarPeak.cpp -o build/star_peak_test
+          ./build/star_peak_test
       - name: Compile app and unit tests (Kotlin)
         run: ./gradlew :app:compileDebugUnitTestKotlin --continue 2>&1 | tee compile.log; exit ${PIPESTATUS[0]}
       - name: Compile native code (C++)

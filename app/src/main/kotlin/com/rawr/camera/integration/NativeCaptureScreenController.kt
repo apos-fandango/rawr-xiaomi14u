@@ -51,6 +51,8 @@ class NativeCaptureScreenController(
         /** The 1x at its widest (camera 0, f/1.63 in EXIF). */
         const val NIGHT_F_NUMBER = 1.63
         const val NIGHT_SETTLE_MS = 600L
+        /** Night star focus (Dec 18): the viewfinder frame (ms) while focusing on a sky plan (debug.rawr.star_view_ms). */
+        const val NIGHT_STAR_VIEW_MS = 1000
         /** Dec 13: OIS off and the WB lock settle before a bracket set's first frame. */
         const val BRACKET_SETTLE_MS = 400L
         /** Shutters up to the viewfinder cap run in the viewfinder (no deferred long-exposure burst). */
@@ -602,13 +604,20 @@ class NativeCaptureScreenController(
         if (plan != null) {
             val shot = com.rawr.camera.night.NightPlanner.plan(plan, com.rawr.camera.night.NightSettings.timeS.value,
                 NIGHT_F_NUMBER, 0.1, 100)
+            // Star focus (Dec 18): the viewfinder's frames up to 1 s (not 1/5 s) here, for star peaking's light:
+            // at 1/5 s the read noise of each frame drowns all but the brightest stars (host test on the Dec 17 run's
+            // frames). `adb shell setprop debug.rawr.star_view_ms 200` = as before (200 … 1000).
+            val viewMs = com.rawr.camera.integration.DebugProps.int("debug.rawr.star_view_ms", NIGHT_STAR_VIEW_MS)
+                .coerceIn(200, 1000)
+            coordinator.setViewfinderManualMaxNs(viewMs * 1_000_000L)
             coordinator.setExposureMode(ExposureMode.Manual.ordinal)
             coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
             coordinator.setManualSensitivity(shot.iso)
             nightFocusViewOn = true
-            android.util.Log.i("RawrNight", "NIGHT_FOCUS_VIEW on plan=$plan ${shot.frameShutterS}s iso${shot.iso}")
+            android.util.Log.i("RawrNight", "NIGHT_FOCUS_VIEW on plan=$plan ${shot.frameShutterS}s iso${shot.iso} view=${viewMs}ms")
         } else if (nightFocusViewOn) {
             nightFocusViewOn = false
+            coordinator.setViewfinderManualMaxNs(0L)
             val current = state.value
             val mode = current.exposureControl.mode
             coordinator.setExposureMode(mode.ordinal)
@@ -862,6 +871,10 @@ class NativeCaptureScreenController(
             nightEnqueued = false
             com.rawr.camera.night.NightRun.arm(shot, android.os.SystemClock.uptimeMillis())
             try {
+                // The focus view's longer viewfinder frames end here: the probe and the run expect the 1/5 s cap
+                // (the exposure set just below sends the camera the new request).
+                coordinator.setViewfinderManualMaxNs(0L)
+                nightFocusViewOn = false
                 coordinator.setExposureMode(ExposureMode.Manual.ordinal)
                 coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
                 coordinator.setManualSensitivity(shot.iso)
