@@ -1094,8 +1094,10 @@ NightStackResult stackNightDng(const std::vector<std::string>& paths, const std:
         for (int i = 0; i < 4; ++i) {
             cfg.black[i] = float(refInfo.black[i]);
             cfg.colorAt[i] = colors[i];
-            // Dec 18: the trail's brightness from every site, white balanced (as shot).
-            cfg.wbGains[i] = refInfo.wbGains[i] > 0 ? refInfo.wbGains[i] : 1.0f;
+            // Dec 18: the trail's brightness from every site, white balanced (as shot; colors[] is per buffer phase).
+            const double nc = refRaw.has_as_shot_neutral ? refRaw.as_shot_neutral[colors[i]] : 1.0;
+            const double ng = refRaw.has_as_shot_neutral ? refRaw.as_shot_neutral[1] : 1.0;
+            cfg.wbGains[i] = nc > 0 && ng > 0 ? float(ng / nc) : 1.0f;
         }
         cfg.white = float(refInfo.white);
         rawr::astro_stack::TrailsStack stack(cfg, night.log);
