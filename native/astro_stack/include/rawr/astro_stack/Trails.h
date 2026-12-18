@@ -89,6 +89,7 @@ struct TrailsFrame {
     float dx = 0, dy = 0;            // the frame's offset from the first at the centre, px (sampled at x + dx)
     float zoom = 0, turn = 0;        // its zoom and turn against the first (fractions; 0.001 = 0.1%)
     bool shiftFound = false;         // the ground gave the offset this time
+    std::uint32_t tiles = 0, agree = 0;  // ground tiles matched / agreeing with the fit
     float sharpness = 0;             // the ground's edge energy against the first frame's (0 = no ground to tell)
     std::uint32_t filled = 0;        // frames rebuilt before this one
 };

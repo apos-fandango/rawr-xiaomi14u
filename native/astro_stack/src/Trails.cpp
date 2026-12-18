@@ -298,6 +298,7 @@ struct TrailsStack::State {
     double lastTx = 0, lastTy = 0, lastK = 0, lastR = 0;
     // Sharpness of the recent frames.
     std::deque<float> sharpHist;
+    std::deque<double> zoomHist, rollHist;  // recent frames' zoom and roll (they change slowly)
     // Light that moves with the sky only (Dec 18, user: hot pixels and plane / satellite trails): a frame's light is
     // added once the next frame is in, kept where its neighbours (turned with the sky) also have light.
     std::vector<float> prevY;          // the used frame before the pending one, white balanced, aligned
@@ -307,7 +308,7 @@ struct TrailsStack::State {
     Turn prevTurn;                     // the sky's turn from prevY to pendY
     bool prevTurnOk = false;
     float pendSigmaL = 1;
-    std::vector<std::uint8_t> warm;    // per pixel (sensor): frames in which it stood 2.5 sigma over its neighbours' mean
+    std::vector<std::uint8_t> warm;    // per pixel (sensor): frames in which it stood 2.5 sigma over its neighbours' median
     std::uint32_t pending = 0;         // frames left out since the last used one
     // Counters.
     std::uint32_t dropped = 0, filled = 0, moved = 0;
@@ -536,12 +537,14 @@ double TrailsStack::add(const std::uint16_t* frame) {
                     // Warm pixels (Dec 18: red / green dashes once frames are moved): over its neighbours' mean by
                     // 2.5 sigma, frame after frame (noise: ~1% of frames; a passing star: 1-3 frames of a run).
                     {
-                        float mean8 = 0;
+                        // Against the neighbours' median: a hot partner two pixels away doesn't hide this one.
+                        float nb8[8];
+                        int k8 = 0;
                         for (int dy = -2; dy <= 2; dy += 2)
                             for (int dx = -2; dx <= 2; dx += 2)
-                                if (dx || dy) mean8 += val(x + dx, y + dy);
-                        mean8 *= 0.125f;
-                        const float ex = vv - mean8;
+                                if (dx || dy) nb8[k8++] = val(x + dx, y + dy);
+                        std::nth_element(nb8, nb8 + 4, nb8 + 8);
+                        const float ex = vv - nb8[4];
                         if (ex > 2.5f * sigma && x >= 3 && y >= 3 && x + 3 < W && y + 3 < H) {
                             // Real detail (a lit edge, a lamp) is seen by the different-colour neighbours too.
                             float follow = 0;
@@ -557,6 +560,10 @@ double TrailsStack::add(const std::uint16_t* frame) {
                             if (follow < 0.4f * ex) {
                                 std::uint8_t& w = s.warm[std::size_t(y) * W + x];
                                 if (w < 255) ++w;
+                                // Far over the median, alone: hidden at once in the first frames (a pair two pixels
+                                // apart beats the brightest-neighbour test below, and the two first frames vouched for
+                                // each other in the light check: the user's green dot).
+                                if (ex > hotRise) loneNow[std::size_t(y) * W + x] = 1;
                             }
                         }
                     }
@@ -592,7 +599,7 @@ double TrailsStack::add(const std::uint16_t* frame) {
         std::vector<std::size_t> hide;
         for (std::size_t p = 0; p < P; ++p) {
             const std::uint32_t warmNeed = std::max<std::uint32_t>(3u, std::uint32_t(std::ceil(0.4f * float(seen))));
-            const bool hot = s.n == 0 ? loneNow[p] != 0 : (s.lone[p] >= need || s.warm[p] >= warmNeed);
+            const bool hot = (s.n < 3 && loneNow[p] != 0) || (s.n > 0 && (s.lone[p] >= need || s.warm[p] >= warmNeed));
             if (!hot) continue;
             hide.push_back(p);
             const std::uint32_t x = std::uint32_t(p % W), y = std::uint32_t(p / W);
@@ -606,7 +613,9 @@ double TrailsStack::add(const std::uint16_t* frame) {
         for (std::size_t p : hide) hidden[p] = 1;
         for (std::size_t p : hide) {
             const int x = int(p % W), y = int(p / W);
-            double acc = 0;
+            // The median of the same-colour neighbours not hidden (a flickering partner two pixels away, not hidden
+            // this frame, pulled a mean up: the user's green dot, Dec 18).
+            float nb[8];
             int cnt = 0;
             for (int dy = -2; dy <= 2; dy += 2)
                 for (int dx = -2; dx <= 2; dx += 2) {
@@ -614,10 +623,12 @@ double TrailsStack::add(const std::uint16_t* frame) {
                     if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= int(W) || ny >= int(H)) continue;
                     const std::size_t q = std::size_t(ny) * W + std::size_t(nx);
                     if (hidden[q]) continue;
-                    acc += v[q];
-                    ++cnt;
+                    nb[cnt++] = v[q];
                 }
-            if (cnt) v[p] = float(acc / cnt);
+            if (cnt) {
+                std::nth_element(nb, nb + cnt / 2, nb + cnt);
+                v[p] = nb[cnt / 2];
+            }
         }
     }
 
@@ -763,13 +774,38 @@ double TrailsStack::add(const std::uint16_t* frame) {
                 std::size_t agree = 0;
                 for (std::uint8_t u : use) agree += u;
                 if (detailRatio.size() >= 3) s.last.sharpness = median(detailRatio);
-                if (agree >= 3 && agree * 2 >= tx.size()) {
-                    mTx = bx;
-                    mTy = by;
-                    mK = k;
-                    mR = r;
+                // Dec 18 (user: steps all along the trails): needing half the tiles to agree failed on frames where
+                // trees swayed, the last move was kept while the camera crept on, and the next good frame jumped
+                // (~1-1.4 px). A quarter (the house, the horizon) is enough. Zoom and roll change slowly (focus
+                // breathing, sag): the median of the last 9 frames' (frame to frame they scattered ~0.8 px at the
+                // corners).
+                if (agree >= 3 && agree * 4 >= tx.size()) {
+                    s.zoomHist.push_back(k);
+                    s.rollHist.push_back(r);
+                    if (s.zoomHist.size() > 9) s.zoomHist.pop_front();
+                    if (s.rollHist.size() > 9) s.rollHist.pop_front();
+                    auto med = [](const std::deque<double>& d) {
+                        std::vector<double> v(d.begin(), d.end());
+                        std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 2), v.end());
+                        return v[v.size() / 2];
+                    };
+                    const double kS = med(s.zoomHist), rS = med(s.rollHist);
+                    // The offset at the centre refitted with the smoothed zoom / roll (mean over the agreeing tiles).
+                    double sx = 0, sy = 0;
+                    for (std::size_t i = 0; i < tx.size(); ++i)
+                        if (use[i]) {
+                            const double rx = qx[i] - cxF, ry = qy[i] - cyF;
+                            sx += tx[i] - (kS * rx - rS * ry);
+                            sy += ty[i] - (kS * ry + rS * rx);
+                        }
+                    mTx = sx / double(agree);
+                    mTy = sy / double(agree);
+                    mK = kS;
+                    mR = rS;
                     s.last.shiftFound = true;
                 }
+                s.last.tiles = std::uint32_t(tx.size());
+                s.last.agree = std::uint32_t(agree);
             }
         }
     }
@@ -777,6 +813,13 @@ double TrailsStack::add(const std::uint16_t* frame) {
     s.last.dy = float(mTy);
     s.last.zoom = float(mK);
     s.last.turn = float(mR);
+    if (s.log) {
+        char line[220];
+        std::snprintf(line, sizeof line, "TRAILS_FRAME i=%u found=%d tiles=%u agree=%u dx=%.2f dy=%.2f zoom=%.4f%% roll=%.5f sharp=%.3f",
+                      s.n + s.dropped, s.last.shiftFound ? 1 : 0, s.last.tiles, s.last.agree, mTx, mTy, mK * 100.0, mR,
+                      double(s.last.sharpness));
+        s.log(line);
+    }
     const float dx = float(mTx), dy = float(mTy);
     // The move at a full-resolution point.
     auto moveAt = [&](double x, double y, double& ox, double& oy) {
@@ -1085,17 +1128,19 @@ TrailsResult TrailsStack::render() const {
             for (std::uint32_t x = 2; x + 2 < W; ++x) {
                 const std::size_t p = std::size_t(y) * W + x;
                 if (!bad[p]) continue;
-                double acc = 0;
+                float nb[8];
                 int cnt = 0;
                 for (int dy = -2; dy <= 2; dy += 2)
                     for (int dx = -2; dx <= 2; dx += 2) {
                         if (!dx && !dy) continue;
                         const std::size_t q = std::size_t(int(y) + dy) * W + std::size_t(int(x) + dx);
                         if (bad[q]) continue;
-                        acc += out[q];
-                        ++cnt;
+                        nb[cnt++] = out[q];
                     }
-                if (cnt) out[p] = float(acc / cnt);
+                if (cnt) {
+                    std::nth_element(nb, nb + cnt / 2, nb + cnt);
+                    out[p] = nb[cnt / 2];
+                }
             }
     }
     TrailsResult r;
