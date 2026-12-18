@@ -33,6 +33,8 @@ object BurstJobs {
         if (_state.value != null) return false
         cancelled = false
         _state.value = title to 0f
+        // Dec 18: keeps running with the screen off (foreground service + wake lock); it stops itself at the end.
+        BurstJobService.start(app)
         scope.launch {
             val message = runCatching {
                 work { done, total ->
