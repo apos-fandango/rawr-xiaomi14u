@@ -90,7 +90,8 @@ bool TrailsSession::offer(const SingleFrameSnapshot& snapshot) {
         // Dec 18: the trail's brightness from every site, white balanced (the run's gains).
         for (int j = 0; j < 4; ++j) cfg.wbGains[j] = wb_[j] > 0 ? wb_[j] / std::max(1e-3f, 0.5f * (wb_[1] + wb_[2])) : 1.0f;
         // adb switches (Dec 18; default on): debug.rawr.trails_align 0 = frames not moved back onto the first by the
-        // ground; debug.rawr.trails_smear 0 = smeared frames kept; debug.rawr.trails_soft 0 = trails not softened.
+        // ground; debug.rawr.trails_smear 0 = smeared frames kept; debug.rawr.trails_soft 0 = trails not softened;
+        // debug.rawr.trails_streaks 0 = planes / satellites kept (light not checked against the neighbouring frames).
         {
             char v[PROP_VALUE_MAX] = {};
             if (__system_property_get("debug.rawr.trails_align", v) > 0 && v[0] == '0') cfg.align = false;
@@ -101,8 +102,11 @@ bool TrailsSession::offer(const SingleFrameSnapshot& snapshot) {
             }
             v[0] = '\0';
             if (__system_property_get("debug.rawr.trails_soft", v) > 0 && v[0] == '0') cfg.trailSoften = false;
-            TRAILS_LOG("TRAILS_CONFIG align=%d smear=%.2f fill=%u soften=%d wb=%.2f,%.2f,%.2f,%.2f", cfg.align ? 1 : 0,
-                       double(cfg.smearRatio), cfg.fillGaps, cfg.trailSoften ? 1 : 0, double(cfg.wbGains[0]),
+            v[0] = '\0';
+            if (__system_property_get("debug.rawr.trails_streaks", v) > 0 && v[0] == '0') cfg.removeStreaks = false;
+            TRAILS_LOG("TRAILS_CONFIG align=%d smear=%.2f fill=%u soften=%d streaks=%d wb=%.2f,%.2f,%.2f,%.2f",
+                       cfg.align ? 1 : 0, double(cfg.smearRatio), cfg.fillGaps, cfg.trailSoften ? 1 : 0,
+                       cfg.removeStreaks ? 1 : 0, double(cfg.wbGains[0]),
                        double(cfg.wbGains[1]), double(cfg.wbGains[2]), double(cfg.wbGains[3]));
         }
         try {
