@@ -57,9 +57,10 @@ object HelpEntries {
         ), "Exposure row cells; A toggles; MF ruler with the focus loupe and peaking.",
             listOf("manual", "shutter", "iso", "aperture", "white balance", "m mode")),
         e("night", HelpTopic.Shooting, "Night", listOf("MODE"), listOf(
-            "For dark scenes and the night sky. It plans a set of long frames for the light and the phone's steadiness, then aligns and merges them. Astro (Auto) runs about 4 minutes; shorter times are on the time row above the shutter. Use a tripod."
+            "For dark scenes and the night sky. It plans a set of long frames for the light and the phone's steadiness, then aligns and merges them. Astro (Auto) runs about 4 minutes; shorter times are on the time row above the shutter. Use a tripod.",
+            "Star trails: the stars' arcs drawn over a long run, the sky and ground kept clean. Keep some ground in view: if the phone sags or is touched, each frame is put back onto the first by it, and a frame shaken while it was exposing is left out and rebuilt from the frames on either side. The burst viewer's Star trails stack does the same from a run's DNGs."
         ), "Time: Auto, 30 s … 4 min. Stop merges the frames already taken.",
-            listOf("astro", "stars", "dark", "tripod", "sky", "milky way")),
+            listOf("astro", "stars", "dark", "tripod", "sky", "milky way", "star trails", "trails")),
         e("long-exposure", HelpTopic.Shooting, "Long exposure", listOf("MODE"), listOf(
             "Its own mode on the mode strip (not part of Night). It blends many frames into one long exposure. Smooth averages them, so water, clouds and crowds turn silky. Light trails keep each spot's brightest moment, so car lights and fireworks draw lines. Still things stay sharp; a tripod helps for longer ones."
         ), "Plan: Smooth / Light trails. Length: on the time row above the shutter.",

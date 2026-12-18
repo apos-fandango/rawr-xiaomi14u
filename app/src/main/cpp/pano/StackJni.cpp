@@ -1185,18 +1185,21 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
         night.neutral[1] = 1.0;
         night.neutral[2] = g / double(gains[3]);
     }
+    night.log = [](const std::string& line) { __android_log_print(ANDROID_LOG_INFO, "RawrStack", "%s", line.c_str()); };
     const auto result = rawrcam::convert::stackNightDng(
         paths, jstr(env, jout), night,
         [&](uint32_t done, uint32_t total) {
             if (onProgress && env->CallBooleanMethod(progress, onProgress, jint(done), jint(total)) != JNI_TRUE) stopped = true;
         },
         [&] { return stopped; });
-    __android_log_print(ANDROID_LOG_INFO, "RawrStack", "NIGHT_STACK mode=%d frames=%u aligned=%u hot=%u kelvin=%d ok=%d %s",
-                        int(mode), result.frames, result.aligned, result.hotPixels, int(kelvin), result.ok ? 1 : 0,
-                        result.error.c_str());
+    __android_log_print(ANDROID_LOG_INFO, "RawrStack",
+                        "NIGHT_STACK mode=%d frames=%u aligned=%u hot=%u dropped=%u filled=%u kelvin=%d ok=%d %s", int(mode),
+                        result.frames, result.aligned, result.hotPixels, result.dropped, result.filled, int(kelvin),
+                        result.ok ? 1 : 0, result.error.c_str());
     if (!result.ok) return env->NewStringUTF(result.error.empty() ? "Stack failed" : result.error.c_str());
     const std::string ok = "OK|" + std::to_string(result.frames) + "|" + std::to_string(result.aligned) + "|" +
-                           std::to_string(result.hotPixels);
+                           std::to_string(result.hotPixels) + "|" + std::to_string(result.dropped) + "|" +
+                           std::to_string(result.filled);
     return env->NewStringUTF(ok.c_str());
 }
 

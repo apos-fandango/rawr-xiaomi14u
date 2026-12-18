@@ -87,10 +87,23 @@ bool TrailsSession::offer(const SingleFrameSnapshot& snapshot) {
         }
         cfg.white = md.effectiveWhiteLevel > 0 ? md.effectiveWhiteLevel : 1023.0f;
         cfg.outputScale = 1.0f;
-        // adb debug.rawr.trails_colour: groups around a trail group whose colour it takes (default 0 = its own; 3 tried Dec 18).
+        // Dec 18: the trail's brightness from every site, white balanced (the run's gains).
+        for (int j = 0; j < 4; ++j) cfg.wbGains[j] = wb_[j] > 0 ? wb_[j] / std::max(1e-3f, 0.5f * (wb_[1] + wb_[2])) : 1.0f;
+        // adb switches (Dec 18; default on): debug.rawr.trails_align 0 = frames not moved back onto the first by the
+        // ground; debug.rawr.trails_smear 0 = smeared frames kept; debug.rawr.trails_soft 0 = trails not softened.
         {
             char v[PROP_VALUE_MAX] = {};
-            if (__system_property_get("debug.rawr.trails_colour", v) > 0) cfg.colourRadius = uint32_t(std::clamp(std::atoi(v), 0, 16));
+            if (__system_property_get("debug.rawr.trails_align", v) > 0 && v[0] == '0') cfg.align = false;
+            v[0] = '\0';
+            if (__system_property_get("debug.rawr.trails_smear", v) > 0 && v[0] == '0') {
+                cfg.smearRatio = 0.0f;
+                cfg.fillGaps = 0;
+            }
+            v[0] = '\0';
+            if (__system_property_get("debug.rawr.trails_soft", v) > 0 && v[0] == '0') cfg.trailSoften = false;
+            TRAILS_LOG("TRAILS_CONFIG align=%d smear=%.2f fill=%u soften=%d wb=%.2f,%.2f,%.2f,%.2f", cfg.align ? 1 : 0,
+                       double(cfg.smearRatio), cfg.fillGaps, cfg.trailSoften ? 1 : 0, double(cfg.wbGains[0]),
+                       double(cfg.wbGains[1]), double(cfg.wbGains[2]), double(cfg.wbGains[3]));
         }
         try {
             stack_ = std::make_unique<rawr::astro_stack::TrailsStack>(
@@ -139,9 +152,13 @@ bool TrailsSession::offer(const SingleFrameSnapshot& snapshot) {
     ++preview_.version;
     status_.frames = stack_->frames();
     status_.lastAddMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-    TRAILS_LOG("TRAILS_ADD n=%u requestId=%llu exposureMs=%lld ms=%.0f preview=%ux%u gain=%.1f noise=%.2f", status_.frames,
+    const auto& lf = stack_->lastFrame();
+    TRAILS_LOG("TRAILS_ADD n=%u requestId=%llu exposureMs=%lld ms=%.0f preview=%ux%u gain=%.1f noise=%.2f used=%d "
+               "shift=%.2f,%.2f zoom=%.4f%% groundFound=%d sharp=%.3f filled=%u dropped=%u", status_.frames,
                static_cast<unsigned long long>(f.requestId), static_cast<long long>(md.exposureTimeNs / 1'000'000),
-               status_.lastAddMs, pv.width, pv.height, double(pv.gain), double(stack_->noise()));
+               status_.lastAddMs, pv.width, pv.height, double(pv.gain), double(stack_->noise()), lf.used ? 1 : 0,
+               double(lf.dx), double(lf.dy), double(lf.zoom) * 100.0, lf.shiftFound ? 1 : 0, double(lf.sharpness),
+               lf.filled, stack_->dropped());
     return true;
 }
 
@@ -184,8 +201,9 @@ std::optional<SingleFrameSnapshot> TrailsSession::takeResult() {
                 dst[std::size_t(y) * frame->width + x] = r.cfa[std::size_t(sy) * w + sx];
             }
         out.frame = std::move(frame);
-        TRAILS_LOG("TRAILS_RESULT frames=%u hot=%u trailGroups=%u clippedOut=%u renderMs=%.0f", r.frames, r.hotPixels,
-                   r.trailGroups, r.clippedOut, r.ms);
+        TRAILS_LOG("TRAILS_RESULT frames=%u dropped=%u filled=%u moved=%u maxShift=%.2f ground=%d hot=%u trailGroups=%u "
+                   "clippedOut=%u renderMs=%.0f", r.frames, r.dropped, r.filled, r.moved, double(r.maxShift), r.ground ? 1 : 0,
+                   r.hotPixels, r.trailGroups, r.clippedOut, r.ms);
         // The run is over: the stack goes with it.
         armed_ = false;
         stack_.reset();

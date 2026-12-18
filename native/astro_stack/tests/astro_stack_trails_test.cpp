@@ -26,6 +26,7 @@ constexpr std::uint32_t W = 1024, H = 768, N = 120;
 constexpr float kBlack = 64, kWhite = 1023;
 constexpr double kSky = 25, kHorizon = 0.68 * H, kPsf = 1.0, kExposed = 0.9;
 constexpr double kPoleX = 0.72 * W, kPoleY = -0.45 * H, kOmega = 2.0 / 900.0;  // rad per frame
+constexpr std::uint32_t kSmeared = 70;
 
 double ground(std::uint32_t x, std::uint32_t y) {
     return 70 + 35 * std::sin(x * 0.045) * std::cos(y * 0.07) + 15 * std::sin((x + y) * 0.21);
@@ -111,6 +112,26 @@ int main() {
                 v += nrm(rng) * std::sqrt(9.0 + std::max(v, 0.0) * 0.3);
                 frame[p] = std::uint16_t(std::lround(std::clamp(kBlack + v, 0.0, double(kWhite))));
             }
+        // Dec 18: the phone moved. The last four frames 2 px down (picked up at the end: the hook), and frame 70
+        // smeared 8 px sideways while exposing (a touch). Hot pixels stay on the sensor (added after).
+        if (i + 4 >= N) {
+            for (std::uint32_t y = H - 1; y >= 2; --y)
+                std::copy(frame.begin() + std::ptrdiff_t(std::size_t(y - 2) * W), frame.begin() + std::ptrdiff_t(std::size_t(y - 1) * W),
+                          frame.begin() + std::ptrdiff_t(std::size_t(y) * W));
+        }
+        if (i == kSmeared) {
+            std::vector<std::uint16_t> src(frame);
+            for (std::uint32_t y = 0; y < H; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    double acc = 0;
+                    int cnt = 0;
+                    for (std::uint32_t d = 0; d <= 8 && x + d < W; d += 2) {
+                        acc += src[std::size_t(y) * W + x + d];
+                        ++cnt;
+                    }
+                    frame[std::size_t(y) * W + x] = std::uint16_t(std::lround(acc / cnt));
+                }
+        }
         for (const auto& [hx, hy] : hot) {
             const std::size_t p = std::size_t(hy) * W + hx;
             frame[p] = std::uint16_t(std::min<double>(kWhite, frame[p] + 250));
@@ -232,8 +253,14 @@ int main() {
         check(n > 20 && white >= n * 9 / 10, "clipping star drawn white");
     }
 
+    // Dec 18: the moved frames put back, the smeared one left out and rebuilt.
+    std::printf("  moved %u (max %.2f px), dropped %u, filled %u, ground %d\n", r.moved, double(r.maxShift), r.dropped,
+                r.filled, r.ground ? 1 : 0);
+    check(r.ground && r.moved >= 4 && r.maxShift > 1.5f && r.maxShift < 2.6f, "frames moved at the end put back onto the first");
+    check(r.dropped == 1 && r.filled == 1, "the smeared frame left out and rebuilt");
+
     // Mid-run result: half the run, fewer trail groups.
-    check(mid.frames == N / 2 && mid.trailGroups > 0 && mid.trailGroups < r.trailGroups,
+    check(mid.frames == N / 2 - (kSmeared < N / 2 ? 1 : 0) && mid.trailGroups > 0 && mid.trailGroups < r.trailGroups,
           "a result in the middle of the run (shorter trails)");
 
     // Live preview.

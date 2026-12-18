@@ -1094,9 +1094,11 @@ NightStackResult stackNightDng(const std::vector<std::string>& paths, const std:
         for (int i = 0; i < 4; ++i) {
             cfg.black[i] = float(refInfo.black[i]);
             cfg.colorAt[i] = colors[i];
+            // Dec 18: the trail's brightness from every site, white balanced (as shot).
+            cfg.wbGains[i] = refInfo.wbGains[i] > 0 ? refInfo.wbGains[i] : 1.0f;
         }
         cfg.white = float(refInfo.white);
-        rawr::astro_stack::TrailsStack stack(cfg);
+        rawr::astro_stack::TrailsStack stack(cfg, night.log);
         std::vector<uint16_t> codes;
         for (size_t k = 0; k < count; ++k) {
             if (stop()) return result;
@@ -1108,6 +1110,9 @@ NightStackResult stackNightDng(const std::vector<std::string>& paths, const std:
         out = std::move(rendered.cfa);
         result.frames = rendered.frames;
         result.hotPixels = rendered.hotPixels;
+        result.dropped = rendered.dropped;
+        result.filled = rendered.filled;
+        result.aligned = rendered.moved;
     } else {
         // AstroStack reads the frames in row windows several times: they wait decoded in the temp folder.
         std::vector<std::string> files;

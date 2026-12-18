@@ -9,9 +9,21 @@
 // arcs, the sky background and the ground stay at their averaged, low-noise level instead of being lifted by every
 // frame's noise peaks (a plain maximum's grey, grainy sky).
 //
+// Dec 18 (user's 203-frame run, 100% on a 4K screen: trails "twisted and blocky", a hook at every trail's end):
+// - Brightness and colour apart. A star is 1-2 px, so from frame to frame its light lands on different colour sites;
+//   a per-site maximum leaves each colour's trail spotty (blue / yellow bites after demosaic). The trail's brightness is
+//   now the maximum of every site white balanced (all sites see the star, so the trail is continuous and as sharp as
+//   the sensor), and its colour comes from the trail's own light over the groups around it (smooth, no speckle).
+// - Frames moved back onto the first by the ground (house, trees, horizon: whatever stays put; stars are taken out
+//   first). Last night's run: the tripod settled ~1.4 px in the first minute, drifted ~4 px and zoomed 0.1% over 35 min,
+//   and the last two frames dropped 1.3 px (the hook). No ground in view: frames are left where they are.
+// - A frame whose ground is clearly softer than in the run's recent frames (the phone moved while it was exposing) is
+//   left out, and frames left out between two good ones are rebuilt from them along the sky's measured turn (the
+//   darker of the two neighbours, so a plane or meteor isn't copied): the trail goes on without a gap.
+// - Hot pixels are hidden in each frame before it is moved (they stay on the sensor while the picture moves).
+//
 // Hot pixels: a pixel standing out alone (its same-colour neighbours and its four different-colour neighbours not
 // following it) is counted in each frame; stars move a few pixels a frame, so a pixel found again and again is hot.
-// Hot pixels are left out of the result and the preview (replaced from their same-colour neighbours).
 //
 // Ideas: Live Composite (Olympus / OM System); StarStaX's lighten blending; Sequator's star trails mode. The hot pixel
 // test follows the paired finder idea of Paulo's single-photo finder (utalpt/rawr) and Google's Night Sight write-up.
@@ -40,7 +52,13 @@ struct TrailsConfig {
     // colour sites from frame to frame, so one group's colour is noisy (speckled trails, user's run Dec 17); each trail
     // group keeps its own brightness and takes the colour of the trail light around it. Off by default (Dec 18, user:
     // the trails look more pixelated with it: each group's four sites then share one shape); adb debug.rawr.trails_colour.
-    std::uint32_t colourRadius = 0;
+    std::uint32_t colourRadius = 0;  // Dec 18: no longer used (the trail colour is now always taken over its neighbours)
+    // White balance gains by 2x2 position (green 1): each site's level times its gain is the trail's brightness.
+    float wbGains[4] = {1, 1, 1, 1};
+    bool trailSoften = true;        // trails' light softened by a 3 x 3 binomial (no false colour from the demosaic)
+    bool align = true;              // move frames back onto the first by the ground (when the view has enough of it)
+    float smearRatio = 0.85f;       // ground edge energy below this share of the recent frames': left out (0 = keep all)
+    std::uint32_t fillGaps = 10;    // left-out frames in a row rebuilt from their neighbours (0 = never)
     std::uint32_t threads = 0;      // 0 = hardware concurrency
 };
 
@@ -52,7 +70,23 @@ struct TrailsResult {
     std::uint32_t clippedOut = 0;    // pixels written at full scale
     float noise = 0;                 // one frame's noise (codes above black)
     float thresholdSigma = 0;        // the rise a group needed, in sigmas of its summed noise
+    std::uint32_t dropped = 0;       // frames left out (moved while exposing)
+    std::uint32_t filled = 0;        // left-out frames rebuilt from their neighbours
+    std::uint32_t moved = 0;         // frames moved back onto the first
+    float maxShift = 0;              // the largest move, px
+    bool ground = false;             // ground found to align on
     double ms = 0;
+};
+
+// What add() did with a frame.
+struct TrailsFrame {
+    bool used = false;               // false: left out (see smeared)
+    bool smeared = false;
+    float dx = 0, dy = 0;            // the frame's offset from the first at the centre, px (sampled at x + dx)
+    float zoom = 0, turn = 0;        // its zoom and turn against the first (fractions; 0.001 = 0.1%)
+    bool shiftFound = false;         // the ground gave the offset this time
+    float sharpness = 0;             // the ground's edge energy against the first frame's (0 = no ground to tell)
+    std::uint32_t filled = 0;        // frames rebuilt before this one
 };
 
 struct TrailsPreview {
@@ -73,7 +107,9 @@ public:
 
     // One frame, width * height codes. The frame can be dropped afterwards. Returns the milliseconds it took.
     double add(const std::uint16_t* frame);
-    std::uint32_t frames() const;
+    const TrailsFrame& lastFrame() const;
+    std::uint32_t frames() const;   // frames used
+    std::uint32_t dropped() const;
     std::uint32_t hotPixels() const;
     float noise() const;
 

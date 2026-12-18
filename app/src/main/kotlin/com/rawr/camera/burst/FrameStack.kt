@@ -49,7 +49,7 @@ internal object FrameStackNative {
 
     /**
      * Dec 18: a night run's DNGs stacked into one DNG ([NightStack.id]: 0 star trails, 1 astro on the stars, 2 average);
-     * [kelvin] > 0 = that white balance. Decoded frames wait in [tempDir] (astro / average). "OK|frames|aligned|hot".
+     * [kelvin] > 0 = that white balance. Decoded frames wait in [tempDir] (astro / average). "OK|frames|aligned|hot|dropped|filled".
      */
     external fun stackNight(paths: Array<String>, mode: Int, kelvin: Int, tempDir: String, outPath: String,
                             description: String, progress: Progress?): String
@@ -313,6 +313,8 @@ object FrameStack {
             if (!summary.startsWith("OK|")) return Result(null, summary)
             val parts = summary.removePrefix("OK|").split('|')
             val aligned = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            val dropped = parts.getOrNull(3)?.toIntOrNull() ?: 0
+            val filled = parts.getOrNull(4)?.toIntOrNull() ?: 0
             val resolver = context.contentResolver
             val name = "RAWR_${info.folder}_${stack.suffix}"
             fun publish(file: File, display: String, mime: String): Uri? {
@@ -339,7 +341,13 @@ object FrameStack {
                 }
             }
             progress(1, 1)
-            val alignedNote = if (stack == NightStack.Astro) ", $aligned aligned on the stars" else ""
+            val alignedNote = when {
+                stack == NightStack.Astro -> ", $aligned aligned on the stars"
+                // Dec 18: frames moved while exposing are left out and rebuilt from their neighbours.
+                stack == NightStack.StarTrails && dropped > 0 ->
+                    ", $dropped moved while exposing" + (if (filled > 0) " ($filled rebuilt)" else " (left out)")
+                else -> ""
+            }
             return Result(jpegUri ?: dngUri, "Saved: ${stack.label} of ${dngs.size} frames$alignedNote (DNG" +
                 (if (jpegUri != null) " + JPEG" else "") + ")")
         } finally {

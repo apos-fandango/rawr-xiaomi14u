@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <limits>
 #include <stdexcept>
 
@@ -20,91 +21,278 @@ namespace {
 double msSince(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
+
+// Separable min (erode) or max (dilate) over a (2r+1) square.
+std::vector<float> rankFilter(const std::vector<float>& img, std::uint32_t w, std::uint32_t h, int r, bool dilate,
+                              unsigned T) {
+    std::vector<float> tmp(img.size()), out(img.size());
+    parallelRows(h, T, [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t y = a; y < b; ++y)
+            for (std::uint32_t x = 0; x < w; ++x) {
+                float m = img[std::size_t(y) * w + x];
+                for (int d = -r; d <= r; ++d) {
+                    const int xx = std::clamp(int(x) + d, 0, int(w) - 1);
+                    const float v = img[std::size_t(y) * w + std::size_t(xx)];
+                    m = dilate ? std::max(m, v) : std::min(m, v);
+                }
+                tmp[std::size_t(y) * w + x] = m;
+            }
+    });
+    parallelRows(h, T, [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t y = a; y < b; ++y)
+            for (std::uint32_t x = 0; x < w; ++x) {
+                float m = tmp[std::size_t(y) * w + x];
+                for (int d = -r; d <= r; ++d) {
+                    const int yy = std::clamp(int(y) + d, 0, int(h) - 1);
+                    const float v = tmp[std::size_t(yy) * w + x];
+                    m = dilate ? std::max(m, v) : std::min(m, v);
+                }
+                out[std::size_t(y) * w + x] = m;
+            }
+    });
+    return out;
+}
+
+// Bilinear sample of a w x h image (clamped).
+inline float bilinear(const float* img, std::uint32_t w, std::uint32_t h, float x, float y) {
+    x = std::clamp(x, 0.0f, float(w - 1));
+    y = std::clamp(y, 0.0f, float(h - 1));
+    const int x0 = int(x), y0 = int(y);
+    const int x1 = std::min(x0 + 1, int(w) - 1), y1 = std::min(y0 + 1, int(h) - 1);
+    const float fx = x - float(x0), fy = y - float(y0);
+    const float a = img[std::size_t(y0) * w + std::size_t(x0)], b = img[std::size_t(y0) * w + std::size_t(x1)];
+    const float c = img[std::size_t(y1) * w + std::size_t(x0)], d = img[std::size_t(y1) * w + std::size_t(x1)];
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+}
+
+struct Tile {
+    int x, y, size;  // top-left and edge, in the image the tile belongs to
+};
+
+// The offset d (integer search within +-range, then a parabola on each axis) at which cur(p + d) best matches ref(p)
+// over the tile: zero-mean sum of squared differences (a sky glow or a light dimming doesn't move it). Returns false
+// when the best match sits on the search edge or the minimum isn't clear.
+bool matchTile(const std::vector<float>& ref, const std::vector<float>& cur, std::uint32_t w, std::uint32_t h,
+               const Tile& t, int cx, int cy, int range, float& dx, float& dy) {
+    const int S = t.size;
+    if (t.x + cx - range < 0 || t.y + cy - range < 0 || t.x + cx + range + S > int(w) || t.y + cy + range + S > int(h))
+        return false;
+    double rm = 0;
+    for (int y = 0; y < S; ++y)
+        for (int x = 0; x < S; ++x) rm += ref[std::size_t(t.y + y) * w + std::size_t(t.x + x)];
+    rm /= double(S) * S;
+    const int side = 2 * range + 1;
+    std::vector<double> cost(std::size_t(side) * side);
+    double best = std::numeric_limits<double>::max();
+    int bx = 0, by = 0;
+    for (int oy = -range; oy <= range; ++oy)
+        for (int ox = -range; ox <= range; ++ox) {
+            const int sx = t.x + cx + ox, sy = t.y + cy + oy;
+            double cm = 0;
+            for (int y = 0; y < S; ++y) {
+                const float* row = &cur[std::size_t(sy + y) * w + std::size_t(sx)];
+                for (int x = 0; x < S; ++x) cm += row[x];
+            }
+            cm /= double(S) * S;
+            double c = 0;
+            for (int y = 0; y < S; ++y) {
+                const float* rr = &ref[std::size_t(t.y + y) * w + std::size_t(t.x)];
+                const float* cr = &cur[std::size_t(sy + y) * w + std::size_t(sx)];
+                for (int x = 0; x < S; ++x) {
+                    const double d = (double(cr[x]) - cm) - (double(rr[x]) - rm);
+                    c += d * d;
+                }
+            }
+            cost[std::size_t(oy + range) * side + std::size_t(ox + range)] = c;
+            if (c < best) {
+                best = c;
+                bx = ox;
+                by = oy;
+            }
+        }
+    if (std::abs(bx) == range || std::abs(by) == range) return false;
+    auto C = [&](int ox, int oy) { return cost[std::size_t(oy + range) * side + std::size_t(ox + range)]; };
+    auto para = [](double l, double c, double r) {
+        const double den = l - 2 * c + r;
+        return den > 0 ? std::clamp(0.5 * (l - r) / den, -0.5, 0.5) : 0.0;
+    };
+    // The minimum must be clearly lower than the far offsets (texture, not a flat patch).
+    double far = 0;
+    for (double c : cost) far = std::max(far, c);
+    if (!(best < 0.7 * far)) return false;
+    dx = float(cx + bx + para(C(bx - 1, by), C(bx, by), C(bx + 1, by)));
+    dy = float(cy + by + para(C(bx, by - 1), C(bx, by), C(bx, by + 1)));
+    return true;
+}
+
+float median(std::vector<float> v) { return detail::medianOf(v); }
+
+// Edge energy (squared differences to the right and below) over a tile of a w-wide image, its origin moved by (ox, oy).
+double edgeEnergy(const std::vector<float>& img, std::uint32_t w, std::uint32_t h, int x0, int y0, int size) {
+    double e = 0;
+    for (int y = std::max(y0, 0); y < std::min(y0 + size, int(h) - 1); ++y)
+        for (int x = std::max(x0, 0); x < std::min(x0 + size, int(w) - 1); ++x) {
+            const std::size_t p = std::size_t(y) * w + std::size_t(x);
+            const double dx = img[p + 1] - img[p], dy = img[p + w] - img[p];
+            e += dx * dx + dy * dy;
+        }
+    return e;
+}
+
+// A turn about (cx, cy) by angle a, in full-resolution pixels.
+struct Turn {
+    double a = 0, cx = 0, cy = 0, tx = 0, ty = 0;  // pure shift (tx, ty) when the angle is ~0
+    bool pure = true;
+    // Where the point p goes after the share s of the turn.
+    void apply(double s, double x, double y, double& ox, double& oy) const {
+        if (pure) {
+            ox = x + s * tx;
+            oy = y + s * ty;
+            return;
+        }
+        const double c = std::cos(s * a), sn = std::sin(s * a);
+        ox = cx + c * (x - cx) - sn * (y - cy);
+        oy = cy + sn * (x - cx) + c * (y - cy);
+    }
+};
 }  // namespace
 
 struct TrailsStack::State {
     TrailsConfig cfg;
     TrailsLog log;
-    std::uint32_t W = 0, H = 0, W2 = 0, H2 = 0;
+    std::uint32_t W = 0, H = 0, W2 = 0, H2 = 0, W4 = 0, H4 = 0;
     unsigned T = 1;
-    std::vector<float> sum;            // per pixel, black-subtracted
-    std::vector<std::uint16_t> maxRaw;  // per pixel: the group's brightest frame's codes
-    std::vector<float> maxL;           // per group: that frame's summed level (black-subtracted)
-    std::vector<std::uint8_t> lone;    // per pixel: frames in which it stood out alone
+    std::vector<float> sum;            // per pixel, black-subtracted, aligned
+    std::vector<float> ymax;           // per pixel: the brightest white-balanced level, aligned
+    std::vector<float> cmax;           // per group, 3 channels: R, G, B (white balanced, over 3 x 3 groups) of the frame
+    std::vector<float> cmaxL;          // ...in which that patch was brightest
+    std::vector<float> maxL;           // per group: the brightest summed white-balanced level
+    std::vector<std::uint8_t> clip;    // per group: a site reached the clip level
+    std::vector<std::uint8_t> lone;    // per pixel (sensor): frames in which it stood out alone
     std::uint32_t n = 0;
     double noiseSum = 0;
     float clipCode[4] = {0, 0, 0, 0};
+    float wbNorm = 1;                  // sqrt of the sum of the four gains squared: a group's summed noise factor
+    // Alignment on the ground.
+    bool refSet = false, ground = false;
+    std::vector<float> refQ, refH;     // structure (stars removed) at quarter and half resolution
+    std::vector<Tile> tilesQ;
+    std::vector<double> tileDetail;    // each tile's edge energy in the first frame (half resolution)
+    // The last frame's move: offset (tx, ty) at the picture's centre, zoom k and turn r (small, as fractions):
+    // the point p of the first frame is at p + d(p) in this one, d = t + k (p - c) + r perp(p - c).
+    double lastTx = 0, lastTy = 0, lastK = 0, lastR = 0;
+    // Sharpness of the recent frames.
+    std::deque<float> sharpHist;
+    // Gap filling.
+    std::vector<float> prevY;          // the last used frame, white balanced, aligned
+    bool hasPrev = false;
+    std::uint32_t pending = 0;         // frames left out since the last used one
+    // Counters.
+    std::uint32_t dropped = 0, filled = 0, moved = 0;
+    float maxShift = 0;
+    TrailsFrame last;
 
     int pos(std::uint32_t x, std::uint32_t y) const { return int((y & 1u) * 2u + (x & 1u)); }
     float noiseNow() const { return n ? float(noiseSum / n) : 0.0f; }
     std::uint32_t hotCount() const {
         return n < 3 ? 255u : std::max<std::uint32_t>(3u, std::uint32_t(std::ceil(cfg.hotShare * float(n))));
     }
-    // The threshold a group's rise must pass, in sigmas of its summed noise: the expected largest of n noise samples
-    // (sqrt(2 ln n)) plus the margin.
     float kSigma() const { return std::sqrt(2.0f * std::log(float(std::max<std::uint32_t>(n, 2u)))) + cfg.marginSigma; }
 
-    // The combined values of the group at (gx, gy), black-subtracted. Returns true when the group came from the
-    // maximum; `clipped` when it is to be written at full scale.
-    bool combine(std::uint32_t gx, std::uint32_t gy, float out[4], bool& clipped) const {
-        const float inv = 1.0f / float(n);
-        float avg[4], mx[4];
-        float lavg = 0;
-        clipped = false;
-        bool maxClipped = false;
+    // The share of a group's rise over the average that counts as trail (0 = not a trail).
+    float trailShare(std::size_t g, float avgL) const {
+        if (n < 2) return 0;
+        const float sigmaL = 2.0f * noiseNow() * wbNorm * 0.5f;  // four sites summed, each with its gain
+        const float need = kSigma() * std::max(sigmaL, 1e-3f);
+        const float rise = maxL[g] - avgL;
+        if (rise <= need) return 0;
+        return (rise - need) / rise;
+    }
+    // A group's average, white balanced and summed.
+    float avgL(std::uint32_t gx, std::uint32_t gy) const {
+        const float inv = 1.0f / float(std::max<std::uint32_t>(n, 1u));
+        float L = 0;
         for (int j = 0; j < 4; ++j) {
             const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
-            avg[j] = sum[p] * inv;
-            mx[j] = float(maxRaw[p]) - cfg.black[j];
-            lavg += avg[j];
-            if (float(maxRaw[p]) >= clipCode[j]) maxClipped = true;
-            if (avg[j] + cfg.black[j] >= clipCode[j]) clipped = true;  // a steady clipped light
-            out[j] = avg[j];
+            L += sum[p] * inv * cfg.wbGains[j];
         }
-        if (n < 2) {
-            for (int j = 0; j < 4; ++j) out[j] = mx[j];
-            clipped = maxClipped;
-            return false;
-        }
-        const float sigmaL = 2.0f * noiseNow();  // four pixels summed
-        const float need = kSigma() * std::max(sigmaL, 1e-3f);
-        const float rise = maxL[std::size_t(gy) * W2 + gx] - lavg;
-        if (rise <= need) return false;
-        // The same share of every channel's rise in that frame (its colour kept); the margin taken off so a trail ends
-        // softly instead of at a noise edge.
-        const float f = (rise - need) / rise;
-        for (int j = 0; j < 4; ++j) out[j] = std::max(avg[j], avg[j] + f * (mx[j] - avg[j]));
-        if (maxClipped) clipped = true;
-        return true;
+        return L;
+    }
+    // The trail's colour around a group: its light over the average, per channel, summed over the trail groups within
+    // two groups (a star's light lands on different colour sites from frame to frame). As gains on the white-balanced
+    // brightness (1 = neutral).
+    // spread: the scatter of a channel's lift where no trail passed (the noise of one group's colour), measured on the sky.
+    void trailColour(std::uint32_t gx, std::uint32_t gy, const std::vector<float>& share, const float spread[3],
+                     float gain[3]) const {
+        double c[3] = {0, 0, 0};
+        const float inv = 1.0f / float(std::max<std::uint32_t>(n, 1u));
+        int used = 0;
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx) {
+                const int x = int(gx) + dx, y = int(gy) + dy;
+                if (x < 0 || y < 0 || x >= int(W2) || y >= int(H2)) continue;
+                const std::size_t g = std::size_t(y) * W2 + std::size_t(x);
+                if (share[g] <= 0) continue;
+                ++used;
+                double avg[3] = {0, 0, 0};
+                int cnt[3] = {0, 0, 0};
+                for (int j = 0; j < 4; ++j) {
+                    const std::size_t p = std::size_t(2 * y + (j >> 1)) * W + std::size_t(2 * x + (j & 1));
+                    avg[cfg.colorAt[j]] += sum[p] * inv * cfg.wbGains[j];
+                    ++cnt[cfg.colorAt[j]];
+                }
+                // Not clipped at zero per group: noise must cancel, not pile up in the noisier (red, blue) channels.
+                for (int ch = 0; ch < 3; ++ch)
+                    c[ch] += double(cmax[g * 3 + ch]) - (cnt[ch] ? avg[ch] / cnt[ch] : 0.0);
+            }
+        // Faint trails toward white: the same neutral amount added to every channel, three times the sum's noise (real
+        // star colours are subtle; a faint trail's colour was mostly noise: saturated cyan / purple / yellow trails).
+        const double prior = 3.0 * std::sqrt(double(std::max(used, 1))) * std::max({spread[0], spread[1], spread[2], 1e-3f});
+        for (int ch = 0; ch < 3; ++ch) c[ch] = std::max(0.0, c[ch]) + prior;
+        const double mean = (c[0] + 2 * c[1] + c[2]) / 4;
+        for (int ch = 0; ch < 3; ++ch) gain[ch] = mean > 0 ? float(std::clamp(c[ch] / mean, 0.0, 4.0)) : 1.0f;
     }
 };
 
 TrailsStack::TrailsStack(const TrailsConfig& config, TrailsLog log) : s_(new State) {
-    if (config.width < 8 || config.height < 8 || (config.width & 1u) || (config.height & 1u))
-        throw std::runtime_error("trails: width and height must be even and at least 8");
+    if (config.width < 16 || config.height < 16 || (config.width & 1u) || (config.height & 1u))
+        throw std::runtime_error("trails: width and height must be even and at least 16");
     if (!(config.white > config.black[0]))
         throw std::runtime_error("trails: white must be above black");
     State& s = *s_;
     s.cfg = config;
+    for (float& g : s.cfg.wbGains)
+        if (!(g > 0) || !std::isfinite(g)) g = 1.0f;
     s.log = std::move(log);
     s.W = config.width;
     s.H = config.height;
     s.W2 = s.W / 2;
     s.H2 = s.H / 2;
+    s.W4 = s.W2 / 2;
+    s.H4 = s.H2 / 2;
     s.T = threadCount(config.threads);
-    const std::size_t P = std::size_t(s.W) * s.H;
+    const std::size_t P = std::size_t(s.W) * s.H, G = std::size_t(s.W2) * s.H2;
     s.sum.assign(P, 0.0f);
-    s.maxRaw.assign(P, 0);
-    s.maxL.assign(std::size_t(s.W2) * s.H2, -std::numeric_limits<float>::infinity());
+    s.ymax.assign(P, -std::numeric_limits<float>::infinity());
+    s.cmax.assign(G * 3, 0.0f);
+    s.cmaxL.assign(G, -std::numeric_limits<float>::infinity());
+    s.maxL.assign(G, -std::numeric_limits<float>::infinity());
+    s.clip.assign(G, 0);
     s.lone.assign(P, 0);
-    for (int j = 0; j < 4; ++j)
+    double w2 = 0;
+    for (int j = 0; j < 4; ++j) {
         s.clipCode[j] = config.clipFraction > 0 ? config.clipFraction * config.white : std::numeric_limits<float>::max();
+        w2 += double(s.cfg.wbGains[j]) * s.cfg.wbGains[j];
+    }
+    s.wbNorm = float(std::sqrt(w2));
 }
 
 TrailsStack::~TrailsStack() = default;
 
 std::uint32_t TrailsStack::frames() const { return s_->n; }
+std::uint32_t TrailsStack::dropped() const { return s_->dropped; }
 float TrailsStack::noise() const { return s_->noiseNow(); }
+const TrailsFrame& TrailsStack::lastFrame() const { return s_->last; }
 
 std::uint32_t TrailsStack::hotPixels() const {
     const State& s = *s_;
@@ -117,75 +305,548 @@ std::uint32_t TrailsStack::hotPixels() const {
 double TrailsStack::add(const std::uint16_t* frame) {
     const auto t0 = std::chrono::steady_clock::now();
     State& s = *s_;
-    const std::uint32_t W = s.W, H = s.H;
+    const std::uint32_t W = s.W, H = s.H, W2 = s.W2, H2 = s.H2;
     const TrailsConfig& c = s.cfg;
-    auto val = [&](std::uint32_t x, std::uint32_t y) {
-        return float(frame[std::size_t(y) * W + x]) - c.black[s.pos(x, y)];
-    };
+    const std::size_t P = std::size_t(W) * H, G = std::size_t(W2) * H2;
+    s.last = TrailsFrame{};
+
+    // Black-subtracted levels.
+    std::vector<float> v(P);
+    parallelRows(H, s.T, [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t y = a; y < b; ++y)
+            for (std::uint32_t x = 0; x < W; ++x)
+                v[std::size_t(y) * W + x] = float(frame[std::size_t(y) * W + x]) - c.black[s.pos(x, y)];
+    });
+    auto val = [&](std::uint32_t x, std::uint32_t y) { return v[std::size_t(y) * W + x]; };
 
     // This frame's noise: same-colour neighbours two pixels apart, on a sample of rows (robust: stars and edges are
     // few). Their difference has sqrt(2) times one pixel's noise.
+    float sigmaFrame;
     {
         std::vector<float> d;
         d.reserve(std::size_t(W) * (H / 16 + 1));
         for (std::uint32_t y = 4; y + 4 < H; y += 16)
             for (std::uint32_t x = 4; x + 6 < W; x += 3) d.push_back(val(x, y) - val(x + 2, y));
-        const float sigma = d.empty() ? 1.0f : detail::robustSigma(d) / std::sqrt(2.0f);
-        s.noiseSum += std::max(sigma, 0.1f);
+        sigmaFrame = std::max(d.empty() ? 1.0f : detail::robustSigma(d) / std::sqrt(2.0f), 0.1f);
     }
-    const float sigma = float(s.noiseSum / (s.n + 1));
+    const float sigma = float((s.noiseSum + sigmaFrame) / (s.n + 1));
     const float hotRise = c.hotSigma * sigma;
 
-    parallelRows(s.H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
-        for (std::uint32_t gy = a; gy < b; ++gy) {
-            for (std::uint32_t gx = 0; gx < s.W2; ++gx) {
-                float L = 0;
+    // Hot pixels, on the sensor (before any move): lone bright pixels (above all eight same-colour neighbours by
+    // hotSigma, and its four different-colour neighbours not following: a star's light reaches them too) are counted.
+    // A pixel counted in a fair share of the frames so far is hidden in this frame, with the neighbour it leaks into.
+    std::vector<std::uint8_t> loneNow(P, 0), leakTo(P, 255);
+    parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t gy = std::max(a, 1u); gy < std::min(b, H2 - 1); ++gy)
+            for (std::uint32_t gx = 1; gx + 1 < W2; ++gx)
                 for (int j = 0; j < 4; ++j) {
                     const std::uint32_t x = 2 * gx + (j & 1), y = 2 * gy + (j >> 1);
-                    const float v = val(x, y);
-                    s.sum[std::size_t(y) * W + x] += v;
-                    L += v;
-                }
-                float& ml = s.maxL[std::size_t(gy) * s.W2 + gx];
-                if (L > ml) {
-                    ml = L;
-                    for (int j = 0; j < 4; ++j) {
-                        const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
-                        s.maxRaw[p] = frame[p];
-                    }
-                }
-                // Lone bright pixels (hot): above all eight same-colour neighbours by hotSigma, and its four
-                // different-colour neighbours not following (a star's light reaches them too).
-                if (gx == 0 || gy == 0 || gx + 1 >= s.W2 || gy + 1 >= s.H2) continue;
-                for (int j = 0; j < 4; ++j) {
-                    const std::uint32_t x = 2 * gx + (j & 1), y = 2 * gy + (j >> 1);
-                    const float v = val(x, y);
+                    const float vv = val(x, y);
                     float m = -1e30f;
                     for (int dy = -2; dy <= 2; dy += 2)
                         for (int dx = -2; dx <= 2; dx += 2)
                             if (dx || dy) m = std::max(m, val(x + dx, y + dy));
-                    const float rise = v - m;
+                    const float rise = vv - m;
                     if (rise <= hotRise) continue;
-                    // Each different-colour neighbour against its own same-colour pair across the line to the pixel.
                     float follow = 0;
+                    int fk = -1;
                     const int ox[4] = {-1, 1, 0, 0}, oy[4] = {0, 0, -1, 1};
                     for (int k = 0; k < 4; ++k) {
                         const int nx = int(x) + ox[k], ny = int(y) + oy[k];
                         if (nx < 2 || ny < 2 || nx + 2 >= int(W) || ny + 2 >= int(H)) continue;
                         const float pair = 0.5f * (val(std::uint32_t(nx + 2 * oy[k]), std::uint32_t(ny + 2 * ox[k])) +
                                                    val(std::uint32_t(nx - 2 * oy[k]), std::uint32_t(ny - 2 * ox[k])));
-                        follow = std::max(follow, val(std::uint32_t(nx), std::uint32_t(ny)) - pair);
+                        const float f = val(std::uint32_t(nx), std::uint32_t(ny)) - pair;
+                        if (f > follow) {
+                            follow = f;
+                            fk = k;
+                        }
                     }
                     // A hot pixel leaks a little into one neighbour (about 30% on the X14U's dark frames).
                     if (follow < 0.4f * rise) {
-                        std::uint8_t& l = s.lone[std::size_t(y) * W + x];
+                        const std::size_t p = std::size_t(y) * W + x;
+                        loneNow[p] = 1;
+                        if (fk >= 0 && follow > 3.0f * sigma) leakTo[p] = std::uint8_t(fk);
+                        std::uint8_t& l = s.lone[p];
                         if (l < 255) ++l;
                     }
                 }
+    });
+    {
+        const std::uint32_t seen = s.n + 1;
+        const std::uint32_t need = std::max<std::uint32_t>(2u, std::uint32_t(std::ceil(c.hotShare * float(seen))));
+        std::vector<std::size_t> hide;
+        for (std::size_t p = 0; p < P; ++p) {
+            const bool hot = s.n == 0 ? loneNow[p] != 0 : s.lone[p] >= need;
+            if (!hot) continue;
+            hide.push_back(p);
+            const std::uint32_t x = std::uint32_t(p % W), y = std::uint32_t(p / W);
+            if (leakTo[p] < 4) {
+                const int ox[4] = {-1, 1, 0, 0}, oy[4] = {0, 0, -1, 1};
+                const int nx = int(x) + ox[leakTo[p]], ny = int(y) + oy[leakTo[p]];
+                hide.push_back(std::size_t(ny) * W + std::size_t(nx));
             }
         }
+        std::vector<std::uint8_t> hidden(P, 0);
+        for (std::size_t p : hide) hidden[p] = 1;
+        for (std::size_t p : hide) {
+            const int x = int(p % W), y = int(p / W);
+            double acc = 0;
+            int cnt = 0;
+            for (int dy = -2; dy <= 2; dy += 2)
+                for (int dx = -2; dx <= 2; dx += 2) {
+                    const int nx = x + dx, ny = y + dy;
+                    if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= int(W) || ny >= int(H)) continue;
+                    const std::size_t q = std::size_t(ny) * W + std::size_t(nx);
+                    if (hidden[q]) continue;
+                    acc += v[q];
+                    ++cnt;
+                }
+            if (cnt) v[p] = float(acc / cnt);
+        }
+    }
+
+    // White-balanced brightness of every site, and its half-resolution sum (stars and ground).
+    std::vector<float> Y(P), Yh(G);
+    parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t gy = a; gy < b; ++gy)
+            for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                float L = 0;
+                for (int j = 0; j < 4; ++j) {
+                    const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                    Y[p] = v[p] * c.wbGains[j];
+                    L += Y[p];
+                }
+                Yh[std::size_t(gy) * W2 + gx] = L;
+            }
     });
+    // Structure: stars removed (an opening wider than a star), for the ground; the stars alone (the rest).
+    const std::vector<float> Sh = rankFilter(rankFilter(Yh, W2, H2, 2, false, s.T), W2, H2, 2, true, s.T);
+    std::vector<float> Sq(std::size_t(s.W4) * s.H4);
+    for (std::uint32_t y = 0; y < s.H4; ++y)
+        for (std::uint32_t x = 0; x < s.W4; ++x) {
+            const std::size_t a = std::size_t(2 * y) * W2 + 2 * x;
+            Sq[std::size_t(y) * s.W4 + x] = 0.25f * (Sh[a] + Sh[a + 1] + Sh[a + W2] + Sh[a + W2 + 1]);
+        }
+    const float sigmaL = 2.0f * sigma * s.wbNorm * 0.5f;
+
+    // The ground's move from the first frame.
+    double mTx = s.lastTx, mTy = s.lastTy, mK = s.lastK, mR = s.lastR;
+    const double cxF = 0.5 * double(W), cyF = 0.5 * double(H);
+    if (c.align) {
+        if (!s.refSet) {
+            s.refSet = true;
+            s.refQ = Sq;
+            s.refH = Sh;
+            // Tiles with texture well above the noise: the structure image's spread within 32 x 32 quarter pixels.
+            const int S = 32;
+            const float sigmaQ = sigmaL * 0.5f;  // four half-resolution values averaged
+            std::vector<std::pair<float, Tile>> cand;
+            for (int y = 8; y + S + 8 <= int(s.H4); y += S)
+                for (int x = 8; x + S + 8 <= int(s.W4); x += S) {
+                    double m = 0, m2 = 0;
+                    for (int yy = 0; yy < S; ++yy)
+                        for (int xx = 0; xx < S; ++xx) {
+                            const double q = Sq[std::size_t(y + yy) * s.W4 + std::size_t(x + xx)];
+                            m += q;
+                            m2 += q * q;
+                        }
+                    m /= S * S;
+                    const double sd = std::sqrt(std::max(0.0, m2 / (S * S) - m * m));
+                    if (sd > 8.0 * sigmaQ) cand.push_back({float(sd), Tile{x, y, S}});
+                }
+            std::sort(cand.begin(), cand.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            s.last.sharpness = 1.0f;
+            for (std::size_t i = 0; i < cand.size() && i < 32; ++i) {
+                s.tilesQ.push_back(cand[i].second);
+                const Tile& t = cand[i].second;
+                s.tileDetail.push_back(edgeEnergy(Sh, W2, H2, 2 * t.x, 2 * t.y, 2 * t.size));
+            }
+            s.ground = s.tilesQ.size() >= 4;
+            mTx = mTy = mK = mR = 0;
+            s.last.shiftFound = s.ground;
+        } else if (s.ground) {
+            std::vector<double> qx, qy, tx, ty;  // tile centres (full resolution) and their offsets
+            std::vector<float> detailRatio;
+            for (std::size_t ti = 0; ti < s.tilesQ.size(); ++ti) {
+                const Tile& t = s.tilesQ[ti];
+                float ox, oy;
+                if (!matchTile(s.refQ, Sq, s.W4, s.H4, t, 0, 0, 7, ox, oy)) continue;
+                // Refine at half resolution around the quarter estimate.
+                const Tile th{2 * t.x, 2 * t.y, 2 * t.size};
+                float hx, hy;
+                if (!matchTile(s.refH, Sh, W2, H2, th, int(std::lround(2 * ox)), int(std::lround(2 * oy)), 2, hx, hy)) continue;
+                qx.push_back(4.0 * (t.x + t.size / 2.0));
+                qy.push_back(4.0 * (t.y + t.size / 2.0));
+                if (s.tileDetail[ti] > 0)
+                    detailRatio.push_back(float(edgeEnergy(Sh, W2, H2, th.x + int(std::lround(hx)), th.y + int(std::lround(hy)), th.size) /
+                                                s.tileDetail[ti]));
+                tx.push_back(2.0 * hx);
+                ty.push_back(2.0 * hy);
+            }
+            if (tx.size() >= 3) {
+                // Offset first (median), then zoom and turn when the tiles spread wide enough to tell, least squares on
+                // the tiles that agree; tiles more than 0.75 px off the fit are left out (a tree in the wind, a cloud).
+                std::vector<float> fx(tx.begin(), tx.end()), fy(ty.begin(), ty.end());
+                double bx = median(fx), by = median(fy), k = 0, r = 0;
+                std::vector<std::uint8_t> use(tx.size(), 0);
+                double minX = 1e30, maxX = -1e30, minY = 1e30, maxY = -1e30;
+                for (int pass = 0; pass < 3; ++pass) {
+                    std::size_t agree = 0;
+                    minX = minY = 1e30;
+                    maxX = maxY = -1e30;
+                    for (std::size_t i = 0; i < tx.size(); ++i) {
+                        const double rx = qx[i] - cxF, ry = qy[i] - cyF;
+                        const double ex = bx + k * rx - r * ry - tx[i], ey = by + k * ry + r * rx - ty[i];
+                        use[i] = (std::fabs(ex) < 0.75 && std::fabs(ey) < 0.75) ? 1 : 0;
+                        if (use[i]) {
+                            ++agree;
+                            minX = std::min(minX, qx[i]);
+                            maxX = std::max(maxX, qx[i]);
+                            minY = std::min(minY, qy[i]);
+                            maxY = std::max(maxY, qy[i]);
+                        }
+                    }
+                    if (agree < 3) break;
+                    const bool wide = (maxX - minX) > 0.35 * double(W) || (maxY - minY) > 0.35 * double(H);
+                    // Normal equations for (bx, by, k, r) or just (bx, by).
+                    double A[4][5] = {};
+                    for (std::size_t i = 0; i < tx.size(); ++i) {
+                        if (!use[i]) continue;
+                        const double rx = qx[i] - cxF, ry = qy[i] - cyF;
+                        const double rowx[4] = {1, 0, rx, -ry}, rowy[4] = {0, 1, ry, rx};
+                        for (int a = 0; a < 4; ++a) {
+                            for (int b = 0; b < 4; ++b) A[a][b] += rowx[a] * rowx[b] + rowy[a] * rowy[b];
+                            A[a][4] += rowx[a] * tx[i] + rowy[a] * ty[i];
+                        }
+                    }
+                    const int nUnk = wide ? 4 : 2;
+                    // Gauss-Jordan on the nUnk x nUnk system.
+                    bool okSolve = true;
+                    for (int col = 0; col < nUnk && okSolve; ++col) {
+                        int piv = col;
+                        for (int rr = col + 1; rr < nUnk; ++rr)
+                            if (std::fabs(A[rr][col]) > std::fabs(A[piv][col])) piv = rr;
+                        if (std::fabs(A[piv][col]) < 1e-12) {
+                            okSolve = false;
+                            break;
+                        }
+                        std::swap(A[piv], A[col]);
+                        for (int rr = 0; rr < nUnk; ++rr) {
+                            if (rr == col) continue;
+                            const double f = A[rr][col] / A[col][col];
+                            for (int cc = col; cc < 4; ++cc) A[rr][cc] -= f * A[col][cc];
+                            A[rr][4] -= f * A[col][4];
+                        }
+                    }
+                    if (!okSolve) break;
+                    bx = A[0][4] / A[0][0];
+                    by = A[1][4] / A[1][1];
+                    k = wide ? std::clamp(A[2][4] / A[2][2], -0.003, 0.003) : 0.0;
+                    r = wide ? std::clamp(A[3][4] / A[3][3], -0.003, 0.003) : 0.0;
+                }
+                std::size_t agree = 0;
+                for (std::uint8_t u : use) agree += u;
+                if (detailRatio.size() >= 3) s.last.sharpness = median(detailRatio);
+                if (agree >= 3 && agree * 2 >= tx.size()) {
+                    mTx = bx;
+                    mTy = by;
+                    mK = k;
+                    mR = r;
+                    s.last.shiftFound = true;
+                }
+            }
+        }
+    }
+    s.last.dx = float(mTx);
+    s.last.dy = float(mTy);
+    s.last.zoom = float(mK);
+    s.last.turn = float(mR);
+    const float dx = float(mTx), dy = float(mTy);
+    // The move at a full-resolution point.
+    auto moveAt = [&](double x, double y, double& ox, double& oy) {
+        const double rx = x - cxF, ry = y - cyF;
+        ox = x + mTx + mK * rx - mR * ry;
+        oy = y + mTy + mK * ry + mR * rx;
+    };
+
+    // Left out: the ground's edges clearly softer than in the recent frames (the phone moved while this frame was
+    // exposing). Without ground in view there is nothing steady to tell by: every frame is used.
+    if (c.smearRatio > 0 && s.last.sharpness > 0 && s.sharpHist.size() >= 3) {
+        std::vector<float> h(s.sharpHist.begin(), s.sharpHist.end());
+        const float ref = median(std::move(h));
+        // Last night's frames scattered ~1% around the recent median; an 8 px smear took 24% off.
+        if (s.last.sharpness < c.smearRatio * ref) s.last.smeared = true;
+    }
+    if (s.last.smeared) {
+        ++s.dropped;
+        ++s.pending;
+        if (s.log) {
+            char line[200];
+            std::snprintf(line, sizeof line, "TRAILS_DROP smeared sharpness=%.3f shift=%.2f,%.2f", double(s.last.sharpness),
+                          mTx, mTy);
+            s.log(line);
+        }
+        return msSince(t0);
+    }
+    if (s.last.sharpness > 0) {
+        s.sharpHist.push_back(s.last.sharpness);
+        if (s.sharpHist.size() > 8) s.sharpHist.pop_front();
+    }
+    s.lastTx = mTx;
+    s.lastTy = mTy;
+    s.lastK = mK;
+    s.lastR = mR;
+
+    // Move the frame back onto the first: the levels per colour plane (for the average), the brightness on the full
+    // grid (for the trails; white balanced, so neighbours of any colour belong to the same picture).
+    // Largest move anywhere in the picture (corners).
+    double far = 0;
+    for (int corner = 0; corner < 4; ++corner) {
+        const double x = (corner & 1) ? double(W) : 0.0, y = (corner & 2) ? double(H) : 0.0;
+        double ox, oy;
+        moveAt(x, y, ox, oy);
+        far = std::max(far, std::hypot(ox - x, oy - y));
+    }
+    const bool move = far > 0.15 || std::fabs(dx) > 0.15f || std::fabs(dy) > 0.15f;
+    std::vector<float> vs, Ys;
+    if (move) {
+        ++s.moved;
+        s.maxShift = std::max(s.maxShift, float(far));
+        vs.resize(P);
+        Ys.resize(P);
+        // Colour planes: (W2 x H2) each, sample at (x + dx) / 2.
+        std::vector<float> plane(G);
+        for (int j = 0; j < 4; ++j) {
+            const std::uint32_t ox = std::uint32_t(j & 1), oy = std::uint32_t(j >> 1);
+            for (std::uint32_t gy = 0; gy < H2; ++gy)
+                for (std::uint32_t gx = 0; gx < W2; ++gx) plane[std::size_t(gy) * W2 + gx] = v[std::size_t(2 * gy + oy) * W + 2 * gx + ox];
+            parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+                for (std::uint32_t gy = a; gy < b; ++gy)
+                    for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                        double sx, sy;
+                        moveAt(double(2 * gx + ox), double(2 * gy + oy), sx, sy);
+                        vs[std::size_t(2 * gy + oy) * W + 2 * gx + ox] =
+                            bilinear(plane.data(), W2, H2, float(0.5 * (sx - ox)), float(0.5 * (sy - oy)));
+                    }
+            });
+        }
+        parallelRows(H, s.T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t y = a; y < b; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    double sx, sy;
+                    moveAt(double(x), double(y), sx, sy);
+                    Ys[std::size_t(y) * W + x] = bilinear(Y.data(), W, H, float(sx), float(sy));
+                }
+        });
+    }
+    const std::vector<float>& V = move ? vs : v;
+    const std::vector<float>& YY = move ? Ys : Y;
+
+    // Combine.
+    std::vector<float> colPlane(G * 3);
+    parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t gy = a; gy < b; ++gy)
+            for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                const std::size_t g = std::size_t(gy) * W2 + gx;
+                float L = 0, col[3] = {0, 0, 0};
+                int cnt[3] = {0, 0, 0};
+                for (int j = 0; j < 4; ++j) {
+                    const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                    s.sum[p] += V[p];
+                    s.ymax[p] = std::max(s.ymax[p], YY[p]);
+                    L += YY[p];
+                    col[c.colorAt[j]] += V[p] * c.wbGains[j];
+                    ++cnt[c.colorAt[j]];
+                    if (V[p] + c.black[j] >= s.clipCode[j]) s.clip[g] = 1;
+                }
+                s.maxL[g] = std::max(s.maxL[g], L);
+                for (int ch = 0; ch < 3; ++ch) colPlane[g * 3 + ch] = cnt[ch] ? col[ch] / float(cnt[ch]) : 0.0f;
+            }
+    });
+    // The trail's colour in this frame: each channel over 3 x 3 groups (6 x 6 px), so all of a star's light counts
+    // whichever colour sites it fell on (one group's red or blue site alone catches a star's peak only when centred on
+    // it: their maximum came out too high, the trails blue / magenta).
+    {
+        std::vector<float> rowBox(G * 3);
+        parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t gy = a; gy < b; ++gy)
+                for (std::uint32_t gx = 0; gx < W2; ++gx)
+                    for (int ch = 0; ch < 3; ++ch) {
+                        float acc = 0;
+                        for (int d = -1; d <= 1; ++d) {
+                            const std::uint32_t xx = std::uint32_t(std::clamp(int(gx) + d, 0, int(W2) - 1));
+                            acc += colPlane[(std::size_t(gy) * W2 + xx) * 3 + ch];
+                        }
+                        rowBox[(std::size_t(gy) * W2 + gx) * 3 + ch] = acc;
+                    }
+        });
+        parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t gy = a; gy < b; ++gy)
+                for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                    float box[3];
+                    for (int ch = 0; ch < 3; ++ch) {
+                        float acc = 0;
+                        for (int d = -1; d <= 1; ++d) {
+                            const std::uint32_t yy = std::uint32_t(std::clamp(int(gy) + d, 0, int(H2) - 1));
+                            acc += rowBox[(std::size_t(yy) * W2 + gx) * 3 + ch];
+                        }
+                        box[ch] = acc / 9.0f;
+                    }
+                    // All three channels from the frame in which the patch was brightest (a maximum per channel
+                    // picks each channel's noise peak: the noisier red and blue came out too strong).
+                    const std::size_t g = std::size_t(gy) * W2 + gx;
+                    const float L = box[0] + 2 * box[1] + box[2];
+                    if (L > s.cmaxL[g]) {
+                        s.cmaxL[g] = L;
+                        for (int ch = 0; ch < 3; ++ch) s.cmax[g * 3 + ch] = box[ch];
+                    }
+                }
+        });
+    }
+
+    // Frames left out between the last used one and this one: rebuilt along the sky's turn between the two (measured
+    // on the stars), the darker of the two neighbours taken (a plane or meteor in one of them isn't copied).
+    if (s.pending > 0 && s.hasPrev && c.fillGaps > 0 && s.pending <= c.fillGaps) {
+        const std::uint32_t m = s.pending + 1;  // steps from the previous used frame to this one
+        // Stars alone, at half resolution, for both.
+        auto starsOf = [&](const std::vector<float>& Yfull) {
+            std::vector<float> h(G);
+            for (std::uint32_t gy = 0; gy < H2; ++gy)
+                for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                    float L = 0;
+                    for (int j = 0; j < 4; ++j) L += Yfull[std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1)];
+                    h[std::size_t(gy) * W2 + gx] = L;
+                }
+            const auto o = rankFilter(rankFilter(h, W2, H2, 2, false, s.T), W2, H2, 2, true, s.T);
+            for (std::size_t i = 0; i < G; ++i) h[i] = std::max(0.0f, h[i] - o[i]);
+            return h;
+        };
+        const std::vector<float> A = starsOf(s.prevY), B = starsOf(YY);
+        // Star displacement over tiles (half resolution), then a turn fitted to them (full resolution).
+        const int S = 64;
+        const int range = std::clamp(int(std::ceil(2.0f * float(m))) + 3, 4, 24);
+        std::vector<double> px, py, ddx, ddy;
+        for (int y = range + 4; y + S + range + 4 <= int(H2); y += S)
+            for (int x = range + 4; x + S + range + 4 <= int(W2); x += S) {
+                double light = 0;
+                for (int yy = 0; yy < S; yy += 2)
+                    for (int xx = 0; xx < S; xx += 2) light += A[std::size_t(y + yy) * W2 + std::size_t(x + xx)];
+                if (light < 4.0 * 12.0 * sigmaL) continue;  // a few stars at least
+                float ox, oy;
+                if (!matchTile(B, A, W2, H2, Tile{x, y, S}, 0, 0, range, ox, oy)) continue;
+                // A(p + o) matches B(p): the point at p + o in the earlier frame is at p in this one.
+                px.push_back(2.0 * (x + S / 2.0) + 2.0 * ox);
+                py.push_back(2.0 * (y + S / 2.0) + 2.0 * oy);
+                ddx.push_back(-2.0 * ox);
+                ddy.push_back(-2.0 * oy);
+            }
+        Turn turn;
+        bool ok = false;
+        if (px.size() >= 4) {
+            // d = (-a (y - y0) + tx, a (x - x0) + ty) around the centroid, least squares, one pass without outliers.
+            std::vector<std::uint8_t> use(px.size(), 1);
+            double a = 0, tx = 0, ty = 0, x0 = 0, y0 = 0;
+            for (int pass = 0; pass < 2; ++pass) {
+                double sx = 0, sy = 0, k = 0;
+                for (std::size_t i = 0; i < px.size(); ++i)
+                    if (use[i]) {
+                        sx += px[i];
+                        sy += py[i];
+                        ++k;
+                    }
+                if (k < 4) break;
+                x0 = sx / k;
+                y0 = sy / k;
+                double num = 0, den = 0, mdx = 0, mdy = 0;
+                for (std::size_t i = 0; i < px.size(); ++i)
+                    if (use[i]) {
+                        mdx += ddx[i];
+                        mdy += ddy[i];
+                    }
+                mdx /= k;
+                mdy /= k;
+                for (std::size_t i = 0; i < px.size(); ++i)
+                    if (use[i]) {
+                        const double rx = px[i] - x0, ry = py[i] - y0;
+                        num += -(ddx[i] - mdx) * ry + (ddy[i] - mdy) * rx;
+                        den += rx * rx + ry * ry;
+                    }
+                a = den > 0 ? num / den : 0;
+                tx = mdx;
+                ty = mdy;
+                for (std::size_t i = 0; i < px.size(); ++i) {
+                    const double ex = -a * (py[i] - y0) + tx - ddx[i], ey = a * (px[i] - x0) + ty - ddy[i];
+                    use[i] = (ex * ex + ey * ey) < 1.0 ? 1 : 0;
+                }
+                ok = true;
+            }
+            if (ok) {
+                // As a turn about a centre: p' = x0 + R(a)(p - x0) + t  =>  centre c with (I - R) c = (I - R) x0 + t.
+                if (std::fabs(a) < 1e-6) {
+                    turn.pure = true;
+                    turn.tx = tx;
+                    turn.ty = ty;
+                } else {
+                    turn.pure = false;
+                    turn.a = a;
+                    const double ca = std::cos(a), sa = std::sin(a);
+                    const double m00 = 1 - ca, m01 = sa, m10 = -sa, m11 = 1 - ca;  // I - R
+                    const double bx = m00 * x0 + m01 * y0 + tx, by = m10 * x0 + m11 * y0 + ty;
+                    const double det = m00 * m11 - m01 * m10;
+                    turn.cx = (m11 * bx - m01 * by) / det;
+                    turn.cy = (-m10 * bx + m00 * by) / det;
+                }
+            }
+        }
+        if (ok) {
+            std::vector<float> fill(P);
+            for (std::uint32_t k = 1; k < m; ++k) {
+                const double sk = double(k) / m;
+                parallelRows(H, s.T, [&](std::uint32_t a, std::uint32_t b) {
+                    for (std::uint32_t y = a; y < b; ++y)
+                        for (std::uint32_t x = 0; x < W; ++x) {
+                            // Where this point was in the previous frame, and where it is in this one.
+                            double ax, ay, bx, by;
+                            turn.apply(-sk, x, y, ax, ay);
+                            turn.apply(1.0 - sk, x, y, bx, by);
+                            const float va = bilinear(s.prevY.data(), W, H, float(ax), float(ay));
+                            const float vb = bilinear(YY.data(), W, H, float(bx), float(by));
+                            fill[std::size_t(y) * W + x] = std::min(va, vb);
+                        }
+                });
+                parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+                    for (std::uint32_t gy = a; gy < b; ++gy)
+                        for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                            float L = 0;
+                            for (int j = 0; j < 4; ++j) {
+                                const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                                s.ymax[p] = std::max(s.ymax[p], fill[p]);
+                                L += fill[p];
+                            }
+                            const std::size_t g = std::size_t(gy) * W2 + gx;
+                            s.maxL[g] = std::max(s.maxL[g], L);
+                        }
+                });
+            }
+            s.last.filled = m - 1;
+            s.filled += m - 1;
+            if (s.log) {
+                char line[200];
+                std::snprintf(line, sizeof line, "TRAILS_FILL frames=%u turnDeg=%.4f tiles=%zu", m - 1,
+                              double(turn.a) * 180.0 / M_PI, px.size());
+                s.log(line);
+            }
+        }
+    }
+    s.pending = 0;
+    if (c.fillGaps > 0) {
+        s.prevY = YY;
+        s.hasPrev = true;
+    }
+    s.noiseSum += sigmaFrame;
     ++s.n;
+    s.last.used = true;
     return msSince(t0);
 }
 
@@ -193,123 +854,109 @@ TrailsResult TrailsStack::render() const {
     const auto t0 = std::chrono::steady_clock::now();
     const State& s = *s_;
     if (s.n == 0) throw std::runtime_error("trails: no frames");
-    const std::uint32_t W = s.W, H = s.H;
-    const std::size_t P = std::size_t(W) * H;
-    std::vector<float> out(P);
-    std::vector<std::uint8_t> full(P, 0);
+    const std::uint32_t W = s.W, H = s.H, W2 = s.W2, H2 = s.H2;
+    const std::size_t P = std::size_t(W) * H, G = std::size_t(W2) * H2;
+    const float inv = 1.0f / float(s.n);
+    // Trail groups and their share.
+    std::vector<float> share(G, 0.0f);
     std::atomic<std::uint32_t> trails{0};
-    const std::size_t G = std::size_t(s.W2) * s.H2;
-    std::vector<float> rise(G * 4, 0.0f);   // per group and position: the trail's rise over the average
-    std::vector<std::uint8_t> isTrail(G, 0);
-    parallelRows(s.H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+    parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
         std::uint32_t t = 0;
         for (std::uint32_t gy = a; gy < b; ++gy)
-            for (std::uint32_t gx = 0; gx < s.W2; ++gx) {
-                float o[4];
-                bool clipped = false;
-                const bool tr = s.combine(gx, gy, o, clipped);
-                if (tr) ++t;
-                const std::size_t g = std::size_t(gy) * s.W2 + gx;
-                for (int j = 0; j < 4; ++j) {
-                    const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
-                    const float avg = s.sum[p] / float(s.n);
-                    out[p] = o[j];
-                    full[p] = clipped ? 1 : 0;
-                    if (tr && !clipped) rise[g * 4 + j] = o[j] - avg;
-                }
-                isTrail[g] = tr && !clipped;
+            for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                const std::size_t g = std::size_t(gy) * W2 + gx;
+                share[g] = s.trailShare(g, s.avgL(gx, gy));
+                if (share[g] > 0) ++t;
             }
         trails.fetch_add(t, std::memory_order_relaxed);
     });
-    // Trail colour over a neighbourhood: a star's light lands on different colour sites from frame to frame, so a
-    // single group's colour is noisy; its rise keeps its own brightness but takes the colour of its trail around it.
-    const int R = int(std::min<std::uint32_t>(s.cfg.colourRadius, 16u));
-    if (R > 0) {
-        std::vector<double> integ((std::size_t(s.W2) + 1) * (s.H2 + 1) * 4, 0.0);
-        auto I = [&](std::uint32_t x, std::uint32_t y, int j) -> double& { return integ[((std::size_t(y) * (s.W2 + 1)) + x) * 4 + j]; };
-        for (std::uint32_t y = 0; y < s.H2; ++y)
-            for (std::uint32_t x = 0; x < s.W2; ++x)
-                for (int j = 0; j < 4; ++j)
-                    I(x + 1, y + 1, j) = rise[(std::size_t(y) * s.W2 + x) * 4 + j] + I(x, y + 1, j) + I(x + 1, y, j) - I(x, y, j);
-        parallelRows(s.H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
-            for (std::uint32_t gy = a; gy < b; ++gy)
-                for (std::uint32_t gx = 0; gx < s.W2; ++gx) {
-                    const std::size_t g = std::size_t(gy) * s.W2 + gx;
-                    if (!isTrail[g]) continue;
-                    const std::uint32_t x0 = gx >= std::uint32_t(R) ? gx - R : 0, y0 = gy >= std::uint32_t(R) ? gy - R : 0;
-                    const std::uint32_t x1 = std::min(s.W2, gx + R + 1), y1 = std::min(s.H2, gy + R + 1);
-                    double c[4], tot = 0, own = 0;
-                    for (int j = 0; j < 4; ++j) {
-                        c[j] = std::max(0.0, I(x1, y1, j) - I(x0, y1, j) - I(x1, y0, j) + I(x0, y0, j));
-                        tot += c[j];
-                        own += rise[g * 4 + j];
-                    }
-                    if (tot <= 0 || own <= 0) continue;
-                    for (int j = 0; j < 4; ++j) {
-                        const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
-                        out[p] = out[p] - rise[g * 4 + j] + float(own * c[j] / tot);
-                    }
+    // The trails' light over the average (white balanced), then softened by a 3 x 3 binomial: a 1-2 px trail running
+    // almost along the sensor's rows lights one colour row more than the next, which a demosaic reads as colour (blue /
+    // magenta / yellow trails); the old way demosaiced every frame and the errors averaged out.
+    std::vector<float> rise(P, 0.0f), tmp(P, 0.0f);
+    parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t gy = a; gy < b; ++gy)
+            for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                const std::size_t g = std::size_t(gy) * W2 + gx;
+                if (share[g] <= 0) continue;
+                for (int j = 0; j < 4; ++j) {
+                    const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                    rise[p] = share[g] * std::max(0.0f, s.ymax[p] - s.sum[p] * inv * s.cfg.wbGains[j]);
+                }
+            }
+    });
+    if (s.cfg.trailSoften) {
+        parallelRows(H, s.T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t y = a; y < b; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    const std::size_t p = std::size_t(y) * W + x;
+                    const float l = x ? rise[p - 1] : rise[p], r = x + 1 < W ? rise[p + 1] : rise[p];
+                    tmp[p] = 0.25f * l + 0.5f * rise[p] + 0.25f * r;
+                }
+        });
+        parallelRows(H, s.T, [&](std::uint32_t a, std::uint32_t b) {
+            for (std::uint32_t y = a; y < b; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    const std::size_t p = std::size_t(y) * W + x;
+                    const float u = y ? tmp[p - W] : tmp[p], d = y + 1 < H ? tmp[p + W] : tmp[p];
+                    rise[p] = 0.25f * u + 0.5f * tmp[p] + 0.25f * d;
                 }
         });
     }
-    // Hot pixels, and what they leak into a neighbour (about 30% on the X14U's dark frames: steady, so it averages
-    // in like scenery): both from their same-colour neighbours that aren't hot.
-    const std::uint8_t need = std::uint8_t(std::min<std::uint32_t>(s.hotCount(), 255u));
-    std::vector<std::uint8_t> conceal(P, 0);
-    auto sameMean = [&](std::uint32_t x, std::uint32_t y) {
-        double acc = 0;
-        int cnt = 0;
-        const int ox[4] = {-2, 2, 0, 0}, oy[4] = {0, 0, -2, 2};
-        for (int k = 0; k < 4; ++k) {
-            const int nx = int(x) + ox[k], ny = int(y) + oy[k];
-            if (nx < 0 || ny < 0 || nx >= int(W) || ny >= int(H)) continue;
-            acc += out[std::size_t(ny) * W + std::size_t(nx)];
-            ++cnt;
-        }
-        return cnt ? float(acc / cnt) : 0.0f;
-    };
-    const float leakFloor = 4.0f * s.noiseNow() / std::sqrt(float(s.n));
-    std::uint32_t hot = 0;
-    for (std::uint32_t y = 0; y < H; ++y)
-        for (std::uint32_t x = 0; x < W; ++x) {
-            const std::size_t p = std::size_t(y) * W + x;
-            if (s.lone[p] < need) continue;
-            ++hot;
-            conceal[p] = 1;
-            const float rise = out[p] - sameMean(x, y);
-            const int ox[4] = {-1, 1, 0, 0}, oy[4] = {0, 0, -1, 1};
-            for (int k = 0; k < 4; ++k) {
-                const int nx = int(x) + ox[k], ny = int(y) + oy[k];
-                if (nx < 0 || ny < 0 || nx >= int(W) || ny >= int(H)) continue;
-                const std::size_t q = std::size_t(ny) * W + std::size_t(nx);
-                const float r = out[q] - sameMean(std::uint32_t(nx), std::uint32_t(ny));
-                if (r > leakFloor && r > 0.1f * rise) conceal[q] = 1;
-            }
-        }
-    for (std::uint32_t y = 0; y < H; ++y)
-        for (std::uint32_t x = 0; x < W; ++x) {
-            const std::size_t p = std::size_t(y) * W + x;
-            if (!conceal[p]) continue;
-            double acc = 0;
-            int cnt = 0;
-            for (int dy = -2; dy <= 2; dy += 2)
-                for (int dx = -2; dx <= 2; dx += 2) {
-                    const int nx = int(x) + dx, ny = int(y) + dy;
-                    if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= int(W) || ny >= int(H)) continue;
-                    const std::size_t q = std::size_t(ny) * W + std::size_t(nx);
-                    if (conceal[q]) continue;
-                    acc += out[q];
-                    ++cnt;
+    // The scatter of each channel's lift where no trail passed.
+    float spread[3] = {1, 1, 1};
+    {
+        std::vector<float> d[3];
+        for (std::uint32_t gy = 2; gy + 2 < H2; gy += 5)
+            for (std::uint32_t gx = 2; gx + 2 < W2; gx += 5) {
+                const std::size_t g = std::size_t(gy) * W2 + gx;
+                if (share[g] > 0 || s.clip[g]) continue;
+                double avg[3] = {0, 0, 0};
+                int cnt[3] = {0, 0, 0};
+                for (int j = 0; j < 4; ++j) {
+                    const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                    avg[s.cfg.colorAt[j]] += s.sum[p] * inv * s.cfg.wbGains[j];
+                    ++cnt[s.cfg.colorAt[j]];
                 }
-            if (cnt) out[p] = float(acc / cnt);
-            full[p] = 0;
-        }
+                for (int ch = 0; ch < 3; ++ch)
+                    if (cnt[ch]) d[ch].push_back(s.cmax[g * 3 + ch] - float(avg[ch] / cnt[ch]));
+            }
+        for (int ch = 0; ch < 3; ++ch)
+            if (d[ch].size() > 50) spread[ch] = std::max(detail::robustSigma(d[ch]), 1e-3f);
+    }
+    std::vector<float> out(P);
+    std::vector<std::uint8_t> full(P, 0);
+    parallelRows(H2, s.T, [&](std::uint32_t a, std::uint32_t b) {
+        for (std::uint32_t gy = a; gy < b; ++gy)
+            for (std::uint32_t gx = 0; gx < W2; ++gx) {
+                const std::size_t g = std::size_t(gy) * W2 + gx;
+                bool any = false;
+                for (int j = 0; j < 4; ++j) any |= rise[std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1)] > 0;
+                float gain[3] = {1, 1, 1};
+                if (any) s.trailColour(gx, gy, share, spread, gain);
+                bool steadyClip = false;
+                for (int j = 0; j < 4; ++j) {
+                    const std::size_t p = std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1);
+                    const float avg = s.sum[p] * inv;
+                    if (avg + s.cfg.black[j] >= s.clipCode[j]) steadyClip = true;
+                    // The trail's light in this site's own units, in the trail's colour.
+                    out[p] = avg + rise[p] * gain[s.cfg.colorAt[j]] / s.cfg.wbGains[j];
+                }
+                const bool white = steadyClip || (share[g] > 0 && s.clip[g]);
+                for (int j = 0; j < 4; ++j) full[std::size_t(2 * gy + (j >> 1)) * W + 2 * gx + (j & 1)] = white ? 1 : 0;
+            }
+    });
     TrailsResult r;
     r.frames = s.n;
-    r.hotPixels = hot;
+    r.hotPixels = hotPixels();
     r.trailGroups = trails.load();
     r.noise = s.noiseNow();
     r.thresholdSigma = s.kSigma();
+    r.dropped = s.dropped;
+    r.filled = s.filled;
+    r.moved = s.moved;
+    r.maxShift = s.maxShift;
+    r.ground = s.ground;
     r.cfa.resize(P);
     const auto fullScale = std::uint16_t(std::clamp(std::lround(s.cfg.white * s.cfg.outputScale), 0L, 65535L));
     std::uint32_t clippedOut = 0;
@@ -327,10 +974,12 @@ TrailsResult TrailsStack::render() const {
     r.clippedOut = clippedOut;
     r.ms = msSince(t0);
     if (s.log) {
-        char line[256];
+        char line[320];
         std::snprintf(line, sizeof line,
-                      "TRAILS_RENDER frames=%u hot=%u trailGroups=%u clippedOut=%u noise=%.2f k=%.2f ms=%.0f", r.frames,
-                      r.hotPixels, r.trailGroups, r.clippedOut, double(r.noise), double(r.thresholdSigma), r.ms);
+                      "TRAILS_RENDER frames=%u dropped=%u filled=%u moved=%u maxShift=%.2f ground=%d hot=%u trailGroups=%u "
+                      "clippedOut=%u noise=%.2f k=%.2f ms=%.0f",
+                      r.frames, r.dropped, r.filled, r.moved, double(r.maxShift), r.ground ? 1 : 0, r.hotPixels,
+                      r.trailGroups, r.clippedOut, double(r.noise), double(r.thresholdSigma), r.ms);
         s.log(line);
     }
     return r;
@@ -344,8 +993,8 @@ TrailsPreview TrailsStack::preview(std::uint32_t maxWidth, const float wbGains[4
     const std::uint32_t f = std::max<std::uint32_t>(1u, (s.W2 + maxWidth - 1) / maxWidth);  // groups per side
     pv.width = s.W2 / f;
     pv.height = s.H2 / f;
-    const std::uint8_t need = std::uint8_t(std::min<std::uint32_t>(s.hotCount(), 255u));
     const float range = s.cfg.white - 0.25f * (s.cfg.black[0] + s.cfg.black[1] + s.cfg.black[2] + s.cfg.black[3]);
+    const float inv = 1.0f / float(s.n);
     std::vector<float> rgb(std::size_t(pv.width) * pv.height * 3);
     parallelRows(pv.height, s.T, [&](std::uint32_t a, std::uint32_t b) {
         for (std::uint32_t py = a; py < b; ++py)
@@ -354,14 +1003,16 @@ TrailsPreview TrailsStack::preview(std::uint32_t maxWidth, const float wbGains[4
                 int cnt[3] = {0, 0, 0};
                 for (std::uint32_t gy = py * f; gy < (py + 1) * f; ++gy)
                     for (std::uint32_t gx = px * f; gx < (px + 1) * f; ++gx) {
-                        float o[4];
-                        bool clipped = false;
-                        s.combine(gx, gy, o, clipped);
+                        const std::size_t g = std::size_t(gy) * s.W2 + gx;
+                        const float sh = s.trailShare(g, s.avgL(gx, gy));
                         for (int j = 0; j < 4; ++j) {
                             const std::size_t p = std::size_t(2 * gy + (j >> 1)) * s.W + 2 * gx + (j & 1);
-                            if (s.lone[p] >= need) continue;
+                            const float avg = s.sum[p] * inv;
+                            float o = avg;
+                            // The preview takes the trail's brightness as grey (its colour costs a neighbourhood).
+                            if (sh > 0) o = avg + sh * std::max(0.0f, s.ymax[p] - avg * s.cfg.wbGains[j]) / s.cfg.wbGains[j];
                             const int ch = s.cfg.colorAt[j];
-                            acc[ch] += double(clipped ? range : o[j]) * wbGains[j];
+                            acc[ch] += double((sh > 0 && s.clip[g]) ? range : o) * wbGains[j];
                             ++cnt[ch];
                         }
                     }

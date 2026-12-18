@@ -91,6 +91,7 @@ struct NightStackOptions {
     double neutral[3] = {1, 1, 1};
     std::string tempDir;        // astro / average: the decoded frames are kept here while stacking
     std::string description;    // ImageDescription
+    std::function<void(const std::string&)> log;  // star trails: the stack's log lines
 };
 
 struct NightStackResult {
@@ -98,8 +99,10 @@ struct NightStackResult {
     bool cancelled = false;
     std::string error;
     uint32_t frames = 0;
-    uint32_t aligned = 0;       // astro: frames aligned on the stars
+    uint32_t aligned = 0;       // astro: frames aligned on the stars; star trails: frames moved back onto the first
     uint32_t hotPixels = 0;
+    uint32_t dropped = 0;       // star trails: frames left out (moved while exposing)
+    uint32_t filled = 0;        // star trails: left-out frames rebuilt from their neighbours
 };
 
 NightStackResult stackNightDng(const std::vector<std::string>& paths, const std::string& destination,
