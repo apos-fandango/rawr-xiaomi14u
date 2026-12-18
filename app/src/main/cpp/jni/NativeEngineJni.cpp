@@ -727,7 +727,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
     }
     rawrcam::session::setScopePresentationState(handle(h), state);
 }
-// X14U focus loupe: rect = x, y, width, height (viewfinder fractions), window = x0, y0, x1, y1; null = off.
+// X14U focus loupe: rect = x, y, width, height (viewfinder fractions), window = x0, y0, x1, y1, corner radius,
+// then optionally the live frame's rect (Night split view); null = off.
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setFocusLoupe(
     JNIEnv* env, jobject, jlong h, jfloatArray values, jboolean meter) {
     rawrcam::presentation::LoupeDraw loupe{};
@@ -745,6 +746,15 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
         loupe.wx1 = unit(v[6]);
         loupe.wy1 = unit(v[7]);
         loupe.cornerRadius = std::clamp(unit(v[8]), 0.0f, 0.5f);
+        // X14U Night split view (Dec 18): the live frame's rect (x, y, width, height); absent or 0 = full.
+        if (env->GetArrayLength(values) >= 13) {
+            jfloat f[4]{};
+            env->GetFloatArrayRegion(values, 9, 4, f);
+            loupe.frameX = unit(f[0]);
+            loupe.frameY = unit(f[1]);
+            loupe.frameWidth = unit(f[2]);
+            loupe.frameHeight = unit(f[3]);
+        }
     }
     rawrcam::session::setFocusLoupe(handle(h), loupe, meter == JNI_TRUE);
 }

@@ -88,6 +88,7 @@ object NightSettings {
         val p = context.applicationContext.getSharedPreferences("x14u_night", Context.MODE_PRIVATE)
         prefs = p
         trailsVideo = p.getBoolean("trails_video", false)
+        focusViewMs = p.getInt("focus_view_ms", FOCUS_VIEW_DEFAULT_MS).takeIf { it in FOCUS_VIEW_MS } ?: FOCUS_VIEW_DEFAULT_MS
         // Dec 11: Motion hidden in releases (X14uModeOrder.motionEnabled): a saved Motion opens Night instead.
         val family = p.getString("family", null)?.let { n -> NightFamily.entries.firstOrNull { it.name == n } }
             ?.takeIf { it != NightFamily.Motion || com.rawr.camera.ui.X14uModeOrder.motionEnabled } ?: NightFamily.Sky
@@ -103,6 +104,21 @@ object NightSettings {
         trailsVideo = on
         prefs?.edit()?.putBoolean("trails_video", on)?.apply()
     }
+
+    /**
+     * Night sky focusing (Dec 18, user): the viewfinder's frame time while the loupe is open (the exposure row's VF).
+     * Faster frames move smoothly but show fewer faint stars; star peaking sums the frames since the lens last moved.
+     */
+    val FOCUS_VIEW_MS = listOf(100, 200, 500, 1000)
+    const val FOCUS_VIEW_DEFAULT_MS = 200
+    var focusViewMs by androidx.compose.runtime.mutableIntStateOf(FOCUS_VIEW_DEFAULT_MS)
+        private set
+    fun chooseFocusViewMs(ms: Int) {
+        if (ms !in FOCUS_VIEW_MS) return
+        focusViewMs = ms
+        prefs?.edit()?.putInt("focus_view_ms", ms)?.apply()
+    }
+    fun focusViewLabel(ms: Int): String = if (ms >= 1000) "${ms / 1000} s" else "1/${1000 / ms}"
 
     /** Dec 12: a plan picked on its card (Night / Long exposure strips). */
     fun selectPlan(next: NightPlan) {

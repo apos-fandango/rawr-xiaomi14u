@@ -51,8 +51,6 @@ class NativeCaptureScreenController(
         /** The 1x at its widest (camera 0, f/1.63 in EXIF). */
         const val NIGHT_F_NUMBER = 1.63
         const val NIGHT_SETTLE_MS = 600L
-        /** Night star focus (Dec 18): the viewfinder frame (ms) while focusing on a sky plan (debug.rawr.star_view_ms). */
-        const val NIGHT_STAR_VIEW_MS = 200
         /** Dec 13: OIS off and the WB lock settle before a bracket set's first frame. */
         const val BRACKET_SETTLE_MS = 400L
         /** Shutters up to the viewfinder cap run in the viewfinder (no deferred long-exposure burst). */
@@ -80,6 +78,9 @@ class NativeCaptureScreenController(
     private var rawCpuIngressNotified = false
 
     init {
+        // Night's focus view leaves a longer viewfinder cap in native (one value for the app); a new controller starts
+        // without it (Dec 18, user: the 1 s viewfinder followed into other modes). Night sets it again when it opens.
+        coordinator.setViewfinderManualMaxNs(0L)
         // Native starts on the first lens of its profile; the snapshot's
         // profile lenses then reconcile selectedLensId.
         scope.launch {
@@ -604,21 +605,23 @@ class NativeCaptureScreenController(
         if (plan != null) {
             val shot = com.rawr.camera.night.NightPlanner.plan(plan, com.rawr.camera.night.NightSettings.timeS.value,
                 NIGHT_F_NUMBER, 0.1, 100)
-            // Star focus (Dec 18): the viewfinder's frame time while focusing. 1 s gave star peaking more light per
-            // frame, but the user found 1 fps unusable for framing and focusing (Dec 18, 21:34): back to 1/5 s (5 fps);
-            // star peaking sums the frames since the lens last moved (up to 1.6 s). `adb shell setprop
-            // debug.rawr.star_view_ms 1000` = 1 s frames again (200 … 1000).
-            val viewMs = com.rawr.camera.integration.DebugProps.int("debug.rawr.star_view_ms", NIGHT_STAR_VIEW_MS)
-                .coerceIn(200, 1000)
+            // Star focus (Dec 18): the viewfinder's frame time while focusing, picked in the exposure row (VF: 1/10,
+            // 1/5, 1/2, 1 s; default 1/5). Star peaking sums the frames since the lens last moved (up to 1.6 s).
+            // `adb shell setprop debug.rawr.star_view_ms N` overrides it (100 … 1000).
+            val asked = com.rawr.camera.integration.DebugProps.int("debug.rawr.star_view_ms", 0)
+            val viewMs = (if (asked > 0) asked else com.rawr.camera.night.NightSettings.focusViewMs).coerceIn(100, 1000)
             coordinator.setViewfinderManualMaxNs(viewMs * 1_000_000L)
             coordinator.setExposureMode(ExposureMode.Manual.ordinal)
             coordinator.setManualExposureTimeNs((shot.frameShutterS * 1e9).toLong())
             coordinator.setManualSensitivity(shot.iso)
             nightFocusViewOn = true
             android.util.Log.i("RawrNight", "NIGHT_FOCUS_VIEW on plan=$plan ${shot.frameShutterS}s iso${shot.iso} view=${viewMs}ms")
-        } else if (nightFocusViewOn) {
-            nightFocusViewOn = false
+        } else {
+            // Always cleared (Dec 18, user: the 1 s viewfinder followed into other modes): the cap is one value for the
+            // whole app, and a controller made again (back from the viewer) starts with nightFocusViewOn false.
             coordinator.setViewfinderManualMaxNs(0L)
+            if (!nightFocusViewOn) return
+            nightFocusViewOn = false
             val current = state.value
             val mode = current.exposureControl.mode
             coordinator.setExposureMode(mode.ordinal)

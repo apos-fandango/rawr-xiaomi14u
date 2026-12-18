@@ -288,7 +288,9 @@ internal fun CaptureStatusNotice(
     fullSizeBinnedStills: Long = 0L,
     fullSizeBurstsToSingle: Long = 0L,
     /** X14U Night Handheld: "Hold still · n / N" ahead of everything else. */
-    override: String? = null
+    override: String? = null,
+    /** X14U Night (Dec 18, user): no "Long exposure · 10s · stacked" before the press (the row shows the frame). */
+    deferredHint: Boolean = true
 ) {
     var seenStills by remember { mutableLongStateOf(fullSizeBinnedStills) }
     var seenBursts by remember { mutableLongStateOf(fullSizeBurstsToSingle) }
@@ -331,7 +333,7 @@ internal fun CaptureStatusNotice(
         holdActive -> "Hold still"
         restoringPreview -> "Restoring preview…"
         fallback != null -> fallback
-        longExposure.deferredNs > 0L -> buildString {
+        longExposure.deferredNs > 0L && deferredHint -> buildString {
             append("Long exposure · ")
             append(ExposureFormat.formatShutterNs(longExposure.deferredNs))
             append(if (stacked) " · stacked" else " · 1 frame")

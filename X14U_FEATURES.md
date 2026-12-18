@@ -92,6 +92,7 @@ git cherry-pick <first> <next> ...
 | **LUT strength** (portable) | Look → Profile → STRENGTH for an imported LUT (0–100 %, steps of 5, kept per LUT): the tonemap shader mixes the LUT over RAWR NTRL (each with its own grade) below 100 %, per frame without an engine rebuild. Viewfinder, stills, video and the Renderer recipe; greyed with film on. | `tonemap.comp`, `TonemapMath.h`, `LutStrengthSettings.kt` | 8530f8d |
 | **Classic / Bronze styles** | A camera-body look (leather, metal, drum rulers); the body is drawn once into a GPU layer. | `X14uClassic.kt` | 2c3ee52, 10bfd96, 7d1703e, 74d7aa8 |
 | **Landscape** | Pills, chips and panels turn as a whole. | `X14uCaptureLayout.kt` | c5b872f, 207fe16, a51e4e8 |
+| **Night star focus split view** (Dec 18, user's mockup) | Astro / Star trails focusing: the live frame drawn natively as a ⅔-size copy of the viewfinder at the top (the loupe's window fractions and star peaking unchanged), a square loupe centred below with − near / + far at its sides (+ above as held in landscape); ✕ gives the whole viewfinder back, double-tap brings the split again. The exposure row reads EV · S 10″ (locked) · focus · WB · VF (focusing viewfinder 1/10 … 1 s); Night always opens at f/1.63 and gives the other mode's aperture back; the 1 s viewfinder cap is cleared whenever Night's focus view ends. Idea: Fujifilm's dual-view focus check. | `X14uFocusLoupe.kt`, `PresentRecorder.cpp`, `X14uCaptureLayout.kt`, `NightSettings.kt` | (this build) |
 
 ## Findings
 
