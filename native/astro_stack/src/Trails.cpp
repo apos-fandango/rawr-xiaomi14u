@@ -304,6 +304,7 @@ struct TrailsStack::State {
     std::deque<float> sharpHist;
     std::deque<double> zoomHist, rollHist;  // recent frames' zoom and roll (they change slowly)
     double zoomApplied = 0;            // the zoom the frames are moved by (rate-limited)
+    double rollApplied = 0;            // the roll the frames are moved by (rate-limited, Dec 19)
     // Dec 19 (user: steps still in the trails; the log showed the ground's offset jumping up to 1 px and back on frames
     // where fewer tiles agreed): the recent measured offsets (the median of 3 is used) and, per tile, the last 10
     // frames' outcome (bit set: didn't match or disagreed with the fit), so tiles that keep disagreeing (branches)
@@ -713,14 +714,21 @@ double TrailsStack::add(const std::uint16_t* frame) {
             std::vector<std::size_t> tid;        // each offset's tile
             std::vector<float> detailRatio;
             if (s.tileMiss.size() != s.tilesQ.size()) s.tileMiss.assign(s.tilesQ.size(), 0);
-            // Tiles that disagreed in 4 or more of the last 10 frames sit out, while at least 6 others remain.
+            // Tiles that disagreed in 4 or more of the last 10 frames sit out: at most a third of them, those that
+            // disagreed most (Dec 19: uncapped, up to 19 of 32 sat out on the user's run, and the few left agreeing
+            // with each other passed for a strong fit).
             std::vector<std::uint8_t> out(s.tilesQ.size(), 0);
             {
-                std::size_t nOut = 0;
-                for (std::size_t ti = 0; ti < s.tilesQ.size(); ++ti)
-                    if (std::bitset<10>(s.tileMiss[ti] & 0x3FFu).count() >= 4) { out[ti] = 1; ++nOut; }
-                if (s.tilesQ.size() - nOut < 6) std::fill(out.begin(), out.end(), 0), nOut = 0;
-                s.tilesOut = nOut;
+                std::vector<std::pair<std::size_t, std::size_t>> misses;  // (count, tile)
+                for (std::size_t ti = 0; ti < s.tilesQ.size(); ++ti) {
+                    const std::size_t c = std::bitset<10>(s.tileMiss[ti] & 0x3FFu).count();
+                    if (c >= 4) misses.emplace_back(c, ti);
+                }
+                std::sort(misses.begin(), misses.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+                const std::size_t cap = s.tilesQ.size() / 3;
+                if (misses.size() > cap) misses.resize(cap);
+                for (const auto& m : misses) out[m.second] = 1;
+                s.tilesOut = misses.size();
             }
             std::vector<std::uint8_t> matched(s.tilesQ.size(), 0);
             for (std::size_t ti = 0; ti < s.tilesQ.size(); ++ti) {
@@ -753,6 +761,7 @@ double TrailsStack::add(const std::uint16_t* frame) {
                         fy.push_back(float(ty[i]));
                     }
                 double bx = median(fx), by = median(fy), k = 0, r = 0;
+                bool fitKR = false;  // the last pass measured zoom and roll (tiles spread wide enough)
                 std::vector<std::uint8_t> use(tx.size(), 0);
                 double minX = 1e30, maxX = -1e30, minY = 1e30, maxY = -1e30;
                 for (int pass = 0; pass < 3; ++pass) {
@@ -808,6 +817,7 @@ double TrailsStack::add(const std::uint16_t* frame) {
                     by = A[1][4] / A[1][1];
                     k = wide ? std::clamp(A[2][4] / A[2][2], -0.003, 0.003) : 0.0;
                     r = wide ? std::clamp(A[3][4] / A[3][3], -0.003, 0.003) : 0.0;
+                    fitKR = wide;
                 }
                 std::size_t agree = 0;
                 for (std::uint8_t u : use) agree += u;
@@ -828,10 +838,15 @@ double TrailsStack::add(const std::uint16_t* frame) {
                         s.tileMiss[ti] = std::uint16_t(((s.tileMiss[ti] << 1) | (matched[ti] && ok[ti] ? 0u : 1u)) & 0x3FFu);
                 }
                 if (agree >= 3 && agree * 4 >= inPlay) {
-                    s.zoomHist.push_back(k);
-                    s.rollHist.push_back(r);
-                    if (s.zoomHist.size() > 3) s.zoomHist.pop_front();
-                    if (s.rollHist.size() > 3) s.rollHist.pop_front();
+                    // Dec 19 (user's corner steps): a fit over tiles too close together has no zoom or roll; it used to
+                    // go in as 0, and the roll flipped between ~-0.00045 and 0 (1.1-1.6 px at the corners). Such a frame
+                    // keeps the last ones.
+                    if (fitKR) {
+                        s.zoomHist.push_back(k);
+                        s.rollHist.push_back(r);
+                        if (s.zoomHist.size() > 3) s.zoomHist.pop_front();
+                        if (s.rollHist.size() > 3) s.rollHist.pop_front();
+                    }
                     // The median of the last 3: one odd frame left out, a real change followed within two (a median
                     // of 9 switched over late and at once: 2 px at the corner, frame 30 of the user's run; raw values
                     // scatter only ~0.1 px at the corners).
@@ -844,10 +859,18 @@ double TrailsStack::add(const std::uint16_t* frame) {
                     // frame). Measured on the ground along the bottom, trees swaying at its ends read as zoom: frame to
                     // frame it jumped up to 0.045% (over 1 px at the top corners: the steps that stayed, Dec 18 21:16).
                     // The zoom applied follows the measurement by at most 0.002% a frame.
-                    const double kTarget = med(s.zoomHist);
+                    const double kTarget = s.zoomHist.empty() ? s.zoomApplied : med(s.zoomHist);
                     const double kS = s.zoomApplied + std::clamp(kTarget - s.zoomApplied, -2e-5, 2e-5);
                     s.zoomApplied = kS;
-                    const double rS = med(s.rollHist);
+                    // The roll (Dec 19): when the last 3 measured agree (within 5e-5 rad, ~0.1 px at the corners) it
+                    // is real (a knock that turned the phone) and is taken at once; else it moves by at most 2e-5 rad
+                    // a frame (0.05 px at the corners), so a stray reading can't kink the corners.
+                    const double rTarget = s.rollHist.empty() ? s.rollApplied : med(s.rollHist);
+                    const bool rollSteady = s.rollHist.size() == 3 &&
+                        *std::max_element(s.rollHist.begin(), s.rollHist.end()) -
+                            *std::min_element(s.rollHist.begin(), s.rollHist.end()) < 5e-5;
+                    const double rS = rollSteady ? rTarget : s.rollApplied + std::clamp(rTarget - s.rollApplied, -2e-5, 2e-5);
+                    s.rollApplied = rS;
                     // The offset at the centre refitted with the smoothed zoom / roll (mean over the agreeing tiles).
                     double sx = 0, sy = 0;
                     for (std::size_t i = 0; i < tx.size(); ++i)
@@ -869,7 +892,9 @@ double TrailsStack::add(const std::uint16_t* frame) {
                         s.offHistX.pop_front();
                         s.offHistY.pop_front();
                     }
-                    const double frac = double(agree) / double(std::max<std::size_t>(inPlay, 1));
+                    // Agreement over the reference's tiles not sitting out, found or not (Dec 19: frame 124 of the
+                    // user's run found 22 of 32, all agreeing on a 1.7 px jump the stars only partly showed).
+                    const double frac = double(agree) / double(std::max<std::size_t>(s.tilesQ.size() - s.tilesOut, 1));
                     const bool strong = frac >= 0.9 || s.offHistX.size() < 3;
                     const double gain = strong ? 1.0 : std::clamp((frac - 0.6) / 0.3, 0.2, 1.0);
                     const double tX = strong ? s.measTx : med(s.offHistX);

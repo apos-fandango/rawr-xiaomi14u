@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <random>
 #include <vector>
@@ -316,6 +317,44 @@ int main() {
     }
     check(previewOk, "live preview: dark sky, bright trails");
     check(addMs / N < 400, "adding a 1 MP frame stays quick");
+
+    // Dec 19 (user's corner steps): the camera rolls 0.04% (frame 10 on) and on frames 20-26 only the left 30% of
+    // the ground can be matched (the rest changes like swaying trees), too narrow to measure roll. The roll applied
+    // must follow the change and then hold steady through those frames (it used to drop to 0 there and come back:
+    // 1-1.6 px at the corners). (The measured roll itself reads low on so small a turn: ~0.2 px at the ground's ends.)
+    {
+        constexpr double kRoll = 4e-4;
+        TrailsStack rs(cfg, [](const std::string& l) { if (std::getenv("ROLL_LOG")) std::printf("  R %s\n", l.c_str()); });
+        std::vector<std::uint16_t> f(std::size_t(W) * H);
+        std::vector<double> turn;
+        for (std::uint32_t i = 0; i < 40; ++i) {
+            const double a = i >= 10 ? kRoll : 0.0, ca = std::cos(a), sa = std::sin(a);
+            const bool narrow = i >= 20 && i <= 26;
+            for (std::uint32_t y = 0; y < H; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    // Where this pixel saw the scene before the roll (about the frame's centre).
+                    const double cx = x - W / 2.0, cy = y - H / 2.0;
+                    const double sx = ca * cx + sa * cy + W / 2.0, sy = -sa * cx + ca * cy + H / 2.0;
+                    double v = kSky;
+                    if (sy >= kHorizon) {
+                        v = 70 + 35 * std::sin(sx * 0.045) * std::cos(sy * 0.07) + 15 * std::sin((sx + sy) * 0.21);
+                        if (narrow && x > 0.3 * W)
+                            v = 70 + 35 * std::sin(sx * 0.045 + 1.7 * i) * std::cos(sy * 0.07 + 0.9 * i) +
+                                15 * std::sin((sx + sy) * 0.21 + 2.3 * i);
+                    }
+                    v += nrm(rng) * 3.0;
+                    f[std::size_t(y) * W + x] = std::uint16_t(std::lround(std::clamp(kBlack + v, 0.0, double(kWhite))));
+                }
+            rs.add(f.data());
+            turn.push_back(std::fabs(double(rs.lastFrame().turn)));
+        }
+        double jump = 0;
+        for (std::size_t i = 15; i < turn.size(); ++i) jump = std::max(jump, std::fabs(turn[i] - turn[i - 1]));
+        std::printf("  roll: %.5f before the narrow frames, %.5f … %.5f on them, largest step after frame 14 %.5f\n",
+                    turn[19], *std::min_element(turn.begin() + 20, turn.begin() + 27),
+                    *std::max_element(turn.begin() + 20, turn.begin() + 27), jump);
+        check(turn[14] > 0.4 * kRoll && jump < 3e-5, "the roll followed, then held where it can't be measured");
+    }
 
     std::printf("%s\n", failures ? "FAILED" : "ALL PASSED");
     return failures ? 1 : 0;
