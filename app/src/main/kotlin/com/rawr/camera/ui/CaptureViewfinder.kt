@@ -63,6 +63,10 @@ internal fun CaptureViewfinder(
     onViewfinderSwipe: ((Int) -> Unit)? = null,
     /** X14U: double-tap at a viewfinder point (fractions); null = no double-tap (single taps act at once). */
     onViewfinderDoubleTap: ((Float, Float) -> Unit)? = null,
+    /** X14U (Dec 19): a focus tap at a viewfinder point; null = FocusAt. */
+    onViewfinderFocusTap: ((NormalizedPoint) -> Unit)? = null,
+    /** X14U (Dec 19): a long press at a viewfinder point; null = the AE circle (in A). */
+    onViewfinderLongPress: ((NormalizedPoint) -> Unit)? = null,
     /** X14U digital zoom: two-finger pinch, as a scale factor per move; null = no pinch. */
     onViewfinderPinch: ((Float) -> Unit)? = null,
     /** X14U video: the picture starts behind the top bar, so the control frame sits this far down. */
@@ -74,13 +78,17 @@ internal fun CaptureViewfinder(
     /** X14U video: the sound meter, kept on the histogram's top edge as the phone is held. */
     scopeHeader: (@Composable () -> Unit)? = null,
     /** X14U Night (Dec 18): false = no "Long exposure · …" pill before the press. */
-    longExposureHint: Boolean = true
+    longExposureHint: Boolean = true,
+    /** X14U (Dec 19): a short notice in the status pill (e.g. "AF-L · AE" after a long press). */
+    notice: String? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     val latestViewfinderTap by rememberUpdatedState(onViewfinderTap)
     val latestSwipe by rememberUpdatedState(onViewfinderSwipe)
     val latestDoubleTap by rememberUpdatedState(onViewfinderDoubleTap)
     val latestPinch by rememberUpdatedState(onViewfinderPinch)
+    val latestFocusTap by rememberUpdatedState(onViewfinderFocusTap)
+    val latestLongPress by rememberUpdatedState(onViewfinderLongPress)
     val doubleTapOn = onViewfinderDoubleTap != null
     Box(
         modifier
@@ -132,11 +140,18 @@ internal fun CaptureViewfinder(
                                     if (latestViewfinderTap()) return@detectTapGestures
                                     if (viewfinderSize.width > 0 && viewfinderSize.height > 0) {
                                         haptics.selection()
-                                        dispatch(FocusAt(offset.toNormalized(viewfinderSize)))
+                                        val point = offset.toNormalized(viewfinderSize)
+                                        latestFocusTap?.invoke(point) ?: dispatch(FocusAt(point))
                                     }
                                 },
                                 onLongPress = { offset ->
-                                    if (state.exposureControl.mode == ExposureMode.Auto &&
+                                    val longPress = latestLongPress
+                                    if (longPress != null) {
+                                        if (viewfinderSize.width > 0 && viewfinderSize.height > 0) {
+                                            haptics.longPress()
+                                            longPress(offset.toNormalized(viewfinderSize))
+                                        }
+                                    } else if (state.exposureControl.mode == ExposureMode.Auto &&
                                         viewfinderSize.width > 0 && viewfinderSize.height > 0
                                     ) {
                                         haptics.longPress()
@@ -291,6 +306,7 @@ internal fun CaptureViewfinder(
                 modifier = noticeModifier,
                 fullSizeBinnedStills = state.fullSizeBinnedStills,
                 fullSizeBurstsToSingle = state.fullSizeBurstsToSingle,
+                override = notice,
                 deferredHint = longExposureHint
             )
         }

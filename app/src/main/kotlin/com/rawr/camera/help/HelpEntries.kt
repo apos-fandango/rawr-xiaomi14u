@@ -157,10 +157,18 @@ object HelpEntries {
 
         // Presets and controls
         e("gestures", HelpTopic.Controls, "Viewfinder gestures", listOf("CONTROLS"), listOf(
-            "Tap the picture to focus there. In A, a long press shows the AE circle: exposure is metered from that spot. A double tap opens the focus loupe, when it's switched on in Settings. Swipe down for Tools, swipe up for Modes, pinch to zoom."
+            "Tap the picture to focus there. A long press focuses there and locks it (AF-L); in A it also meters from that spot (the AE circle). A double tap opens the focus loupe, when it's switched on in Settings. Swipe down for Tools, swipe up for Modes, pinch to zoom."
         ), "Settings → Display & Control → Monitoring → Focus loupe.",
-            listOf("tap", "long press", "double tap", "swipe", "pinch", "gestures", "ae circle", "spot metering", "exposure point"),
+            listOf("tap", "long press", "double tap", "swipe", "pinch", "gestures", "ae circle", "spot metering", "exposure point", "af-l"),
             SettingsSection.Monitoring),
+        e("focus-lock", HelpTopic.Controls, "Focus lock (AF-L)", listOf("FOCUS"), listOf(
+            "Long-press the picture to focus there and lock it. The square turns green with an L and stays there, also through a trip to Settings. In A the same press meters from that spot; drag the AE circle to meter somewhere else while focus stays locked.",
+            "A tap on the green square unlocks it (back to continuous AF). A tap elsewhere unlocks and focuses there. A on the focus ruler locks where the lens is now, without a new focus search, and in AF-L goes back to AF. A pulsing orange square means focus isn't locked yet."
+        ), null, listOf("af-l", "af lock", "focus lock", "lock focus", "long press", "hold focus", "tripod")),
+        e("spot-metering", HelpTopic.Controls, "Spot metering", listOf("EXPOSURE"), listOf(
+            "METER → Spot (Tools → Exposure, with Rawr AE): in A, exposure is metered from a small spot where you tap to focus, shown by the AE circle. Drag the circle to meter somewhere else. Before the first tap it meters where the focus point is. In S, I and M there's no spot (the other values are yours)."
+        ), "Tools → Exposure → METER; also Settings → Capture → Metering.",
+            listOf("spot", "spot metering", "metering", "ae circle", "meter", "exposure point")),
         e("presets", HelpTopic.Controls, "Presets", listOf("PRESETS"), listOf(
             "Saved capture setups (P0 is the baseline). Tap the preset plate to open the strip; apply, reorder, or save the current settings, leaving groups (such as Lens) out. A * means the current settings differ from the preset."
         ), null, listOf("preset", "save settings", "p0", "p1", "recall")),

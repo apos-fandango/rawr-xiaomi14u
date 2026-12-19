@@ -164,6 +164,12 @@ data class SetFocusMode(val mode: FocusMode) : ApplicationCaptureAction
 /** X14U (Nov 29): AF-L where the lens is now, with no new focus scan (Pro's A button). */
 data object LockFocusInPlace : ApplicationCaptureAction
 
+/** X14U (Dec 19, user): a viewfinder tap. In AF-L it unlocks first, so the tap focuses as in AF (stock camera). */
+data class TapFocusAt(val point: NormalizedPoint) : ApplicationCaptureAction
+
+/** X14U (Dec 19, user): a viewfinder long press: focus at that point and lock it there (AF-L). */
+data class LockFocusAt(val point: NormalizedPoint) : ApplicationCaptureAction
+
 data class ActivateSpotAe(val point: NormalizedPoint) : ApplicationCaptureAction
 
 data class MoveSpotAe(val point: NormalizedPoint) : ApplicationCaptureAction

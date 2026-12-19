@@ -534,6 +534,30 @@ internal fun X14uCaptureLayout(
         if (lens != null && lens != state.selectedLensId && !recordingLock) dispatch(SelectLens(lens))
     }
 
+    // Dec 19 (user): a long press focuses and locks there (AF-L), metering there too in A; its pill shows briefly.
+    var lockNotice by remember { mutableStateOf<String?>(null) }
+    var lockNoticeAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(lockNoticeAt) {
+        if (lockNoticeAt != 0L) {
+            kotlinx.coroutines.delay(1500L)
+            lockNotice = null
+        }
+    }
+
+    // Dec 19 (user): METER on Spot meters at the focus point: picked, it starts where focus is; left, the spot goes.
+    val spotMeterOn = !(!isVideo && LocalCaptureExtras.current.night) && quick.rawrAe.enabled &&
+        quick.rawrAe.metering == RawrMetering.Spot && state.exposureControl.mode == ExposureMode.Auto
+    var spotByMeter by remember { mutableStateOf(false) }
+    LaunchedEffect(spotMeterOn) {
+        if (spotMeterOn) {
+            if (!state.spotAe.active) dispatch(com.rawr.camera.architecture.ActivateSpotAe(state.focus.target))
+            spotByMeter = true
+        } else if (spotByMeter) {
+            spotByMeter = false
+            if (state.spotAe.active) dispatch(com.rawr.camera.architecture.CancelSpotAe)
+        }
+    }
+
     // Focus loupe: opened by MF ruler use (closes ~1 s after) or a double-tap (stays; at that point).
     val loupeSettings = LocalCaptureExtras.current.tools.focusLoupe
     var loupeOpen by remember { mutableStateOf(false) }
@@ -2142,6 +2166,23 @@ internal fun X14uCaptureLayout(
                 onViewfinderPinch = if (!zoomOn) null else { factor -> setZoom(zoom * factor) },
                 // Night sky (Dec 18, user): double-tap always brings the loupe back (it opens there on its own).
                 longExposureHint = !night,
+                // Dec 19 (user): a tap in AF-L unlocks (focuses as in AF); METER on Spot meters where a tap focuses.
+                // A long press focuses and locks there, and meters there in A. Night keeps the old gestures (its sky
+                // focus is manual).
+                onViewfinderFocusTap = if (night) null else { p ->
+                    dispatch(com.rawr.camera.architecture.TapFocusAt(p))
+                    if (quick.rawrAe.enabled && quick.rawrAe.metering == RawrMetering.Spot &&
+                        state.exposureControl.mode == ExposureMode.Auto)
+                        dispatch(com.rawr.camera.architecture.ActivateSpotAe(p))
+                },
+                onViewfinderLongPress = if (night || !state.capabilities.tapAfSupported) null else { p ->
+                    dispatch(com.rawr.camera.architecture.LockFocusAt(p))
+                    val meter = state.exposureControl.mode == ExposureMode.Auto
+                    if (meter) dispatch(com.rawr.camera.architecture.ActivateSpotAe(p))
+                    lockNotice = if (meter) "AF-L · AE" else "AF-L"
+                    lockNoticeAt = System.nanoTime()
+                },
+                notice = lockNotice,
                 onViewfinderDoubleTap = if ((!loupeSettings.doubleTap && !astroLock) || isVideo) null else { fx, fy ->
                     if (loupeOpen) {
                         loupeOpen = false

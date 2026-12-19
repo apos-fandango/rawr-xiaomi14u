@@ -175,7 +175,7 @@ internal fun ExposureSettings(state: SettingsUiState, dispatch: SettingsDispatch
             if (ae.enabled) {
                 RawrAeChoice(
                     "Metering", RawrMetering.entries, ae.metering, { it.label },
-                    "Long-press the viewfinder to meter a spot. Matrix also leans toward the focus area",
+                    "Long-press the viewfinder to focus, lock and meter there. Matrix also leans toward the focus area",
                     {
                         when (it) {
                             RawrMetering.Matrix ->
@@ -185,6 +185,7 @@ internal fun ExposureSettings(state: SettingsUiState, dispatch: SettingsDispatch
                             RawrMetering.Average ->
                                 "Whole-frame average. Bright areas pull it darker; no highlight protection"
                             RawrMetering.Highlight -> "Keeps the brightest areas just below white; the rest may go dark"
+                            RawrMetering.Spot -> "Meters a small spot where you tap to focus (in A). Drag the AE circle to meter elsewhere"
                         }
                     }
                 ) { setAe(ae.copy(metering = it)) }

@@ -268,6 +268,15 @@ class NativeCaptureScreenController(
                 lockFocusInPlace()
             }
 
+            is com.rawr.camera.architecture.TapFocusAt -> {
+                if (state.value.focus.mode == FocusMode.AfLock) setFocusMode(FocusMode.Af)
+                focusAt(action.point)
+            }
+
+            is com.rawr.camera.architecture.LockFocusAt -> {
+                lockFocusAt(action.point)
+            }
+
             is ActivateSpotAe -> {
                 if (state.value.exposureControl.mode == ExposureMode.Auto) {
                     update { CaptureTransitions.beginSpotAe(it, action.point) }
@@ -502,6 +511,16 @@ class NativeCaptureScreenController(
         val requestId = focusRequestIds.incrementAndGet()
         coordinator.setFocusMode(1, -1f, -1f, requestId)
         update { NativeFocusPresentation.requestMode(it, FocusMode.AfLock) }
+    }
+
+    /** AF-L at a point (viewfinder long press): the native side scans there, then holds the distance it found. */
+    private fun lockFocusAt(point: NormalizedPoint) {
+        if (!state.value.capabilities.tapAfSupported) return
+        val p = point.clamped(0f)
+        val requestId = focusRequestIds.incrementAndGet()
+        update { CaptureTransitions.beginAutofocus(NativeFocusPresentation.requestMode(it, FocusMode.AfLock), p) }
+        overlayTriggers.autofocusStart()
+        coordinator.setFocusMode(1, p.x, p.y, requestId)
     }
 
     private fun setFocusMode(mode: FocusMode) {

@@ -65,10 +65,11 @@ internal fun AfTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                     detectTapGestures(
                         onTap = {
                             haptics.selection()
-                            if (state.focus.mode == FocusMode.Af) {
-                                dispatch(ClearAutofocus)
-                            } else {
-                                dispatch(Refocus)
+                            when (state.focus.mode) {
+                                FocusMode.Af -> dispatch(ClearAutofocus)
+                                // Dec 19 (user): tapping the locked square unlocks it, back to continuous AF.
+                                FocusMode.AfLock -> dispatch(com.rawr.camera.architecture.SetFocusMode(FocusMode.Af))
+                                else -> dispatch(Refocus)
                             }
                         },
                         onLongPress = {
