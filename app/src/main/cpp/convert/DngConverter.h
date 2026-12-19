@@ -89,6 +89,9 @@ struct NightStackOptions {
     int mode = 0;               // 0 star trails, 1 astro (aligned on the stars), 2 average (no alignment)
     bool neutralSet = false;    // white balance for the DNG's AsShotNeutral (a Night preset); else the frame's own
     double neutral[3] = {1, 1, 1};
+    // Dec 19 (user: every preset came out green): a white balance as a colour temperature, turned into the camera's
+    // neutral with the DNG's own ColorMatrix1/2 (the DNG spec's way); neutral[] is the fallback without them.
+    int kelvin = 0;
     std::string tempDir;        // astro / average: the decoded frames are kept here while stacking
     std::string description;    // ImageDescription
     std::function<void(const std::string&)> log;  // star trails: the stack's log lines

@@ -1178,6 +1178,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_burst_FrameStackNative
     night.tempDir = jstr(env, jtemp);
     night.description = jstr(env, jdescription);
     if (kelvin > 0) {
+        night.kelvin = int(kelvin);
+        // Fallback only (a DNG without colour matrices): these are display gains, not the sensor's.
         const auto gains = rawrcam::camera::whiteBalanceGainsForTempTint(int32_t(kelvin), 0);
         const double g = 0.5 * (double(gains[1]) + double(gains[2]));
         night.neutralSet = true;

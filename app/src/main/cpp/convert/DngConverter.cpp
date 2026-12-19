@@ -16,6 +16,7 @@
 #include <chrono>
 #include <fstream>
 #include <future>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <thread>
@@ -1045,6 +1046,71 @@ bool writeCodesDng(Source& ref, tinydng_raw_info& raw, tinydng_exif& exif, const
 
 }  // namespace
 
+namespace {
+// Dec 19: a colour temperature's white on the Planckian locus (Kang et al. 2002, 1667 … 25000 K), as CIE xy.
+std::array<double, 2> planckianXy(double t) {
+    t = std::clamp(t, 1667.0, 25000.0);
+    const double t2 = t * t, t3 = t2 * t;
+    const double x = t <= 4000.0 ? -0.2661239e9 / t3 - 0.2343589e6 / t2 + 0.8776956e3 / t + 0.179910
+                                 : -3.0258469e9 / t3 + 2.1070379e6 / t2 + 0.2226347e3 / t + 0.240390;
+    const double x2 = x * x, x3 = x2 * x;
+    const double y = t <= 2222.0 ? -1.1063814 * x3 - 1.34811020 * x2 + 2.18555832 * x - 0.20219683
+                     : t <= 4000.0 ? -0.9549476 * x3 - 1.37418593 * x2 + 2.09137015 * x - 0.16748867
+                                   : 3.0817580 * x3 - 5.87338670 * x2 + 3.75112997 * x - 0.37001483;
+    return {x, y};
+}
+
+// The EXIF LightSource of a DNG calibration illuminant as a colour temperature (0: unknown).
+double illuminantKelvin(uint16_t code) {
+    switch (code) {
+        case 1: case 4: case 9: return 5500;
+        case 2: case 14: return 4150;
+        case 3: return 2850;
+        case 10: case 19: return 6500;
+        case 11: return 7500;
+        case 12: return 6430;
+        case 13: return 5000;
+        case 15: return 3450;
+        case 17: return 2856;
+        case 18: return 4874;
+        case 20: return 5503;
+        case 21: return 6504;
+        case 22: return 7504;
+        case 23: return 5003;
+        case 24: return 3200;
+        default: return 0;
+    }
+}
+
+// The camera neutral (AsShotNeutral, green 1) of a white at [kelvin], from the DNG's ColorMatrix1/2 interpolated
+// in inverse temperature, CameraCalibration and AnalogBalance (DNG spec, "Mapping Camera Color Space to CIE XYZ").
+bool neutralForKelvin(const tinydng_raw_info& raw, double kelvin, double out[3]) {
+    if (!raw.color_matrix_present) return false;
+    const double t1 = illuminantKelvin(raw.calibration_illuminant1), t2 = illuminantKelvin(raw.calibration_illuminant2);
+    bool two = false;
+    for (double v : raw.color_matrix2) two = two || v != 0.0;
+    two = two && t1 > 0 && t2 > 0 && t1 != t2;
+    double w = 1.0;  // weight of matrix 1
+    if (two) w = std::clamp((1.0 / kelvin - 1.0 / t2) / (1.0 / t1 - 1.0 / t2), 0.0, 1.0);
+    double m[9], cc[9];
+    for (int i = 0; i < 9; ++i) {
+        m[i] = w * raw.color_matrix1[i] + (two ? (1.0 - w) * raw.color_matrix2[i] : 0.0);
+        cc[i] = raw.camera_calibration_present
+                    ? w * raw.camera_calibration1[i] + (two ? (1.0 - w) * raw.camera_calibration2[i] : 0.0)
+                    : (i % 4 == 0 ? 1.0 : 0.0);
+    }
+    const auto xy = planckianXy(kelvin);
+    const double xyz[3] = {xy[0] / xy[1], 1.0, (1.0 - xy[0] - xy[1]) / xy[1]};
+    double cam[3], cal[3];
+    for (int r = 0; r < 3; ++r) cam[r] = m[r * 3] * xyz[0] + m[r * 3 + 1] * xyz[1] + m[r * 3 + 2] * xyz[2];
+    for (int r = 0; r < 3; ++r) cal[r] = cc[r * 3] * cam[0] + cc[r * 3 + 1] * cam[1] + cc[r * 3 + 2] * cam[2];
+    for (int r = 0; r < 3; ++r) if (raw.has_analog_balance) cal[r] *= raw.analog_balance[r];
+    if (cal[0] <= 0 || cal[1] <= 0 || cal[2] <= 0) return false;
+    for (int r = 0; r < 3; ++r) out[r] = cal[r] / cal[1];
+    return true;
+}
+}  // namespace
+
 NightStackResult stackNightDng(const std::vector<std::string>& paths, const std::string& destination,
                                const NightStackOptions& night, const ConvertProgress& progress,
                                const ConvertCancelled& cancelled, const ConvertOptions& options) {
@@ -1167,8 +1233,15 @@ NightStackResult stackNightDng(const std::vector<std::string>& paths, const std:
                 cleanup();
                 return result;
             }
-            if (progress) progress(uint32_t(k + 1), steps);
+            // Dec 19 (user: the bar ran to 96% and sat for a minute): decoding is the first 30% …
+            if (progress) progress(uint32_t((k + 1) * 300 / count), 1000);
         }
+        // … the stack the rest, by the bytes it has read: each frame about 3.7 times over its three passes (hot pixels,
+        // stars, the stack). Reported from this thread only (it holds the JNI env).
+        const auto mainThread = std::this_thread::get_id();
+        const double expectedBytes = 3.7 * double(count) * double(w) * double(h) * 2.0;
+        uint64_t readBytes = 0;
+        uint32_t lastUnits = 300;
         rawr::astro_stack::Config cfg;
         cfg.combine = night.mode == 1 ? 0 : 1;
         cfg.width = w;
@@ -1194,6 +1267,15 @@ NightStackResult stackNightDng(const std::vector<std::string>& paths, const std:
                     f.clear();
                     f.seekg(std::streamoff(size_t(y0) * w * 2));
                     f.read(reinterpret_cast<char*>(dst), std::streamsize(size_t(rows) * w * 2));
+                    if (progress && std::this_thread::get_id() == mainThread) {
+                        readBytes += uint64_t(rows) * w * 2;
+                        const uint32_t units =
+                            300 + uint32_t(std::min(689.0, 690.0 * double(readBytes) / std::max(1.0, expectedBytes)));
+                        if (units >= lastUnits + 5) {
+                            lastUnits = units;
+                            progress(units, 1000);
+                        }
+                    }
                 });
             out = std::move(stacked.cfa);
             result.frames = uint32_t(count);
@@ -1222,7 +1304,18 @@ NightStackResult stackNightDng(const std::vector<std::string>& paths, const std:
     raw.white_level_present = 1;
     // Averaged frames: no longer one frame's noise.
     if (night.mode != 0) raw.noise_profile_count = 0;
-    if (night.neutralSet) {
+    double fromKelvin[3];
+    if (night.kelvin > 0 && neutralForKelvin(raw, double(night.kelvin), fromKelvin)) {
+        for (int i = 0; i < 3; ++i) raw.as_shot_neutral[i] = fromKelvin[i];
+        raw.has_as_shot_neutral = 1;
+        if (night.log) {
+            char line[200];
+            std::snprintf(line, sizeof line, "NIGHT_STACK_WB kelvin=%d neutral=%.4f,%.4f,%.4f illuminants=%u,%u", night.kelvin,
+                          fromKelvin[0], fromKelvin[1], fromKelvin[2], unsigned(raw.calibration_illuminant1),
+                          unsigned(raw.calibration_illuminant2));
+            night.log(line);
+        }
+    } else if (night.neutralSet) {
         for (int i = 0; i < 3; ++i) raw.as_shot_neutral[i] = night.neutral[i];
         raw.has_as_shot_neutral = 1;
     }
