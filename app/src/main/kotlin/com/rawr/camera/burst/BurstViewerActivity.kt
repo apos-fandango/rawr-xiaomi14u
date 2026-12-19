@@ -98,8 +98,17 @@ class BurstViewerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val start = intent.getStringExtra(EXTRA_FOLDER)
-        setContent { CaptureTheme { BurstScreen(start, onExit = ::finish) } }
+        opened.value = intent.getStringExtra(EXTRA_FOLDER) to 0
+        setContent { CaptureTheme { BurstScreen(opened.value, onExit = ::finish) } }
+    }
+
+    // Dec 19 (user): the job's notification opens the run it works on, also when the viewer is already open.
+    private val opened = androidx.compose.runtime.mutableStateOf<Pair<String?, Int>>(null to 0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_FOLDER)?.let { opened.value = it to opened.value.second + 1 }
     }
 
     companion object {
@@ -151,9 +160,11 @@ private fun FrameImage(
 }
 
 @Composable
-private fun BurstScreen(startFolder: String?, onExit: () -> Unit) {
+private fun BurstScreen(start: Pair<String?, Int>, onExit: () -> Unit) {
     val context = LocalContext.current
-    var folder by remember { mutableStateOf(startFolder) }
+    var folder by remember { mutableStateOf(start.first) }
+    // A later open request (the job's notification) shows its run.
+    LaunchedEffect(start.second) { if (start.second > 0 && start.first != null) folder = start.first }
     var refresh by remember { mutableStateOf(0) }
     var bursts by remember { mutableStateOf<List<BurstInfo>>(emptyList()) }
     LaunchedEffect(refresh) {
@@ -366,7 +377,7 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context,
                 android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             (context as? android.app.Activity)?.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4211)
-        if (!BurstJobs.start(context.applicationContext, title, work)) toast("Still working on the last one")
+        if (!BurstJobs.start(context.applicationContext, title, burst.folder, work)) toast("Still working on the last one")
     }
 
     // Dec 11 (user, approved mockup): landscape puts the frame on the left (63%) and the header, timeline, strip and

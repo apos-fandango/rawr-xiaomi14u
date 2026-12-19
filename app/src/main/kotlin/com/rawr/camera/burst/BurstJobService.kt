@@ -97,8 +97,11 @@ class BurstJobService : Service() {
             .setCategory(Notification.CATEGORY_PROGRESS)
             .addAction(Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(this, com.rawr.camera.R.drawable.ic_notification), "Stop", stop).build())
-            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, BurstViewerActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE))
+            // Dec 19 (user: it opened the list): the run the job works on, in the viewer already open if it is.
+            .setContentIntent(PendingIntent.getActivity(this, 0,
+                BurstViewerActivity.intent(this, BurstJobs.folder)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         runCatching {
             Notification.Builder::class.java.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
                 .invoke(builder, true)

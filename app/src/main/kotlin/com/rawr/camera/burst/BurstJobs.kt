@@ -21,6 +21,10 @@ object BurstJobs {
     private val _state = MutableStateFlow<Pair<String, Float>?>(null)
     val state: StateFlow<Pair<String, Float>?> = _state
 
+    /** Dec 19 (user: tapping the notification opened the list): the run the job works on, for the notification. */
+    @Volatile var folder: String? = null
+        private set
+
     @Volatile private var cancelled = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
@@ -29,9 +33,10 @@ object BurstJobs {
 
     /** Starts [work] unless a job is running (false then). [work] gets a progress callback returning false to stop. */
     @Synchronized
-    fun start(app: Context, title: String, work: (progress: (Int, Int) -> Boolean) -> String): Boolean {
+    fun start(app: Context, title: String, folder: String? = null, work: (progress: (Int, Int) -> Boolean) -> String): Boolean {
         if (_state.value != null) return false
         cancelled = false
+        this.folder = folder
         _state.value = title to 0f
         // Dec 18: keeps running with the screen off (foreground service + wake lock); it stops itself at the end.
         BurstJobService.start(app)
