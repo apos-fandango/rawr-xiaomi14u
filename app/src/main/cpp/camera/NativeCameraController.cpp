@@ -1588,7 +1588,9 @@ struct NativeCameraController::Impl final : CameraEventSink {
         control.viewfinderFocusHold.reset();
         focusHoldFramesLeft = 0;
         prelockActive = false;
-        invalidateFocus(control);
+        // Dec 19: keep an AF-L distance through the teardown so a same-camera restart (back from Settings) can
+        // restore it; dropping it here left AF-L a plain AUTO lock that opened at infinity.
+        invalidateFocusKeepingAfLock(control);
         captureChanged.notify_all();
         focusControls.reset(control);
         const auto retired = deviceSession.release([this](const std::string& line) { diag(line); });
@@ -2019,8 +2021,11 @@ struct NativeCameraController::Impl final : CameraEventSink {
         else
             snapshot.digitalGainEv = control.rawrAeActive ? rawrAeDigitalGainEv.load(std::memory_order_relaxed) : 0.0f;
         snapshot.rawrAeRequestIso = control.rawrAeActive ? rawrAeRequestIso.load(std::memory_order_relaxed) : 0;
-        if (control.focusObservedEpoch != control.focusEpoch || control.focusObservedAtMs <= 0 ||
-            monotonicMs() - control.focusObservedAtMs > 1500)
+        // AF-L held by distance: AF is off, so no AF result ever refreshes it; its state is the lock's own, never
+        // stale (Dec 19: dropping it showed the AF-L square pulsing orange while the lens held).
+        if (!control.afLockHoldDiopters &&
+            (control.focusObservedEpoch != control.focusEpoch || control.focusObservedAtMs <= 0 ||
+             monotonicMs() - control.focusObservedAtMs > 1500))
             snapshot.afState.reset();
         snapshot.videoMode = cadencePolicy.videoMode();
         snapshot.videoPreviewFps = cadencePolicy.videoFps();
