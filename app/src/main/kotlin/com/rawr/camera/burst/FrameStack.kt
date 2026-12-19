@@ -384,8 +384,18 @@ object FrameStack {
         ).forEach { tag -> source.getAttribute(tag)?.let { target.setAttribute(tag, it) } }
         // OpenCV wrote the pixels upright.
         target.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-        target.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, description)
-        target.setAttribute(ExifInterface.TAG_USER_COMMENT, description)
+        // Dec 19 (user: exports sat in the gallery at the run's date, which is right, but when was it made?): the
+        // capture dates (DateTimeOriginal / Digitized) stay the first frame's; DateTime, EXIF's "file changed" date,
+        // becomes the export's, and the description says it too.
+        val now = java.time.ZonedDateTime.now()
+        target.setAttribute(ExifInterface.TAG_DATETIME,
+            now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", java.util.Locale.ROOT)))
+        target.setAttribute(ExifInterface.TAG_OFFSET_TIME,
+            now.format(java.time.format.DateTimeFormatter.ofPattern("xxx", java.util.Locale.ROOT)))
+        val described = "$description · exported " +
+            now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.ROOT))
+        target.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, described)
+        target.setAttribute(ExifInterface.TAG_USER_COMMENT, described)
         target.saveAttributes()
     }
 }
