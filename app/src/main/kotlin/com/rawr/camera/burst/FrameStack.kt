@@ -384,15 +384,25 @@ object FrameStack {
         ).forEach { tag -> source.getAttribute(tag)?.let { target.setAttribute(tag, it) } }
         // OpenCV wrote the pixels upright.
         target.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-        // Dec 19 (user: exports sat in the gallery at the run's date, which is right, but when was it made?): the
-        // capture dates (DateTimeOriginal / Digitized) stay the first frame's; DateTime, EXIF's "file changed" date,
-        // becomes the export's, and the description says it too.
+        // Dec 19 (user): exports show as new in the gallery, the shot date kept. DateTimeOriginal (what galleries sort
+        // by) and DateTime become the export's; DateTimeDigitized keeps the first frame's capture time (copied above),
+        // and the description says both.
         val now = java.time.ZonedDateTime.now()
-        target.setAttribute(ExifInterface.TAG_DATETIME,
-            now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", java.util.Locale.ROOT)))
-        target.setAttribute(ExifInterface.TAG_OFFSET_TIME,
-            now.format(java.time.format.DateTimeFormatter.ofPattern("xxx", java.util.Locale.ROOT)))
-        val described = "$description · exported " +
+        val exifDate = now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", java.util.Locale.ROOT))
+        val offset = now.format(java.time.format.DateTimeFormatter.ofPattern("xxx", java.util.Locale.ROOT))
+        val shot = source.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+        target.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, exifDate)
+        target.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, offset)
+        target.setAttribute(ExifInterface.TAG_DATETIME, exifDate)
+        target.setAttribute(ExifInterface.TAG_OFFSET_TIME, offset)
+        source.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)?.let { target.setAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED, it) }
+        val shotText = shot?.let {
+            runCatching {
+                java.time.LocalDateTime.parse(it, java.time.format.DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", java.util.Locale.ROOT))
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.ROOT))
+            }.getOrNull()
+        }
+        val described = description + (shotText?.let { " · shot $it" } ?: "") + " · exported " +
             now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.ROOT))
         target.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, described)
         target.setAttribute(ExifInterface.TAG_USER_COMMENT, described)
