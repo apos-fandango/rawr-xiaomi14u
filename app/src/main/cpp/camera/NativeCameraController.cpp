@@ -1341,6 +1341,18 @@ struct NativeCameraController::Impl final : CameraEventSink {
             control.hasManualWhiteBalanceTransformSeed = previousControl.hasManualWhiteBalanceTransformSeed;
             control.focusMode = previousControl.focusMode;
             control.requestedManualFocusNormalized = previousControl.requestedManualFocusNormalized;
+            // Dec 19 (user): the AF-L distance went with the old session, so after a trip to Settings AF-L was a
+            // plain AUTO lock the driver refocused (sharpness test on a tripod: the shots before Settings were
+            // focused farther than the ones after). The held distance is the user's choice: keep it, as
+            // invalidateFocusKeepingAfLock does for a failed still.
+            if (control.focusMode == FocusControlMode::LockedAuto && previousControl.afLockHoldDiopters &&
+                std::isfinite(*previousControl.afLockHoldDiopters) && control.capabilities.manualFocusSupported &&
+                control.capabilities.focusDistanceReadoutTrustworthy) {
+                control.afLockHoldDiopters = previousControl.afLockHoldDiopters;
+                control.afState = ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED;
+                diag("CAMERA_CONTROL_REQUEST afLockHold diopters=" + std::to_string(*control.afLockHoldDiopters) +
+                     " restored=1");
+            }
             diag("CAMERA_CONTROL_INTENT_RESTORED cameraId=" + route.cameraId +
                  " exposureMode=" + std::to_string(static_cast<int>(control.exposureMode)) +
                  " shutterNs=" + std::to_string(control.requestedExposureTimeNs) +
