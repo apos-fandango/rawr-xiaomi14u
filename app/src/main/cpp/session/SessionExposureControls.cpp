@@ -286,8 +286,9 @@ std::string SessionEngine::starPeakSnapshot() {
         const float u = (c->x - loupe_.wx0) / ww, v = (c->y - loupe_.wy0) / wh;
         if (u < 0 || u > 1 || v < 0 || v > 1) continue;
         const float r = std::hypot((e->x - c->x) * float(ew), (e->y - c->y) * float(eh)) / (ww * float(ew));
-        std::snprintf(buf, sizeof buf, "%s[%.4f,%.4f,%.4f,%.3f,%d]", first ? "" : ",", u, v, r, s.colour,
-                      s.compared ? 1 : 0);
+        // Dec 19: + the star's SNR and whether it clips (the loupe shows the brightest few that don't).
+        std::snprintf(buf, sizeof buf, "%s[%.4f,%.4f,%.4f,%.3f,%d,%.1f,%d]", first ? "" : ",", u, v, r, s.colour,
+                      s.compared ? 1 : 0, double(s.snr), s.saturated ? 1 : 0);
         out += buf;
         first = false;
     }

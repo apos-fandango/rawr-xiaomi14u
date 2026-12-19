@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -184,13 +185,18 @@ internal fun X14uFocusLoupe(
         )
         if (starOn && stars.isNotEmpty()) {
             // Rings over the magnified stars: the window maps the box's spot linearly onto [x, x+w] × [y, y+h].
+            // Dec 19 (user): only the 4 brightest (unclipped first), and kept inside the loupe.
+            val shown = stars.sortedWith(compareBy<StarRing> { it.saturated }.thenByDescending { it.snr })
+                .take(STAR_RINGS_SHOWN)
             Canvas(Modifier.offset(x, y).size(w, h)) {
                 val stroke = 2.dp.toPx()
                 val minR = 9.dp.toPx()
-                for (s in stars) {
+                clipRect {
+                for (s in shown) {
                     val r = (minR + s.radius * size.width).coerceAtMost(size.minDimension * .3f)
                     drawCircle(starRingColour(s.colour), radius = r, center = Offset(s.u * size.width, s.v * size.height),
                         style = Stroke(stroke))
+                }
                 }
             }
         }
@@ -355,7 +361,14 @@ private fun X14uStarFocusBar(stars: List<StarRing>, distanceLabel: String?, modi
 }
 
 /** A star under the loupe (Dec 18): place in the window (0..1), ring size (share of the window's width), colour 0..1. */
-internal data class StarRing(val u: Float, val v: Float, val radius: Float, val colour: Float, val compared: Boolean)
+internal data class StarRing(
+    val u: Float, val v: Float, val radius: Float, val colour: Float, val compared: Boolean,
+    /** Dec 19: aperture flux / noise, and whether the star clips (older snapshots: 0, false). */
+    val snr: Float = 0f, val saturated: Boolean = false
+)
+
+/** The loupe's rings (Dec 19, user: too many to read): the brightest that don't clip first, at most this many. */
+private const val STAR_RINGS_SHOWN = 4
 
 private val StarRed = Color(0xFFD9534F)
 private val StarYellow = Color(0xFFE8C14A)
@@ -376,6 +389,6 @@ internal fun parseStarRings(json: String): Pair<Long, List<StarRing>>? = runCatc
     o.getLong("seq") to (0 until a.length()).map { i ->
         val s = a.getJSONArray(i)
         StarRing(s.getDouble(0).toFloat(), s.getDouble(1).toFloat(), s.getDouble(2).toFloat(), s.getDouble(3).toFloat(),
-            s.getInt(4) == 1)
+            s.getInt(4) == 1, if (s.length() > 5) s.getDouble(5).toFloat() else 0f, s.length() > 6 && s.getInt(6) == 1)
     }
 }.getOrNull()
