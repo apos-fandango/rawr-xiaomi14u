@@ -277,7 +277,11 @@ internal fun X14uFocusLoupe(
     }
 }
 
-/** Sharpness of the loupe area (relative), with a tick at the highest level since the loupe opened. */
+/**
+ * Sharpness of the loupe area (relative). Dec 19 (user: the tick confused): the same bar as Night's, no tick: full
+ * and green at the sharpest since the loupe opened, emptier and redder the softer against it (40% of it or less:
+ * empty; the measure changes slowly with focus, so its top 60% is spread over the whole bar).
+ */
 @Composable
 private fun X14uFocusMeter(preview: CapturePreview, distanceLabel: String?, modifier: Modifier) {
     var level by remember { mutableFloatStateOf(0f) }
@@ -294,35 +298,8 @@ private fun X14uFocusMeter(preview: CapturePreview, distanceLabel: String?, modi
             kotlinx.coroutines.delay(66L)
         }
     }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(30.dp)
-            .background(Color.Black.copy(alpha = .45f), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-            .padding(start = 10.dp, end = 10.dp)
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val labelW = if (distanceLabel != null) 58.dp.toPx() else 0f
-            val barW = size.width - labelW
-            val scale = (peak * 1.12f).coerceAtLeast(1e-3f)
-            val fill = (level / scale).coerceIn(0f, 1f)
-            val bh = 5.dp.toPx()
-            val top = (size.height - bh) / 2f
-            drawRoundRect(Color.White.copy(alpha = .22f), Offset(0f, top), Size(barW, bh),
-                androidx.compose.ui.geometry.CornerRadius(bh / 2f))
-            drawRoundRect(if (fill > .97f / 1.12f) Color(0xFF5BD16A) else Color.White.copy(alpha = .9f), Offset(0f, top),
-                Size(barW * fill, bh), androidx.compose.ui.geometry.CornerRadius(bh / 2f))
-            if (peak > 0f) {
-                val px = barW / 1.12f
-                drawLine(CaptureColors.Accent, Offset(px, top - 4.dp.toPx()), Offset(px, top + bh + 4.dp.toPx()), 2.dp.toPx())
-            }
-        }
-        if (distanceLabel != null) {
-            Text(distanceLabel, fontFamily = X14uFont, fontSize = dpText(10.5f), color = Color.White,
-                maxLines = 1, softWrap = false,
-                modifier = Modifier.align(Alignment.CenterEnd))
-        }
-    }
+    val fill = if (peak <= 0f) 0f else ((level / peak - .4f) / .6f).coerceIn(0f, 1f)
+    X14uFocusBar(fill, distanceLabel, modifier)
 }
 
 /**
@@ -332,7 +309,13 @@ private fun X14uFocusMeter(preview: CapturePreview, distanceLabel: String?, modi
  */
 @Composable
 private fun X14uStarFocusBar(stars: List<StarRing>, distanceLabel: String?, modifier: Modifier) {
-    val level = if (stars.isEmpty()) 0f else stars.map { it.colour.coerceIn(0f, 1f) }.average().toFloat()
+    X14uFocusBar(if (stars.isEmpty()) 0f else stars.map { it.colour.coerceIn(0f, 1f) }.average().toFloat(),
+        distanceLabel, modifier)
+}
+
+/** The loupe's focus bar (Dec 19, user's mockup): filled 0 … 1 over a red → yellow → green track, the distance after. */
+@Composable
+private fun X14uFocusBar(fill: Float, distanceLabel: String?, modifier: Modifier) {
     Box(
         modifier
             .fillMaxWidth()
@@ -347,9 +330,9 @@ private fun X14uStarFocusBar(stars: List<StarRing>, distanceLabel: String?, modi
             val top = (size.height - bh) / 2f
             val r = androidx.compose.ui.geometry.CornerRadius(bh / 2f)
             drawRoundRect(Color.White.copy(alpha = .22f), Offset(0f, top), Size(barW, bh), r)
-            if (level > 0f) drawRoundRect(
+            if (fill > 0f) drawRoundRect(
                 androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(StarRed, StarYellow, StarGreen), 0f, barW),
-                Offset(0f, top), Size(barW * level, bh), r
+                Offset(0f, top), Size(barW * fill.coerceAtMost(1f), bh), r
             )
         }
         if (distanceLabel != null) {
