@@ -1120,6 +1120,11 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         }
         // X14U (Dec 10): wide open is f/1.63 (the camera's list; 1.67 left the blades slightly closed). Every start, so
         // a restored older backup is moved too; saved only when a lens still sends 1.67.
+        // Dec 20: an X14U with no saved lens list (fresh install, or a device default loaded before this build) starts
+        // from the bundled lens list, saved, so the lens options and the camera use the same list.
+        DeviceLensDefaults.bundledLenses?.let { bundled ->
+            viewModelScope.launch { settingsEditor.update { s -> if (s.lensProfiles == null) s.copy(lensProfiles = bundled) else s } }
+        }
         viewModelScope.launch {
             settingsEditor.update { s ->
                 val lenses = s.lensProfiles ?: return@update s

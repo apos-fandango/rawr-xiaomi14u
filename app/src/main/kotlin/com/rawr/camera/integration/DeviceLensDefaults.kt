@@ -28,6 +28,12 @@ object DeviceLensDefaults {
         if (android.os.Build.DEVICE != X14U_DEVICE) null else x14uLenses()?.takeIf { it.isNotEmpty() }
     }
 
+    /**
+     * The bundled lens list on this device (X14U), or null where the defaults are the native built-in profile. With
+     * no saved lens list the camera must get this one: the native side only knows its own built-in profiles.
+     */
+    val bundledLenses: List<LensProfile>? get() = x14u
+
     /** The bundled X14U lens list, or null when the resource is missing or doesn't decode. */
     internal fun x14uLenses(): List<LensProfile>? = runCatching {
         DeviceLensDefaults::class.java.getResourceAsStream(X14U_RESOURCE)?.bufferedReader()?.use {

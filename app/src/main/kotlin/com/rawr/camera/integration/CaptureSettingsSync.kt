@@ -54,7 +54,11 @@ internal class CaptureSettingsSync(
             com.rawr.camera.burst.OutputPrefs.set(q, u, c)
         }
         // Per-lens overrides change settings, not the lens the camera runs (no restart when one changes).
-        syncSetting({ it.lensProfiles?.map { lens -> lens.copy(overrides = emptyMap()) } }) { previewCoordinator.setLensProfiles(it) }
+        // Dec 20: no saved lens list = the device default; on an X14U that's the bundled lens list (DeviceLensDefaults),
+        // which the native built-in profiles don't have (it ran the generic 1x), so it is sent like a saved list.
+        syncSetting({ (it.lensProfiles ?: DeviceLensDefaults.bundledLenses)?.map { lens -> lens.copy(overrides = emptyMap()) } }) {
+            previewCoordinator.setLensProfiles(it)
+        }
         // Start on the last used lens. Startup only: later values come from
         // the user's own switches, and replaying one could undo a newer switch.
         // Native falls back to the first lens if this one left the profile.

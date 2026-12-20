@@ -60,7 +60,10 @@ internal fun reduceCaptureSettings(
     }
 
     is SetLensProfiles -> {
-        state.withValues(state.values.copy(lensProfiles = action.lenses))
+        // Dec 20: "device default" (null) on an X14U is its bundled lens list, saved as the list: the lens options,
+        // aperture and run-as rows only work on a saved one.
+        state.withValues(state.values.copy(lensProfiles = action.lenses
+            ?: com.rawr.camera.integration.DeviceLensDefaults.bundledLenses))
     }
 
     is SetCaptureControlLayout -> {
