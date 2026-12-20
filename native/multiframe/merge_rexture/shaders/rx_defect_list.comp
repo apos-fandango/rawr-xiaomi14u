@@ -1,0 +1,42 @@
+#version 450
+// X14U (Dec 20, user: a 3x 50 MP Rexture merge kept thousands of hot pixels): the learned hot-pixel map (per lens and
+// RAW size, the same list the HDR+ merge already hides) hidden in each burst frame before a Rexture merge reads it.
+// rx_defect_patch only catches photosites that stand out clearly in that one frame (635 of 7699 in the user's shot).
+// Each listed photosite takes the median of its 4 nearest same-colour neighbours, as rx_defect_patch and
+// hdrp_hot_pixel do. In place, on the app's own copy of the frame; a listed neighbour patched at the same time only
+// changes which of two adjacent defects is read first.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, r16ui) uniform uimage2D raw;
+layout(std430, set = 0, binding = 1) buffer Count { uint concealed; } count;
+layout(std430, set = 0, binding = 2) readonly buffer HotPixels { ivec2 xy[]; } hot;
+layout(push_constant) uniform P {
+    int count;
+    int width;
+    int height;
+} p;
+
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    if (i >= p.count) return;
+    ivec2 q = hot.xy[i];
+    if (q.x < 0 || q.y < 0 || q.x >= p.width || q.y >= p.height) return;
+    float v[4];
+    int n = 0;
+    if (q.x - 2 >= 0) v[n++] = float(imageLoad(raw, q + ivec2(-2, 0)).x);
+    if (q.x + 2 < p.width) v[n++] = float(imageLoad(raw, q + ivec2(2, 0)).x);
+    if (q.y - 2 >= 0) v[n++] = float(imageLoad(raw, q + ivec2(0, -2)).x);
+    if (q.y + 2 < p.height) v[n++] = float(imageLoad(raw, q + ivec2(0, 2)).x);
+    if (n == 0) return;
+    for (int a = 1; a < n; ++a) {
+        float key = v[a];
+        int b = a - 1;
+        while (b >= 0 && v[b] > key) {
+            v[b + 1] = v[b];
+            --b;
+        }
+        v[b + 1] = key;
+    }
+    float median = (n % 2 == 1) ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+    imageStore(raw, q, uvec4(uint(median + 0.5), 0u, 0u, 0u));
+    atomicAdd(count.concealed, 1u);
+}

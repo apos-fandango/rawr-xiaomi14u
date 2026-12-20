@@ -64,6 +64,8 @@ enum class ShaderId : std::uint32_t {
     RxFitMotion,
     // X14U: sensor defects hidden in each burst frame before a merge (rx_defect_patch.comp).
     RxDefectPatch,
+    // X14U (Dec 20): the learned hot-pixel list hidden in each Rexture frame (rx_defect_list.comp).
+    RxDefectList,
     RxMergedCfa,
     RxAccumulateFitUniformBlack,
     RxRobustShadow,

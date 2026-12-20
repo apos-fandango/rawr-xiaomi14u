@@ -279,6 +279,8 @@ class AndroidBurstCoordinator final {
     HostBuffer effectiveFrames_{};
     // X14U: count of defects hidden this run (GPU -> host).
     HostBuffer defectCount_{};
+    // X14U (Dec 20): learned hot pixels in hotPixels_ that recordDefectPatch hides first (Rexture runs; 0 otherwise).
+    std::uint32_t defectListCount_ = 0;
     // Hides the frame's sensor defects in place, before a merge reads it (records into command_).
     void recordDefectPatch(const BurstFrame& frame);
     void resetDefectCount();

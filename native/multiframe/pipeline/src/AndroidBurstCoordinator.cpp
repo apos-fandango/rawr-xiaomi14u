@@ -25,6 +25,9 @@ struct DefectPatchPc {
     float black, floorv;
     std::int32_t width, height;
 };
+struct DefectListPc {
+    std::int32_t count, width, height;
+};
 struct NoiseEstimatePc {
     float referenceBlack[4];
     float neighbourBlack[4];
@@ -96,6 +99,16 @@ void AndroidBurstCoordinator::recordDefectPatch(const BurstFrame& frame) {
     const auto& n = frame.parameters.normalization;
     const float black = .25f * (n.blackByPhase[0] + n.blackByPhase[1] + n.blackByPhase[2] + n.blackByPhase[3]);
     if (!frame.raw.view || !(n.whiteLevel > black) || !defectCount_.buffer) return;
+    // X14U (Dec 20, user: a 3x 50 MP Rexture merge kept thousands of hot pixels): the learned list first (the rule
+    // below only sees photosites that stand out in this one frame: 635 of 7699 there).
+    if (defectListCount_ > 0u && hotPixels_.buffer) {
+        DefectListPc lpc{std::int32_t(defectListCount_), std::int32_t(width_), std::int32_t(height_)};
+        executor_.record(command_, ShaderId::RxDefectList,
+                         {{ImageBinding{0u, frame.raw.view, VK_IMAGE_LAYOUT_GENERAL}},
+                          {BufferBinding{1u, defectCount_.buffer}, BufferBinding{2u, hotPixels_.buffer}}},
+                         &lpc, sizeof(lpc), (defectListCount_ + 63u) / 64u, 1u);
+        computeWriteBarrier(command_);
+    }
     DefectPatchPc pc{black, .015f * (n.whiteLevel - black), std::int32_t(width_), std::int32_t(height_)};
     executor_.record(command_, ShaderId::RxDefectPatch,
                      {{ImageBinding{0u, frame.raw.view, VK_IMAGE_LAYOUT_GENERAL}}, {BufferBinding{1u, defectCount_.buffer}}},
@@ -568,6 +581,12 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
     }
     if (frameLoad) frameLoad(ref);
     resetDefectCount();
+    // X14U (Dec 20): the learned hot pixels go to each frame's defect patch (HDR+ hides them in its own pass).
+    defectListCount_ = std::uint32_t(std::min<std::size_t>(merge_.hotPixels.size() / 2u, 1u << 20));
+    if (defectListCount_ > 0u) {
+        ensureHostBuffer(hotPixels_, VkDeviceSize(defectListCount_) * 2u * sizeof(std::int32_t));
+        std::memcpy(hotPixels_.mapped, merge_.hotPixels.data(), std::size_t(defectListCount_) * 2u * sizeof(std::int32_t));
+    }
     using Clock = std::chrono::steady_clock;
     const auto runBegin = Clock::now();
     BurstStageTimings timings{};
@@ -907,6 +926,13 @@ BurstRunResult AndroidBurstCoordinator::runHdrPlusFrequency(const std::vector<Bu
         for (std::uint32_t i = 0; i < frames.size(); ++i) frameLoad(i);
     // Every frame is resident: the defects go first, in one submission.
     resetDefectCount();
+    // X14U (Dec 20, user: HDR+ merges kept the 3x's hot pixels too): setHotPixels below only cleans the alignment's
+    // padded copy; the merge passes read the frames themselves. The learned list now cleans every frame in place first.
+    defectListCount_ = std::uint32_t(std::min<std::size_t>(merge_.hotPixels.size() / 2u, 1u << 20));
+    if (defectListCount_ > 0u) {
+        ensureHostBuffer(hotPixels_, VkDeviceSize(defectListCount_) * 2u * sizeof(std::int32_t));
+        std::memcpy(hotPixels_.mapped, merge_.hotPixels.data(), std::size_t(defectListCount_) * 2u * sizeof(std::int32_t));
+    }
     (void)executeChunk(4u, ref, 1u, [&] {
         for (const auto& frame : frames) recordDefectPatch(frame);
     });
