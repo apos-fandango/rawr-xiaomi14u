@@ -1,0 +1,2905 @@
+{
+  "id": "xiaomi_14_ultra",
+  "schema": 2,
+  "lenses": [
+    {
+      "id": "0.5x",
+      "enabled": true,
+      "camera": {
+        "id": "0",
+        "physical": "3"
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW16",
+          "width": 0,
+          "height": 0
+        }
+      },
+      "vendorKeys": [],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": true,
+          "isoMax": 0,
+          "shutterMaxNs": 25000000000
+        }
+      },
+      "options": [
+        {
+          "name": "50 mp",
+          "selected": 0,
+          "toggle": true,
+          "choices": [
+            {
+              "label": "Off"
+            },
+            {
+              "label": "On",
+              "runAs": "UW50MP"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1x",
+      "enabled": true,
+      "camera": {
+        "id": "2",
+        "physical": ""
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW10",
+          "width": 0,
+          "height": 0
+        }
+      },
+      "vendorKeys": [],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": true,
+          "isoMax": 0,
+          "shutterMaxNs": 120000000000
+        }
+      },
+      "options": [
+        {
+          "name": "Aperture",
+          "selected": 0,
+          "choices": [
+            {
+              "label": "f/1.63",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    1.63
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/1.8",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    1.8
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2"
+            },
+            {
+              "label": "f/2.0",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.2",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.5",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.5
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.8",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.8
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/3.2",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    3.2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/3.5",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    3.5
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/4",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    4
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "DCG",
+          "selected": 1,
+          "toggle": true,
+          "choices": [
+            {
+              "label": "Off"
+            },
+            {
+              "label": "On",
+              "vendorKeys": [
+                {
+                  "tag": "org.codeaurora.qcamera3.sensor_meta_data.current_mode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    7
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                },
+                "streams": {
+                  "raw": {
+                    "format": "RAW16"
+                  }
+                },
+                "image": {
+                  "levels": {
+                    "static": true,
+                    "black": [
+                      1024,
+                      1024,
+                      1024,
+                      1024
+                    ],
+                    "white": 16383
+                  }
+                }
+              },
+              "locks": {
+                "50 mp": "Off"
+              }
+            }
+          ]
+        },
+        {
+          "name": "50 mp",
+          "selected": 0,
+          "toggle": true,
+          "choices": [
+            {
+              "label": "Off"
+            },
+            {
+              "label": "On",
+              "locks": {
+                "DCG": "Off"
+              },
+              "runAs": "50MP"
+            }
+          ]
+        }
+      ],
+      "videoLens": "1xV"
+    },
+    {
+      "id": "1xV",
+      "enabled": true,
+      "camera": {
+        "id": "2",
+        "physical": ""
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW16",
+          "width": 4096,
+          "height": 2304
+        }
+      },
+      "vendorKeys": [],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": false,
+          "isoMax": 0,
+          "shutterMaxNs": 0
+        }
+      },
+      "options": [
+        {
+          "name": "Aperture",
+          "selected": 0,
+          "choices": [
+            {
+              "label": "f/1.63",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    1.63
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/1.8",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    1.8
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2"
+            },
+            {
+              "label": "f/2.0",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.2",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.5",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.5
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.8",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.8
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/3.2",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    3.2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/3.5",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    3.5
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/4",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    4
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "DCG",
+          "selected": 0,
+          "toggle": true,
+          "choices": [
+            {
+              "label": "Off"
+            },
+            {
+              "label": "On",
+              "vendorKeys": [
+                {
+                  "tag": "org.codeaurora.qcamera3.sensor_meta_data.current_mode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    7
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                },
+                "streams": {
+                  "raw": {
+                    "format": "RAW16",
+                    "width": 4096,
+                    "height": 3072
+                  }
+                },
+                "image": {
+                  "levels": {
+                    "static": true,
+                    "black": [
+                      1024,
+                      1024,
+                      1024,
+                      1024
+                    ],
+                    "white": 16383
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2x",
+      "enabled": true,
+      "camera": {
+        "id": "0",
+        "physical": "2"
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW16",
+          "width": 0,
+          "height": 0
+        }
+      },
+      "vendorKeys": [
+        {
+          "tag": "org.codeaurora.qcamera3.sensor_meta_data.current_mode",
+          "type": "int32",
+          "scope": "request",
+          "values": [
+            6
+          ],
+          "enabled": true
+        }
+      ],
+      "image": {
+        "levels": {
+          "static": true,
+          "black": [
+            1024,
+            1024,
+            1024,
+            1024
+          ],
+          "white": 16383
+        },
+        "exposure": {
+          "extended": true,
+          "isoMax": 0,
+          "shutterMaxNs": 25000000000
+        }
+      },
+      "options": [
+        {
+          "name": "Aperture",
+          "selected": 0,
+          "choices": [
+            {
+              "label": "f/1.63",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    1.63
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/1.8",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    1.8
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2"
+            },
+            {
+              "label": "f/2.0",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.2",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.5",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.5
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/2.8",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.8
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/3.2",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    3.2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/3.5",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    3.5
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            },
+            {
+              "label": "f/4",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    4
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ],
+              "patch": {
+                "camera": {
+                  "id": "0",
+                  "physical": "2"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3.2x",
+      "enabled": true,
+      "camera": {
+        "id": "4",
+        "physical": ""
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW16",
+          "width": 0,
+          "height": 0
+        }
+      },
+      "vendorKeys": [],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": true,
+          "isoMax": 0,
+          "shutterMaxNs": 60000000000
+        }
+      },
+      "options": [
+        {
+          "name": "50 mp",
+          "selected": 0,
+          "toggle": true,
+          "choices": [
+            {
+              "label": "Off"
+            },
+            {
+              "label": "On",
+              "runAs": "3x50MP"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5x",
+      "enabled": true,
+      "camera": {
+        "id": "5",
+        "physical": ""
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW10",
+          "width": 0,
+          "height": 0
+        }
+      },
+      "vendorKeys": [],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": true,
+          "isoMax": 0,
+          "shutterMaxNs": 30000000000
+        }
+      }
+    },
+    {
+      "id": "Front",
+      "enabled": true,
+      "camera": {
+        "id": "1",
+        "physical": ""
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW10",
+          "width": 0,
+          "height": 0
+        }
+      },
+      "vendorKeys": [],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": false,
+          "isoMax": 0,
+          "shutterMaxNs": 0
+        },
+        "mirror": "vertical"
+      }
+    },
+    {
+      "id": "50MP",
+      "enabled": true,
+      "camera": {
+        "id": "2",
+        "physical": ""
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW16",
+          "width": 0,
+          "height": 0,
+          "packedBits": 14,
+          "buffers": {
+            "usage": "0x3"
+          }
+        },
+        "photo": {
+          "format": "RAW16",
+          "width": 8192,
+          "height": 6144,
+          "buffers": {
+            "usage": "0x100003",
+            "count": 2
+          },
+          "includePreview": false,
+          "mergeFrameLimit": 8
+        }
+      },
+      "session": {
+        "opMode": 33011,
+        "runWhileChosen": true
+      },
+      "vendorKeys": [
+        {
+          "tag": "xiaomi.remosaic.enabled",
+          "type": "byte",
+          "scope": "still",
+          "values": [
+            1
+          ],
+          "enabled": true
+        }
+      ],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": false,
+          "isoMax": 0,
+          "shutterMaxNs": 0
+        }
+      },
+      "options": [
+        {
+          "name": "Aperture",
+          "selected": 0,
+          "choices": [
+            {
+              "label": "f/1.63",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    1.63
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            {
+              "label": "f/1.8",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    1.8
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            {
+              "label": "f/2"
+            },
+            {
+              "label": "f/2.0",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            {
+              "label": "f/2.2",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            {
+              "label": "f/2.5",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.5
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            {
+              "label": "f/2.8",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    2.8
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            {
+              "label": "f/3.2",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    3.2
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            {
+              "label": "f/3.5",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    3.5
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            {
+              "label": "f/4",
+              "vendorKeys": [
+                {
+                  "tag": "com.xiaomi.lens.aperture",
+                  "type": "float",
+                  "scope": "request",
+                  "values": [
+                    4
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.lens.apertureMode",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    1
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "com.xiaomi.sessionparams.clientName",
+                  "type": "byte",
+                  "scope": "request",
+                  "values": [
+                    99,
+                    111,
+                    109,
+                    46,
+                    97,
+                    110,
+                    100,
+                    114,
+                    111,
+                    105,
+                    100,
+                    46,
+                    99,
+                    97,
+                    109,
+                    101,
+                    114,
+                    97,
+                    0
+                  ],
+                  "enabled": true
+                },
+                {
+                  "tag": "xiaomi.app.module",
+                  "type": "int32",
+                  "scope": "request",
+                  "values": [
+                    167
+                  ],
+                  "enabled": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "UW50MP",
+      "enabled": true,
+      "camera": {
+        "id": "3",
+        "physical": ""
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW10",
+          "width": 0,
+          "height": 0
+        },
+        "photo": {
+          "format": "RAW16",
+          "width": 8192,
+          "height": 6144,
+          "buffers": {
+            "usage": "0x100003",
+            "count": 2
+          },
+          "includePreview": false,
+          "mergeFrameLimit": 8
+        }
+      },
+      "session": {
+        "opMode": 33011,
+        "runWhileChosen": true
+      },
+      "vendorKeys": [
+        {
+          "tag": "xiaomi.remosaic.enabled",
+          "type": "byte",
+          "scope": "still",
+          "values": [
+            1
+          ],
+          "enabled": true
+        }
+      ],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": false,
+          "isoMax": 0,
+          "shutterMaxNs": 0
+        }
+      }
+    },
+    {
+      "id": "3x50MP",
+      "enabled": true,
+      "camera": {
+        "id": "4",
+        "physical": ""
+      },
+      "streams": {
+        "raw": {
+          "format": "RAW10",
+          "width": 0,
+          "height": 0
+        },
+        "photo": {
+          "format": "RAW16",
+          "width": 8192,
+          "height": 6144,
+          "buffers": {
+            "usage": "0x100003",
+            "count": 2
+          },
+          "includePreview": false,
+          "mergeFrameLimit": 16
+        }
+      },
+      "session": {
+        "opMode": 33011,
+        "runWhileChosen": true
+      },
+      "vendorKeys": [
+        {
+          "tag": "xiaomi.remosaic.enabled",
+          "type": "byte",
+          "scope": "still",
+          "values": [
+            1
+          ],
+          "enabled": true
+        }
+      ],
+      "image": {
+        "levels": {
+          "static": false,
+          "black": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "white": 0
+        },
+        "exposure": {
+          "extended": false,
+          "isoMax": 0,
+          "shutterMaxNs": 0
+        }
+      }
+    }
+  ]
+}
