@@ -55,6 +55,8 @@ class NativeCaptureScreenController(
         const val BRACKET_SETTLE_MS = 400L
         /** Shutters up to the viewfinder cap run in the viewfinder (no deferred long-exposure burst). */
         const val NIGHT_VIEWFINDER_MAX_S = 0.2
+        /** A press during a lens switch waits this long at most for the new lens's first exposure (utalpt 702456a5). */
+        const val PRESS_WAIT_FOR_LENS_MS = 3_000L
         /** STAR TRAILS: the live build-up's width (1440 x 1080: the viewfinder, and the build-up video at 1080). */
         const val TRAILS_PREVIEW_WIDTH = 1440
         /** STAR TRAILS ends by itself at the red temperature, keeping what it has. */
@@ -310,6 +312,19 @@ class NativeCaptureScreenController(
                     val stopped = coordinator.stopLongExposureBurst()
                     android.util.Log.i("RawrCamCapture", "LONG_BURST_STOP by shutter stopped=$stopped")
                     if (stopped) LongBurstRun.active.value = false
+                } else if (state.value.exposureApplied.shutter == null) {
+                    // From Paulo's 17U fork (utalpt 702456a5, Dec 19): a press while the camera switches lenses (no
+                    // exposure from the new lens yet) was taken on the closing camera and lost without a word. It now
+                    // waits for the new lens's first exposure (up to 3 s), then goes as usual.
+                    scope.launch {
+                        val started = android.os.SystemClock.uptimeMillis()
+                        while (state.value.exposureApplied.shutter == null &&
+                            android.os.SystemClock.uptimeMillis() - started < PRESS_WAIT_FOR_LENS_MS) delay(30L)
+                        android.util.Log.i("RawrCamCapture", "CAPTURE_PRESS_DEFERRED waitedMs=" +
+                            "${android.os.SystemClock.uptimeMillis() - started} ready=${state.value.exposureApplied.shutter != null} " +
+                            "lens=${state.value.selectedLensId}")
+                        selfTimer.trigger()
+                    }
                 } else selfTimer.trigger()
             }
 

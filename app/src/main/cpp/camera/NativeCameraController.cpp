@@ -626,16 +626,34 @@ struct NativeCameraController::Impl final : CameraEventSink {
              " timestampNs=" + std::to_string(control.focusTimestampNs) +
              " ageMs=" + std::to_string(monotonicMs() - control.focusObservedAtMs));
         preparingFocus = false;
-        CameraRequestPipeline::BracketExposure e{};
-        // Past the viewfinder cap, the stills take the capture's own pair.
-        if (const auto deferred = deferredCaptureExposureLocked()) {
-            e = {deferred->exposureTimeNs, deferred->sensitivity};
-        } else if (control.exposureMode == ExposureControlMode::Manual) {
-            e = {control.requestedExposureTimeNs, control.requestedSensitivity};
-        } else if (control.rawrAeActive && control.rawrAeExposureTimeNs > 0 && control.rawrAeSensitivity > 0) {
-            e = {control.rawrAeExposureTimeNs, control.rawrAeSensitivity};
-        } else if (control.appliedExposureTimeNs && control.appliedSensitivity) {
-            e = {*control.appliedExposureTimeNs, *control.appliedSensitivity};
+        const auto pickExposure = [&] {
+            CameraRequestPipeline::BracketExposure x{};
+            // Past the viewfinder cap, the stills take the capture's own pair.
+            if (const auto deferred = deferredCaptureExposureLocked()) {
+                x = {deferred->exposureTimeNs, deferred->sensitivity};
+            } else if (control.exposureMode == ExposureControlMode::Manual) {
+                x = {control.requestedExposureTimeNs, control.requestedSensitivity};
+            } else if (control.rawrAeActive && control.rawrAeExposureTimeNs > 0 && control.rawrAeSensitivity > 0) {
+                x = {control.rawrAeExposureTimeNs, control.rawrAeSensitivity};
+            } else if (control.appliedExposureTimeNs && control.appliedSensitivity) {
+                x = {*control.appliedExposureTimeNs, *control.appliedSensitivity};
+            }
+            return x;
+        };
+        CameraRequestPipeline::BracketExposure e = pickExposure();
+        // From Paulo's 17U fork (utalpt 0e30dafb, Dec 18): a full-size photo taken before the new lens's viewfinder
+        // had reported an exposure was dropped silently (reason=no_exposure below). It waits for that exposure, up to
+        // 2 s, and is dropped only if none comes.
+        if (e.exposureTimeNs <= 0 || e.sensitivity <= 0) {
+            const int64_t waitFrom = monotonicMs();
+            while ((e.exposureTimeNs <= 0 || e.sensitivity <= 0) && monotonicMs() - waitFrom < 2000 && valid()) {
+                captureChanged.wait_for(lock, std::chrono::milliseconds(40));
+                e = pickExposure();
+            }
+            diag("CAMERA_FULL_SIZE_WAIT_EXPOSURE tag=" + std::to_string(requestId) +
+                 " waitedMs=" + std::to_string(monotonicMs() - waitFrom) +
+                 " found=" + std::to_string(e.exposureTimeNs > 0 && e.sensitivity > 0 ? 1 : 0));
+            if (!valid()) return abandon();
         }
         // With levels the viewfinder's black floor confirms, the still takes that checked frame's exposure. Unconfirmed
         // or mismatched levels never cancel the still: it goes out with the normal exposure and the log says so, since
