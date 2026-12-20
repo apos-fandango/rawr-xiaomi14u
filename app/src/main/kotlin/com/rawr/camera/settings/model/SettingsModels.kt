@@ -283,14 +283,16 @@ fun lensShutterKey(lens: String): String = lens.trim().lowercase()
 
 /**
  * X14U (Dec 15): Auto Slowest Shutter by the lens's reach, read from its name ("0.5x", "3.2x", "5x", "75mm"):
- * up to 1.5x 1/15 s (wide, stabilised 1x), up to 4x 1/30 s, longer 1/60 s. Unknown names: 1/15 s.
+ * the ultra-wide (up to 0.75x) 1/15 s, up to 4x 1/30 s, longer 1/60 s. Unknown names: 1/15 s.
+ * Dec 20 (user): the 1x moved from 1/15 to 1/30: photos are the viewfinder's frames (ZSL), so 1/15 held its viewfinder
+ * at ~14 fps indoors; f/1.63 with DCG takes the extra stop of ISO well, and 1/30 halves the blur of moving subjects.
  */
 fun autoSlowestShutterNs(lens: String?): Long {
     val name = lens?.lowercase().orEmpty()
     val zoom = Regex("""(\d+(?:\.\d+)?)\s*x\b""").find(name)?.groupValues?.get(1)?.toFloatOrNull()
         ?: Regex("""(\d+(?:\.\d+)?)\s*mm\b""").find(name)?.groupValues?.get(1)?.toFloatOrNull()?.div(23f)
     return when {
-        zoom == null || zoom <= 1.5f -> 66_666_667L
+        zoom == null || zoom <= 0.75f -> 66_666_667L
         zoom <= 4f -> 33_333_333L
         else -> 16_666_667L
     }

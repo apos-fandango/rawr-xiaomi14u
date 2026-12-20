@@ -206,7 +206,7 @@ internal fun ExposureSettings(state: SettingsUiState, dispatch: SettingsDispatch
                     ae.maxShutterFor(lens),
                     { it.labelOn(lens) },
                     "Kept per lens: this is the lens chosen on the capture screen. In dim light the shutter never goes " +
-                        "slower than this; ISO makes up the rest. Auto: 1/15 s up to 1.5x, 1/30 s up to 4x, 1/60 s " +
+                        "slower than this; ISO makes up the rest. Auto: 1/15 s on the ultra-wide, 1/30 s up to 4x, 1/60 s " +
                         "longer; video keeps the frame time"
                 ) { setAe(ae.withMaxShutter(lens, it)) }
                 RawrAeChoice(

@@ -184,7 +184,7 @@ object HelpEntries {
         ), null, listOf("color space", "colour space", "p3", "display p3", "srgb", "icc", "profile", "jpeg")),
         e("slowest-shutter", HelpTopic.Controls, "Slowest shutter per lens", listOf("EXPOSURE"), listOf(
             "Rawr AE's slowest shutter in dim light (the SLOWEST tile in the RAWR AE panel, or Settings → Exposure) is kept per lens: changing it changes it only for the lens you are on. Past it, ISO and then digital gain make up the light.",
-            "Auto follows the lens: 1/15 s up to 1.5x, 1/30 s up to 4x, 1/60 s on longer lenses (hand shake grows with the focal length). A 50 MP or other run-as lens uses its lens's value. Video keeps the frame time. For moving subjects pick 1/60 or faster."
+            "Auto follows the lens: 1/15 s on the ultra-wide, 1/30 s up to 4x (the 1x included: a smooth viewfinder, since photos are its frames), 1/60 s on longer lenses (hand shake grows with the focal length). A 50 MP or other run-as lens uses its lens's value. Video keeps the frame time. For moving subjects pick 1/60 or faster."
         ), null, listOf("slowest shutter", "shutter", "blur", "shake", "auto exposure", "lens")),
         e("digital-gain", HelpTopic.Controls, "ISO past the sensor (digital gain)", listOf("EXPOSURE"), listOf(
             "Past the sensor's highest real ISO the picture is brightened after the RAW, by up to Settings → Exposure → Digital Gain (Maximum lets auto go on; the ruler stops at +4 EV). DNGs keep the RAW as captured and carry the brightening as BaselineExposure.",
