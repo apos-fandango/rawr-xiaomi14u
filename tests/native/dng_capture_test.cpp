@@ -716,8 +716,10 @@ int main() {
         std::cout << "DNG_CAPTURE_FULL_SIZE_GEOMETRY_PASS\n";
     }
 
-    // X14U (Nov 19): sensor defects the camera didn't report go in as FixBadPixelsList (OpcodeList1, id 5); the CFA
-    // bytes stay as captured. A flat 16x12 frame with one hot photosite gets exactly that one point.
+    // X14U (Nov 19): sensor defects the camera didn't report could go in as FixBadPixelsList (OpcodeList1, id 5).
+    // Off by default since Nov 26 (Google Photos and Xiaomi Gallery show such a DNG grey; debug.rawr.dng_badpixels 1
+    // on the phone writes it again), so a flat 16x12 frame with one hot photosite gets no list and the CFA bytes stay
+    // as captured.
     {
         auto f = makeFrame(true);
         f.width = 16;
@@ -741,11 +743,7 @@ int main() {
         const tinydng_opcode* fix = nullptr;
         for (size_t i = 0; i < params->raw.opcode_count; ++i)
             if (params->raw.opcodes[i].list == 1 && params->raw.opcodes[i].id == 5) fix = &params->raw.opcodes[i];
-        auto be = [](const uint8_t* b) { return (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | b[3]; };
-        // RGGB at the origin: Bayer phase 0; one point, no rectangles, then (row, column).
-        if (!fix || fix->params_size != 20 || be(fix->params) != 0 || be(fix->params + 4) != 1 || be(fix->params + 8) != 0 ||
-            be(fix->params + 12) != 5 || be(fix->params + 16) != 6)
-            return 51;
+        if (fix) return 51;
         if (f.raw16 != before) return 52;
         params->rebind();
         tinydng_config cfg{};
