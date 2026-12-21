@@ -108,6 +108,9 @@ VideoFastPath::VideoFastPath(VkPhysicalDevice physical, VkDevice device, uint32_
                                                          VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT);
         dummyRaw_ = rawrcam::vulkan::createOwnedImage(physical, device, 1, 1, VK_FORMAT_R16_UINT,
                                                       VK_IMAGE_USAGE_STORAGE_BIT);
+        for (auto& image : meter_)
+            image = rawrcam::vulkan::createOwnedImage(physical, device, meterWidth(), meterHeight(),
+                                                      VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_STORAGE_BIT);
         // Grid texel (r, g + n * b) holds the camera RGB whose shaped value is (r, g, b) / (n - 1).
         gridUpload_ = makeHostBuffer(VkDeviceSize(n) * n * n * 4 * sizeof(uint16_t), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
         std::vector<_Float16> axis(n);
@@ -135,12 +138,13 @@ VideoFastPath::VideoFastPath(VkPhysicalDevice physical, VkDevice device, uint32_
         sampler.maxLod = 0.0f;
         check(vkCreateSampler(device, &sampler, nullptr, &sampler_), "fast path sampler");
 
-        const VkDescriptorType types[7] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        // Binding 7 (Dec 21): the scene meter's image.
+        const VkDescriptorType types[8] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                            VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                           VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
-        VkDescriptorSetLayoutBinding bindings[7]{};
-        for (uint32_t i = 0; i < 7; ++i) {
+                                           VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
+        VkDescriptorSetLayoutBinding bindings[8]{};
+        for (uint32_t i = 0; i < 8; ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorType = types[i];
             bindings[i].descriptorCount = 1;
@@ -148,7 +152,7 @@ VideoFastPath::VideoFastPath(VkPhysicalDevice physical, VkDevice device, uint32_
         }
         VkDescriptorSetLayoutCreateInfo layoutInfo{};
         layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        layoutInfo.bindingCount = 7;
+        layoutInfo.bindingCount = 8;
         layoutInfo.pBindings = bindings;
         check(vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &setLayout_), "fast path set layout");
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Push)};
@@ -177,7 +181,7 @@ VideoFastPath::VideoFastPath(VkPhysicalDevice physical, VkDevice device, uint32_
         vkDestroyShaderModule(device, shader, nullptr);
         check(created, "fast path pipeline");
 
-        VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * kSlots},
+        VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * kSlots},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * kSlots},
                                          {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kSlots},
                                          {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSlots}};
@@ -228,13 +232,14 @@ void VideoFastPath::destroy() noexcept {
     rawrcam::vulkan::destroyOwnedImage(device_, lut_);
     rawrcam::vulkan::destroyOwnedImage(device_, bakeMonitor_);
     rawrcam::vulkan::destroyOwnedImage(device_, dummyRaw_);
+    for (auto& image : meter_) rawrcam::vulkan::destroyOwnedImage(device_, image);
 }
 
 void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const VideoDemosaic::Frame& frame,
                            const VideoDemosaic& geometry, tonemap::TonemapEngine& bake,
                            tonemap::TonemapRecordInfo tone, const EncoderTarget& target, uint32_t queueFamily,
                            VkImageView monitorView, bool monitorEnabled, VkQueryPool stagePool, int32_t shiftX,
-                           int32_t shiftY) {
+                           int32_t shiftY, bool meter) {
     if (frameSlot >= kSlots || !target.buffer || (!frame.rawBuffer && !frame.rawView) || frame.cfa > 3u ||
         frame.white <= 0.0f)
         throw std::invalid_argument("video fast path frame invalid");
@@ -247,7 +252,7 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
 
     // 1. Image setup on first use, then the bake: the regular tonemap renders the shaper grid.
     if (!imagesInitialized_) {
-        VkImageMemoryBarrier init[4] = {
+        VkImageMemoryBarrier init[4 + kSlots] = {
             imageBarrier(grid_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
                          VK_ACCESS_TRANSFER_WRITE_BIT),
             imageBarrier(lut_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_WRITE_BIT),
@@ -255,9 +260,12 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
                          VK_ACCESS_SHADER_WRITE_BIT),
             imageBarrier(dummyRaw_.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0,
                          VK_ACCESS_SHADER_READ_BIT)};
+        for (uint32_t i = 0; i < kSlots; ++i)
+            init[4 + i] = imageBarrier(meter_[i].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0,
+                                       VK_ACCESS_SHADER_WRITE_BIT);
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0,
-                             nullptr, 4, init);
+                             nullptr, 4 + kSlots, init);
         VkBufferImageCopy copy{};
         copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         copy.imageExtent = {n, n * n, 1};
@@ -319,6 +327,7 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
     params.yuv0[3] = target.cStrideWords;
     params.yuv1[0] = target.swapUV;
     params.yuv1[1] = monitorEnabled ? 1u : 0u;
+    params.yuv1[2] = meter ? 1u : 0u;
     std::memcpy(params_[frameSlot].mapped, &params, sizeof(params));
 
     VkDescriptorImageInfo raw{VK_NULL_HANDLE, useBuffer ? dummyRaw_.view : frame.rawView, VK_IMAGE_LAYOUT_GENERAL};
@@ -328,7 +337,8 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
     VkDescriptorImageInfo lut{sampler_, lut_.view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorBufferInfo encoder{target.buffer, 0, VK_WHOLE_SIZE};
     VkDescriptorImageInfo monitor{VK_NULL_HANDLE, monitorView, VK_IMAGE_LAYOUT_GENERAL};
-    std::array<VkWriteDescriptorSet, 7> writes{};
+    VkDescriptorImageInfo meterOut{VK_NULL_HANDLE, meter_[frameSlot].view, VK_IMAGE_LAYOUT_GENERAL};
+    std::array<VkWriteDescriptorSet, 8> writes{};
     for (uint32_t i = 0; i < writes.size(); ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = sets_[frameSlot];
@@ -349,6 +359,8 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
     writes[5].pBufferInfo = &encoder;
     writes[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     writes[6].pImageInfo = &monitor;
+    writes[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    writes[7].pImageInfo = &meterOut;
     vkUpdateDescriptorSets(device_, uint32_t(writes.size()), writes.data(), 0, nullptr);
 
     Push push{};
@@ -379,6 +391,14 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
     // 16x16 threads, one 2x2 cell each: 32x32 output pixels per workgroup.
     vkCmdDispatch(command, (width_ + 31u) / 32u, (height_ + 31u) / 32u, 1);
     if (stagePool) vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, stagePool, 15);
+    if (meter) {
+        // The scene meter reads it next, in this command buffer.
+        VkImageMemoryBarrier metered = imageBarrier(meter_[frameSlot].image, VK_IMAGE_LAYOUT_GENERAL,
+                                                    VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_SHADER_WRITE_BIT,
+                                                    VK_ACCESS_SHADER_READ_BIT);
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
+                             nullptr, 0, nullptr, 1, &metered);
+    }
 
     // Hand the buffer to the encoder.
     VkBufferMemoryBarrier release{};

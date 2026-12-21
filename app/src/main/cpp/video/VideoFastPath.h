@@ -1,6 +1,7 @@
 #pragma once
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -38,7 +39,19 @@ class VideoFastPath final {
     void record(VkCommandBuffer command, uint32_t frameSlot, const VideoDemosaic::Frame& frame,
                 const VideoDemosaic& geometry, tonemap::TonemapEngine& bake, tonemap::TonemapRecordInfo tone,
                 const EncoderTarget& target, uint32_t queueFamily, VkImageView monitorView, bool monitorEnabled, VkQueryPool stagePool,
-                int32_t shiftX = 0, int32_t shiftY = 0);
+                int32_t shiftX = 0, int32_t shiftY = 0, bool meter = false);
+
+    // X14U (Dec 21, after Paulo's 36a35cb6): the scene meter's image for [slot] (auto exposure while recording),
+    // written by record() with [meter]: a quarter-size linear camera-colour image (RGBA16F, GENERAL, ready for
+    // compute reads), every other 2x2 cell's average as the full path's demosaic stores it.
+    struct MeterImage {
+        VkImageView view = VK_NULL_HANDLE;
+        uint32_t width = 0, height = 0;
+    };
+    MeterImage meterImage(uint32_t slot) const noexcept {
+        if (slot >= kSlots || meter_[slot].view == VK_NULL_HANDLE) return {};
+        return {meter_[slot].view, meterWidth(), meterHeight()};
+    }
 
    private:
     struct HostBuffer {
@@ -59,6 +72,9 @@ class VideoFastPath final {
     rawrcam::vulkan::OwnedImage lut_{};         // bake output, sampled by the fused pass
     rawrcam::vulkan::OwnedImage bakeMonitor_{};  // unused monitor target the engine requires
     rawrcam::vulkan::OwnedImage dummyRaw_{};
+    std::array<rawrcam::vulkan::OwnedImage, kSlots> meter_{};
+    uint32_t meterWidth() const noexcept { return std::max(1u, (width_ / 2u + 1u) / 2u); }
+    uint32_t meterHeight() const noexcept { return std::max(1u, (height_ / 2u + 1u) / 2u); }
     HostBuffer gridUpload_{};
     bool imagesInitialized_ = false;
     VkSampler sampler_ = VK_NULL_HANDLE;

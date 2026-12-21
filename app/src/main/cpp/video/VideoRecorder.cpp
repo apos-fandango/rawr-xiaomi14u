@@ -136,6 +136,7 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
     // (~34 ms of 33.3, every feature off: diagnostics 20261125_132305). Switching a feature on there sends the mode
     // through the full path, to test. Narrower sizes run it only with debug.rawr.enc_fast 1. The reason is logged
     // once per take (VIDEO_FAST_PATH). The scopes don't update on fast-path frames.
+    // Rawr AE meters a small camera-colour image this pass writes (Dec 21).
     const bool fastRate =
         rawrcam::video::videoModeFps().load(std::memory_order_relaxed) > 30 && output_.extent_.width > 2560u;
     const bool fastSize = output_.extent_.width > 2560u;
@@ -176,7 +177,12 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
         resources_.fast_->record(command, frameSlot, developedFrame, *resources_.demosaic_, *resources_.fastBake_,
                                  bakeTone, target, output_.context_.queueFamily(),
                                  monitorEnabled ? resources_.monitor_[frameSlot].view : resources_.dummyMonitor_.view,
-                                 monitorEnabled, stagePool);
+                                 monitorEnabled, stagePool, 0, 0, bool(sceneMeter));
+        // Dec 21 (user: AE stood still while recording): the fast path hands the meter its small image.
+        if (sceneMeter) {
+            const auto meterImage = resources_.fast_->meterImage(frameSlot);
+            if (meterImage.view != VK_NULL_HANDLE) sceneMeter(command, meterImage.view, meterImage.width, meterImage.height);
+        }
         timing.markVideoDemosaicDone(command, frameSlot);
         timing.markVideoPostDone(command, frameSlot);
         resources_.stagePending_[frameSlot] = true;

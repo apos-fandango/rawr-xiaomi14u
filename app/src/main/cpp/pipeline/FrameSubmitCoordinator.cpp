@@ -679,9 +679,12 @@ void FrameSubmitCoordinator::submitSplitVideoAndMonitor(const SubmitParams& para
                              cameraToAp1, tone, performanceTracker_, acquired.swapIndex.has_value(), splitSubmit,
                              [&](VkCommandBuffer cmd, VkImageView view, uint32_t width, uint32_t height) {
                                  if (!diagnosticsPort_.sceneKeyMeteringEnabled()) return;
-                                 // Spot and focus are on the full frame; the video image is its record crop.
+                                 // Spot and focus are on the full frame; the video image is its record crop. The
+                                 // crop follows the recording's size: the fast path's meter image (Dec 21) is a
+                                 // quarter-size copy of the same window.
+                                 const auto recorded = videoOutput_->extent();
                                  const auto crop = rawrcam::video::videoSourceRect(config_.rawWidth, config_.rawHeight,
-                                                                                   width, height);
+                                                                                   recorded.width, recorded.height);
                                  const auto toCrop = [&](const std::array<float, 4>& source) {
                                      std::array<float, 4> out{};
                                      if (!(source[2] > source[0]) || crop.width <= 0 || crop.height <= 0) return out;
