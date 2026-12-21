@@ -132,6 +132,11 @@ internal fun X14uPresetPlate(
     val engraved = if (classic) ClassicColors.Engraved else Color.White
     val landscape = orientation == Orientation.Landscape
     val fill = Color(0xFF2A2622)
+    val tapNow by androidx.compose.runtime.rememberUpdatedState(onTap)
+    val doubleTapNow by androidx.compose.runtime.rememberUpdatedState(onDoubleTap)
+    val longPressNow by androidx.compose.runtime.rememberUpdatedState(onLongPress)
+    val hasDoubleTap = onDoubleTap != null
+    val hasLongPress = onLongPress != null
     val shape = RoundedCornerShape(13.dp)
     val showName = !landscape && name.isNotBlank()
     val star = if (changed) "*" else ""
@@ -154,12 +159,15 @@ internal fun X14uPresetPlate(
             .border(if (accent) 1.5.dp else 1.dp, if (accent) CaptureColors.Accent else Color.White.copy(alpha = .2f), shape)
             .then(
                 if (onDoubleTap == null && onLongPress == null) Modifier.clickable(enabled = enabled, onClick = onTap)
-                else Modifier.pointerInput(enabled, onDoubleTap, onLongPress) {
+                // X14U (Dec 21, user: taps registered at random): keyed on what can change the gestures, not on the
+                // callbacks. Callers pass new lambdas on every recomposition and the capture screen recomposes many
+                // times a second, so keying on them restarted the detector mid-tap; the latest ones are read instead.
+                else Modifier.pointerInput(enabled, hasDoubleTap, hasLongPress) {
                     if (!enabled) return@pointerInput
                     detectTapGestures(
-                        onTap = { onTap() },
-                        onDoubleTap = onDoubleTap?.let { f -> { _: Offset -> f() } },
-                        onLongPress = onLongPress?.let { f -> { _: Offset -> f() } }
+                        onTap = { tapNow() },
+                        onDoubleTap = if (hasDoubleTap) ({ _: Offset -> doubleTapNow?.invoke() }) else null,
+                        onLongPress = if (hasLongPress) ({ _: Offset -> longPressNow?.invoke() }) else null
                     )
                 }
             )
