@@ -353,7 +353,9 @@ private data class X14uCell(
     /** Dec 15: part of the value is digital gain (ISO past the sensor's range): the value in the accent. */
     val accent: Boolean = false,
     /** Dec 18: set by the mode (Night's frame shutter): a small lock next to the label. */
-    val locked: Boolean = false
+    val locked: Boolean = false,
+    /** Dec 21: after the label in the soft accent (WB: a tint set by hand, "−7G"). */
+    val labelSuffix: String? = null
 )
 
 /** What the control area shows for the selected cell. */
@@ -372,10 +374,13 @@ internal sealed interface X14uEditor {
         val onReset: () -> Unit = {},
         val onDragStart: () -> Unit = {},
         val endIcons: Boolean = false,
-        /** A small text button at the right end (WB: TINT / K); null for none. */
-        val trailing: String? = null,
-        val trailingActive: Boolean = false,
-        val onTrailing: () -> Unit = {},
+        /**
+         * X14U (Dec 21, user): two stacked buttons at the right end choosing what the ruler sets (WB: WB / TINT),
+         * the selected one lit; null for none.
+         */
+        val switchLabels: List<String>? = null,
+        val switchSelected: Int = 0,
+        val onSwitch: (Int) -> Unit = {},
         /** Dec 15: marks past the sensor's range (ISO with digital gain), drawn in the accent. */
         val accent: (Int) -> Boolean = { false },
         /** The value over the needle in the accent (part of it is digital gain). */
@@ -3524,6 +3529,7 @@ private fun exposureCells(
     val aperture = if (row >= 0) options!!.options[row].choices.getOrNull(options.picks.getOrElse(row) { 0 })?.label.orEmpty()
     else quick.nativeApertures[state.selectedLensId]?.let { "f/" + "%.1f".format(it).removeSuffix(".0") } ?: "f/–"
     val wbManual = CaptureTransitions.isWhiteBalanceLocked(state)
+    val (wbTempSet, wbTintSet) = wbSetByHand(state)
     // Auto values show what the camera picked (white balance in Kelvin, focus as a distance), with an A badge.
     val af = when (state.focus.mode) {
         FocusMode.Af -> state.focusDistanceLabel().takeIf { it != "AUTO" } ?: "AF"
@@ -3539,11 +3545,11 @@ private fun exposureCells(
         else X14uCell("f", aperture.replace("f/", "F"), "A", enabled = row >= 0),
         X14uCell("ss", ss, "S", ssManual, auto = !ssManual),
         X14uCell("iso", iso, "ISO", isoManual, auto = !isoManual, accent = isoGain(state)),
-        X14uCell("wb", if (wbManual) "${state.whiteBalanceTemperatureK}K" else awb,
-            // A tint away from 0 shows under the value.
-            if (wbManual && state.whiteBalanceTint != 0) "WB ${if (state.whiteBalanceTint > 0) "+" else ""}${state.whiteBalanceTint}" else "WB",
-            wbManual,
-            enabled = state.capabilities.manualWhiteBalanceSupported || wbManual, auto = !wbManual),
+        // Dec 21 (user): only what was set by hand is marked: the Kelvin in the accent, a hand-set tint after "WB"
+        // with its direction (−7G) in the accent.
+        X14uCell("wb", if (wbManual) "${state.whiteBalanceTemperatureK}K" else awb, "WB", wbTempSet,
+            enabled = state.capabilities.manualWhiteBalanceSupported || wbManual, auto = !wbManual,
+            labelSuffix = if (wbTintSet) wbTintText(state.whiteBalanceTint, compact = true) else null),
         X14uCell("af", if (state.focus.mode == FocusMode.Mf) state.focusDistanceLabel() else af, "F",
             state.focus.mode != FocusMode.Af, auto = state.focus.mode == FocusMode.Af)
     )
@@ -3600,7 +3606,7 @@ private fun X14uCellView(
                 onTap(cell.key)
             }
             .semantics {
-                contentDescription = "${cell.label} ${cell.value}"
+                contentDescription = "${cell.label}${cell.labelSuffix?.let { " tint $it" }.orEmpty()} ${cell.value}"
                 selected = isOpen
             },
         contentAlignment = Alignment.Center
@@ -3637,6 +3643,21 @@ private fun X14uCellView(
                     maxLines = 1,
                     color = labelColor
                 )
+                if (cell.labelSuffix != null) {
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        cell.labelSuffix,
+                        fontFamily = X14uFont,
+                        fontSize = dpText(10.5f),
+                        lineHeight = dpText(12f),
+                        maxLines = 1,
+                        color = when {
+                            isOpen -> CaptureColors.Accent
+                            !cell.enabled -> Color.White.copy(alpha = .25f)
+                            else -> CaptureColors.AccentSoft
+                        }
+                    )
+                }
                 if (cell.locked) {
                     Spacer(Modifier.width(3.dp))
                     androidx.compose.foundation.Canvas(Modifier.size(8.dp, 10.dp)) {
@@ -4111,6 +4132,34 @@ private fun exposureRuler(parameter: ExposureParameter, state: CaptureUiState, d
     )
 }
 
+/** X14U (Dec 21): a tint with its direction, "−18 G" / "+12 M" / "0" ([compact]: "−18G", for the readout). */
+internal fun wbTintText(tint: Int, compact: Boolean = false): String {
+    val gap = if (compact) "" else " "
+    return when {
+        tint > 0 -> "+$tint${gap}M"
+        tint < 0 -> "\u2212${-tint}${gap}G"
+        else -> "0"
+    }
+}
+
+/**
+ * X14U (Dec 21, user): which parts of a manual white balance were set by hand: those that moved away from what auto
+ * white balance showed when WB went manual. Without that reading (a restored WB) the Kelvin counts as set, the tint
+ * when it isn't 0.
+ */
+internal fun wbSetByHand(state: CaptureUiState): Pair<Boolean, Boolean> {
+    if (!CaptureTransitions.isWhiteBalanceLocked(state)) return false to false
+    val mT = state.whiteBalanceMeasuredTemperatureK
+    val mTint = state.whiteBalanceMeasuredTint
+    return (mT == null || state.whiteBalanceTemperatureK != mT) to
+        (if (mTint == null) state.whiteBalanceTint != 0 else state.whiteBalanceTint != mTint)
+}
+
+/**
+ * White balance ruler. X14U (Dec 21, user): WB and TINT stacked at the right choose what it sets; A acts on that
+ * one. WB's A is auto white balance (temperature and tint together: the camera can't measure one while the other is
+ * held). TINT's A puts back the tint auto WB had measured when WB went manual, keeping the Kelvin.
+ */
 private fun wbRuler(
     state: CaptureUiState,
     dispatch: CaptureDispatch,
@@ -4123,25 +4172,27 @@ private fun wbRuler(
     val temp = state.whiteBalanceTemperatureK
     val tint = state.whiteBalanceTint
     val min = WhiteBalanceMode.TEMP_MIN_K
-    // A covers both: auto white balance sets temperature and tint together.
-    val toAuto: () -> Unit = { if (locked) dispatch(SetWhiteBalanceMode(WhiteBalanceMode.Auto)) }
+    val switch = listOf("WB", "TINT")
+    val onSwitch: (Int) -> Unit = { i -> if ((i == 1) != tintMode) onToggleTint() }
     if (tintMode) {
         val tMin = WhiteBalanceMode.TINT_MIN
+        val measured = state.whiteBalanceMeasuredTint
         return X14uEditor.Ruler(
             count = WhiteBalanceMode.TINT_MAX - tMin + 1,
             index = (tint - tMin).coerceIn(0, WhiteBalanceMode.TINT_MAX - tMin),
-            valueText = if (locked) (if (tint > 0) "+$tint" else "$tint") else "AWB",
-            label = { i -> (tMin + i).takeIf { it % 25 == 0 }?.let { v -> if (v > 0) "+$v M" else if (v < 0) "$v G" else "0" } },
+            valueText = if (locked) wbTintText(tint)
+                else state.autoWhiteBalanceTint?.let { "auto ${wbTintText(it)}" } ?: "auto",
+            label = { i -> (tMin + i).takeIf { it % 25 == 0 }?.let { v -> wbTintText(v) } },
             major = { i -> (tMin + i) % 10 == 0 },
             spacing = 8.dp,
             enabled = state.capabilities.manualWhiteBalanceSupported,
-            auto = if (allowAuto) !locked else null,
-            onAuto = toAuto,
+            auto = if (allowAuto) !locked || tint == (measured ?: 0) else null,
+            onAuto = { if (locked) dispatch(SetWhiteBalanceTempTint(temp, measured ?: 0)) },
             // Double-tap: tint back to 0, Kelvin kept.
             onReset = { if (locked) dispatch(SetWhiteBalanceTempTint(temp, 0)) },
-            trailing = "K",
-            trailingActive = true,
-            onTrailing = onToggleTint,
+            switchLabels = switch,
+            switchSelected = 1,
+            onSwitch = onSwitch,
             onDragStart = { if (!locked) dispatch(LockWhiteBalance(temp, tint)) },
             onIndex = { new, _ -> dispatch(SetWhiteBalanceTempTint(temp, tMin + new)) }
         )
@@ -4149,18 +4200,19 @@ private fun wbRuler(
     return X14uEditor.Ruler(
         count = (WhiteBalanceMode.TEMP_MAX_K - min) / 100 + 1,
         index = ((temp - min) / 100f).roundToInt(),
-        valueText = if (locked) "${temp}K" else "AWB",
+        valueText = if (locked) "${temp}K"
+            else state.autoWhiteBalanceTemperatureK?.let { "AWB ${(it / 10f).roundToInt() * 10}K" } ?: "AWB",
         label = { i -> (min + i * 100).takeIf { it % 2000 == 0 }?.let { "${it}K" } },
         major = { i -> (min + i * 100) % 1000 == 0 },
         spacing = 8.dp,
         enabled = state.capabilities.manualWhiteBalanceSupported,
         auto = if (allowAuto) !locked else null,
-        onAuto = toAuto,
+        onAuto = { if (locked) dispatch(SetWhiteBalanceMode(WhiteBalanceMode.Auto)) },
         // Double-tap: Kelvin back to 5200K, tint kept.
         onReset = { if (locked) dispatch(SetWhiteBalanceTempTint(WhiteBalanceMode.TEMP_DEFAULT_K, tint)) else Unit },
-        trailing = "TINT",
-        trailingActive = locked && tint != 0,
-        onTrailing = onToggleTint,
+        switchLabels = switch,
+        switchSelected = 0,
+        onSwitch = onSwitch,
         onDragStart = { if (!locked) dispatch(LockWhiteBalance(temp, tint)) },
         onIndex = { new, _ -> dispatch(SetWhiteBalanceTempTint(min + new * 100, tint)) }
     )
@@ -4624,9 +4676,9 @@ internal fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
                 X14uRuler(editor,
                     if (classic) Modifier.weight(1f).padding(vertical = 6.dp).classicWindow() else Modifier.weight(1f))
             }
-            if (editor.trailing != null) {
+            if (editor.switchLabels != null) {
                 Spacer(Modifier.width(6.dp))
-                X14uTextRoundButton(editor.trailing, editor.trailingActive, orientation, editor.onTrailing)
+                X14uStackedSwitch(editor.switchLabels, editor.switchSelected, editor.onSwitch)
             }
         }
         is X14uEditor.Chips -> X14uChoiceChips(editor.labels, editor.selected, editor.enabled, orientation, Modifier.fillMaxWidth(), editor.onPick, editor.dim)
@@ -4638,6 +4690,50 @@ internal fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
             X14uChoiceChips(editor.top.labels, editor.top.selected, editor.top.enabled, orientation,
                 Modifier.fillMaxWidth().height(32.dp), editor.top.onPick, editor.top.dim)
             if (editor.below != null) Box(Modifier.fillMaxWidth().weight(1f)) { X14uEditorView(editor.below, orientation) }
+        }
+    }
+}
+
+/** X14U (Dec 21): stacked small pills (WB rail: WB over TINT), the selected one lit like a lit A button. */
+@Composable
+private fun X14uStackedSwitch(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    val haptics = LocalCaptureHaptics.current
+    val classic = isClassicStyle()
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                Modifier
+                    .size(if (classic) 48.dp else 44.dp, if (classic) 21.dp else 19.dp)
+                    .background(
+                        when {
+                            on -> CaptureColors.Accent.copy(alpha = .22f)
+                            classic -> ClassicColors.KnobText.copy(alpha = .14f)
+                            else -> Color.White.copy(alpha = .12f)
+                        },
+                        RoundedCornerShape(50)
+                    )
+                    .captureClickable(shape = RoundedCornerShape(50)) {
+                        if (!on) {
+                            haptics.selection()
+                            onPick(i)
+                        }
+                    }
+                    .semantics {
+                        contentDescription = label
+                        this.selected = on
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label, fontFamily = X14uFont, fontWeight = FontWeight.Medium, fontSize = dpText(9.5f), maxLines = 1,
+                    color = when {
+                        on -> CaptureColors.Accent
+                        classic -> ClassicColors.KnobText.copy(alpha = .9f)
+                        else -> Color.White.copy(alpha = .85f)
+                    }
+                )
+            }
         }
     }
 }

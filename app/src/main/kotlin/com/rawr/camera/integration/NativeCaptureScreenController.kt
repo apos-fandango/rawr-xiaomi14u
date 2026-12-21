@@ -384,7 +384,8 @@ class NativeCaptureScreenController(
         val requestId = whiteBalanceRequestIds.incrementAndGet()
         update {
             if (mode == WhiteBalanceMode.ManualTempTint) CaptureTransitions.requestWhiteBalanceMode(it, mode)
-            else CaptureTransitions.snapWhiteBalanceDisplayToMode(it, mode, it.whiteBalanceTemperatureK, it.whiteBalanceTint)
+            else CaptureTransitions.trackWhiteBalanceMeasured(it,
+                CaptureTransitions.snapWhiteBalanceDisplayToMode(it, mode, it.whiteBalanceTemperatureK, it.whiteBalanceTint))
         }
         coordinator.setWhiteBalanceMode(mode.awbValue, requestId)
     }

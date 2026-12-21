@@ -105,6 +105,34 @@ object CaptureTransitions {
         )
     }
 
+    /**
+     * X14U (Dec 21): keeps what auto white balance showed at the moment WB goes manual (see
+     * [CaptureUiState.whiteBalanceMeasuredTemperatureK]); cleared when it leaves manual.
+     */
+    fun trackWhiteBalanceMeasured(before: CaptureUiState, after: CaptureUiState): CaptureUiState = when {
+        after.whiteBalanceMode != WhiteBalanceMode.ManualTempTint ->
+            if (after.whiteBalanceMeasuredTemperatureK == null && after.whiteBalanceMeasuredTint == null) after
+            else after.copy(whiteBalanceMeasuredTemperatureK = null, whiteBalanceMeasuredTint = null)
+        before.whiteBalanceMode != WhiteBalanceMode.ManualTempTint -> {
+            // The display follows the camera's estimate while one exists; without one there is nothing to keep.
+            val measured = neutralSeed(before) != null
+            after.copy(
+                whiteBalanceMeasuredTemperatureK = before.whiteBalanceTemperatureK.takeIf { measured },
+                whiteBalanceMeasuredTint = before.whiteBalanceTint.takeIf { measured }
+            )
+        }
+        else -> after
+    }
+
+    fun requestWhiteBalanceMode(state: CaptureUiState, mode: WhiteBalanceMode): CaptureUiState =
+        trackWhiteBalanceMeasured(state, requestWhiteBalanceModeRaw(state, mode))
+
+    fun setWhiteBalanceTempTint(state: CaptureUiState, temperatureK: Int, tint: Int): CaptureUiState =
+        trackWhiteBalanceMeasured(state, setWhiteBalanceTempTintRaw(state, temperatureK, tint))
+
+    fun lockWhiteBalance(state: CaptureUiState, temperatureK: Int, tint: Int): CaptureUiState =
+        trackWhiteBalanceMeasured(state, lockWhiteBalanceRaw(state, temperatureK, tint))
+
     /** Native estimate shared by display and optimistic manual entry. */
     private fun neutralSeed(state: CaptureUiState): Pair<Int, Int>? {
         val temperatureK = state.autoWhiteBalanceTemperatureK ?: return null
@@ -113,7 +141,7 @@ object CaptureTransitions {
             tint.coerceIn(WhiteBalanceMode.TINT_MIN, WhiteBalanceMode.TINT_MAX)
     }
 
-    fun requestWhiteBalanceMode(state: CaptureUiState, mode: WhiteBalanceMode): CaptureUiState {
+    private fun requestWhiteBalanceModeRaw(state: CaptureUiState, mode: WhiteBalanceMode): CaptureUiState {
         if (mode == WhiteBalanceMode.ManualTempTint && !state.capabilities.manualWhiteBalanceSupported) return state
         if (mode != WhiteBalanceMode.Auto && mode != WhiteBalanceMode.ManualTempTint &&
             mode !in state.capabilities.supportedWhiteBalanceModes
@@ -142,7 +170,7 @@ object CaptureTransitions {
      * state: the dragged axis keeps its new value, the other axis seeds from
      * the last native estimate when available. The MANUAL button passes both
      * axes stale, so both seed. Already-manual drags just clamp.
-     */    fun setWhiteBalanceTempTint(state: CaptureUiState, temperatureK: Int, tint: Int): CaptureUiState {
+     */    private fun setWhiteBalanceTempTintRaw(state: CaptureUiState, temperatureK: Int, tint: Int): CaptureUiState {
         if (!state.capabilities.manualWhiteBalanceSupported) return state
         val reqTemp = temperatureK.coerceIn(WhiteBalanceMode.TEMP_MIN_K, WhiteBalanceMode.TEMP_MAX_K)
         val reqTint = tint.coerceIn(WhiteBalanceMode.TINT_MIN, WhiteBalanceMode.TINT_MAX)
@@ -194,7 +222,7 @@ object CaptureTransitions {
      * the button currently shows, so scrubbing always continues from the
      * live value.
      */
-    fun lockWhiteBalance(state: CaptureUiState, temperatureK: Int, tint: Int): CaptureUiState {
+    private fun lockWhiteBalanceRaw(state: CaptureUiState, temperatureK: Int, tint: Int): CaptureUiState {
         if (!state.capabilities.manualWhiteBalanceSupported) return state
         return state.copy(
             whiteBalanceMode = WhiteBalanceMode.ManualTempTint,

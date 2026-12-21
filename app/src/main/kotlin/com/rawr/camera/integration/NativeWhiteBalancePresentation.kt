@@ -6,7 +6,10 @@ import com.rawr.camera.model.WhiteBalanceMode
 
 /** Native acknowledgment and display projection; no gain conversion or camera policy. */
 internal object NativeWhiteBalancePresentation {
-    fun project(current: CaptureUiState, snapshot: NativeCameraUiSnapshot, latestRequestId: Long): CaptureUiState {
+    fun project(current: CaptureUiState, snapshot: NativeCameraUiSnapshot, latestRequestId: Long): CaptureUiState =
+        CaptureTransitions.trackWhiteBalanceMeasured(current, projectRaw(current, snapshot, latestRequestId))
+
+    private fun projectRaw(current: CaptureUiState, snapshot: NativeCameraUiSnapshot, latestRequestId: Long): CaptureUiState {
         val telemetry = current.copy(
             autoWhiteBalanceTemperatureK = snapshot.autoWbTemperatureK.takeIf { snapshot.hasAutoWbEstimate },
             autoWhiteBalanceTint = snapshot.autoWbTint.takeIf { snapshot.hasAutoWbEstimate }

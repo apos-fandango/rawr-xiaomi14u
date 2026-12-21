@@ -53,9 +53,9 @@ object HelpEntries {
         ), "Merge: Rexture or HDR+ and the number of frames (beside the shutter). Format: JPEG / DNG in the top bar.",
             listOf("still", "picture", "shot", "auto", "priority", "shutter priority", "iso priority", "exposure mode")),
         e("pro", HelpTopic.Shooting, "Pro", listOf("MODE"), listOf(
-            "Full manual control (the manual mode; Photo has only S, A and I). Tap a value in the exposure row to set it on its ruler: shutter (S), ISO (I), aperture (F), white balance and focus. A on the shutter or ISO ruler locks the running value; tap again for auto."
+            "Full manual control (the manual mode; Photo has only S, A and I). Tap a value in the exposure row to set it on its ruler: shutter (S), ISO (I), aperture (F), white balance and focus. A on the shutter or ISO ruler locks the running value; tap again for auto. On the white balance ruler, WB and TINT on the right pick what it sets: A on WB is auto white balance (Kelvin and tint), A on TINT puts back the tint the camera measured and keeps your Kelvin. Under the value, what you set by hand is in red: the Kelvin, and a tint as −7G (green) or +7M (magenta)."
         ), "Exposure row cells; A toggles; MF ruler with the focus loupe and peaking.",
-            listOf("manual", "shutter", "iso", "aperture", "white balance", "m mode")),
+            listOf("manual", "shutter", "iso", "aperture", "white balance", "tint", "m mode")),
         e("night", HelpTopic.Shooting, "Night", listOf("MODE"), listOf(
             "For dark scenes and the night sky. It plans a set of long frames for the light and the phone's steadiness, then aligns and merges them. Astro (Auto) runs about 4 minutes; shorter times are on the time row above the shutter. Use a tripod.",
             "Star trails: the stars' arcs drawn over a long run, the sky and ground kept clean. Keep some ground in view: if the phone sags or is touched, each frame is put back onto the first by it, and a frame shaken while it was exposing is left out and rebuilt from the frames on either side. The burst viewer's Star trails stack does the same from a run's DNGs.",

@@ -897,6 +897,28 @@ class CaptureModelTest {
         assertEquals(3, after.whiteBalanceTint)
     }
 
+    @Test
+    fun manualWhiteBalanceKeepsWhatAutoMeasured() {
+        // Dec 21: going manual keeps what auto WB showed (the tint rail's A goes back to it); auto clears it.
+        val auto = CaptureUiState(capabilities).copy(
+            whiteBalanceMode = WhiteBalanceMode.Auto,
+            whiteBalanceTemperatureK = 3450,
+            whiteBalanceTint = -3,
+            autoWhiteBalanceTemperatureK = 3450,
+            autoWhiteBalanceTint = -3
+        )
+        val tinted = CaptureTransitions.setWhiteBalanceTempTint(CaptureTransitions.lockWhiteBalance(auto, 3450, -3), 3450, -18)
+        assertEquals(3450, tinted.whiteBalanceMeasuredTemperatureK)
+        assertEquals(-3, tinted.whiteBalanceMeasuredTint)
+        assertEquals(-18, tinted.whiteBalanceTint)
+        val back = CaptureTransitions.requestWhiteBalanceMode(tinted, WhiteBalanceMode.Auto)
+        assertEquals(null, back.whiteBalanceMeasuredTint)
+        // No estimate yet (a restored WB): nothing to keep.
+        val restored = CaptureTransitions.lockWhiteBalance(
+            auto.copy(autoWhiteBalanceTemperatureK = null, autoWhiteBalanceTint = null), 5000, 4)
+        assertEquals(null, restored.whiteBalanceMeasuredTemperatureK)
+    }
+
     private inline fun withController(
         timings: CaptureSimulationTimings = CaptureSimulationTimings(),
         block: (InMemoryCaptureScreenController) -> Unit

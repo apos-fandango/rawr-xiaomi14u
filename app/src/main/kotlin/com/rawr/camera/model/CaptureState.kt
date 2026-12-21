@@ -188,6 +188,13 @@ data class CaptureUiState(
     // values only for display and optimistic entry; no sensor math lives here.
     val autoWhiteBalanceTemperatureK: Int? = null,
     val autoWhiteBalanceTint: Int? = null,
+    /**
+     * X14U (Dec 21, user): what auto white balance showed when WB went manual (the camera stops measuring then).
+     * The tint rail's A goes back to this tint, and the readout marks as set by hand only the part that moved away
+     * from it. Null in auto, or when there was no estimate to keep (then both parts count as set by hand).
+     */
+    val whiteBalanceMeasuredTemperatureK: Int? = null,
+    val whiteBalanceMeasuredTint: Int? = null,
     val whiteBalancePanelOpen: Boolean = false,
     /** Auto overlays armed by the user; each renders only while its interaction trigger fires. */
     val armedOverlays: Set<OverlayMode> = emptySet(),
