@@ -2207,7 +2207,7 @@
             "count": 2
           },
           "includePreview": false,
-          "mergeFrameLimit": 8
+          "mergeFrameLimit": 16
         }
       },
       "session": {
@@ -2807,7 +2807,7 @@
             "count": 2
           },
           "includePreview": false,
-          "mergeFrameLimit": 8
+          "mergeFrameLimit": 16
         }
       },
       "session": {
