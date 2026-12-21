@@ -627,11 +627,6 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
          * Film look and recipe from before the editor opened. X14U Rextone: with the look engine on the film lives in
          * the look, so the look is kept and put back too.
          */
-        private data class FilmEditSnapshot(
-            val film: com.rawr.camera.settings.model.FilmSimLook,
-            val recipe: String?,
-            val look: com.rawr.camera.settings.model.LookSettings?
-        )
         private fun snapshot(v: SettingsValues) = FilmEditSnapshot(v.filmSimLook, v.selectedFilmPresetId, v.look)
         private fun restore(v: SettingsValues, s: FilmEditSnapshot) =
             v.copy(filmSimLook = s.film, selectedFilmPresetId = s.recipe, look = if (v.lookEngineEnabled) s.look else v.look)
@@ -1548,4 +1543,11 @@ private data class HorizonConfig(
     val stabilize: Boolean,
     val stabilizeSeconds: Float,
     val focalNorm: Float
+)
+
+/** The film recipe editor's undo point: film, recipe and (Rextone) the look. */
+private data class FilmEditSnapshot(
+    val film: com.rawr.camera.settings.model.FilmSimLook,
+    val recipe: String?,
+    val look: com.rawr.camera.settings.model.LookSettings?
 )
