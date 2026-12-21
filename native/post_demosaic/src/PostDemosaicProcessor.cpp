@@ -678,6 +678,18 @@ void PostDemosaicProcessor::record(VkCommandBuffer cmd, VkImage sourceImage, VkI
                 if (std::isfinite(v)) prm.clipBias = std::clamp(v, 0.0f, 2.0f);
             }
         }
+        // X14U (Dec 21): ceiling on the measured dark-noise term, b <= ceiling * a. User's MF30 (11:28): the fit gave b / a = 2.3 and the shaded
+        // foreground came out neon green (red and blue at 0); capped, it matches the raw. Anchored to the camera's own noise profile (4x its
+        // b / a: the X14U 1x at ISO 50 reports 0.012, so 0.047; measured shots 0.004-0.05), 0.05 without one. adb debug.rawr.chroma_bmax sets
+        // it outright (0 = upstream, no ceiling).
+        prm.maxCrossover = denoise.chromaProfileRatio > 0.0f ? std::clamp(4.0f * denoise.chromaProfileRatio, 0.01f, 0.5f) : 0.05f;
+        {
+            char value[PROP_VALUE_MAX] = {};
+            if (__system_property_get("debug.rawr.chroma_bmax", value) > 0) {
+                const float v = float(std::atof(value));
+                if (std::isfinite(v)) prm.maxCrossover = std::clamp(v, 0.0f, 100.0f);
+            }
+        }
 #endif
         // The source carries these lens-shading gains (the same map the highlight passes assume): the noise model holds for the unshaded values.
         if (shading.valid()) {
@@ -692,6 +704,7 @@ void PostDemosaicProcessor::record(VkCommandBuffer cmd, VkImage sourceImage, VkI
             prm.shading.sensorScale = std::max<uint32_t>(1u, uint32_t(std::lround(geometry.scale)));
         }
         measuredNoise_ = MeasuredNoise{};
+        measuredNoise_.bMax = prm.maxCrossover;
         chromaMeasurePending_ = false;
         raw_denoise::NoiseEstimate est{};
         bool measureOnGpu = false;
@@ -704,7 +717,8 @@ void PostDemosaicProcessor::record(VkCommandBuffer cmd, VkImage sourceImage, VkI
             if (chromaTilesPending_) {
                 std::vector<raw_denoise::NoiseTile> tiles = chromaTiles_->read();
                 raw_denoise::unshadeTiles(tiles.data(), tiles.size(), prm.shading, width_, height_);
-                const raw_denoise::NoiseEstimate prev = raw_denoise::fitNoiseModel(tiles.data(), tiles.size(), 0.42f);
+                raw_denoise::NoiseEstimate prev = raw_denoise::fitNoiseModel(tiles.data(), tiles.size(), 0.42f);
+                if (prev.valid && prm.maxCrossover > 0.0f) prev.b = std::min(prev.b, prm.maxCrossover * prev.a);  // X14U: as chroma_fit.comp
                 if (prev.valid) {
                     const float jump = chromaEmaValid_ ? std::fabs(std::log(prev.a / std::max(chromaEmaA_, 1e-12f))) : 0.0f;
                     const float w = (!chromaEmaValid_ || jump > 1.0f) ? 1.0f : 0.15f;  // restart on a large level jump
@@ -718,7 +732,7 @@ void PostDemosaicProcessor::record(VkCommandBuffer cmd, VkImage sourceImage, VkI
             chromaTilesPending_ = true;
             if (chromaEmaValid_) {
                 est = {chromaEmaA_, chromaEmaB_, true};
-                measuredNoise_ = {est.a, est.b, 1.0f, true};
+                measuredNoise_ = {est.a, est.b, 1.0f, true, prm.maxCrossover};
             }
         } else {
             // Stills: measured on the GPU in this command buffer (tile statistics, fit, merged level step), no host round trip.
@@ -1146,7 +1160,7 @@ void PostDemosaicProcessor::releaseScratch() noexcept {
 void PostDemosaicProcessor::resolveMeasuredNoise() noexcept {
     if (!chromaMeasurePending_ || !chroma_) return;
     const raw_denoise::ChromaModel m = chroma_->measuredModel();
-    measuredNoise_ = {m.a, m.b, m.level, m.valid};
+    measuredNoise_ = {m.a, m.b, m.level, m.valid, measuredNoise_.bMax};
     chromaMeasurePending_ = false;
 }
 uint64_t PostDemosaicProcessor::defringeAllocatedBytes() const noexcept { return labDefringe_ ? labDefringe_->allocatedBytes() : 0; }

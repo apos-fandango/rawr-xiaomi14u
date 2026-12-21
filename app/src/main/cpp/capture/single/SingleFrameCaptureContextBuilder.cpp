@@ -103,9 +103,15 @@ develop::rendered::RenderedStillContext makeSingleFrameRenderContext(
         rendered.denoiseMaxScale = jpeg->develop.denoiseMaxScale;
         rendered.denoiseNoiseA = 0.0f;
         rendered.denoiseNoiseB = 0.0f;
+        // X14U (Dec 21): the frame noise profile's green b / a anchors the chroma denoise's ceiling on its measured model.
+        const auto profileRatio = [&]() {
+            float pa = 0.0f, pb = 0.0f;
+            return develop::rendered::resolveDenoiseNoise(captured.metadata, pa, pb) && pa > 0.0f && pb >= 0.0f ? pb / pa : 0.0f;
+        };
         if (rendered.denoiseStrength > 0.0f && develop::rendered::singleFrameChromaRequested()) {
             // Chroma denoise: the noise level is measured from the image, so no sensor noise profile is needed (the profile is often wrong).
             rendered.chromaDenoise = true;
+            rendered.chromaProfileRatio = profileRatio();
             emit("DENOISE_CHROMA requestId=" + std::to_string(captured.requestId) + " single");
         } else if (rendered.denoiseStrength <= 0.0f && jpeg->develop.multiframeChromaDenoise &&
                    !develop::rendered::legacyDenoiseRequested()) {
@@ -114,6 +120,7 @@ develop::rendered::RenderedStillContext makeSingleFrameRenderContext(
             // denoise never ran on strip merges. Same as the merged path: measured per image, merged input.
             rendered.chromaDenoise = true;
             rendered.chromaMerged = true;
+            rendered.chromaProfileRatio = profileRatio();
             emit("DENOISE_CHROMA requestId=" + std::to_string(captured.requestId) + " merged-strips");
         } else if (rendered.denoiseStrength > 0.0f) {
             if (develop::rendered::resolveDenoiseNoise(captured.metadata, rendered.denoiseNoiseA,

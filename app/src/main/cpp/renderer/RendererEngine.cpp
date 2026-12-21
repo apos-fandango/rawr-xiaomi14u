@@ -936,6 +936,24 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
         context.chromaDenoise = true;  // noise level measured from the image: no DNG noise profile needed
         // A merged DNG gets the same merged noise model and level step as the direct multiframe JPEG (which marks its input as merged).
         context.chromaMerged = source.provenance.find("\"com.rawrcam.processing.source_role\":\"merged\"") != std::string::npos;
+        // X14U (Dec 21): the DNG's NoiseProfile (green b / a) anchors the ceiling on the measured model, as in the camera. The reader takes
+        // 8-value profiles only (Rawr writes 6: Ed's #231 reads those), so Rawr's own DNGs get the 0.05 default for now.
+        {
+            float pa = 0.0f, pb = 0.0f;
+            const bool normalized = rawrcam::develop::rendered::noiseProfileIsNormalized();
+            const int g0 = (source.cfa == 1u || source.cfa == 2u) ? 0 : 1, g1 = (source.cfa == 1u || source.cfa == 2u) ? 3 : 2;
+            double white = source.whiteLevel;
+            if (!(white > 0.0)) {
+                const auto bits = source.info().bits_per_sample;
+                if (bits >= 8 && bits <= 16) white = double((1u << bits) - 1u);
+            }
+            const float black = float(0.5 * (source.black[size_t(g0)] + source.black[size_t(g1)]));
+            if (source.noiseProfileCount == 8 &&
+                raw_denoise::GreenNoiseToNormalized(source.noiseProfile.data(), source.noiseProfile.size(), source.cfa,
+                                                    normalized ? 0.0f : black, normalized ? 1.0f : float(white), pa, pb) &&
+                pa > 0.0f && pb >= 0.0f)
+                context.chromaProfileRatio = pb / pa;
+        }
     } else if (context.denoiseStrength > 0.0f) {
         const int g0 = (source.cfa == 1u || source.cfa == 2u) ? 0 : 1;
         const int g1 = (source.cfa == 1u || source.cfa == 2u) ? 3 : 2;

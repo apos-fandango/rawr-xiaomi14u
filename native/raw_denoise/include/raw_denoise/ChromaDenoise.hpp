@@ -57,6 +57,9 @@ struct ChromaParams {
     bool mergedInput = false;    // input is a multiframe merge: merged band noise shape, no black-clip bias correction
     float clipBias = 1.0f;       // black-clip bias correction for single frames (0 = off)
     float lumaFine = 2.0f;       // Wiener threshold of the luma fine band (luma reference for the colour ratios)
+    // X14U (Dec 21): a measured model keeps b <= maxCrossover * a (the level where read noise equals shot noise, normalised). This sensor
+    // measures 0.004-0.05; the fit's outliers (2-6) turned dark, shading-boosted corners neon green. 0 = no ceiling.
+    float maxCrossover = 0.05f;
     // Working memory: half-resolution planes, 7 bytes per input pixel (9 with the single-frame clip-bias correction). Images whose planes exceed
     // the budget are processed in horizontal strips that overlap by stripHalo half-resolution rows on each side; with the full reach of the
     // filters (133 rows) the output is identical to one pass over the whole image.

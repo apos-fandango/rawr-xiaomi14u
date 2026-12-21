@@ -111,6 +111,7 @@ int main(int argc, char** argv) {
             else if (k == "--keep") prm.keepReal = f();
             else if (k == "--lref") prm.lumaReference = f();
             else if (k == "--merged") prm.mergedInput = f() != 0.0f;
+            else if (k == "--bmax") prm.maxCrossover = f();
             else if (k == "--auto") autoNoise = true;
             else if (k == "--gpu-measure") gpuMeasure = true;  // every run measures the model on the GPU in its own command buffer
             else if (k == "--reps") reps = (uint32_t)std::stoul(need());

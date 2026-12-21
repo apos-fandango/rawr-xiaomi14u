@@ -552,7 +552,7 @@ void ChromaDenoise::recordMeasure(VkCommandBuffer cmd, const ChromaNoiseTiles& t
         uint32_t t[4];
         uint32_t img[4];
         float f[4];
-    } pc{{count, tiles.tilesPerRow(), tiles.stride(), 0u}, {width, height, 0u, 0u}, {kappa, 0.0f, 0.0f, 0.0f}};
+    } pc{{count, tiles.tilesPerRow(), tiles.stride(), 0u}, {width, height, 0u, 0u}, {kappa, std::max(params.maxCrossover, 0.0f), 0.0f, 0.0f}};
     static_assert(sizeof(pc) == 48, "fit push constants");
     dispatch(cmd, im.fit, set, 1, 1, &pc, sizeof(pc));
 }

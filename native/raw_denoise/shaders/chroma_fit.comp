@@ -17,7 +17,7 @@ layout(std430, set = 0, binding = 2) buffer Work { vec4 work[]; };  // unshaded 
 layout(push_constant) uniform P {
     uvec4 t;    // tile count, tiles per row, tile stride (every stride-th 32x32 tile was measured), unused
     uvec4 img;  // unused
-    vec4 f;     // kappa (fine-band response of the estimator)
+    vec4 f;     // x: kappa (fine-band response of the estimator); y: X14U ceiling on b / a (0 = none)
 } p;
 
 const int kBins = 14;
@@ -249,6 +249,11 @@ void main() {
         int best = 0;
         for (int k = 1; k < 3; k++)
             if (rCost[k] < rCost[best]) best = k;
-        noiseModel = vec4(exp(rA[best]), exp(rB[best]), 1.0, 1.0);
+        // X14U (Dec 21): b is capped at p.f.y * a. The fit sometimes returns a dark-noise term 50-1000x the physical one (user's MF30, b / a =
+        // 2.3; the editor's previews of it 5.9; every other shot 0.004-0.05): the transform then turns nearly linear, colour scales with
+        // brightness and the dark, shading-boosted corners took the raw (green) colour of their surroundings, red and blue clipped at 0.
+        float a = exp(rA[best]), b = exp(rB[best]);
+        if (p.f.y > 0.0) b = min(b, p.f.y * a);
+        noiseModel = vec4(a, b, 1.0, 1.0);
     }
 }

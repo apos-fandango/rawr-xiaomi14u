@@ -128,6 +128,8 @@ struct RenderedStillContext {
     // when set (the wavelet fields are then ignored); chromaMerged = the render input is a multiframe merge.
     bool chromaDenoise = false;
     bool chromaMerged = false;
+    // X14U (Dec 21): the frame noise profile's green b / a (0 = none), anchor of the chroma denoise's ceiling on its measured model.
+    float chromaProfileRatio = 0.0f;
     // 1A multiframe sensor-clip OR evidence. Set by MfsrCaptureJob when
     // the reference RAW sensor bits were ORed into the clip mask; used only
     // for accurate logging/diagnostics (behavior already baked into the mask).

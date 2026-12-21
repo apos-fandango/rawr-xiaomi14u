@@ -1239,6 +1239,12 @@ void MfsrCaptureJob::runStages(Published& published) {
                     // Chroma denoise measures the merged image's noise level itself (burst-fit model not needed).
                     renderedContext.chromaDenoise = true;
                     renderedContext.chromaMerged = true;
+                    // X14U (Dec 21): the reference frame's noise profile (b / a) anchors the ceiling on the measured model.
+                    {
+                        float pa = 0.0f, pb = 0.0f;
+                        if (develop::rendered::resolveDenoiseNoise(job->referenceMetadata, pa, pb) && pa > 0.0f && pb >= 0.0f)
+                            renderedContext.chromaProfileRatio = pb / pa;
+                    }
                     outputInfo.chromaDenoiseLabel = "chroma (measured per image, merged)";
                 } else if (mergedJpeg.develop.multiframeChromaDenoise) {
                     const auto& n = mergeResult->estimatedNoise;

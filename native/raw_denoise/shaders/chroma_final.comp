@@ -120,7 +120,15 @@ void main() {
         n /= 16.0;
         ysRef = ys + max(0.0, 1.0 - p.lum.z * p.lum.z / max(n, 1e-6)) * fineBand[t.y * kTile + t.x];
     }
-    vec3 zs = max(vstInverse(fromAxes(vec3(uv, ysRef))) * g * p.wb.rgb, vec3(0.0));  // smooth colour estimate, white balanced linear, inside the gamut
+    // Smooth colour estimate, white balanced linear. X14U (Dec 21): when it leaves the gamut (a channel below zero) the pixel keeps its own
+    // colour instead of having that channel clipped: with a wrong noise model (user's MF30) the clip turned shaded areas neon green, red and
+    // blue at 0. Lab on that DNG with the bad model: crushed pixels 2.0% -> 0.002% (the patch stays greenish: the fix for that is the
+    // ceiling on the model, chroma_fit.comp). Colours inside the gamut are unchanged.
+    vec3 zs = vstInverse(fromAxes(vec3(uv, ysRef))) * g * p.wb.rgb;
+    if (min(zs.r, min(zs.g, zs.b)) < 0.0) {
+        vec3 own = max(src.rgb * p.wb.rgb, vec3(0.0));
+        zs = own.r + own.g + own.b > 1e-7 ? own : vec3(1.0);
+    }
     vec3 zo = src.rgb * p.wb.rgb;
     float ss = zs.r + zs.g + zs.b;
     float so = max(zo.r + zo.g + zo.b, 0.0);  // the clip-bias shift can push a clipped pixel's sum below zero
