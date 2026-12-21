@@ -308,6 +308,7 @@ class MainActivity : ComponentActivity() {
                     presetActions = captureViewModel.presetActions,
                     filmRecipes = filmRecipes,
                     filmRecipeActions = captureViewModel.filmRecipeActions,
+                    lookPickerActions = captureViewModel.lookPickerActions,
                     onToggleAudioMuted = captureViewModel::toggleAudioMuted,
                     onOpenVideoSettings = {
                         startActivity(

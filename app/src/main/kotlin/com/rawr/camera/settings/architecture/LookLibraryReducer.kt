@@ -21,6 +21,8 @@ internal fun reduceLookLibrary(state: SettingsUiState, action: SettingsApplicati
         is DeleteLook -> v.withLookLibrary(library.delete(action.id))
         is MoveLook -> v.copy(lookLibrary = library.move(action.from, action.to))
         is SetLookEnabled -> v.withLookLibrary(library.setEnabled(action.id, action.enabled))
+        is SortLooks -> v.copy(lookLibrary = library.sorted(action.by))
+        is SetLooksEnabled -> v.withLookLibrary(action.ids.fold(library) { lib, id -> lib.setEnabled(id, action.enabled) })
         is SetRextoneReferences -> v.copy(rextoneReferences = LookReference.tidy(action.references))
         else -> v
     }

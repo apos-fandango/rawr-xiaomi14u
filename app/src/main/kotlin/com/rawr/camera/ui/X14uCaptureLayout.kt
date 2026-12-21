@@ -394,6 +394,8 @@ internal sealed interface X14uEditor {
         val enabled: Boolean = true,
         /** Chips drawn dimmed but still tappable (film settings whose effect is off). */
         val dim: Set<Int> = emptySet(),
+        /** X14U (Dec 22): every chip the same width, long labels ending in … (no scrolling); null = by the labels. */
+        val even: Boolean? = null,
         val onPick: (Int) -> Unit
     ) : X14uEditor
 
@@ -639,12 +641,20 @@ internal fun X14uCaptureLayout(
     var filmEditTurnedOn by remember { mutableStateOf(false) }
     // The chosen setting inside a film section (its chip; Nov 26 sections editor).
     var filmItem by remember { mutableStateOf<String?>(null) }
+    // X14U Rextone look picker (Dec 22): All's grid between the picture and the shutter row.
+    val lookPickerActions = LocalCaptureExtras.current.lookPickerActions
+    var lookGridOpen by remember { mutableStateOf(false) }
     val closeAll: () -> Boolean = {
         // Dec 13 (the friend's idea): a tap on the picture closes the bracket panel too.
         val bracketPanel = X14uPickerState.key == X14uPickerState.BURST_BRACKET
         if (bracketPanel) X14uPickerState.key = null
         val open = selected != null || panel != null || toolsOpen || cropOpen || presetsOpen || presetSheet != null || timedOpen ||
-            filmOpen || filmSheet != null || modesOpen || bracketPanel
+            filmOpen || filmSheet != null || modesOpen || bracketPanel || lookGridOpen
+        // The look grid: a tap on the picture (or anything that closes the panels) keeps the look shown.
+        if (lookGridOpen) {
+            lookPickerActions.keep()
+            lookGridOpen = false
+        }
         modesOpen = false
         selected = null
         filmOpen = false
@@ -678,6 +688,28 @@ internal fun X14uCaptureLayout(
     val film = state.filmSimEnabled && !isVideo && filmQuick != null
     // X14U Rextone step 3: the look engine is on (renderProfiles carries the look and the library's looks).
     val lookEngine = renderProfiles.look != null && !renderProfiles.log
+    // The look grid opens from the LOOK row's All (the panels close; the grid takes their place below the picture).
+    var lookGridBefore by remember { mutableStateOf<String?>(null) }
+    val openLookGrid: () -> Unit = {
+        closeAll()
+        lookPickerActions.begin()
+        lookGridBefore = renderProfiles.activeLookId
+        lookGridOpen = true
+    }
+    val cancelLookGrid: () -> Unit = {
+        lookPickerActions.cancel()
+        lookGridOpen = false
+    }
+    LaunchedEffect(lookEngine) { if (!lookEngine && lookGridOpen) lookGridOpen = false }
+    // A photo taken while a look is previewed keeps it.
+    var capturesSeen by remember { mutableStateOf(state.pendingCaptures.size) }
+    LaunchedEffect(state.pendingCaptures.size) {
+        if (lookGridOpen && state.pendingCaptures.size > capturesSeen) {
+            lookPickerActions.keep()
+            lookGridBefore = renderProfiles.activeLookId
+        }
+        capturesSeen = state.pendingCaptures.size
+    }
     // X14U (Nov 29): the FILM plate is the only film control (its strip leads with OFF), so it works with film off too.
     val filmAvailable = !isVideo && filmQuick != null
     val lutStrengths by com.rawr.camera.settings.model.LutStrengthSettings.strengths.collectAsState()
@@ -1635,11 +1667,19 @@ internal fun X14uCaptureLayout(
                                     else -> Unit
                                 }
                             }
-                        } else X14uEditor.Chips(
-                            looks.map { "${it.number} ${it.name}" },
-                            looks.indexOfFirst { it.id == renderProfiles.activeLookId },
-                            enabled = !renderProfiles.locked
-                        ) { i -> onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SavedLook(looks[i].id)) }
+                        } else {
+                            // Dec 22 (user: no long sideways scrolling): pinned looks, the look in use and recent ones,
+                            // then All, which opens the grid between the picture and the shutter row.
+                            val row = renderProfiles.rowLookIds.mapNotNull { id -> looks.firstOrNull { it.id == id } }
+                            X14uEditor.Chips(
+                                row.map { (if (it.pinned) "★" else "") + "${it.number} ${it.name}" } + "All",
+                                row.indexOfFirst { it.id == renderProfiles.activeLookId },
+                                enabled = !renderProfiles.locked,
+                                even = true
+                            ) { i ->
+                                if (i >= row.size) openLookGrid() else lookPickerActions.choose(row[i].id)
+                            }
+                        }
                     }
                 }
                 "PROFILE" -> {
@@ -2598,7 +2638,7 @@ internal fun X14uCaptureLayout(
                 )
                 // Preset badge just above the Look button: text only, grey P0, accent P1…, "*" once changed (only
                 // where there's no room for the nameplate under the shutter row).
-                if (activePreset != null && !plateBelow) {
+                if (activePreset != null && !plateBelow && !lookGridOpen) {
                     X14uPresetBadge(
                         label = activePreset.label + if (presetChanged) "*" else "",
                         accent = !activePreset.isBaseline,
@@ -3012,6 +3052,26 @@ internal fun X14uCaptureLayout(
                     }
                 }
             }
+            // X14U Rextone look picker (Dec 22): All's grid from under the picture to the shutter row (which stays).
+            androidx.activity.compose.BackHandler(enabled = lookGridOpen) { cancelLookGrid() }
+            if (lookGridOpen && lookEngine) {
+                X14uLookGrid(
+                    looks = renderProfiles.looks,
+                    activeId = renderProfiles.activeLookId,
+                    beforeId = lookGridBefore,
+                    enabled = !renderProfiles.locked,
+                    onPreview = lookPickerActions::preview,
+                    onPin = lookPickerActions::pin,
+                    onMove = lookPickerActions::move,
+                    onOk = {
+                        lookPickerActions.keep()
+                        lookGridOpen = false
+                    },
+                    onCancel = cancelLookGrid,
+                    modifier = Modifier.zIndex(30f).fillMaxWidth().offset(y = rowY)
+                        .height((shutterCenter - 46.dp - rowY).coerceAtLeast(120.dp))
+                )
+            }
             X14uShutterRow(
                 state, dispatch, quick, latestImageUri, onOpenLatestImage, onOpenRenderer, onOpenFilmSimSettings,
                 onOpenMultiframeSettings, onOpenLensSettings, onQuickEvent, videoControls, onToggleVideoRecording,
@@ -3035,7 +3095,7 @@ internal fun X14uCaptureLayout(
                 },
                 framesOpen = selected == FRAMES_KEY && panel == null
             )
-            if (activePreset != null && plateBelow) {
+            if (activePreset != null && plateBelow && !lookGridOpen) {
                 Row(
                     // Nov 29: the preset plate under the gallery's left edge, the FILM plate (mirrored) under the frames
                     // button's right edge.
@@ -4840,7 +4900,7 @@ internal fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
                 X14uStackedSwitch(editor.switchLabels, editor.switchSelected, editor.onSwitch)
             }
         }
-        is X14uEditor.Chips -> X14uChoiceChips(editor.labels, editor.selected, editor.enabled, orientation, Modifier.fillMaxWidth(), editor.onPick, editor.dim)
+        is X14uEditor.Chips -> X14uChoiceChips(editor.labels, editor.selected, editor.enabled, orientation, Modifier.fillMaxWidth(), editor.onPick, editor.dim, editor.even)
         is X14uEditor.Message -> Text(
             editor.text, fontFamily = X14uFont, fontSize = dpText(12f), color = CaptureColors.Muted,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
@@ -5004,12 +5064,13 @@ internal fun X14uChoiceChips(
     orientation: Orientation,
     modifier: Modifier,
     onPick: (Int) -> Unit,
-    dim: Set<Int> = emptySet()
+    dim: Set<Int> = emptySet(),
+    forceEven: Boolean? = null
 ) {
     // Style C (user's choice): one dark track with the selected choice highlighted. Short sets share the width
     // evenly; long ones (profiles, presets) keep their own widths and scroll inside the track.
     val haptics = LocalCaptureHaptics.current
-    val even = labels.size in 2..6 && labels.all { it.length <= 7 }
+    val even = forceEven ?: (labels.size in 2..6 && labels.all { it.length <= 7 })
     val track = RoundedCornerShape(50)
     val classic = isClassicStyle()
     Box(modifier, contentAlignment = Alignment.Center) {

@@ -59,6 +59,7 @@ class PersistentSettingsController(
             is SaveAgxLook, is ApplyAgxLook, is RenameAgxLook, is DeleteAgxLook,
             is UpdateAgxLook, is ImportAgxLook -> reduceAgxLooks(state, action)
             is SelectLook, is SaveLookAsNew, is SaveActiveLook, is RevertLook, is AddLookToLibrary, is ImportLookWithLuts, is DuplicateLook,
+            is SortLooks, is SetLooksEnabled,
             is RenameLook, is DeleteLook, is MoveLook, is SetLookEnabled, is SetRextoneReferences -> reduceLookLibrary(state, action)
 
             is SetFilmSimEnabled, is SetFilmSimNumericValue,

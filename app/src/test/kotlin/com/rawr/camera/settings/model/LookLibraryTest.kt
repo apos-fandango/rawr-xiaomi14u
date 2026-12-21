@@ -223,6 +223,57 @@ class LookLibraryTest {
         assertEquals(v.activeLookId, v.withPresetGroups(base(), setOf(PresetGroup.Look)).activeLookId)
     }
 
+    // ---- X14U look picker (Dec 22) ----
+
+    @Test fun lookRowHoldsPinsTheLookInUseAndRecents() {
+        var v = base().copy(lookEngineEnabled = true).withLookLibraryReady()
+        val films = v.lookLibrary.enabled.filter { it.look.filmOn }.map { it.id }
+        v = v.selectingLook(films[0]).withLookRecent(films[0])
+        v = v.selectingLook(films[1]).withLookRecent(films[1])
+        v = v.selectingLook(films[2]).withLookRecent(films[2])
+        // In use first (no pins), then the recent ones, four at most.
+        assertEquals(listOf(films[2], films[1], films[0]), v.lookRow().take(3))
+        assertTrue(v.lookRow().size <= LOOK_ROW_SIZE)
+        // Pins lead, in list order; the look in use stays in the row however many are pinned.
+        v = v.withLookPinned(BuiltInLooks.AGX_RAWR_ID, true).withLookPinned(BuiltInLooks.NTRL_ID, true)
+        assertEquals(listOf(BuiltInLooks.NTRL_ID, BuiltInLooks.AGX_RAWR_ID, films[2]), v.lookRow().take(3))
+        v = films.take(4).fold(v) { acc, id -> acc.withLookPinned(id, true) }
+        assertTrue(films[2] in v.lookRow())
+        assertEquals(LOOK_ROW_SIZE, v.lookRow().size)
+        // Unpinned again; recents keep at most LOOK_RECENTS_KEPT, most recent first, once each.
+        assertFalse(BuiltInLooks.NTRL_ID in v.withLookPinned(BuiltInLooks.NTRL_ID, false).pinnedLookIds())
+        val many = films.fold(v) { acc, id -> acc.withLookRecent(id) }.withLookRecent(films[0])
+        assertEquals(films[0], many.recentLookIds().first())
+        assertEquals(LOOK_RECENTS_KEPT, many.recentLookIds().size)
+        assertEquals(many.recentLookIds().distinct(), many.recentLookIds())
+    }
+
+    @Test fun groupsSortAndMove() {
+        val v = base().copy(lookEngineEnabled = true).withLookLibraryReady()
+        val lib = v.lookLibrary
+        assertEquals(LookGroup.Tone, lib.byId(BuiltInLooks.NTRL_ID)?.group())
+        assertTrue(lib.looks.any { it.group() == LookGroup.BuiltIn })
+        assertTrue(lib.looks.filter { it.id.startsWith(FILM_LOOK_PREFIX + "stock_") }.all { it.group() == LookGroup.PlainStock })
+        // By name: tone looks first, then film looks, each A to Z; nothing is lost and show / hide stays.
+        val byName = lib.sorted(LookSort.Name)
+        assertEquals(lib.looks.map { it.id }.toSet(), byName.looks.map { it.id }.toSet())
+        val film = byName.looks.dropWhile { !it.look.filmOn }
+        assertTrue(byName.looks.takeWhile { !it.look.filmOn }.size == lib.looks.count { !it.look.filmOn })
+        assertEquals(film.map { it.name.lowercase() }.sorted(), film.map { it.name.lowercase() })
+        assertEquals(lib.looks.associate { it.id to it.enabled }, byName.looks.associate { it.id to it.enabled })
+        // By film stock: the same stock together.
+        val byStock = lib.sorted(LookSort.FilmStock).looks.filter { it.look.filmOn }.map { it.look.film.film }
+        assertEquals(byStock.distinct().size, byStock.zipWithNext().count { (a, b) -> a != b } + 1)
+        // A drag: before or after the target.
+        val ids = lib.looks.map { it.id }
+        val moved = lib.moveTo(ids[5], ids[2], after = false).looks.map { it.id }
+        assertEquals(ids[5], moved[2])
+        assertEquals(ids[2], moved[3])
+        val after = lib.moveTo(ids[2], ids[5], after = true).looks.map { it.id }
+        assertEquals(after.indexOf(ids[5]) + 1, after.indexOf(ids[2]))
+        assertSame(lib, lib.moveTo(ids[1], ids[1], after = true))
+    }
+
     @Test fun agxEditsGoIntoTheLookNotIntoTheAppsOwnAgxSettings() {
         val c = controller()
         c.dispatch(SelectLook(BuiltInLooks.AGX_RAWR_ID))

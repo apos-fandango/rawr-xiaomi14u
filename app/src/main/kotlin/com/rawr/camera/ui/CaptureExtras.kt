@@ -71,7 +71,8 @@ data class CaptureExtras(
     val presetActions: PresetActions = PresetActions.None,
     /** X14U film recipes: the FILM plate next to the preset plate and its strip. */
     val filmRecipes: FilmRecipesUi = FilmRecipesUi(),
-    val filmRecipeActions: FilmRecipeActions = FilmRecipeActions.None
+    val filmRecipeActions: FilmRecipeActions = FilmRecipeActions.None,
+    val lookPickerActions: LookPickerActions = LookPickerActions.None
 )
 
 val LocalCaptureExtras = staticCompositionLocalOf { CaptureExtras() }

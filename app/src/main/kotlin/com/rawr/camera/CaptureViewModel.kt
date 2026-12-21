@@ -51,6 +51,9 @@ import com.rawr.camera.settings.model.isUserFilmPreset
 import com.rawr.camera.settings.model.orderedFilmPresets
 import com.rawr.camera.settings.model.withFilmPresetDeleted
 import com.rawr.camera.settings.model.withFilmPresetMoved
+import com.rawr.camera.settings.model.moveTo
+import com.rawr.camera.settings.model.withLookPinned
+import com.rawr.camera.settings.model.withLookRecent
 import com.rawr.camera.settings.model.withFilmPresetHidden
 import com.rawr.camera.settings.model.hiddenFilmPresetIds
 import com.rawr.camera.settings.model.withFilmPresetRenamed
@@ -657,6 +660,39 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 peekSaved = null
                 settingsEditor.update { restore(it, saved) }
             }
+        }
+    }
+
+    /** X14U Rextone look picker (Dec 22): the LOOK tab's row and All's grid (X14uLookPicker). */
+    val lookPickerActions: com.rawr.camera.ui.LookPickerActions = object : com.rawr.camera.ui.LookPickerActions {
+        /** The look in use (with any unsaved changes) when the grid opened. */
+        private var before: Pair<com.rawr.camera.settings.model.LookSettings, String?>? = null
+
+        private fun select(id: String) =
+            selectRenderProfileFromCapture(com.rawr.camera.model.RenderProfileSelection.SavedLook(id))
+
+        override fun choose(id: String) {
+            select(id)
+            settingsEditor.update { it.withLookRecent(id) }
+        }
+        override fun begin() {
+            val v = settingsEditor.state.value
+            before = v.effectiveLook() to v.activeLookId
+        }
+        override fun preview(id: String) { select(id) }
+        override fun keep() {
+            before = null
+            settingsEditor.update { v -> v.activeLookId?.let(v::withLookRecent) ?: v }
+        }
+        override fun cancel() {
+            val (look, id) = before ?: return
+            before = null
+            settingsEditor.update { it.copy(look = look, activeLookId = id) }
+            mutableRenderProfiles.value = settingsEditor.state.value.withLensOverrides().toRenderProfileQuickState()
+        }
+        override fun pin(id: String, pinned: Boolean) { settingsEditor.update { it.withLookPinned(id, pinned) } }
+        override fun move(id: String, targetId: String, after: Boolean) {
+            settingsEditor.update { it.copy(lookLibrary = it.lookLibrary.moveTo(id, targetId, after)) }
         }
     }
 

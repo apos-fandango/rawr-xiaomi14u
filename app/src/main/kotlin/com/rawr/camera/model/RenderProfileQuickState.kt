@@ -71,7 +71,9 @@ data class RenderProfileQuickState(
     /** The look in use as saved in the library (what the strip resets to); null when it is not saved. */
     val savedLook: com.rawr.camera.settings.model.LookSettings? = null,
     /** Changes were just dropped and can still be brought back. */
-    val lookDiscarded: Boolean = false
+    val lookDiscarded: Boolean = false,
+    /** X14U (Dec 22): the LOOK tab's row (pinned, in use, recent), ids of [looks]. */
+    val rowLookIds: List<String> = emptyList()
 )
 
 data class LookQuickItem(
@@ -80,5 +82,7 @@ data class LookQuickItem(
     val film: Boolean,
     val builtIn: Boolean = false,
     /** X14U: "L2" / "F7", the look's number on the capture screen (X14uFilmLooks.numbers). */
-    val number: String = ""
+    val number: String = "",
+    /** X14U (Dec 22): pinned to the LOOK tab's row. */
+    val pinned: Boolean = false
 )

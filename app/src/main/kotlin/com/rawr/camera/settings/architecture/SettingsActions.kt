@@ -170,6 +170,12 @@ data class RenameLook(val id: String, val name: String) : SettingsApplicationAct
 data class DeleteLook(val id: String) : SettingsApplicationAction
 data class MoveLook(val from: Int, val to: Int) : SettingsApplicationAction
 data class SetLookEnabled(val id: String, val enabled: Boolean) : SettingsApplicationAction
+
+/** X14U (Dec 22): sorts the look list once (by name or film stock); later drags move on from it. */
+data class SortLooks(val by: com.rawr.camera.settings.model.LookSort) : SettingsApplicationAction
+
+/** X14U (Dec 22): Show all / Hide all of a Settings group (the last shown look stays). */
+data class SetLooksEnabled(val ids: List<String>, val enabled: Boolean) : SettingsApplicationAction
 /** Replaces the reference pictures of a look (the built-in chart when empty). */
 data class SetRextoneReferences(val references: List<com.rawr.camera.settings.model.LookReference>) : SettingsApplicationAction
 
