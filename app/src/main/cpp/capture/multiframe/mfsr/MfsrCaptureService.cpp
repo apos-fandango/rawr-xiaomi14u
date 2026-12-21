@@ -317,6 +317,9 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                     restored->dumpRzslRequested = original.dumpRzslRequested;
                     // Not part of the journal: carried over from the live request.
                     restored->mergedJpeg.develop.multiframeNativeRgb = original.mergedJpeg.develop.multiframeNativeRgb;
+                    // Upstream #233 (Ed): nor is the output gamut (JPEG Color Space, Display P3): a restored burst (every
+                    // full-size one) wrote sRGB. (His look and photo-aspect fields are not in this fork.)
+                    restored->mergedJpeg.output.outputGamut = original.mergedJpeg.output.outputGamut;
                     MfsrCaptureJob::Context ctx{vulkan_,
                                                 queue0Mutex_,
                                                 filesDir_,
