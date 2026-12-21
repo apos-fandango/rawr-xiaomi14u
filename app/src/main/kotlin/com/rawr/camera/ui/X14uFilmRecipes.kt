@@ -67,7 +67,12 @@ data class FilmRecipeItem(
     val exposure: String,
     val format: String,
     /** X14U (Dec 13): grain, halation and diffusion in short ("Grain 0.4 · Hal. off · Diff. off"). */
-    val effects: String = ""
+    val effects: String = "",
+    /**
+     * X14U Rextone (Dec 22): a tone look's card on the look strip: a neutral ribbon, [film] holds its tone mapper and
+     * [format] "tone", and a small tone curve where film cards have sprockets.
+     */
+    val tone: Boolean = false
 )
 
 data class FilmRecipesUi(
@@ -166,6 +171,8 @@ internal fun X14uFilmRecipeStrip(
     /** X14U (Nov 29): film on or off; with [onOff], an OFF card leads the strip (the FILM plate is the only film control). */
     filmOn: Boolean = true,
     onOff: (() -> Unit)? = null,
+    /** X14U Rextone (Dec 22): the header's name ("Looks" on the look strip). */
+    title: String = "Film recipes",
     /** X14U (Dec 13): the recipe whose details show (its card widens; the title row holds its actions). */
     details: String? = null,
     onCloseDetails: () -> Unit = {},
@@ -240,7 +247,7 @@ internal fun X14uFilmRecipeStrip(
                         .testTag("x14u_film_hidden_count"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Film recipes", fontFamily = X14uFont, fontSize = dpText(15f), color = engraved)
+                    Text(title, fontFamily = X14uFont, fontSize = dpText(15f), color = engraved)
                     if (hiddenCount > 0) Text("  $hiddenCount hidden", fontFamily = X14uFont, fontSize = dpText(12.5f), color = accent)
                 }
             }
@@ -363,7 +370,7 @@ internal fun X14uFilmRecipeStrip(
                             .clip(RoundedCornerShape(12.dp))
                             .background(cardFill)
                             // X14U (Dec 2): the ribbon is part of the card (clipped to its corners, under its border), not a strip on top.
-                            .cardRibbon(filmRibbonColor(item.film).copy(alpha = if (isClassicStyle()) .75f else 1f))
+                            .cardRibbon((if (item.tone) ToneRibbon else filmRibbonColor(item.film)).copy(alpha = if (isClassicStyle()) .75f else 1f))
                             .then(
                                 if (selected || open) Modifier.border(if (open) 2.dp else 1.2.dp, accent, RoundedCornerShape(12.dp))
                                 else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
@@ -399,7 +406,7 @@ internal fun X14uFilmRecipeStrip(
                             Row(Modifier.fillMaxWidth().padding(start = 9.dp, end = 8.dp, top = 1.dp)) {
                                 Text(filmIsoLabel(item.film) ?: item.film, fontFamily = FilmMono, fontSize = dpText(10.5f),
                                     color = engraved.copy(alpha = .55f), maxLines = 1, modifier = Modifier.weight(1f))
-                                Text(filmFormatShort(item.format), fontFamily = FilmMono, fontSize = dpText(10.5f),
+                                Text(if (item.tone) item.format else filmFormatShort(item.format), fontFamily = FilmMono, fontSize = dpText(10.5f),
                                     color = engraved.copy(alpha = .55f), maxLines = 1)
                             }
                             Spacer(Modifier.weight(1f))
@@ -408,7 +415,8 @@ internal fun X14uFilmRecipeStrip(
                         }
                         // Pinned to the card's foot on its own (Dec 2: with the name on its own line the column ran
                         // past a short card and clipped them).
-                        FilmSprockets(engraved.copy(alpha = .16f), Modifier.align(Alignment.BottomStart).padding(start = 9.dp, bottom = 6.dp))
+                        if (item.tone) ToneCurveGlyph(engraved.copy(alpha = .22f), Modifier.align(Alignment.BottomStart).padding(start = 9.dp, bottom = 5.dp))
+                        else FilmSprockets(engraved.copy(alpha = .16f), Modifier.align(Alignment.BottomStart).padding(start = 9.dp, bottom = 6.dp))
                         }
                     }
                 }
@@ -618,3 +626,41 @@ internal val CARD_RIBBON = 5.dp
 /** The card's ribbon, drawn in its background (clip the card first; its border, drawn after, sits on top). */
 internal fun Modifier.cardRibbon(color: Color): Modifier =
     drawBehind { drawRect(color, size = androidx.compose.ui.geometry.Size(size.width, CARD_RIBBON.toPx())) }
+
+/** X14U Rextone (Dec 22): a tone look card's ribbon (neutral; film looks keep their stock family's colour). */
+internal val ToneRibbon = Color(0xFF6E6A64)
+
+/** X14U Rextone (Dec 22): a tone look card's foot, a small S-shaped tone curve in place of the sprockets. */
+@Composable
+internal fun ToneCurveGlyph(color: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier.size(44.dp, 11.dp)) {
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, size.height)
+            cubicTo(size.width * .35f, size.height, size.width * .45f, 0f, size.width, 0f)
+        }
+        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+    }
+}
+
+/**
+ * X14U Rextone (Dec 22): a look as a card on the look strip. A film look reads like its recipe card (stock, print,
+ * exposure, format, effects); a tone look shows its tone mapper and whether Local tone and Dehaze are on.
+ */
+fun lookCardItem(saved: com.rawr.camera.settings.model.SavedLook, number: String): FilmRecipeItem {
+    val look = saved.look
+    if (look.filmOn) {
+        val card = filmRecipeItems(listOf(com.rawr.camera.settings.model.FilmPreset(saved.id, saved.name, look.film))) { true }.first()
+        return card.copy(label = number, user = !saved.builtIn)
+    }
+    return FilmRecipeItem(
+        id = saved.id,
+        label = number,
+        name = saved.name,
+        user = !saved.builtIn,
+        film = look.tonemap.label,
+        print = "Local tone ${if (look.localToneOn) "on" else "off"} · Dehaze ${if (look.dehazeOn) "on" else "off"}",
+        exposure = "",
+        format = "tone",
+        tone = true
+    )
+}

@@ -72,7 +72,9 @@ data class CaptureExtras(
     /** X14U film recipes: the FILM plate next to the preset plate and its strip. */
     val filmRecipes: FilmRecipesUi = FilmRecipesUi(),
     val filmRecipeActions: FilmRecipeActions = FilmRecipeActions.None,
-    val lookPickerActions: LookPickerActions = LookPickerActions.None
+    /** X14U Rextone (Dec 22): the look strip's cards and actions (empty with the engine off). */
+    val lookCards: FilmRecipesUi = FilmRecipesUi(),
+    val lookCardActions: FilmRecipeActions = FilmRecipeActions.None
 )
 
 val LocalCaptureExtras = staticCompositionLocalOf { CaptureExtras() }

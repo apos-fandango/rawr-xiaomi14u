@@ -72,8 +72,8 @@ data class RenderProfileQuickState(
     val savedLook: com.rawr.camera.settings.model.LookSettings? = null,
     /** Changes were just dropped and can still be brought back. */
     val lookDiscarded: Boolean = false,
-    /** X14U (Dec 22): the LOOK tab's row (pinned, in use, recent), ids of [looks]. */
-    val rowLookIds: List<String> = emptyList()
+    /** X14U Rextone step 4: the imported LUTs a look can use (id, name), for the tone editor's LUT and Technical LUT. */
+    val lookLuts: List<Pair<String, String>> = emptyList()
 )
 
 data class LookQuickItem(
@@ -82,7 +82,5 @@ data class LookQuickItem(
     val film: Boolean,
     val builtIn: Boolean = false,
     /** X14U: "L2" / "F7", the look's number on the capture screen (X14uFilmLooks.numbers). */
-    val number: String = "",
-    /** X14U (Dec 22): pinned to the LOOK tab's row. */
-    val pinned: Boolean = false
+    val number: String = ""
 )

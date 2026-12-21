@@ -397,7 +397,7 @@ private fun FilmEditorRow(
 
 /** The row's slider: a thin track, the default as a tick, a round thumb; relative drag with fine-drag. */
 @Composable
-private fun FilmRowSlider(
+internal fun FilmRowSlider(
     p: com.rawr.camera.model.FilmSimQuickParam,
     onTouch: () -> Unit,
     onSet: (Float) -> Unit,
@@ -473,7 +473,7 @@ private fun tripletOf(q: FilmSimQuickState, key: String): String? {
  * editor opened show while held.
  */
 @Composable
-private fun FilmCompareKnob(onCompare: (Boolean) -> Unit) {
+internal fun FilmCompareKnob(onCompare: (Boolean) -> Unit) {
     val classic = isClassicStyle()
     val haptics = LocalCaptureHaptics.current
     var held by remember { mutableStateOf(false) }
@@ -518,7 +518,7 @@ private fun FilmCompareKnob(onCompare: (Boolean) -> Unit) {
 
 /** A list setting's choices as tiles (stocks with their family's ribbon, as on the recipe cards). */
 @Composable
-private fun FilmEditorOptions(
+internal fun FilmEditorOptions(
     title: String,
     options: List<String>,
     selected: Int,

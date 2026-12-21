@@ -412,6 +412,8 @@ private const val FILM_SAVE = "+film"
 private const val FILM_NEW = "+new"
 /** Rextone step 3: the film editor working on the film look in use (✓ saves into the look). */
 private const val FILM_LOOK = "+look"
+/** X14U Rextone (Dec 22): the look strip's + (a new look from the one in use) / the tone editor's ✓ on a built-in look. */
+private const val LOOK_SAVE = "+lookSave"
 
 private object X14uGeometry {
     /** Stock content height (status and navigation bars excluded) the dp values below were measured at. */
@@ -641,20 +643,16 @@ internal fun X14uCaptureLayout(
     var filmEditTurnedOn by remember { mutableStateOf(false) }
     // The chosen setting inside a film section (its chip; Nov 26 sections editor).
     var filmItem by remember { mutableStateOf<String?>(null) }
-    // X14U Rextone look picker (Dec 22): All's grid between the picture and the shutter row.
-    val lookPickerActions = LocalCaptureExtras.current.lookPickerActions
-    var lookGridOpen by remember { mutableStateOf(false) }
+    // X14U Rextone step 4 (Dec 22): the tone look editor is open; holds the look as it was (✕ and hold-to-compare).
+    var toneBefore by remember { mutableStateOf<com.rawr.camera.settings.model.LookSettings?>(null) }
+    // A look tapped Edit on the strip that is not the one in use: the editor opens once it is.
+    var pendingLookEdit by remember { mutableStateOf<String?>(null) }
     val closeAll: () -> Boolean = {
         // Dec 13 (the friend's idea): a tap on the picture closes the bracket panel too.
         val bracketPanel = X14uPickerState.key == X14uPickerState.BURST_BRACKET
         if (bracketPanel) X14uPickerState.key = null
         val open = selected != null || panel != null || toolsOpen || cropOpen || presetsOpen || presetSheet != null || timedOpen ||
-            filmOpen || filmSheet != null || modesOpen || bracketPanel || lookGridOpen
-        // The look grid: a tap on the picture (or anything that closes the panels) keeps the look shown.
-        if (lookGridOpen) {
-            lookPickerActions.keep()
-            lookGridOpen = false
-        }
+            filmOpen || filmSheet != null || modesOpen || bracketPanel
         modesOpen = false
         selected = null
         filmOpen = false
@@ -688,36 +686,18 @@ internal fun X14uCaptureLayout(
     val film = state.filmSimEnabled && !isVideo && filmQuick != null
     // X14U Rextone step 3: the look engine is on (renderProfiles carries the look and the library's looks).
     val lookEngine = renderProfiles.look != null && !renderProfiles.log
-    // The look grid opens from the LOOK row's All (the panels close; the grid takes their place below the picture).
-    var lookGridBefore by remember { mutableStateOf<String?>(null) }
-    val openLookGrid: () -> Unit = {
-        closeAll()
-        lookPickerActions.begin()
-        lookGridBefore = renderProfiles.activeLookId
-        lookGridOpen = true
-    }
-    val cancelLookGrid: () -> Unit = {
-        lookPickerActions.cancel()
-        lookGridOpen = false
-    }
-    LaunchedEffect(lookEngine) { if (!lookEngine && lookGridOpen) lookGridOpen = false }
-    // A photo taken while a look is previewed keeps it.
-    var capturesSeen by remember { mutableStateOf(state.pendingCaptures.size) }
-    LaunchedEffect(state.pendingCaptures.size) {
-        if (lookGridOpen && state.pendingCaptures.size > capturesSeen) {
-            lookPickerActions.keep()
-            lookGridBefore = renderProfiles.activeLookId
-        }
-        capturesSeen = state.pendingCaptures.size
-    }
     // X14U (Nov 29): the FILM plate is the only film control (its strip leads with OFF), so it works with film off too.
     val filmAvailable = !isVideo && filmQuick != null
     val lutStrengths by com.rawr.camera.settings.model.LutStrengthSettings.strengths.collectAsState()
     // The recipe editor takes the exposure row (film cells) and the slot (their editors), its header above.
     val filmEditing = filmEdit != null && film
+    // X14U Rextone step 4: the tone look editor (engine on, a tone look in use).
+    val toneEditing = toneBefore != null && lookEngine
     // X14U (Dec 13): the recipe editor takes the screen: a full-width live picture (cropped top and bottom) over the
-    // editor panel; the status bar, top bar and shutter row go meanwhile.
-    val filmFull = filmEditing
+    // editor panel; the status bar, top bar and shutter row go meanwhile. The tone editor does the same.
+    val filmFull = filmEditing || toneEditing
+    // X14U Rextone (Dec 22): the card strip under the FILM / look plate (recipes, or every look with the engine on).
+    val cardStripAvailable = (lookEngine || filmAvailable) && !filmFull
     androidx.compose.runtime.DisposableEffect(filmFull) {
         var context = hostView.context
         while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
@@ -1400,6 +1380,8 @@ internal fun X14uCaptureLayout(
     val presetsUi = LocalCaptureExtras.current.presets
     val filmRecipes = LocalCaptureExtras.current.filmRecipes
     val filmRecipeActions = LocalCaptureExtras.current.filmRecipeActions
+    val lookCards = LocalCaptureExtras.current.lookCards
+    val lookCardActions = LocalCaptureExtras.current.lookCardActions
     // Film off or video while the recipe editor is open: it closes, the film settings stay as they are.
     LaunchedEffect(film) {
         if (!film && filmEdit != null) {
@@ -1645,43 +1627,6 @@ internal fun X14uCaptureLayout(
             val tabs = lookTabs(film, lookEngine)
             val tab = lookTab.takeIf { it in tabs } ?: tabs.first()
             when (tab) {
-                // X14U Rextone step 3 (Dec 21): every shown look as chips (L for tone looks, F for film looks); with
-                // unsaved changes, CHANGES saves them into the look or reverts.
-                "LOOK" -> {
-                    val looks = renderProfiles.looks
-                    val active = looks.firstOrNull { it.id == renderProfiles.activeLookId }
-                    cells = listOf(X14uCell("look", active?.let { "${it.number} ${it.name}" } ?: "—", "LOOK",
-                        changed = renderProfiles.lookModified)) +
-                        if (renderProfiles.lookModified) listOf(X14uCell("look.changes", "Unsaved", "CHANGES", changed = true))
-                        else emptyList()
-                    editorFor = { key ->
-                        if (key == "look.changes") {
-                            // Keep (the resting choice, so a grip step never drops changes by itself), Revert, Save (not
-                            // into a built-in look: Settings saves it as a new look).
-                            val canSave = !renderProfiles.lookBuiltIn
-                            X14uEditor.Chips(listOf("Keep", "Revert") + if (canSave) listOf("Save") else emptyList(), 0,
-                                enabled = !renderProfiles.locked) { i ->
-                                when (i) {
-                                    1 -> onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.RevertLook)
-                                    2 -> onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLook)
-                                    else -> Unit
-                                }
-                            }
-                        } else {
-                            // Dec 22 (user: no long sideways scrolling): pinned looks, the look in use and recent ones,
-                            // then All, which opens the grid between the picture and the shutter row.
-                            val row = renderProfiles.rowLookIds.mapNotNull { id -> looks.firstOrNull { it.id == id } }
-                            X14uEditor.Chips(
-                                row.map { (if (it.pinned) "★" else "") + "${it.number} ${it.name}" } + "All",
-                                row.indexOfFirst { it.id == renderProfiles.activeLookId },
-                                enabled = !renderProfiles.locked,
-                                even = true
-                            ) { i ->
-                                if (i >= row.size) openLookGrid() else lookPickerActions.choose(row[i].id)
-                            }
-                        }
-                    }
-                }
                 "PROFILE" -> {
                     val label = renderProfiles.options.firstOrNull { it.id == renderProfiles.selectedId }?.label ?: "RAWR NTRL"
                     // X14U: an imported LUT gets its own STRENGTH (mixed over RAWR NTRL); film doesn't use the profile.
@@ -1822,7 +1767,7 @@ internal fun X14uCaptureLayout(
     val toolsNav = remember { X14uToolsNav() }
     LaunchedEffect(toolsOpen) { toolsNav.focus = 0 }
     var gripShown by remember { mutableStateOf<Triple<String?, X14uPanel?, String?>?>(null) }
-    val gripStripsOpen = presetsOpen || (filmOpen && filmAvailable && !filmEditing)
+    val gripStripsOpen = presetsOpen || (filmOpen && cardStripAvailable)
     val gripAnyMenu = selected != null || panel != null || toolsOpen || cropOpen || timedOpen || gripStripsOpen
     LaunchedEffect(gripAnyMenu) { if (!gripAnyMenu) gripShown = null }
     val gripOnly = gripShown == Triple(selected, panel, panelKey) && !toolsOpen && !cropOpen && !timedOpen && !gripStripsOpen
@@ -1876,7 +1821,7 @@ internal fun X14uCaptureLayout(
         presetsOpen = false
         filmOpen = false
         panel = X14uPanel.Look
-        lookTab = if (lookEngine) "LOOK" else "PROFILE"
+        lookTab = "PROFILE"
         panelKey = key
     }
     // X14U Rextone step 3: with the look engine on, the grip steps through the shown looks (film looks only for the
@@ -1896,7 +1841,7 @@ internal fun X14uCaptureLayout(
     val stepRecipe: (Int, Boolean) -> Unit = { steps, allowOff ->
         // X14U (Dec 21): hidden recipes are skipped.
         val items = filmRecipes.visible
-        if (lookEngine) stepLook(steps, true, false)
+        if (lookEngine) stepLook(steps, false, false)
         else if (!isVideo && items.isNotEmpty()) {
             val on = state.filmSimEnabled
             val cur = if (!on) -1 else items.indexOfFirst { it.id == filmRecipes.activeId }
@@ -1951,8 +1896,10 @@ internal fun X14uCaptureLayout(
                 }
             }
             com.rawr.camera.settings.model.GripTarget.Profile -> if (lookEngine) {
+                // Rextone: the look strip shows the step (as the film strip does for recipes).
                 stepLook(steps, false, false)
-                showLook("look")
+                closeAll()
+                filmOpen = true
                 markGripShown()
             } else {
                 val options = renderProfiles.options
@@ -1989,7 +1936,7 @@ internal fun X14uCaptureLayout(
     val gripNavMove: (Int) -> Unit = { dir ->
         when {
             toolsOpen -> if (toolsChoice != null) toolsNav.stepChoice(dir) else toolsNav.move(dir)
-            filmOpen && filmAvailable && !filmEditing -> stepRecipe(dir, false)
+            filmOpen && cardStripAvailable -> stepRecipe(dir, false)
             presetsOpen -> stepPreset(dir, false)
             cropOpen || timedOpen -> Unit
             cells.isNotEmpty() -> {
@@ -2199,7 +2146,7 @@ internal fun X14uCaptureLayout(
         val rowY = bottom + 2.dp * s
         // Presets open: the strip takes the readout row and the slot (the exposure row and lens row hide, as stock).
         // The film recipe strip takes the same place (photo with film on).
-        val filmStripOpen = filmOpen && filmAvailable && !filmEditing
+        val filmStripOpen = filmOpen && cardStripAvailable
         // Dec 12: Night's PLAN / Long exposure's EFFECT cards take the same place (closed while a run goes).
         val effectStripOpen = X14uEffectStripState.open && night && !nightRunning
         val presetsShown = (presetsOpen || filmStripOpen || effectStripOpen) && !recordingLock && !panoLocked
@@ -2638,7 +2585,7 @@ internal fun X14uCaptureLayout(
                 )
                 // Preset badge just above the Look button: text only, grey P0, accent P1…, "*" once changed (only
                 // where there's no room for the nameplate under the shutter row).
-                if (activePreset != null && !plateBelow && !lookGridOpen) {
+                if (activePreset != null && !plateBelow) {
                     X14uPresetBadge(
                         label = activePreset.label + if (presetChanged) "*" else "",
                         accent = !activePreset.isBaseline,
@@ -2817,6 +2764,43 @@ internal fun X14uCaptureLayout(
                 selected = null
             }
             val activeLook = renderProfiles.looks.firstOrNull { it.id == renderProfiles.activeLookId }
+            // X14U Rextone step 4: the tone look in use in the tone editor.
+            val beginToneEdit: () -> Unit = {
+                renderProfiles.look?.let { now ->
+                    closeAll()
+                    filmEdit = null
+                    toneBefore = now
+                }
+            }
+            // The look pill's long press and the strip's Edit: the film editor for a film look, the tone editor otherwise.
+            val beginLookEdit: () -> Unit = {
+                if (!renderProfiles.locked) {
+                    if (renderProfiles.look?.filmOn == true) beginLookFilmEdit() else beginToneEdit()
+                }
+            }
+            LaunchedEffect(pendingLookEdit, renderProfiles.activeLookId) {
+                if (pendingLookEdit != null && pendingLookEdit == renderProfiles.activeLookId) {
+                    pendingLookEdit = null
+                    beginLookEdit()
+                }
+            }
+            val endToneEdit: () -> Unit = {
+                toneBefore = null
+                filmSheet = null
+                filmOpen = true
+            }
+            val cancelToneEdit: () -> Unit = {
+                toneBefore?.let { onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it)) }
+                endToneEdit()
+            }
+            val saveToneEdit: () -> Unit = {
+                // A built-in look is saved as a new look (the sheet names it).
+                if (renderProfiles.lookBuiltIn) filmSheet = LOOK_SAVE
+                else {
+                    onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLook)
+                    endToneEdit()
+                }
+            }
             val editingRecipe = filmRecipes.items.firstOrNull { it.id == filmEdit }
             val saveFilmEdit: () -> Unit = {
                 if (filmEdit == FILM_LOOK) {
@@ -2857,9 +2841,36 @@ internal fun X14uCaptureLayout(
                 )
             }
             androidx.activity.compose.BackHandler(enabled = filmFull) {
-                if (filmSheet == FILM_SAVE) filmSheet = null else cancelFilmEdit()
+                if (filmSheet == FILM_SAVE || filmSheet == LOOK_SAVE) filmSheet = null
+                else if (toneEditing) cancelToneEdit() else cancelFilmEdit()
             }
-            if (filmFull) {
+            val toneLook = renderProfiles.look
+            if (toneEditing && toneLook != null) {
+                // Hold to compare: the look as it was while held, then the edited one again.
+                var toneHeld by remember { mutableStateOf<com.rawr.camera.settings.model.LookSettings?>(null) }
+                X14uToneEditorPanel(
+                    look = toneHeld ?: toneLook,
+                    luts = renderProfiles.lookLuts.map { ToneLut(it.first, it.second) },
+                    label = activeLook?.number ?: "L",
+                    title = activeLook?.name ?: "Look",
+                    modified = renderProfiles.lookModified,
+                    orientation = orientation,
+                    onChange = { if (toneHeld == null) onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it)) },
+                    onCancel = cancelToneEdit,
+                    onSave = saveToneEdit,
+                    onCompare = { held ->
+                        val before = toneBefore
+                        if (held && before != null) {
+                            toneHeld = toneLook
+                            onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(before))
+                        } else toneHeld?.let {
+                            toneHeld = null
+                            onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it))
+                        }
+                    },
+                    modifier = Modifier.zIndex(40f).align(Alignment.BottomCenter).fillMaxWidth().height(editPanelH)
+                )
+            } else if (filmFull) {
                 X14uFilmEditorPanel(
                     q = filmQuick,
                     actions = filmActions(onFilmEvent),
@@ -2872,13 +2883,25 @@ internal fun X14uCaptureLayout(
                     modifier = Modifier.zIndex(40f).align(Alignment.BottomCenter).fillMaxWidth().height(editPanelH)
                 )
             }
-            if (filmSheet == FILM_SAVE) {
+            if (filmSheet == FILM_SAVE || filmSheet == LOOK_SAVE) {
                 val sheetModifier = if (orientation == Orientation.Landscape) Modifier.zIndex(50f).align(Alignment.Center)
                     .uprightLayoutInLandscape(orientation).width(minOf(fullHeight - top * 2, 560.dp))
                 else Modifier.zIndex(50f).align(Alignment.TopCenter).offset(y = top + 6.dp).padding(horizontal = 12.dp).fillMaxWidth()
                 X14uFilmRecipeSaveSheet(
-                    label = if (filmEdit == FILM_LOOK) "F${renderProfiles.looks.count { it.film } + 1}" else "F${filmRecipes.items.size + 1}",
+                    label = when {
+                        filmSheet == LOOK_SAVE -> if (renderProfiles.look?.filmOn == true) "F${renderProfiles.looks.count { it.film } + 1}"
+                            else "L${renderProfiles.looks.count { !it.film } + 1}"
+                        filmEdit == FILM_LOOK -> "F${renderProfiles.looks.count { it.film } + 1}"
+                        else -> "F${filmRecipes.items.size + 1}"
+                    },
                     onSave = { name ->
+                        if (filmSheet == LOOK_SAVE) {
+                            // The strip's + or the tone editor's ✓ on a built-in look: the look in use, saved as a new one.
+                            onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLookAsNew(name))
+                            filmSheet = null
+                            if (toneEditing) endToneEdit()
+                            return@X14uFilmRecipeSaveSheet
+                        }
                         if (filmEdit == FILM_LOOK) {
                             onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLookAsNew(name))
                             filmRecipeActions.finishEdit()
@@ -2937,7 +2960,50 @@ internal fun X14uCaptureLayout(
                     }
                 }
             }
-            if (presetsShown && filmStripOpen) {
+            if (presetsShown && filmStripOpen && lookEngine) {
+                // X14U Rextone (Dec 22, user): the looks as cards in the film strip's place, with its show / hide, so the
+                // shutter stays and the two strips work alike. Tone looks have a plain ribbon and a curve at the foot.
+                Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
+                    X14uFilmRecipeStrip(
+                        recipes = if (filmHideMode) lookCards else lookCards.copy(items = lookCards.visible),
+                        hiddenCount = lookCards.items.count { it.id in lookCards.hidden },
+                        hideMode = filmHideMode,
+                        onHideMode = { filmHideMode = it },
+                        onToggleHidden = { lookCardActions.setHidden(it.id, it.id !in lookCards.hidden) },
+                        onHide = { lookCardActions.setHidden(it.id, true); filmSheet = null },
+                        enabled = !renderProfiles.locked,
+                        onApply = { lookCardActions.apply(it.id) },
+                        onDetails = { filmSheet = if (filmSheet == it.id) null else it.id },
+                        details = filmSheet?.takeIf { it != FILM_SAVE && it != LOOK_SAVE },
+                        onCloseDetails = { filmSheet = null },
+                        onEdit = { item ->
+                            filmSheet = null
+                            if (item.id == renderProfiles.activeLookId) beginLookEdit()
+                            else {
+                                pendingLookEdit = item.id
+                                lookCardActions.apply(item.id)
+                            }
+                        },
+                        onRename = { item, name -> lookCardActions.rename(item.id, name) },
+                        onDuplicate = { item -> lookCardActions.duplicate(item.id); filmSheet = null },
+                        onDelete = { item -> lookCardActions.delete(item.id); filmSheet = null },
+                        // + saves the look in use (with its changes) as a new look; the sheet names it.
+                        onSaveNew = { filmSheet = LOOK_SAVE },
+                        onUpdate = { lookCards.activeId?.let(lookCardActions::update) },
+                        onRevert = { lookCardActions.revert() },
+                        onMove = { from, to ->
+                            val shown = if (filmHideMode) lookCards.items else lookCards.visible
+                            val all = lookCards.items.map { it.id }
+                            val a = shown.getOrNull(from)?.let { all.indexOf(it.id) } ?: -1
+                            val b = shown.getOrNull(to)?.let { all.indexOf(it.id) } ?: -1
+                            if (a >= 0 && b >= 0) lookCardActions.move(a, b)
+                        },
+                        filmOn = true,
+                        onOff = null,
+                        title = "Looks"
+                    )
+                }
+            } else if (presetsShown && filmStripOpen) {
                 Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
                     X14uFilmRecipeStrip(
                         // X14U (Dec 21, user): hidden recipes stay out of the strip except in the show / hide mode.
@@ -3052,26 +3118,6 @@ internal fun X14uCaptureLayout(
                     }
                 }
             }
-            // X14U Rextone look picker (Dec 22): All's grid from under the picture to the shutter row (which stays).
-            androidx.activity.compose.BackHandler(enabled = lookGridOpen) { cancelLookGrid() }
-            if (lookGridOpen && lookEngine) {
-                X14uLookGrid(
-                    looks = renderProfiles.looks,
-                    activeId = renderProfiles.activeLookId,
-                    beforeId = lookGridBefore,
-                    enabled = !renderProfiles.locked,
-                    onPreview = lookPickerActions::preview,
-                    onPin = lookPickerActions::pin,
-                    onMove = lookPickerActions::move,
-                    onOk = {
-                        lookPickerActions.keep()
-                        lookGridOpen = false
-                    },
-                    onCancel = cancelLookGrid,
-                    modifier = Modifier.zIndex(30f).fillMaxWidth().offset(y = rowY)
-                        .height((shutterCenter - 46.dp - rowY).coerceAtLeast(120.dp))
-                )
-            }
             X14uShutterRow(
                 state, dispatch, quick, latestImageUri, onOpenLatestImage, onOpenRenderer, onOpenFilmSimSettings,
                 onOpenMultiframeSettings, onOpenLensSettings, onQuickEvent, videoControls, onToggleVideoRecording,
@@ -3095,7 +3141,7 @@ internal fun X14uCaptureLayout(
                 },
                 framesOpen = selected == FRAMES_KEY && panel == null
             )
-            if (activePreset != null && plateBelow && !lookGridOpen) {
+            if (activePreset != null && plateBelow) {
                 Row(
                     // Nov 29: the preset plate under the gallery's left edge, the FILM plate (mirrored) under the frames
                     // button's right edge.
@@ -3120,10 +3166,10 @@ internal fun X14uCaptureLayout(
                     // FILM plate (Nov 26): the active recipe. Nov 29: the only film control: tap for the strip (OFF
                     // first), double tap film on / off, long press the recipe editor (Dec 21); dim but live with film off.
                     val activeRecipe = filmRecipes.active.takeIf { film }
-                    // X14U Rextone step 3 (Dec 21): with the look engine on, the plate is the look in use ("L1 RAWR
-                    // NTRL", "F7 Portra", the changed mark while unsaved): tap opens the Look button on LOOK, long press
-                    // the editor (a film look's in the film editor; a tone look's in Settings until step 4), double tap
-                    // the default look (RAWR NTRL).
+                    // X14U Rextone (Dec 21 / 22): with the look engine on, the plate is the look in use ("L1 RAWR NTRL",
+                    // "F7 Portra", the changed mark while unsaved): tap opens the look strip (as the FILM plate opens the
+                    // recipe strip), long press the editor (film editor for a film look, tone editor for a tone look),
+                    // double tap the default look (RAWR NTRL).
                     if (lookEngine) X14uPresetPlate(
                         label = activeLook?.number ?: "L",
                         changed = renderProfiles.lookModified,
@@ -3132,14 +3178,9 @@ internal fun X14uCaptureLayout(
                         enabled = !recordingLock && !panoLocked,
                         orientation = orientation,
                         onTap = {
-                            val open = !(panel == X14uPanel.Look && lookTab == "LOOK")
+                            val open = !filmOpen
                             closeAll()
-                            if (open) {
-                                panel = X14uPanel.Look
-                                lookTab = "LOOK"
-                                panelMemory.lookTab = "LOOK"
-                                panelKey = "look"
-                            }
+                            filmOpen = open
                         },
                         modifier = Modifier.widthIn(max = plateMax).alpha(recordingDim),
                         tag = "x14u_look_badge",
@@ -3151,11 +3192,7 @@ internal fun X14uCaptureLayout(
                             if (default != null && !renderProfiles.locked)
                                 onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SavedLook(default.id))
                         },
-                        onLongPress = {
-                            if (film && !isVideo) beginLookFilmEdit()
-                            else hostView.context.startActivity(com.rawr.camera.settings.SettingsActivity.openIntent(
-                                hostView.context, com.rawr.camera.settings.model.SettingsSection.Looks))
-                        },
+                        onLongPress = { beginLookEdit() },
                         dim = false
                     ) else X14uPresetPlate(
                         label = activeRecipe?.label ?: "F",
@@ -3226,8 +3263,8 @@ internal fun X14uCaptureLayout(
 }
 
 private fun lookTabs(film: Boolean, lookEngine: Boolean = false): List<String> = buildList {
-    // Rextone (step 3): LOOK chooses the look (film looks too) in PROFILE's place.
-    add(if (lookEngine) "LOOK" else "PROFILE")
+    // Rextone: the look is the rendering, chosen on the look strip (the right pill), so no PROFILE tab.
+    if (!lookEngine) add("PROFILE")
     add("TONE")
     add("HL")
     if (film) add("FILM")

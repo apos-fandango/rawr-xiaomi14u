@@ -23,14 +23,13 @@ internal fun SettingsValues.toRenderProfileQuickState(): RenderProfileQuickState
         agx = if (isAgxActive()) AgxQuickState(activeAgxValues(), activeAgxDefaults()) else null,
         look = if (lookEngineEnabled) effectiveLook() else null,
         looks = if (lookEngineEnabled) lookLibrary.numbers().let { n ->
-            val pins = pinnedLookIds().toSet()
-            lookLibrary.enabled.map { LookQuickItem(it.id, it.name, it.look.filmOn, it.builtIn, n[it.id].orEmpty(), it.id in pins) }
+            lookLibrary.enabled.map { LookQuickItem(it.id, it.name, it.look.filmOn, it.builtIn, n[it.id].orEmpty()) }
         } else emptyList(),
-        rowLookIds = if (lookEngineEnabled) lookRow() else emptyList(),
         activeLookId = if (lookEngineEnabled) lookLibrary.resolve(activeLookId).id else null,
         lookModified = lookEngineEnabled && isLookModified(),
         lookBuiltIn = lookEngineEnabled && activeSavedLook()?.builtIn == true,
-        savedLook = if (lookEngineEnabled) activeSavedLook()?.look else null
+        savedLook = if (lookEngineEnabled) activeSavedLook()?.look else null,
+        lookLuts = if (lookEngineEnabled) usable.map { it.id to it.name } else emptyList()
     )
 }
 

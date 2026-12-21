@@ -223,32 +223,23 @@ class LookLibraryTest {
         assertEquals(v.activeLookId, v.withPresetGroups(base(), setOf(PresetGroup.Look)).activeLookId)
     }
 
-    // ---- X14U look picker (Dec 22) ----
+    // ---- X14U looks list (Dec 22) ----
 
-    @Test fun lookRowHoldsPinsTheLookInUseAndRecents() {
-        var v = base().copy(lookEngineEnabled = true).withLookLibraryReady()
-        val films = v.lookLibrary.enabled.filter { it.look.filmOn }.map { it.id }
-        v = v.selectingLook(films[0]).withLookRecent(films[0])
-        v = v.selectingLook(films[1]).withLookRecent(films[1])
-        v = v.selectingLook(films[2]).withLookRecent(films[2])
-        // In use first (no pins), then the recent ones, four at most.
-        assertEquals(listOf(films[2], films[1], films[0]), v.lookRow().take(3))
-        assertTrue(v.lookRow().size <= LOOK_ROW_SIZE)
-        // Pins lead, in list order; the look in use stays in the row however many are pinned.
-        v = v.withLookPinned(BuiltInLooks.AGX_RAWR_ID, true).withLookPinned(BuiltInLooks.NTRL_ID, true)
-        assertEquals(listOf(BuiltInLooks.NTRL_ID, BuiltInLooks.AGX_RAWR_ID, films[2]), v.lookRow().take(3))
-        v = films.take(4).fold(v) { acc, id -> acc.withLookPinned(id, true) }
-        assertTrue(films[2] in v.lookRow())
-        assertEquals(LOOK_ROW_SIZE, v.lookRow().size)
-        // Unpinned again; recents keep at most LOOK_RECENTS_KEPT, most recent first, once each.
-        assertFalse(BuiltInLooks.NTRL_ID in v.withLookPinned(BuiltInLooks.NTRL_ID, false).pinnedLookIds())
-        val many = films.fold(v) { acc, id -> acc.withLookRecent(id) }.withLookRecent(films[0])
-        assertEquals(films[0], many.recentLookIds().first())
-        assertEquals(minOf(LOOK_RECENTS_KEPT, films.size), many.recentLookIds().size)
-        val past = (films + BuiltInLooks.NTRL_ID + BuiltInLooks.AGX_RAWR_ID + (1..10).map { "look:x$it" })
-            .fold(v) { acc, id -> acc.withLookRecent(id) }
-        assertEquals(LOOK_RECENTS_KEPT, past.recentLookIds().size)
-        assertEquals(many.recentLookIds().distinct(), many.recentLookIds())
+    @Test fun lookCardsShowToneAndFilmLooks() {
+        val v = base().copy(lookEngineEnabled = true).withLookLibraryReady()
+        val numbers = v.lookLibrary.numbers()
+        val ntrl = v.lookLibrary.byId(BuiltInLooks.NTRL_ID)!!
+        val tone = com.rawr.camera.ui.lookCardItem(ntrl, numbers[ntrl.id].orEmpty())
+        assertTrue(tone.tone)
+        assertFalse(tone.user)
+        assertEquals("L1", tone.label)
+        assertEquals(LookTonemap.Ntrl.label, tone.film)
+        val filmLook = v.lookLibrary.looks.first { it.look.filmOn }
+        val film = com.rawr.camera.ui.lookCardItem(filmLook, numbers[filmLook.id].orEmpty())
+        assertFalse(film.tone)
+        assertTrue(film.user)
+        assertTrue(film.label.startsWith("F"))
+        assertEquals(filmLook.name, film.name)
     }
 
     @Test fun groupsSortAndMove() {

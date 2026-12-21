@@ -51,9 +51,8 @@ import com.rawr.camera.settings.model.isUserFilmPreset
 import com.rawr.camera.settings.model.orderedFilmPresets
 import com.rawr.camera.settings.model.withFilmPresetDeleted
 import com.rawr.camera.settings.model.withFilmPresetMoved
-import com.rawr.camera.settings.model.moveTo
-import com.rawr.camera.settings.model.withLookPinned
-import com.rawr.camera.settings.model.withLookRecent
+import com.rawr.camera.settings.model.numbers
+import com.rawr.camera.settings.model.withLookLibrary
 import com.rawr.camera.settings.model.withFilmPresetHidden
 import com.rawr.camera.settings.model.hiddenFilmPresetIds
 import com.rawr.camera.settings.model.withFilmPresetRenamed
@@ -663,37 +662,46 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** X14U Rextone look picker (Dec 22): the LOOK tab's row and All's grid (X14uLookPicker). */
-    val lookPickerActions: com.rawr.camera.ui.LookPickerActions = object : com.rawr.camera.ui.LookPickerActions {
-        /** The look in use (with any unsaved changes) when the grid opened. */
-        private var before: Pair<com.rawr.camera.settings.model.LookSettings, String?>? = null
+    /**
+     * X14U Rextone look strip (Dec 22, user: the film cards' strip for looks too): every look as a card in the shared
+     * order, hidden ones marked, the look in use and whether it has unsaved changes. Empty with the engine off.
+     */
+    val lookCards: StateFlow<com.rawr.camera.ui.FilmRecipesUi> = settingsEditor.state
+        .map { v ->
+            if (!v.lookEngineEnabled) com.rawr.camera.ui.FilmRecipesUi() else {
+                val numbers = v.lookLibrary.numbers()
+                com.rawr.camera.ui.FilmRecipesUi(
+                    items = v.lookLibrary.looks.map { com.rawr.camera.ui.lookCardItem(it, numbers[it.id].orEmpty()) },
+                    activeId = v.lookLibrary.resolve(v.activeLookId).id,
+                    hidden = v.lookLibrary.looks.filter { !it.enabled }.map { it.id }.toSet(),
+                    modified = v.isLookModified()
+                )
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.rawr.camera.ui.FilmRecipesUi())
 
-        private fun select(id: String) =
-            selectRenderProfileFromCapture(com.rawr.camera.model.RenderProfileSelection.SavedLook(id))
-
-        override fun choose(id: String) {
-            select(id)
-            settingsEditor.update { it.withLookRecent(id) }
+    /** The look strip's card actions: the look library, as the film strip's are the recipes'. */
+    val lookCardActions: com.rawr.camera.ui.FilmRecipeActions = object : com.rawr.camera.ui.FilmRecipeActions {
+        private fun select(selection: com.rawr.camera.model.RenderProfileSelection) {
+            selectRenderProfileFromCapture(selection)
         }
-        override fun begin() {
-            val v = settingsEditor.state.value
-            before = v.effectiveLook() to v.activeLookId
-        }
-        override fun preview(id: String) { select(id) }
-        override fun keep() {
-            before = null
-            settingsEditor.update { v -> v.activeLookId?.let(v::withLookRecent) ?: v }
-        }
-        override fun cancel() {
-            val (look, id) = before ?: return
-            before = null
-            settingsEditor.update { it.copy(look = look, activeLookId = id) }
+        private fun library(edit: (com.rawr.camera.settings.model.LookLibrary) -> com.rawr.camera.settings.model.LookLibrary) {
+            settingsEditor.update { it.withLookLibrary(edit(it.lookLibrary)) }
+            // The pill and the grip read the looks from the render profile state: refresh it with the new list.
             mutableRenderProfiles.value = settingsEditor.state.value.withLensOverrides().toRenderProfileQuickState()
         }
-        override fun pin(id: String, pinned: Boolean) { settingsEditor.update { it.withLookPinned(id, pinned) } }
-        override fun move(id: String, targetId: String, after: Boolean) {
-            settingsEditor.update { it.copy(lookLibrary = it.lookLibrary.moveTo(id, targetId, after)) }
-        }
+
+        override fun apply(id: String) = select(com.rawr.camera.model.RenderProfileSelection.SavedLook(id))
+        override fun save(name: String) = select(com.rawr.camera.model.RenderProfileSelection.SaveLookAsNew(name))
+        override fun duplicate(id: String) = library { it.duplicate(id) }
+        override fun update(id: String) = select(com.rawr.camera.model.RenderProfileSelection.SaveLook)
+        override fun revert() = select(com.rawr.camera.model.RenderProfileSelection.RevertLook)
+        override fun rename(id: String, name: String) = library { it.rename(id, name) }
+        override fun delete(id: String) = library { it.delete(id) }
+        override fun move(from: Int, to: Int) = library { it.move(from, to) }
+        override fun setHidden(id: String, hidden: Boolean) = library { it.setEnabled(id, !hidden) }
     }
 
     private fun editPresets(edit: (SettingsValues, MutableList<com.rawr.camera.settings.model.CapturePreset>) -> String?) {

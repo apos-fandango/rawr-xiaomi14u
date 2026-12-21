@@ -1,16 +1,9 @@
 package com.rawr.camera.settings.model
 
 /**
- * X14U Rextone look picker (Dec 22, user; see "Rawr X14U - rextone plan"): the LOOK tab's short row (pinned looks,
- * the look in use, recent looks) and All's grid, grouped as tone and film looks; Settings groups the list further
- * and sorts it once by name or film stock. One shared order: the library's.
+ * X14U Rextone looks list (Dec 22, user; see "Rawr X14U - rextone plan"): Settings groups the looks and sorts them once
+ * by name or film stock; the look strip on the capture screen shows them in the same, shared order.
  */
-
-/** How many looks the LOOK tab's row holds (All comes after them). */
-const val LOOK_ROW_SIZE = 4
-
-/** Recent looks kept (most recent first). */
-const val LOOK_RECENTS_KEPT = 8
 
 /** The Settings list's groups, in list order. */
 enum class LookGroup(val label: String) {
@@ -29,35 +22,6 @@ fun SavedLook.group(): LookGroup {
         FilmFactoryPresets.all.any { it.id == recipe } -> LookGroup.BuiltIn
         else -> LookGroup.Yours
     }
-}
-
-private fun String.ids(): List<String> = split(',').map { it.trim() }.filter { it.isNotEmpty() }
-
-fun SettingsValues.pinnedLookIds(): List<String> = lookPins.ids()
-fun SettingsValues.recentLookIds(): List<String> = lookRecents.ids()
-
-/** Look [id] pinned to the LOOK tab's row, or not. */
-fun SettingsValues.withLookPinned(id: String, pinned: Boolean): SettingsValues {
-    val now = pinnedLookIds()
-    val next = if (pinned) (now - id) + id else now - id
-    return copy(lookPins = next.joinToString(","))
-}
-
-/** Look [id] as the most recent one (a look chosen from the row or kept from the grid). */
-fun SettingsValues.withLookRecent(id: String): SettingsValues =
-    copy(lookRecents = (listOf(id) + recentLookIds().filter { it != id }).take(LOOK_RECENTS_KEPT).joinToString(","))
-
-/**
- * The LOOK tab's row: pinned looks (list order), the look in use, then recent ones, shown looks only, [LOOK_ROW_SIZE]
- * at most. The look in use is always in it (it takes the last place when pins fill the row).
- */
-fun SettingsValues.lookRow(): List<String> {
-    val shown = lookLibrary.enabled.map { it.id }
-    val active = lookLibrary.resolve(activeLookId).id
-    val pins = pinnedLookIds().toSet()
-    val ordered = (shown.filter { it in pins } + active + recentLookIds().filter { it in shown }).distinct()
-    val row = ordered.take(LOOK_ROW_SIZE)
-    return if (active in row) row else row.dropLast(1) + active
 }
 
 /** Whole-list sorts for Settings: a one-time rearrangement of the shared order (drags move on from it). */
