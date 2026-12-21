@@ -1,5 +1,6 @@
 #include "pipeline/RawDevelopRecorder.h"
 #include "geometry/HorizonLock.h"
+#include "develop/render/DynamicRangeStage.h"
 
 #include <vulkan/vulkan.h>
 
@@ -76,7 +77,10 @@ RawDevelopRecorder::RawDevelopRecorder(raw_preview::RawPreview& rawPreview, tone
                                        rawrcam::monitoring::ImageScopesProcessor& imageScopes,
                                        rawrcam::presentation::SwapchainRenderer& presentation,
                                        rawrcam::diagnostics::GpuTimingTracker& performance, Audit audit,
-                                       rawr::local_tone::ExposureFusionProcessor* localTone)
+                                       rawr::local_tone::ExposureFusionProcessor* localTone,
+                                       rawrcam::develop::rendered::DynamicRangeStage* dynamicRange,
+                                       std::function<std::optional<tonemap_integration::LookDynamicRange>()> lookDynamicRange,
+                                       std::function<void(const color::DcpProfilePtr&)> onDcpProfile)
     : rawPreview_(rawPreview),
       tonemap_(tonemap),
       acquireFilm_(std::move(acquireFilm)),
@@ -85,7 +89,10 @@ RawDevelopRecorder::RawDevelopRecorder(raw_preview::RawPreview& rawPreview, tone
       monitor_(monitoringOverlay, imageScopes, presentation, performance),
       performance_(performance),
       audit_(std::move(audit)),
-      localTone_(localTone) {}
+      localTone_(localTone),
+      dynamicRange_(dynamicRange),
+      lookDynamicRange_(std::move(lookDynamicRange)),
+      onDcpProfile_(std::move(onDcpProfile)) {}
 
 RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& in, uint32_t auditSubmitCount) const {
     auto& slot = in.slot;
@@ -422,18 +429,49 @@ RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& i
                             in.sensorToLinearSrgb, in.whiteBalance, in.sceneSpot, in.sceneWeighting, in.sceneFocus);
     }
 
+    if (onDcpProfile_) onDcpProfile_(in.metadata.cameraContext ? in.metadata.cameraContext->dcpProfile : nullptr);
     if (in.diagnosticMode == 0u && in.metadata.cameraContext && in.metadata.cameraContext->dcpProfile) {
         if (!slot.dcpStage) slot.dcpStage = std::make_unique<develop::rendered::DcpRenderStage>(slot.physicalDevice, slot.device);
         const auto color = color::deriveFrameColorTransform(in.metadata, color::PreviewColorMode::Auto);
         slot.dcpStage->record(slot.command, in.metadata.cameraContext->dcpProfile, in.sensorToLinearSrgb,
-                              color.calibrationWeight1, in.previewWidth, in.previewHeight, slot.linear.view, displayView);
+                              color.calibrationWeight1, in.previewWidth, in.previewHeight, slot.linear.view, displayView,
+                              !tonemap_.lookEngine());
+    }
+
+    // Look engine: the look's Dynamic Range stage (dehaze + local Laplacian) in fusion's place, on the same two
+    // images, applied with the slot's previous frame's plan (stills plan from the image itself).
+    if (tonemap_.lookEngine()) {
+        const auto look = lookDynamicRange_ ? lookDynamicRange_() : std::nullopt;
+        if (dynamicRange_ && in.diagnosticMode == 0u && look && look->active()) {
+            develop::rendered::DynamicRangeTargets targets{};
+            targets.width = in.previewWidth;
+            targets.height = in.previewHeight;
+            targets.first = {slot.linear.image, slot.linear.view};
+            if (displayImage != slot.linear.image) targets.second = {displayImage, displayView};
+            const auto luma = develop::rendered::dynamicRangeLuma(
+                composeCameraToAp1(in.sensorToLinearSrgb),
+                in.tonemapParams.aePostGain * std::exp2(in.tonemapParams.exposureEV));
+            const auto dr = dynamicRange_->recordRealtime(slot.command, in.slotIndex, targets, luma, *look);
+            if (auditSubmitCount < kPipelineAuditFrames && audit_) {
+                audit_("PIPELINE_DYNAMIC_RANGE slot=" + std::to_string(in.slotIndex) +
+                       " target=" + std::to_string(look->target) + " shadows=" + std::to_string(look->shadows) +
+                       " highlights=" + std::to_string(look->highlights) + " detail=" + std::to_string(look->detail) +
+                       " dehaze=" + std::to_string(look->dehazeStrength) + " recorded=" + (dr.dehaze ? "dehaze," : "") +
+                       (dr.analysed ? "analyse," : "") + (dr.applied ? "apply" : "") + (dr.identity ? "identity" : "") +
+                       " baseRange=" + std::to_string(dr.stats.baseRange) + " beta=" + std::to_string(dr.plan.beta) +
+                       " anchors=" + std::to_string(dr.plan.anchors) +
+                       " targets=" + (targets.second.view ? "2" : "1"));
+            }
+        } else if (dynamicRange_) {
+            dynamicRange_->skip(in.slotIndex);
+        }
     }
 
     // Local tone mapping (exposure fusion): after the scene meter read the
     // unlifted linear image, before film/tonemap; in place on the display
     // input and the linear image (stills apply it to both copies too).
     const auto& localTone = in.tonemapParams.localTone;
-    if (localTone_ && in.diagnosticMode == 0u &&
+    if (localTone_ && in.diagnosticMode == 0u && !tonemap_.lookEngine() &&
         rawr::local_tone::fusionActive(localTone.shadowsEv)) {
         VkMemoryBarrier readDone{};
         readDone.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;

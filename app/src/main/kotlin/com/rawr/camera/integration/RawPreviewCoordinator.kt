@@ -844,6 +844,10 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setColorRenderProfile(profile: Int, importedLutProfileId: String?) =
         postNative { native.setColorRenderProfile(nativeHandle, profile, importedLutProfileId.orEmpty()) }
 
+    // Settings > Experimental > Rextone Engine: rebuilds the viewfinder / video tone engine (stills read the recipe).
+    fun setLookEngineEnabled(enabled: Boolean) = postNative { native.setLookEngineEnabled(nativeHandle, enabled) }
+    fun setLook(controls: FloatArray, lookLutId: String) = postNative { native.setLook(nativeHandle, controls, lookLutId) }
+
     fun setColorRenderProfile(profile: ColorRenderProfile, importedLutProfileId: String?) =
         postNative { native.setColorRenderProfile(nativeHandle, profile.nativeId, importedLutProfileId.orEmpty()) }
 

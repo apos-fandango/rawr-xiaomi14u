@@ -31,6 +31,13 @@ internal fun ExperimentalSettings(state: SettingsUiState, dispatch: SettingsDisp
             ) { dispatch.invoke(SetPhotoCaptureSharpeningFineDetail(it)) }
             SettingDivider()
             SettingsSwitchRow(
+                title = "Rextone Engine",
+                checked = state.values.lookEngineEnabled,
+                supportingText = "Renders the viewfinder, photos and video through the new look engine. Image > Rendering becomes the Look Editor.",
+                testTag = SettingsTestTags.row("Experimental", "look_engine")
+            ) { dispatch.invoke(SetLookEngineEnabled(it)) }
+            SettingDivider()
+            SettingsSwitchRow(
                 title = "Persistent Engine",
                 checked = state.values.persistentEngineEnabled
             ) { dispatch.invoke(SetPersistentEngineEnabled(it)) }

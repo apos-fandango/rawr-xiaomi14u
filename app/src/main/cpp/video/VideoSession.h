@@ -40,7 +40,7 @@ namespace rawrcam::video {
 class VideoSession final {
    public:
     VideoSession(vulkan::VulkanContext& context, std::mutex& transitionMutex, std::function<VkExtent2D()> rawExtent,
-                 std::function<std::optional<tonemap::lut::LutChain>()> renderLut,
+                 std::function<std::optional<rawrcam::tonemap_integration::RenderTransformLut>()> renderLut,
                  std::function<void(const std::string&)> diagnostic);
     void startPrewarm();
     void stopPrewarm();
@@ -63,7 +63,7 @@ class VideoSession final {
     bool hasProcessing(const ProcessingKey& key) const noexcept { return resources_.hasProcessing(key); }
     // Thread-safe: touches no VideoOutput state.
     static Prepared prepare(rawrcam::vulkan::VulkanContext& context, const ProcessingKey& key,
-                            const VideoProcessingConfig& config, const tonemap::lut::LutChain* renderLut);
+                            const VideoProcessingConfig& config, const rawrcam::tonemap_integration::RenderTransformLut* renderLut);
     // Replaces the cached processing; ignored while recording.
     void install(Prepared&& prepared);
     // Frees the cached processing (leaving Video mode). Ignored while recording.
@@ -73,15 +73,16 @@ class VideoSession final {
     // The encoder receives dithered RGBA8 (8-bit) or A2B10G10R10 (10-bit)
     // when the Surface offers them as storage images, otherwise RGBA16F.
     bool start(JNIEnv* env, jobject surface, uint32_t width, uint32_t height, uint32_t rawWidth, uint32_t rawHeight,
-               uint32_t bitDepth, const tonemap::lut::LutChain* renderLut);
+               uint32_t bitDepth, const rawrcam::tonemap_integration::RenderTransformLut* renderLut);
     // The encoder swapchain on its own (no session state touched), so it can be built outside the session lock:
     // the driver's gralloc format probes take ~300 ms and stalled the camera (frames dropped at record start).
     std::unique_ptr<VideoOutput> buildOutput(JNIEnv* env, jobject surface, uint32_t width, uint32_t height,
                                              uint32_t bitDepth);
     // Installs a swapchain from buildOutput() (under the session lock) and readies the processing.
     bool start(std::unique_ptr<VideoOutput> built, uint32_t width, uint32_t height, uint32_t rawWidth,
-               uint32_t rawHeight, const tonemap::lut::LutChain* renderLut);
-    void updateRenderLut(const tonemap::lut::LutChain* renderLut);
+               uint32_t rawHeight, const rawrcam::tonemap_integration::RenderTransformLut* renderLut);
+    void updateRenderLut(const rawrcam::tonemap_integration::RenderTransformLut* renderLut);
+    void requestLook(const rawrcam::tonemap_integration::LookSpec& spec) { resources_.requestLook(spec); }
     void setProcessingConfig(const VideoProcessingConfig& config) noexcept;
     const VideoProcessingConfig& activeProcessingConfig() const noexcept { return activeConfig_; }
     bool processingRestartRequired() const noexcept {
@@ -144,7 +145,7 @@ class VideoSession final {
     vulkan::VulkanContext& context_;
     std::mutex& transitionMutex_;
     std::function<VkExtent2D()> rawExtent_;
-    std::function<std::optional<tonemap::lut::LutChain>()> renderLut_;
+    std::function<std::optional<rawrcam::tonemap_integration::RenderTransformLut>()> renderLut_;
     std::function<void(const std::string&)> diagnostic_;
     VideoProcessingResources resources_;
     VideoOutput output_;

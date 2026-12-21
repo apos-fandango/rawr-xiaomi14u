@@ -90,7 +90,8 @@ class StillCaptureCoordinator(
         val requestedAtNs = android.os.SystemClock.elapsedRealtimeNanos()
         if (BuildConfig.DEBUG) Log.i(TAG, "CAPTURE_PRESS token=$requestedAtNs monoMs=${System.nanoTime() / 1e6} format=$format")
         StillProcessingService.acquire(application, this)
-        val snapshot = settings().copy(dngEnabled = format.dng, jpegEnabled = format.jpeg)
+        // lookResolved: with the look engine on, the profile fields carry the look's tonemap.
+        val snapshot = settings().copy(dngEnabled = format.dng, jpegEnabled = format.jpeg).lookResolved()
         val releaseAssets = com.rawr.camera.settings.preferences.CaptureLutPins.acquire(
             snapshot.userLutProfiles.firstOrNull { it.id == snapshot.selectedUserLutProfileId })
         queuedInputs.add(CaptureInput(snapshot, CaptureTime.snapshot(), releaseAssets,

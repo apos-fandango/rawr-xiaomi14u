@@ -3,12 +3,14 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "develop/render/RenderDeviceContext.h"
 #include "develop/render/RenderedStillTypes.h"
 #include "develop/render/DcpRenderStage.h"
+#include "develop/render/DynamicRangeStage.h"
 #include "develop/render/GainMapFitStage.h"
 #include "capture_sharpening/CaptureSharpening.h"
 #include "capture_sharpening/FineDetail.h"
@@ -17,6 +19,8 @@
 #include "post_demosaic/StillNoiseProbe.h"
 #include "vulkan/ImageResources.h"
 #include "vulkan/VulkanContext.h"
+#include "tonemap/LookEngineSync.h"
+#include "tonemap/RenderTransformLut.h"
 namespace rawrcam::develop::rendered {
 // Sole owner of images, mapped buffers, engines, assets and their cache keys.
 class RenderResources final {
@@ -40,8 +44,15 @@ class RenderResources final {
     bool holdsOutput() const noexcept { return output_.image != VK_NULL_HANDLE; }
     rawr::post::PostDemosaicProcessor& postDemosaic() { return *postDemosaic_; }
     tonemap::TonemapEngine& tone() { return *tonemap_; }
+    // The look the tonemap engine renders when it runs the look engine (the look's tools alone, without the
+    // sliders, plus its per-pixel stage), for the HDR gain map's look tap; null otherwise.
+    // The tone engine is a look engine (it owns the tone curve).
+    bool lookEngine() const noexcept { return lookSync_ != nullptr; }
+    const tonemap::lut::Lut3D* lookTable() const noexcept { return lookTable_ ? &*lookTable_ : nullptr; }
+    const tonemap::look::LookPixelStageGpu* lookStage() const noexcept { return lookStage_ ? &*lookStage_ : nullptr; }
     spektrafilm_native::SpektraFilm& film() { return *film_; }
     rawr::local_tone::ExposureFusionProcessor& localTone() { return *localTone_; }
+    DynamicRangeStage& dynamicRange() { return *dynamicRange_; }
     rawr::capsharp::CaptureSharpening& captureSharpening() { return *captureSharpening_; }
     rawr::capsharp::FineDetail& fineDetail() { return *fineDetail_; }
     rawr::post::StillNoiseProbe& noiseProbe() { return *noiseProbe_; }
@@ -61,6 +72,8 @@ class RenderResources final {
     void destroyFilm() noexcept;
 
     void ensureLocalTone();
+    // The look engine's Dynamic Range stage (pipelines persist like local tone; its scratch is pixel memory).
+    void ensureDynamicRange();
     DcpRenderStage& dcpStage() {
         if (!dcpStage_) dcpStage_ = std::make_unique<DcpRenderStage>(physicalDevice_, device_);
         return *dcpStage_;
@@ -118,11 +131,18 @@ class RenderResources final {
     VkDevice gainmapDevice_ = VK_NULL_HANDLE;
     std::unique_ptr<rawr::post::PostDemosaicProcessor> postDemosaic_;
     std::unique_ptr<tonemap::TonemapEngine> tonemap_;
+    std::unique_ptr<rawrcam::tonemap_integration::LookEngineSync> lookSync_;  // after tonemap_: destroyed first
+    static constexpr uint32_t kGainmapLookTableSize = 33;
+    std::optional<tonemap::lut::Lut3D> lookTable_;
+    std::optional<tonemap::look::LookPixelStageGpu> lookStage_;
+    rawrcam::tonemap_integration::LookSpec lookTapSpec_;  // the look lookTable_ / lookStage_ were baked for
+    void bakeLookTap();
     std::unique_ptr<DcpRenderStage> dcpStage_;
     // Local tone mapping (HDR+ Bracketed): small low-res images, rebuilt on
     // a device change.
     std::unique_ptr<rawr::local_tone::ExposureFusionProcessor> localTone_;
     VkDevice localToneDevice_ = VK_NULL_HANDLE;
+    std::unique_ptr<DynamicRangeStage> dynamicRange_;  // its device is dynamicRange_->device()
     // Pipelines persist like local tone; the scratch is pixel memory and is
     // released with the other per-capture pixels.
     std::unique_ptr<rawr::capsharp::CaptureSharpening> captureSharpening_;
@@ -137,6 +157,9 @@ class RenderResources final {
         rawrcam::tonemap_integration::ColorRenderProfile profile{};
         std::string lutId;
         float strength = 1.0f;
+        bool lookEngine = false;
+        std::string lookLutId;  // the look's structure (sameLookStructure); the rest syncs into the engine
+        uint32_t tonemapper = 0;
         VkDevice device = VK_NULL_HANDLE;
         bool operator==(const ToneKey& other) const noexcept;
     };

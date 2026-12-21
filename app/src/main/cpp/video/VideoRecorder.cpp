@@ -54,6 +54,32 @@ rawr::post::StillDistortionCorrection VideoRecorder::distortionFor(const rawrcam
                         rawHeight, cropX, cropY, cropW, cropH, double(scale), outputScale);
     return c.correction;
 }
+// Look engine: the look's Dynamic Range stage, as in the viewfinder (the slot's previous frame's plan), measured on
+// the post-demosaic image and applied to it and to the SDR copy the tonemap reads (when distinct).
+void VideoRecorder::recordDynamicRange(VkCommandBuffer command, uint32_t frameSlot,
+                                       rawr::post::PostDemosaicProcessor& stage, const std::array<float, 9>& cameraToAp1,
+                                       const tonemap::TonemapParams& params) {
+    const auto look = resources_.requestedLook();
+    const auto dr = look ? tonemap_integration::decodeDynamicRange(*look) : tonemap_integration::LookDynamicRange{};
+    if (!look || !dr.active()) {
+        if (resources_.dynamicRange_) resources_.dynamicRange_->skip(frameSlot);
+        return;
+    }
+    if (!resources_.dynamicRange_)
+        resources_.dynamicRange_ = std::make_unique<develop::rendered::DynamicRangeStage>(
+            resources_.context_.gpuContext(), rawrcam::imaging::kRealtimeFramesInFlight, [](const std::string& line) {
+                __android_log_print(ANDROID_LOG_WARN, "RawrNativeVideo", "%s", line.c_str());
+            });
+    develop::rendered::DynamicRangeTargets targets{};
+    targets.width = output_.extent_.width;
+    targets.height = output_.extent_.height;
+    targets.first = {stage.outputImage(), stage.outputView()};
+    if (stage.sdrOutputImage() != VK_NULL_HANDLE && stage.sdrOutputImage() != stage.outputImage())
+        targets.second = {stage.sdrOutputImage(), stage.sdrOutputView()};
+    const auto luma =
+        develop::rendered::dynamicRangeLuma(cameraToAp1, params.aePostGain * std::exp2(params.exposureEV));
+    resources_.dynamicRange_->recordRealtime(command, frameSlot, targets, luma, dr);
+}
 void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t imageIndex, uint32_t rawWidth,
                            uint32_t rawHeight, const VideoDemosaic::Frame& rawFrame,
                            const std::array<float, 9>& cameraToAp1, const tonemap::TonemapParams& params,
@@ -273,8 +299,10 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
         if (!processor) processor = std::make_unique<develop::rendered::DcpRenderStage>(
             resources_.context_.physicalDevice(), resources_.context_.device());
         processor->record(command, dcp, rawFrame.cameraToLinearSrgb, dcpWeight1,
-            output_.extent_.width, output_.extent_.height, stage.outputView(), stage.sdrOutputView());
+            output_.extent_.width, output_.extent_.height, stage.outputView(), stage.sdrOutputView(),
+            !resources_.tonemap_->lookEngine());
     }
+    if (resources_.tonemap_->lookEngine()) recordDynamicRange(command, frameSlot, stage, cameraToAp1, params);
     timing.markVideoPostDone(command, frameSlot);
     vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, stagePool, 14);
     if (splitSubmit) command = splitSubmit(command);
@@ -307,6 +335,12 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
     tone.frameSlot = frameSlot;
     tone.cameraToWorkingColumnMajor3x3 = cameraToAp1.data();
     tone.params = params;
+    if (resources_.lookSync_)
+        if (auto look = resources_.requestedLook()) {
+            // The camera profile's own tone curve is what the Profile curve tonemap uses.
+            if (dcp) look->profileToneCurve = dcp->toneCurve;
+            resources_.lookSync_->sync(*look);
+        }
     resources_.tonemap_->record(tone);
     vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, stagePool, 15);
     resources_.stagePending_[frameSlot] = true;

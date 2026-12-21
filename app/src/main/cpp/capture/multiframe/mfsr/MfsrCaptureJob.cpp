@@ -274,7 +274,9 @@ void MfsrCaptureJob::runStages(Published& published) {
     outputInfo.subsampling = rawrcam::encoding::jpeg::subsamplingLabel(mergedJpeg.output.subsampling);
     outputInfo.colorProfile = mergedJpeg.output.rendererDisplayName;
     const TonemapUiValues toneUi =
-        rawrcam::encoding::jpeg::toneParametersFrom(frozenTonemap, mergedJpeg.develop.colorRenderProfile);
+        rawrcam::encoding::jpeg::toneParametersFrom(frozenTonemap, mergedJpeg.develop.colorRenderProfile,
+                                                    mergedJpeg.develop.lookDescription,
+                                                    mergedJpeg.develop.lookDescriptionFilm);
     MultiframeStageTimings mfStages{};
     mfStages.sharpnessMs = sharpnessMs;
     mfStages.baseSelectMs = work->baseSelectMs;
@@ -1425,6 +1427,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                     mergedJpeg.output.highlightReconstructionMs = renderedDone->highlightReconstructionMs;
                     mergedJpeg.output.refinementMs = renderedDone->refinementMs;
                     mergedJpeg.output.tonemapMs = renderedDone->tonemapMs;
+                    mergedJpeg.output.lookStageMs = renderedDone->lookStageMs;
                     mergedJpeg.output.denoiseMs = renderedDone->denoiseMs;
                     mergedJpeg.output.gainmapMs = renderedDone->gainmapMs;
                     mergedJpeg.output.postTailMs = renderedDone->postTailMs;

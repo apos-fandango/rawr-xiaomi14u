@@ -40,11 +40,16 @@ data class LensOptionsQuickState(
         picks.mapIndexedNotNull { row, pick -> options[row].choices.getOrNull(pick)?.label }.joinToString(" · ")
 }
 
+/** The look engine's Local tone on the capture screen: whether the look's Local tone runs (upstream #230). */
+data class LocalToneQuick(val on: Boolean)
+
 /** Capture-screen projection of the settings the compact viewfinder rail edits. */
 data class ViewfinderQuickState(
     val rawrAeEnabled: Boolean = false,
     val metering: RawrMetering = RawrMetering.Matrix,
     val highlight: HighlightQuickState = HighlightQuickState(),
+    /** The look's Local tone while the look engine is on; null otherwise (upstream #230). */
+    val localTone: LocalToneQuick? = null,
     val dcps: List<DcpQuickState> = emptyList(),
     /** Lenses that have option rows. */
     val lensOptions: List<LensOptionsQuickState> = emptyList(),
@@ -116,6 +121,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         },
         rawrAeEnabled = rawrAe.enabled,
         metering = rawrAe.metering,
+        localTone = if (lookEngineEnabled) LocalToneQuick(effectiveLook().localToneOn) else null,
         highlight = HighlightQuickState(
             mode = when {
                 !enabled -> HighlightQuickMode.Off

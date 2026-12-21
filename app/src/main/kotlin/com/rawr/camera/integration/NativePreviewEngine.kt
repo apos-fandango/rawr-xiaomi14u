@@ -409,6 +409,10 @@ class NativePreviewEngine {
 
     external fun setColorRenderProfile(handle: Long, profile: Int, importedLutProfileId: String)
 
+    external fun setLookEngineEnabled(handle: Long, enabled: Boolean)
+    /** Look engine look: LookSettings.toControls() + the Look LUT's imported profile id ("" = none). */
+    external fun setLook(handle: Long, controls: FloatArray, lookLutId: String)
+
     /** All AgX controls in AgxParameter (native AgxControl) order. */
     external fun setAgxParameters(handle: Long, controls: FloatArray)
 

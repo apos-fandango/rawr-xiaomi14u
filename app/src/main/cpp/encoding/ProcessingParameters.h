@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -45,6 +46,9 @@ struct ToneParameters {
     float adaptiveHighlightEv = 0.0f;
     // "- Label: value" AgX lines; empty unless the colour render profile is AgX.
     std::string agxControls;
+    // Look engine on: the look's own description (and the part that still runs under film) replaces the tone lines above.
+    std::string lookDescription;
+    std::string lookDescriptionFilm;
 };
 
 inline std::string highlightMethodLabel(std::uint32_t method) {
@@ -118,6 +122,19 @@ inline std::string formatToneParameters(const ToneParameters& tone) {
         << "- Vibrance: " << signed1(tone.vibrance) << '\n'
         << "- AE post-gain: " << std::fixed << std::setprecision(2) << tone.aePostGain << "x\n"
         << "- Shoulder anchor (internal): 2.0 EV\n";
+    return out.str();
+}
+
+// "Look parameters:" for a look-engine capture: the render exposure, then the stages the look ran. Under film only the
+// stages in front of it (Local tone, Dehaze). Empty when the look engine is off.
+inline std::string formatLookParameters(const ToneParameters& tone, bool filmRendered) {
+    if (tone.lookDescription.empty()) return {};
+    std::ostringstream out;
+    out << "Look parameters:\n- Render exposure: " << std::showpos << std::fixed << std::setprecision(2) << tone.exposureEV
+        << std::noshowpos << " EV\n";
+    // The shot's auto-exposure gain is part of the exposure the look saw; the old tone block listed it too.
+    if (std::abs(tone.aePostGain - 1.0f) > 0.005f) out << "- Auto exposure gain: " << tone.aePostGain << "x\n";
+    out << (filmRendered ? tone.lookDescriptionFilm : tone.lookDescription);
     return out.str();
 }
 

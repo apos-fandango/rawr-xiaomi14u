@@ -22,6 +22,8 @@ class VideoRecorder final {
     // Undistort for the record crop, cached per calibration and crop.
     rawr::post::StillDistortionCorrection distortionFor(const rawrcam::geometry::LensDistortionModel& lens,
                                                        uint32_t rawWidth, uint32_t rawHeight);
+    void recordDynamicRange(VkCommandBuffer command, uint32_t frameSlot, rawr::post::PostDemosaicProcessor& stage,
+                            const std::array<float, 9>& cameraToAp1, const tonemap::TonemapParams& params);
     struct DistortionCache {
         rawrcam::geometry::LensDistortionModel lens{};
         uint32_t rawWidth = 0, rawHeight = 0, cropX = 0, cropY = 0, cropW = 0, cropH = 0;

@@ -47,6 +47,11 @@ internal fun SettingsSectionContent(
             ImageToneSettings(state, dispatch, onImportLut)
         }
 
+        // X14U Rextone step 2: our own page for now (Ed's screens are not taken; see X14uLooksSettings).
+        SettingsSection.Looks, SettingsSection.Rextone -> {
+            X14uLooksSettings(state, dispatch)
+        }
+
         SettingsSection.LutProfile -> {
             LutProfileSettings(state, dispatch, onImportLut)
         }

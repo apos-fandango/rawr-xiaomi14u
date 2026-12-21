@@ -669,13 +669,13 @@ data class FilmPreset(
  * Null id = Custom (no origin).
  */
 fun SettingsValues.selectedFilmPreset(): FilmPreset? {
-    val id = selectedFilmPresetId ?: return null
+    val id = filmPresetId() ?: return null
     return (FilmFactoryPresets.all + filmPresets).firstOrNull { it.id == id }
 }
 
 fun SettingsValues.isFilmPresetModified(): Boolean {
     val base = selectedFilmPreset() ?: return false
-    return filmSimLook != base.look
+    return filmValues() != base.look
 }
 
 /**

@@ -21,4 +21,6 @@ sealed interface CaptureQuickEvent {
     /** X14U Exposure panel: one Rawr AE option (Night Look, balance, slowest shutter, digital gain). */
     data class SetRawrAeOption(val edit: (com.rawr.camera.settings.model.RawrAeSettings) -> com.rawr.camera.settings.model.RawrAeSettings) :
         CaptureQuickEvent
+    /** Look engine on (upstream #230): the look's Local tone switch on the capture screen. */
+    data class SetLocalTone(val on: Boolean) : CaptureQuickEvent
 }

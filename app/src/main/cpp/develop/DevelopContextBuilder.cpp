@@ -5,6 +5,7 @@ namespace rawrcam::develop {
 void applyDevelopSettings(rendered::RenderedStillContext& context, const DevelopSettings& settings) {
     context.colorRenderProfile = settings.colorRenderProfile;
     context.importedLutProfileId = settings.importedLutProfileId;
+    context.look = settings.look;
     context.fccSteps = std::clamp(settings.fccSteps, 1u, 8u);
     context.fccEdgeSigma = settings.fccEdgeSigma;
     context.fccChromaBound = settings.fccChromaBound;

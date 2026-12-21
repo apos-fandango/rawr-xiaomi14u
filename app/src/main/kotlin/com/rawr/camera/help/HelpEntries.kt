@@ -135,6 +135,10 @@ object HelpEntries {
             listOf("face detection", "portrait", "people"), SettingsSection.Capture),
 
         // Film
+        e("rextone", HelpTopic.Processing, "Rextone looks (experimental)", listOf("LOOK"), listOf(
+            "Ed's look engine: a look holds the whole rendering (tone mapper, colour, curves, LUT), plus Local tone (brings shadows and highlights in where the scene's range is wider than the picture's) and Dehaze.",
+            "Off, the app renders exactly as before. Switching it on turns today's settings into a look of your own, so the picture doesn't change; RAWR NTRL and AgX RAWR come built in. For now it is chosen here; the capture screen and a look editor follow."
+        ), "Settings → Image → Rextone looks.", listOf("look", "local tone", "dehaze", "rextone", "look engine"), SettingsSection.Looks),
         e("film-recipes", HelpTopic.Film, "Film recipes", listOf("FILM"), listOf(
             "Film simulates a real film stock, its print paper and the scan, from measured spectral data (spektrafilm). The first card switches film on or off and shows the active recipe; tap another card to apply it; hold and drag to reorder; ··· shows its details and Edit, Rename, Duplicate, Delete. Built-in recipes carry a padlock: Edit copy starts your own from them."
         ), null, listOf("film simulation", "recipe", "portra", "ektar", "velvia", "emulation", "spektrafilm")),

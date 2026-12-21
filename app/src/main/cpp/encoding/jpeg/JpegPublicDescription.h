@@ -58,8 +58,12 @@ inline OutputParameters outputParametersFrom(const develop::DevelopSettings& dev
 // Tonemap sliders plus the AgX block when the colour render profile renders
 // through AgX (resolved here, so callers pass the tone as frozen).
 inline ToneParameters toneParametersFrom(const tonemap::TonemapParams& tone,
-                                         tonemap_integration::ColorRenderProfile profile) {
+                                         tonemap_integration::ColorRenderProfile profile,
+                                         const std::string& lookDescription = {},
+                                         const std::string& lookDescriptionFilm = {}) {
     ToneParameters out;
+    out.lookDescription = lookDescription;
+    out.lookDescriptionFilm = lookDescriptionFilm;
     out.exposureEV = tone.exposureEV;
     out.blacks = tone.blackPointEV;
     out.shadows = tone.shadowLiftEV;
@@ -104,11 +108,13 @@ inline std::string buildPublicDescription(const develop::DevelopSettings& develo
             << "- Noise B: " << denoiseNoiseB << '\n'
             << std::setprecision(2);
     }
-    const ToneParameters described = toneParametersFrom(tone, develop.colorRenderProfile);
+    const ToneParameters described = toneParametersFrom(tone, develop.colorRenderProfile, develop.lookDescription,
+                                                        develop.lookDescriptionFilm);
     out << '\n' << formatAdaptiveTone(described) << '\n';
+    out << formatLookParameters(described, filmRendered);
     if (filmRendered)
         out << (filmDescription.empty() ? std::string("Film simulation") : filmDescription) << '\n';
-    else
+    else if (described.lookDescription.empty())
         out << formatToneParameters(described);
     return out.str();
 }

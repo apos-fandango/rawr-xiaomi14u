@@ -48,6 +48,8 @@ internal class RendererStore private constructor(private val context: Context) {
         context, scope, lane, repository, native, assets, output, { visible }, ::removeUnlocked)
     private val previews = RendererPreviewBackend(native, assets, lane, scope, { exports.busy.value }, { visible })
     val jobs = repository.jobs
+    /** The copied DNG of [job]. */
+    fun inputFile(job: RenderJob) = repository.source(job)
     val busy = exports.busy
     val completion = exports.completion
     val progress = exports.progress
@@ -62,7 +64,7 @@ internal class RendererStore private constructor(private val context: Context) {
     suspend fun metadata(job: RenderJob): String = withContext(Dispatchers.IO) {
         lane.withLock { native.metadata(job) }
     }
-    suspend fun previewPixels(job: RenderJob, size: RendererImageSize, refined: Boolean, waveform: Boolean,
+    suspend fun previewPixels(job: RenderJob, size: RendererImageSize, refined: Boolean, waveform: Int,
         crop: IntArray? = null) = previews.render(job, size, refined, waveform, crop)
     fun previewStage() = native.stage()
     fun previewBudget(): RendererPreviewBudget {
@@ -134,15 +136,17 @@ internal class RendererStore private constructor(private val context: Context) {
     fun dismissBulk() {
         if (!bulk.value.running) mutableBulk.value = BulkRenderState()
     }
-    suspend fun import(uri: Uri, library: SettingsValues): RenderJob = withContext(Dispatchers.IO) {
+    /** [prefix] starts the job's id; [maxBytes] refuses a larger file before anything is copied. */
+    suspend fun import(uri: Uri, library: SettingsValues, prefix: String = "", maxBytes: Long = Long.MAX_VALUE): RenderJob = withContext(Dispatchers.IO) {
         lane.withLock {
-            val id = UUID.randomUUID().toString(); val d = repository.directory(id).apply { mkdirs() }
+            val id = prefix + UUID.randomUUID().toString(); val d = repository.directory(id).apply { mkdirs() }
             try {
                 val columns = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE)
                 val (name, size) = context.contentResolver.query(uri, columns, null, null, null)?.use {
                     if (it.moveToFirst()) (it.getString(0) ?: "Imported DNG") to (if (it.isNull(1)) -1L else it.getLong(1))
                     else "Imported DNG" to -1L
                 } ?: ("Imported DNG" to -1L)
+                check(size <= maxBytes) { "This file is too large" }
                 val started = android.os.SystemClock.elapsedRealtime()
                 // One storage reservation for the whole file: StorageManager
                 // calls per 1 MB chunk cost seconds on a 200 MP DNG. Unknown or
@@ -174,8 +178,13 @@ internal class RendererStore private constructor(private val context: Context) {
                         "syncMs=$syncMs inspectMs=${android.os.SystemClock.elapsedRealtime() - copiedAt}")
                 }
             } catch (error: Exception) {
+                val head = runCatching { File(d, "input.dng").inputStream().use { i -> ByteArray(8).also { i.read(it) } } }
+                    .getOrNull()?.joinToString(" ") { "%02x".format(it) }
+                android.util.Log.w("RawrRenderer", "RENDERER_IMPORT failed id=$id bytes=${File(d, "input.dng").length()} head=$head: ${error.message}")
                 native.closeFor(id)
-                d.deleteRecursively(); throw error
+                d.deleteRecursively()
+                if (head?.startsWith("ff d8") == true) throw IllegalStateException("This file is a JPEG picture, not a DNG")
+                throw error
             }
         }
     }

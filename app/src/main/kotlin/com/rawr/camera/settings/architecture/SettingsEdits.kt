@@ -10,10 +10,11 @@ import com.rawr.camera.settings.model.*
 internal fun SettingsValues.withFilmPreset(id: String): SettingsValues {
     val preset = (FilmFactoryPresets.all + filmPresets).firstOrNull { it.id == id } ?: return this
     val from = selectedFilmPreset()
+    val current = filmValues()
     val kept = if (from == null || from.id == id) filmDrafts
-        else if (filmSimLook != from.look) filmDrafts + (from.id to filmSimLook) else filmDrafts - from.id
+        else if (current != from.look) filmDrafts + (from.id to current) else filmDrafts - from.id
     val look = if (from?.id == id) preset.look else kept[id] ?: preset.look
-    return copy(filmSimLook = look, selectedFilmPresetId = preset.id, filmDrafts = kept - id)
+    return withFilmEdit { it.copy(filmSimLook = look, selectedFilmPresetId = preset.id, filmDrafts = kept - id) }
 }
 
 internal fun SettingsValues.withFilmNumeric(
@@ -26,16 +27,16 @@ internal fun SettingsValues.withFilmNumeric(
         val factor = Math.pow(10.0, spec.decimals.coerceIn(0, 3).toDouble()).toFloat()
         kotlin.math.round(action.value.coerceIn(spec.minimum, spec.maximum) * factor) / factor
     } else action.value
-    var look = filmSimLook.withNumeric(action.copy(value = value))
+    var look = filmValues().withNumeric(action.copy(value = value))
     if (enableGrain && action.parameter == FilmSimNumericParameter.GrainAmount) look = look.copy(grainEnabled = true)
-    return copy(filmSimLook = look)
+    return withFilmEdit { it.copy(filmSimLook = look) }
 }
 
 internal fun SettingsValues.withFilmDiscrete(action: SetFilmSimDiscreteValue): SettingsValues =
-    copy(filmSimLook = filmSimLook.withDiscrete(action))
+    withFilmEdit { it.copy(filmSimLook = it.filmSimLook.withDiscrete(action)) }
 
 internal fun SettingsValues.withFilmFlag(action: SetFilmSimFlag): SettingsValues =
-    copy(filmSimLook = filmSimLook.withFlag(action))
+    withFilmEdit { it.copy(filmSimLook = it.filmSimLook.withFlag(action)) }
 
 internal fun SettingsValues.editActiveProfileTone(edit: (ProfileTone) -> ProfileTone): SettingsValues {
     if (isLogActive) return this
@@ -54,7 +55,9 @@ internal fun SettingsValues.editActiveProfileTone(edit: (ProfileTone) -> Profile
 internal fun SettingsValues.withAgxValue(parameter: AgxParameter, value: Float): SettingsValues {
     if (!isAgxActive() || !value.isFinite()) return this
     val preset = regularAgxPreset()
-    val next = AgxCatalog.sanitized(agxValuesFor(preset).with(parameter, value), preset.defaults)
+    val next = AgxCatalog.sanitized(activeAgxValues().with(parameter, value), preset.defaults)
+    // A look that carries its own AgX values keeps the edit in the look.
+    if (lookEngineEnabled && effectiveLook().agx != null) return withLookAgx(AgxLookData(preset, next))
     return copy(agxValues = agxValues + (preset to next))
 }
 
@@ -74,7 +77,6 @@ internal fun SettingsValues.withCapturePreferenceChanges(
     falseColorManual = if (before.falseColorManual != after.falseColorManual) after.falseColorManual else falseColorManual,
     activeScopes = if (before.activeScopes != after.activeScopes) after.activeScopes else activeScopes,
     waveformMode = if (before.waveformMode != after.waveformMode) after.waveformMode else waveformMode,
-    filmSimEnabled = if (before.filmSimEnabled != after.filmSimEnabled) after.filmSimEnabled else filmSimEnabled,
     experimentalMultiframeEnabled = if (before.experimentalMultiframeEnabled != after.experimentalMultiframeEnabled)
         after.experimentalMultiframeEnabled else experimentalMultiframeEnabled,
     captureControlLayout = if (before.captureLayout != after.captureLayout) after.captureLayout else captureControlLayout,
@@ -83,7 +85,7 @@ internal fun SettingsValues.withCapturePreferenceChanges(
     videoLogEnabled = if (before.videoLogEnabled != after.videoLogEnabled) after.videoLogEnabled else videoLogEnabled,
     videoFps = if (before.videoFps != after.videoFps) videoFpsOrDefault(after.videoFps) else videoFps,
     selfTimer = if (before.selfTimer != after.selfTimer) after.selfTimer else selfTimer
-)
+).let { if (before.filmSimEnabled != after.filmSimEnabled) it.withFilmOn(after.filmSimEnabled) else it }
 
 internal fun SettingsValues.capturePreferences() = com.rawr.camera.architecture.RestoreCapturePreferences(
     jpegEnabled = jpegEnabled,
@@ -93,7 +95,7 @@ internal fun SettingsValues.capturePreferences() = com.rawr.camera.architecture.
     falseColorManual = falseColorManual,
     activeScopes = activeScopes,
     waveformMode = waveformMode,
-    filmSimEnabled = filmSimEnabled,
+    filmSimEnabled = filmOn(),
     experimentalMultiframeEnabled = experimentalMultiframeEnabled,
     multiframeAlgorithm = multiframeTuning.mergeAlgorithm,
     captureLayout = captureControlLayout,

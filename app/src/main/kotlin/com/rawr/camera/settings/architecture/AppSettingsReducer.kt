@@ -44,6 +44,14 @@ internal fun reduceAppSettings(
         state.withValues(state.values.copy(persistentEngineEnabled = action.enabled))
     }
 
+    is SetLookEngineEnabled -> {
+        state.withValues(state.values.copy(lookEngineEnabled = action.enabled).withLookLibraryReady())
+    }
+
+    is SetLook -> {
+        state.withValues(state.values.copy(look = action.look))
+    }
+
     is SetCustomGpuDriverEnabled -> {
         state.withValues(
             state.values.copy(

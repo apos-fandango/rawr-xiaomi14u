@@ -113,6 +113,7 @@ struct JpegCaptureContext {
     double highlightReconstructionMs = 0.0;
     double refinementMs = 0.0;
     double tonemapMs = 0.0;
+    double lookStageMs = 0.0;  // look engine: Local tone + Dehaze
     double denoiseMs = 0.0;
     double gainmapMs = 0.0;
     // Filled after rendering (not persisted): defringe + Inpaint Opposed tone

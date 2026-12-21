@@ -236,9 +236,11 @@ RendererEngine::~RendererEngine() {
     vulkan::destroyOwnedImage(vulkan_.device(), overviewWorking_);
     vulkan::destroyOwnedImage(vulkan_.device(), overviewInput_);
 }
-void RendererEngine::renderWaveform(uint32_t width, uint32_t height, uint32_t orientation) {
-    // Same GPU measurement/render backend, target size and defaults as ImageScopesProcessor.
-    constexpr uint32_t scopeWidth = 512, scopeHeight = 384;
+void RendererEngine::renderWaveform(uint32_t width, uint32_t height, uint32_t orientation, int scope) {
+    // Same GPU measurement/render backend, target size and defaults as ImageScopesProcessor: a 512x384 waveform
+    // (luma, RGB overlay or parade) or a 384x384 vectorscope.
+    const bool vector = scope == 4;
+    const uint32_t scopeWidth = vector ? 384 : 512, scopeHeight = 384;
     if (!scopeEngine_) {
         image_scopes::CreateInfo create{};
         create.context.physicalDevice = vulkan_.physicalDevice();
@@ -246,7 +248,12 @@ void RendererEngine::renderWaveform(uint32_t width, uint32_t height, uint32_t or
         create.maxFramesInFlight = 1;
         scopeEngine_ = std::make_unique<image_scopes::ImageScopes>(create);
     }
+    if (scopeImage_.image != VK_NULL_HANDLE && (scopeImageWidth_ != scopeWidth || scopeImageHeight_ != scopeHeight)) {
+        vulkan::destroyOwnedImage(vulkan_.device(), scopeImage_);
+        scopeImage_ = {};
+    }
     const bool newTarget = scopeImage_.image == VK_NULL_HANDLE;
+    scopeImageWidth_ = scopeWidth; scopeImageHeight_ = scopeHeight;
     if (newTarget) scopeImage_ = vulkan::createOwnedImage(vulkan_.physicalDevice(), vulkan_.device(), scopeWidth,
         scopeHeight, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     Commands commands(vulkan_);
@@ -256,13 +263,6 @@ void RendererEngine::renderWaveform(uint32_t width, uint32_t height, uint32_t or
     barrier(commands.command, processor_.outputImage(), inputLayout, VK_IMAGE_LAYOUT_GENERAL);
     barrier(commands.command, scopeImage_.image, newTarget ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         VK_IMAGE_LAYOUT_GENERAL);
-    image_scopes::DisplayWaveformRecordInfo info{};
-    info.commandBuffer = commands.command;
-    info.input = {processor_.outputImageView(), VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, width, height};
-    info.renderTarget = {scopeImage_.view, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, scopeWidth, scopeHeight};
-    info.render.mode = image_scopes::WaveformMode::RgbOverlay;
-    info.samplingMode = image_scopes::SamplingMode::FullReference;
-    info.sourceQuarterTurns = orientation == 5 || orientation == 6 ? 1 : orientation == 3 || orientation == 4 ? 2 : orientation == 7 || orientation == 8 ? 3 : 0;
     struct PendingScopeFrame {
         image_scopes::ImageScopes& engine;
         bool retired = false;
@@ -270,7 +270,26 @@ void RendererEngine::renderWaveform(uint32_t width, uint32_t height, uint32_t or
             if (!retired) engine.discardFrameSlotRecordings(0);
         }
     } pendingFrame{*scopeEngine_};
-    scopeEngine_->recordDisplayWaveform(info);
+    if (vector) {
+        image_scopes::VectorscopeRecordInfo info{};
+        info.commandBuffer = commands.command;
+        info.input = {processor_.outputImageView(), VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, width, height};
+        info.renderTarget = {scopeImage_.view, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, scopeWidth, scopeHeight};
+        info.samplingMode = image_scopes::SamplingMode::FullReference;
+        info.grid = image_scopes::VectorscopeGrid::Reference256;
+        scopeEngine_->recordVectorscope(info);
+    } else {
+        image_scopes::DisplayWaveformRecordInfo info{};
+        info.commandBuffer = commands.command;
+        info.input = {processor_.outputImageView(), VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, width, height};
+        info.renderTarget = {scopeImage_.view, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, scopeWidth, scopeHeight};
+        info.render.mode = scope == 1 ? image_scopes::WaveformMode::Luma
+                         : scope == 3 ? image_scopes::WaveformMode::RgbParade
+                                      : image_scopes::WaveformMode::RgbOverlay;
+        info.samplingMode = image_scopes::SamplingMode::FullReference;
+        info.sourceQuarterTurns = orientation == 5 || orientation == 6 ? 1 : orientation == 3 || orientation == 4 ? 2 : orientation == 7 || orientation == 8 ? 3 : 0;
+        scopeEngine_->recordDisplayWaveform(info);
+    }
     barrier(commands.command, scopeImage_.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkBufferImageCopy copy{};
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -291,7 +310,7 @@ void RendererEngine::renderWaveform(uint32_t width, uint32_t height, uint32_t or
     pendingFrame.retired = true;
     const auto* rgba = static_cast<const uint8_t*>(readback.data);
     waveformPixels_.resize(scopeWidth * scopeHeight);
-    const bool mirror = orientation == 2 || orientation == 4 || orientation == 5 || orientation == 7;
+    const bool mirror = !vector && (orientation == 2 || orientation == 4 || orientation == 5 || orientation == 7);
     for (uint32_t y = 0; y < scopeHeight; ++y)
         for (uint32_t x = 0; x < scopeWidth; ++x) {
             const size_t index = (size_t(y) * scopeWidth + (mirror ? scopeWidth - 1 - x : x)) * 4;
@@ -634,10 +653,14 @@ void RendererEngine::prepareProxy(DngSource& source, const std::string& path, bo
         throw;
     }
 }
+std::string RendererEngine::captureSharpenedPath(const std::string& path, uint32_t iterations, bool fineDetail,
+                                                 bool shading) {
+    return fineDetail ? path + "-fd" + std::to_string(iterations) + (shading ? "s" : "") + "-v1"
+                      : path + "-cs" + std::to_string(iterations) + "-v1";
+}
 std::string RendererEngine::captureSharpened(const DngSource& source, const std::string& path, uint32_t w,
                                              uint32_t h, uint32_t iterations, bool fineDetail, bool shading) {
-    const std::string sharpened = fineDetail ? path + "-fd" + std::to_string(iterations) + (shading ? "s" : "") + "-v1"
-                                             : path + "-cs" + std::to_string(iterations) + "-v1";
+    const std::string sharpened = captureSharpenedPath(path, iterations, fineDetail, shading);
     const size_t bytes = size_t(w) * h * 8;
     lastCaptureSharpenMs_ = 0.0;
     lastCaptureSharpenCached_ = std::filesystem::exists(sharpened) && std::filesystem::file_size(sharpened) == bytes;
@@ -752,6 +775,10 @@ std::string RendererEngine::captureSharpened(const DngSource& source, const std:
         std::filesystem::remove(temporary);
         throw;
     }
+    // The sharpened cache stands in for the demosaic from here on (same size, nothing reads the plain one again unless
+    // the sharpening setting changes, which rebuilds it); keeping both doubles the picture's footprint on disk.
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
     if (fineDetail)
         __android_log_print(ANDROID_LOG_INFO, "RawrRenderer",
                             "CAPTURE_SHARPENING renderer method=fine_detail strength=%.2f noiseA=%.4g noiseB=%.4g shading=%d "
@@ -1022,6 +1049,14 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
                   << ',' << context.tonemapParams.localTone.sigma << ',' << context.tonemapParams.localTone.coarsestMip
                   << ',' << context.tonemapParams.localTone.boostLocalContrast << ',' << context.tonemapParams.localTone.shadowDetail
                   << ',' << context.tonemapParams.aePostGain << ',' << context.tonemapParams.exposureEV;
+    // So is the look engine's Dynamic Range stage (it replaces local tone mapping there).
+    if (context.look) {
+        const auto dr = tonemap_integration::decodeDynamicRange(*context.look);
+        if (dr.active())
+            linearKey << ",dr:" << dr.target << ',' << dr.shadows << ',' << dr.highlights << ',' << dr.detail << ','
+                      << dr.dehazeStrength << ',' << dr.dehazeDistance << ',' << context.tonemapParams.aePostGain << ','
+                      << context.tonemapParams.exposureEV;
+    }
     // A linear result rendered without the SDR tone tap cannot serve a profile that reads it.
     linearKey << ",tap:" << develop::rendered::sdrToneTapUnused(context);
     context.reuseLinearResult = options.overview && linearResultKey_ == linearKey.str();
@@ -1064,7 +1099,7 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
         if (!completion->success) throw std::runtime_error(completion->error);
         lastCompletion_ = *completion;
         if (options.overview) linearResultKey_ = linearKey.str();
-        if (options.waveform) renderWaveform(w, h, source.orientation);
+        if (options.waveform) renderWaveform(w, h, source.orientation, options.scope);
         else waveformPixels_.clear();
         auto* bytes = static_cast<const uint8_t*>(processor_.pixelData());
         std::vector<uint8_t> result(bytes, bytes + processor_.pixelBytes());

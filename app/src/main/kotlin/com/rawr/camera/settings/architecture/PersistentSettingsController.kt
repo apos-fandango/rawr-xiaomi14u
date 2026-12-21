@@ -58,6 +58,8 @@ class PersistentSettingsController(
             is ResetAgxValue -> state.withValues(state.values.withAgxDefault(action.parameter))
             is SaveAgxLook, is ApplyAgxLook, is RenameAgxLook, is DeleteAgxLook,
             is UpdateAgxLook, is ImportAgxLook -> reduceAgxLooks(state, action)
+            is SelectLook, is SaveLookAsNew, is SaveActiveLook, is RevertLook, is AddLookToLibrary, is ImportLookWithLuts, is DuplicateLook,
+            is RenameLook, is DeleteLook, is MoveLook, is SetLookEnabled, is SetRextoneReferences -> reduceLookLibrary(state, action)
 
             is SetFilmSimEnabled, is SetFilmSimNumericValue,
             is SetFilmSimDiscreteValue, is SetFilmSimFlag, is SelectFilmPreset,
@@ -95,7 +97,7 @@ class PersistentSettingsController(
             is SetSaveLocationTree, is SetPipelineDiagnosticsEnabled, is SetExperimentalZeroCopyEnabled,
             is SetSaveBaseDng, is SetExperimentalMultiframeEnabled, is SetUltraHdrEnabled, is SetAePriorityDisabled, is SetFaceDetectionEnabled,
             is SetRawrAeSettings,
-            is SetPersistentEngineEnabled, is SetCustomGpuDriverEnabled, is SetCustomGpuDriverInstalled,
+            is SetPersistentEngineEnabled, is SetLookEngineEnabled, is SetLook, is SetCustomGpuDriverEnabled, is SetCustomGpuDriverInstalled,
             is SetPersistZslRingEnabled, is SetPersistZslRingOnShutterEnabled -> reduceAppSettings(state, action)
 
             is SetChoice -> reduceChoiceSettings(state, action)

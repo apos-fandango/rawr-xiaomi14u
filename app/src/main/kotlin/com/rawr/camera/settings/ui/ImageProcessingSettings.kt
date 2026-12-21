@@ -258,6 +258,14 @@ internal fun ImageSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
     val v = state.values
     SettingsPageContainer(testTag = SettingsTestTags.sectionRoot("Image")) {
         SettingsGroup(title = "Rendering") {
+            // X14U Rextone step 2: the look engine's way in until our capture screen and editor carry it.
+            SettingsRow(
+                "Rextone looks",
+                if (v.lookEngineEnabled) v.lookLibrary.resolve(v.activeLookId).name else "Off",
+                testTag = SettingsTestTags.row("Image", "rextone"),
+                onClick = { dispatch.invoke(OpenSection(SettingsSection.Looks)) }
+            )
+            SettingDivider()
             SettingsRow(
                 "Dynamic Range",
                 dynamicRangeSummary(v),

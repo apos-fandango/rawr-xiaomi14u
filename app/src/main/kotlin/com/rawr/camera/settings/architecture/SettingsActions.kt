@@ -147,6 +147,32 @@ data class SetRawrAeSettings(val value: RawrAeSettings) : SettingsApplicationAct
 
 data class SetPersistentEngineEnabled(val enabled: Boolean) : SettingsApplicationAction
 
+data class SetLookEngineEnabled(val enabled: Boolean) : SettingsApplicationAction
+data class SetLook(val look: com.rawr.camera.settings.model.LookSettings) : SettingsApplicationAction
+
+/** Look library edits (Settings > Image > Rextone, the capture screen drawer). */
+data class SelectLook(val id: String) : SettingsApplicationAction
+/** The look in use as a new look at the bottom of the list, selected. The name is made unique. */
+data class SaveLookAsNew(val name: String) : SettingsApplicationAction
+/** Writes the look in use into the look it came from (own looks only). */
+data object SaveActiveLook : SettingsApplicationAction
+/** Drops the tweaks: the look in use goes back to the saved look it came from. */
+data object RevertLook : SettingsApplicationAction
+/** A look from a file or a copy, added at the bottom of the list without selecting it. */
+data class AddLookToLibrary(val name: String, val look: com.rawr.camera.settings.model.LookSettings) : SettingsApplicationAction
+/** A look file that came with LUTs: the new LUT profiles and the look (its LUT ids already moved to this phone's). */
+data class ImportLookWithLuts(
+    val name: String, val look: com.rawr.camera.settings.model.LookSettings,
+    val profiles: List<com.rawr.camera.settings.model.ImportedLutProfile>
+) : SettingsApplicationAction
+data class DuplicateLook(val id: String) : SettingsApplicationAction
+data class RenameLook(val id: String, val name: String) : SettingsApplicationAction
+data class DeleteLook(val id: String) : SettingsApplicationAction
+data class MoveLook(val from: Int, val to: Int) : SettingsApplicationAction
+data class SetLookEnabled(val id: String, val enabled: Boolean) : SettingsApplicationAction
+/** Replaces the reference pictures of a look (the built-in chart when empty). */
+data class SetRextoneReferences(val references: List<com.rawr.camera.settings.model.LookReference>) : SettingsApplicationAction
+
 data class SetFilmSimEnabled(val enabled: Boolean) : SettingsApplicationAction
 
 data class SetFilmSimNumericValue(val parameter: FilmSimNumericParameter, val value: Float) :

@@ -69,6 +69,8 @@ import com.rawr.camera.video.videoProfileAllows
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import com.rawr.camera.settings.model.isLookModified
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -868,6 +870,9 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         settingsSync.updatePreviewCrop(controller.state.value.captureMode, controller.state.value.videoCrop)
     }
 
+    /** The tweak a look switch or Revert just dropped, kept briefly so it can be brought back. */
+    private val discardedLookTweak = MutableStateFlow<Pair<com.rawr.camera.settings.model.LookSettings, String?>?>(null)
+    private var discardTimer: kotlinx.coroutines.Job? = null
     private val mutableRenderProfiles = MutableStateFlow(settingsDefaults.toRenderProfileQuickState())
     val renderProfiles: StateFlow<RenderProfileQuickState> = mutableRenderProfiles.asStateFlow()
     private val mutableFilmSimQuick = MutableStateFlow(settingsDefaults.toFilmSimQuickState())
@@ -1162,14 +1167,14 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         viewModelScope.launch {
-            effectiveValues.map { it.toRenderProfileQuickState() }.distinctUntilChanged().collect {
-                mutableRenderProfiles.value = it
-            }
+            combine(effectiveValues.map { it.toRenderProfileQuickState() }.distinctUntilChanged(), discardedLookTweak) { quick, discarded ->
+                quick.copy(lookDiscarded = discarded != null)
+            }.distinctUntilChanged().collect { mutableRenderProfiles.value = it }
         }
         viewModelScope.launch {
             settingsEditor.values.distinctUntilChanged { before, after ->
-                before.selectedFilmPresetId == after.selectedFilmPresetId &&
-                    before.filmSimLook == after.filmSimLook && before.filmPresets == after.filmPresets
+                before.filmPresetId() == after.filmPresetId() &&
+                    before.filmValues() == after.filmValues() && before.filmPresets == after.filmPresets
             }.collect { mutableFilmSimQuick.value = it.toFilmSimQuickState() }
         }
         viewModelScope.launch {
@@ -1356,6 +1361,22 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectRenderProfileFromCapture(selection: com.rawr.camera.model.RenderProfileSelection) {
         if (latestSettings.isVideo && videoSelectionLocked()) return
+        if (selection == com.rawr.camera.model.RenderProfileSelection.UndoLookDiscard) {
+            val (tweak, id) = discardedLookTweak.value ?: return
+            discardedLookTweak.value = null
+            settingsEditor.update { it.copy(look = tweak, activeLookId = id) }
+            return
+        }
+        val before = latestSettings
+        val dropsTweak = before.lookEngineEnabled && before.isLookModified() &&
+            (selection == com.rawr.camera.model.RenderProfileSelection.RevertLook ||
+                (selection is com.rawr.camera.model.RenderProfileSelection.SavedLook && selection.id != before.activeLookId))
+        if (dropsTweak) {
+            discardedLookTweak.value = before.effectiveLook() to before.activeLookId
+            discardTimer?.cancel()
+            discardTimer = viewModelScope.launch { kotlinx.coroutines.delay(6_000); discardedLookTweak.value = null }
+        } else if (selection is com.rawr.camera.model.RenderProfileSelection.SaveLook ||
+            selection is com.rawr.camera.model.RenderProfileSelection.SaveLookAsNew) discardedLookTweak.value = null
         val next = settingsEditor.update { it.withRenderProfile(selection) }.withLensOverrides()
         mutableRenderProfiles.value = next.toRenderProfileQuickState()
         previewCoordinator.setColorRenderProfile(next.effectiveRenderProfileId(), next.regularLutProfileId())
@@ -1383,7 +1404,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         mutableFilmSimQuick.value = next.toFilmSimQuickState()
-        previewCoordinator.setFilmSimLook(next.filmSimLook.toFloatArray(), next.filmSimLook.toIntArray())
+        previewCoordinator.setFilmSimLook(next.filmValues().toFloatArray(), next.filmValues().toIntArray())
     }
 
     /** Rail edits go through settings; CaptureSettingsSync projects them onto the preview and stills. */
@@ -1421,6 +1442,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 is CaptureQuickEvent.SetHighlightCompression -> event.value.coerceIn(0f, 300f).let {
                     if (video) c.copy(videoHighlightCompression = it) else c.copy(photoHighlightCompression = it)
                 }
+                // Upstream #230: the look's Local tone switch (look engine on).
+                is CaptureQuickEvent.SetLocalTone -> c.copy(look = c.effectiveLook().copy(localToneOn = event.on))
             }
         }
     }

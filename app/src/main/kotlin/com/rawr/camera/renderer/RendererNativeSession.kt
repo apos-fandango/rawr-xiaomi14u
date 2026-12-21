@@ -13,7 +13,7 @@ internal class RendererNativeSession(private val context: Context, private val s
     private fun open(job: RenderJob): Long {
         check(!StillOutputStore.hasActiveCaptures(context.filesDir)) { "Wait for capture processing to finish" }
         if (opened == job.id && handle != 0L) return handle
-        if (handle != 0L) RendererNative.close(handle)
+        if (handle != 0L) RendererNative.retire(handle)
         handle = 0; opened = ""
         handle = RendererNative.open(source(job).absolutePath, context.filesDir.absolutePath, context.applicationInfo.nativeLibraryDir, context.assets)
         opened = job.id

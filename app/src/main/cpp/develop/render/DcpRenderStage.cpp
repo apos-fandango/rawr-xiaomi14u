@@ -80,9 +80,9 @@ DcpRenderStage::DcpRenderStage(VkPhysicalDevice physical, VkDevice device)
 }
 void DcpRenderStage::record(VkCommandBuffer command, const color::DcpProfilePtr& profile,
                             const std::array<float, 9>& cameraToSrgb, float weight1, uint32_t width, uint32_t height,
-                            VkImageView first, VkImageView second) {
+                            VkImageView first, VkImageView second, bool toneCurve) {
     if (!profile || !first) return;
-    if (profile->hueSatMap1.empty() && profile->lookTable.empty() && profile->toneCurve.empty() &&
+    if (profile->hueSatMap1.empty() && profile->lookTable.empty() && (!toneCurve || profile->toneCurve.empty()) &&
         profile->baselineExposureOffset.value_or(0) == 0)
         return;
     using namespace color::math;
@@ -103,8 +103,8 @@ void DcpRenderStage::record(VkCommandBuffer command, const color::DcpProfilePtr&
         }
         return;
     }
-    if (profile_ != profile) {
-        const auto data = color::dcpRenderData(*profile);
+    if (profile_ != profile || toneCurve_ != toneCurve) {
+        const auto data = color::dcpRenderData(*profile, toneCurve);
         rawr::vk::DeviceObjects storage(device_);
         VkBufferCreateInfo bi{};
         bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -141,6 +141,7 @@ void DcpRenderStage::record(VkCommandBuffer command, const color::DcpProfilePtr&
         storage_ = std::move(storage);
         buffer_ = buffer;
         profile_ = profile;
+        toneCurve_ = toneCurve;
     }
     Push push{};
     for (size_t row = 0; row < 3; ++row)

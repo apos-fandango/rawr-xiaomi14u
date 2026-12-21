@@ -7,7 +7,7 @@ internal fun reduceFilmSettings(
     state: SettingsUiState, action: SettingsApplicationAction
 ): SettingsUiState = when (action) {
     is SetFilmSimEnabled -> {
-        state.withValues(state.values.copy(filmSimEnabled = action.enabled))
+        state.withValues(state.values.withFilmOn(action.enabled))
     }
 
     is SetFilmSimNumericValue -> state.withValues(state.values.withFilmNumeric(action))
@@ -20,26 +20,27 @@ internal fun reduceFilmSettings(
 
     is SaveFilmPreset, is ImportFilmPreset -> {
         val name = if (action is SaveFilmPreset) action.name else (action as ImportFilmPreset).name
-        val look = if (action is ImportFilmPreset) action.look else state.values.filmSimLook
-        val next = state.values.withFilmPresetSaved(
+        val look = if (action is ImportFilmPreset) action.look else state.values.filmValues()
+        // Upstream #230: film edits go through withFilmEdit (the look's film while the look engine is on).
+        val next = state.values.withFilmEdit { v -> v.withFilmPresetSaved(
             name, newPresetId(state.values.filmPresets.map { it.id }), look, select = action is SaveFilmPreset
-        )
-        if (next === state.values) state else state.withValues(next)
+        ) }
+        if (next == state.values) state else state.withValues(next)
     }
 
     is RenameFilmPreset -> state.values.withFilmPresetRenamed(action.id, action.name)
         .let { if (it === state.values) state else state.withValues(it) }
 
-    is DeleteFilmPreset -> state.withValues(state.values.withFilmPresetDeleted(action.id))
+    is DeleteFilmPreset -> state.withValues(state.values.withFilmEdit { it.withFilmPresetDeleted(action.id) })
 
-    is RevertFilmPreset -> state.values.withFilmPresetReverted()
-        .let { if (it === state.values) state else state.withValues(it) }
+    is RevertFilmPreset -> state.values.withFilmEdit { it.withFilmPresetReverted() }
+        .let { if (it == state.values) state else state.withValues(it) }
 
-    is UpdateFilmPreset -> state.values.withFilmPresetUpdated(action.id)
-        .let { if (it === state.values) state else state.withValues(it) }
+    is UpdateFilmPreset -> state.values.withFilmEdit { it.withFilmPresetUpdated(action.id) }
+        .let { if (it == state.values) state else state.withValues(it) }
 
-    is MoveFilmPreset -> state.values.withFilmPresetMoved(action.from, action.to)
-        .let { if (it === state.values) state else state.withValues(it) }
+    is MoveFilmPreset -> state.values.withFilmEdit { it.withFilmPresetMoved(action.from, action.to) }
+        .let { if (it == state.values) state else state.withValues(it) }
     else -> error("Unsupported film settings action: $action")
 }
 

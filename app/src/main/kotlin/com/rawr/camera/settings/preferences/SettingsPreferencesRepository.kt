@@ -4,6 +4,10 @@ import com.rawr.camera.settings.model.withLensOverrides
 import com.rawr.camera.settings.model.AgxCatalog
 import com.rawr.camera.settings.model.FocusLoupeSettings
 import com.rawr.camera.settings.model.FilmPreset
+import com.rawr.camera.settings.model.LookSettings
+import com.rawr.camera.settings.model.rextoneReferencesFromJson
+import com.rawr.camera.settings.model.toJson
+import com.rawr.camera.settings.model.withLookLibraryReady
 import com.rawr.camera.settings.model.AgxParameter
 import com.rawr.camera.settings.model.AgxPreset
 import com.rawr.camera.settings.model.AgxValues
@@ -615,6 +619,13 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             experimentalZeroCopyEnabled = p[Keys.experimentalZeroCopyEnabled] ?: d.experimentalZeroCopyEnabled,
             experimentalMultiframeEnabled = p[Keys.experimentalMultiframeEnabled] ?: d.experimentalMultiframeEnabled,
             persistentEngineEnabled = p[Keys.persistentEngineEnabled] ?: d.persistentEngineEnabled,
+            lookEngineEnabled = p[Keys.lookEngineEnabled] ?: d.lookEngineEnabled,
+            look = p[Keys.lookSettings]?.let { runCatching { LookSettings.fromJson(org.json.JSONObject(it)) }.getOrNull() },
+            lookLibrary = com.rawr.camera.settings.model.LookLibrary.fromJson(
+                p[Keys.lookLibrary]?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }
+            ),
+            activeLookId = p[Keys.activeLookId],
+            rextoneReferences = rextoneReferencesFromJson(p[Keys.rextoneReferences]?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }),
             filmSimEnabled = p[Keys.filmSimEnabled] ?: d.filmSimEnabled,
             viewfinderDivisor = (p[Keys.viewfinderDivisor] ?: d.viewfinderDivisor).coerceIn(1, 4),
             filmSimLook = FilmSimCodec.decodeLook(p[Keys.filmSimLook]) ?: d.filmSimLook,
@@ -728,7 +739,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                     }.getOrNull()
                 }.orEmpty()
             )
-        )
+        ).withLookLibraryReady()
     }
 
     private fun encode(p: MutablePreferences, v: SettingsValues) {
@@ -883,6 +894,12 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.experimentalZeroCopyEnabled] = v.experimentalZeroCopyEnabled
         p[Keys.experimentalMultiframeEnabled] = v.experimentalMultiframeEnabled
         p[Keys.persistentEngineEnabled] = v.persistentEngineEnabled
+        p[Keys.lookEngineEnabled] = v.lookEngineEnabled
+        val look = v.look
+        if (look != null) p[Keys.lookSettings] = look.toJson().toString() else p.remove(Keys.lookSettings)
+        p[Keys.lookLibrary] = v.lookLibrary.toJson().toString()
+        if (v.activeLookId != null) p[Keys.activeLookId] = v.activeLookId else p.remove(Keys.activeLookId)
+        p[Keys.rextoneReferences] = v.rextoneReferences.toJson().toString()
         p[Keys.filmSimEnabled] = v.filmSimEnabled
         p[Keys.viewfinderDivisor] = v.viewfinderDivisor.coerceIn(1, 4)
         p[Keys.filmSimLook] = FilmSimCodec.encodeLook(v.filmSimLook)
@@ -1209,6 +1226,11 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val experimentalZeroCopyEnabled = booleanPreferencesKey("debug_experimental_zero_copy_enabled")
         val experimentalMultiframeEnabled = booleanPreferencesKey("experimental_multiframe_enabled")
         val persistentEngineEnabled = booleanPreferencesKey("persistent_engine_enabled")
+        val lookEngineEnabled = booleanPreferencesKey("experimental_look_engine_enabled")
+        val lookSettings = stringPreferencesKey("look_engine_look_v1")
+        val lookLibrary = stringPreferencesKey("look_library_v1")
+        val activeLookId = stringPreferencesKey("active_look_id")
+        val rextoneReferences = stringPreferencesKey("rextone_references_v1")
         val filmSimEnabled = booleanPreferencesKey("film_sim_enabled")
         val viewfinderDivisor = intPreferencesKey("viewfinder_divisor")
         val filmSimLook = stringPreferencesKey("film_sim_look")
