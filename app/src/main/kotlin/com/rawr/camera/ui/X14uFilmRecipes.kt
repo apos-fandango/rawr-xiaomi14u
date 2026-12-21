@@ -73,10 +73,14 @@ data class FilmRecipeItem(
 data class FilmRecipesUi(
     val items: List<FilmRecipeItem> = emptyList(),
     val activeId: String? = null,
+    /** X14U (Dec 21): ids hidden from the strip (the show / hide mode lists them dimmed). */
+    val hidden: Set<String> = emptySet(),
     /** The live film settings differ from the active recipe. */
     val modified: Boolean = false
 ) {
     val active: FilmRecipeItem? get() = items.firstOrNull { it.id == activeId }
+    /** X14U (Dec 21): the recipes the strip, the grip and the FILM tab show (hidden ones left out; the active one stays). */
+    val visible: List<FilmRecipeItem> get() = items.filter { it.id !in hidden || it.id == activeId }
 }
 
 interface FilmRecipeActions {
@@ -92,6 +96,8 @@ interface FilmRecipeActions {
     fun rename(id: String, name: String) {}
     fun delete(id: String) {}
     fun move(from: Int, to: Int) {}
+    /** X14U (Dec 21): recipe [id] hidden from the strip, the grip and the FILM tab, or shown again. */
+    fun setHidden(id: String, hidden: Boolean) {}
     /** The recipe editor opens: remember the live film settings (Cancel puts them back); [id] = edit that recipe. */
     fun beginEdit(id: String?) {}
     /** Editor cancelled: the film settings from before it opened. */
@@ -166,11 +172,22 @@ internal fun X14uFilmRecipeStrip(
     onEdit: (FilmRecipeItem) -> Unit = {},
     onRename: (FilmRecipeItem, String) -> Unit = { _, _ -> },
     onDuplicate: (FilmRecipeItem) -> Unit = {},
-    onDelete: (FilmRecipeItem) -> Unit = {}
+    onDelete: (FilmRecipeItem) -> Unit = {},
+    /**
+     * X14U (Dec 21, user): show / hide. [hiddenCount] shows in the header ("19 hidden"); tapping the header turns on
+     * the show / hide mode, where [recipes] holds every recipe, the hidden ones dimmed, and a tap shows or hides one.
+     */
+    hiddenCount: Int = 0,
+    hideMode: Boolean = false,
+    onHideMode: (Boolean) -> Unit = {},
+    onToggleHidden: (FilmRecipeItem) -> Unit = {},
+    onHide: (FilmRecipeItem) -> Unit = {}
 ) {
     val haptics = LocalCaptureHaptics.current
     val accent = CaptureColors.Accent
     val cardWidth = 104.dp
+    val hideNow by rememberUpdatedState(hideMode)
+    val toggleHiddenNow by rememberUpdatedState(onToggleHidden)
     val cardFill = if (isClassicStyle()) Color(0xEB0A0A0A) else X14uPanelStyle.Track
     val gap = 7.dp
     val stepPx = with(LocalDensity.current) { (cardWidth + gap).toPx() }
@@ -190,7 +207,16 @@ internal fun X14uFilmRecipeStrip(
         val active = recipes.active
         val filmOnNow by rememberUpdatedState(filmOn)
         val shown = recipes.items.firstOrNull { it.id == details }
-        if (shown != null) FilmDetailsBar(shown, enabled, engraved, onCloseDetails, onEdit, onRename, onDuplicate, onDelete)
+        if (shown != null && !hideMode) FilmDetailsBar(shown, enabled, engraved, onCloseDetails, onEdit, onRename, onDuplicate, onDelete, onHide)
+        else if (hideMode) Box(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp).testTag("x14u_film_hide_mode")) {
+            Text("Show / hide", fontFamily = X14uFont, fontSize = dpText(15f), color = engraved,
+                modifier = Modifier.align(Alignment.Center))
+            Text("Done", fontFamily = X14uFont, fontSize = dpText(13.5f), color = accent,
+                modifier = Modifier.align(Alignment.CenterEnd)
+                    .clickable { haptics.selection(); onHideMode(false) }
+                    .padding(horizontal = 6.dp, vertical = 8.dp)
+                    .testTag("x14u_film_hide_done"))
+        }
         else Box(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp)) {
             if (filmOn && recipes.modified && active != null) {
                 Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
@@ -206,8 +232,17 @@ internal fun X14uFilmRecipeStrip(
                         modifier = Modifier.clickable(enabled = enabled) { haptics.selection(); onRevert() }.padding(horizontal = 4.dp, vertical = 6.dp))
                 }
             } else {
-                Text("Film recipes", fontFamily = X14uFont, fontSize = dpText(15f), color = engraved,
-                    modifier = Modifier.align(Alignment.Center))
+                // Tap the title for the show / hide mode; the count of hidden recipes follows it.
+                Row(
+                    Modifier.align(Alignment.Center)
+                        .clickable(enabled = enabled) { haptics.selection(); onCloseDetails(); onHideMode(true) }
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                        .testTag("x14u_film_hidden_count"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Film recipes", fontFamily = X14uFont, fontSize = dpText(15f), color = engraved)
+                    if (hiddenCount > 0) Text("  $hiddenCount hidden", fontFamily = X14uFont, fontSize = dpText(12.5f), color = accent)
+                }
             }
             Box(
                 Modifier.align(Alignment.CenterEnd).size(40.dp, 36.dp)
@@ -234,7 +269,7 @@ internal fun X14uFilmRecipeStrip(
             horizontalArrangement = Arrangement.spacedBy(gap)
         ) {
             // OFF first: film off (the recipe stays chosen; tapping a recipe turns film back on with it).
-            if (onOff != null) {
+            if (onOff != null && !hideMode) {
                 val off = !filmOn
                 Box(
                     Modifier
@@ -285,7 +320,8 @@ internal fun X14uFilmRecipeStrip(
                                 detectTapGestures {
                                     haptics.selection()
                                     val now = items.firstOrNull { it.id == id } ?: return@detectTapGestures
-                                    if (now.id == activeNow && filmOnNow) detailsNow(now) else {
+                                    if (hideNow) toggleHiddenNow(now)
+                                    else if (now.id == activeNow && filmOnNow) detailsNow(now) else {
                                         // Another recipe applied: a widened card closes (two outlined cards otherwise).
                                         if (openNow != null && openNow != now.id) closeDetailsNow()
                                         applyNow(now)
@@ -295,7 +331,7 @@ internal fun X14uFilmRecipeStrip(
                             .then(with(reorder) {
                                 Modifier.reorderSlot(
                                     key = id,
-                                    enabled = enabled && details == null,
+                                    enabled = enabled && details == null && !hideMode,
                                     order = order,
                                     onStart = { haptics.selection() },
                                     onMove = { from, to ->
@@ -318,6 +354,8 @@ internal fun X14uFilmRecipeStrip(
                                 val k = if (dragging) 1.06f else 1f
                                 scaleX = k
                                 scaleY = k
+                                // Show / hide mode: hidden cards dimmed.
+                                alpha = if (hideMode && id in recipes.hidden) .35f else 1f
                             }
                             .width(if (open) cardWidth * 1.45f else cardWidth)
                             .heightIn(max = 92.dp)
@@ -331,16 +369,20 @@ internal fun X14uFilmRecipeStrip(
                                 else Modifier.border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(12.dp))
                             )
                     ) {
-                        if (open) FilmCardDetails(item, "F${order.indexOf(id) + 1}", selected, engraved) else {
+                        if (open) FilmCardDetails(item, item.label, selected, engraved) else {
                         // X14U (Dec 2, tile design): the stock family's ribbon; the title row (F number, name, ···)
                         // under it; ISO and format; the sprocket strip pinned to the foot (every card the same height).
                         Column(Modifier.fillMaxSize().padding(top = CARD_RIBBON)) {
                             // The title row: the F number and ··· (the name gets its own full-width line below).
                             Row(Modifier.fillMaxWidth().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("F${order.indexOf(id) + 1}", fontFamily = FilmMono, fontSize = dpText(12f),
+                                Text(item.label, fontFamily = FilmMono, fontSize = dpText(12f),
                                     color = if (selected) accent else engraved.copy(alpha = .7f), modifier = Modifier.weight(1f))
+                                // Show / hide mode: the card's state in place of ··· (a tap anywhere on the card toggles it).
+                                if (hideMode) Text(if (id in recipes.hidden) "Hidden" else "Shown", fontFamily = X14uFont,
+                                    fontSize = dpText(10.5f), color = if (id in recipes.hidden) engraved.copy(alpha = .8f) else accent,
+                                    modifier = Modifier.padding(end = 8.dp, top = 3.dp, bottom = 3.dp))
                                 // ···: this card's details without applying it (as stock).
-                                Box(
+                                else Box(
                                     Modifier.size(30.dp, 22.dp)
                                         .clickable(enabled = enabled) { haptics.selection(); detailsNow(item) }
                                         .semantics { contentDescription = "${item.label} ${item.name} details" },
@@ -413,7 +455,9 @@ private fun FilmDetailsBar(
     onEdit: (FilmRecipeItem) -> Unit,
     onRename: (FilmRecipeItem, String) -> Unit,
     onDuplicate: (FilmRecipeItem) -> Unit,
-    onDelete: (FilmRecipeItem) -> Unit
+    onDelete: (FilmRecipeItem) -> Unit,
+    /** X14U (Dec 21): hides the card (the active one stays until another recipe is chosen). */
+    onHide: (FilmRecipeItem) -> Unit = {}
 ) {
     val haptics = LocalCaptureHaptics.current
     val accent = CaptureColors.Accent
@@ -444,6 +488,7 @@ private fun FilmDetailsBar(
                         (if (item.user) "Edit" else "Edit copy") to enabled,
                         "Rename" to (enabled && item.user),
                         "Duplicate" to enabled,
+                        "Hide" to enabled,
                         "Delete" to (enabled && item.user)
                     ),
                     accentAt = 0, engraved = engraved
@@ -452,6 +497,7 @@ private fun FilmDetailsBar(
                         0 -> onEdit(item)
                         1 -> renaming = true
                         2 -> onDuplicate(item)
+                        3 -> onHide(item)
                         else -> confirm = true
                     }
                 }

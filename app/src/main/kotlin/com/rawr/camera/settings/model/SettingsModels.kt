@@ -896,6 +896,11 @@ data class SettingsValues(
     val videoProfiles: String = "",
     /** X14U: film recipe strip order, comma separated ids (factory and saved); missing ids follow in default order. */
     val filmPresetOrder: String = "",
+    /**
+     * X14U (Dec 21, user): film recipes hidden from the strip, the grip and the FILM tab, comma-separated ids. The
+     * plain stocks (upstream #227) start hidden, so the strip looks as before; "" = none hidden.
+     */
+    val filmPresetHidden: String = FilmFactoryPresets.plainStockIds,
     /** X14U video shutter shown as an angle (180°) instead of a time (1/60). */
     val videoShutterAngle: Boolean = false,
     /** X14U Pano: merge a finished set's JPEG frames into one panorama on the phone (OpenCV stitcher). */

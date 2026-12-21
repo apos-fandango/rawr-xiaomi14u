@@ -697,6 +697,16 @@ fun SettingsValues.orderedFilmPresets(): List<FilmPreset> {
     return placed + all.filter { p -> placed.none { it.id == p.id } }
 }
 
+/** X14U (Dec 21, user): the recipes hidden from the strip, the grip and the FILM tab ([SettingsValues.filmPresetHidden]). */
+fun SettingsValues.hiddenFilmPresetIds(): Set<String> =
+    filmPresetHidden.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+/** X14U (Dec 21): recipe [id] hidden or shown again. */
+fun SettingsValues.withFilmPresetHidden(id: String, hidden: Boolean): SettingsValues {
+    val ids = hiddenFilmPresetIds().let { if (hidden) it + id else it - id }
+    return copy(filmPresetHidden = ids.joinToString(","))
+}
+
 /** X14U: the recipe at strip position [from] moved to [to]. */
 fun SettingsValues.withFilmPresetMoved(from: Int, to: Int): SettingsValues {
     val ids = orderedFilmPresets().map { it.id }.toMutableList()
@@ -725,7 +735,8 @@ fun SettingsValues.withFilmPresetDeleted(id: String): SettingsValues = copy(
     filmPresets = filmPresets.filterNot { it.id == id },
     filmDrafts = filmDrafts - id,  // upstream #221: a deleted recipe's unsaved edits go with it
     selectedFilmPresetId = selectedFilmPresetId?.takeUnless { it == id },
-    filmPresetOrder = filmPresetOrder.split(',').filter { it.isNotBlank() && it != id }.joinToString(",")
+    filmPresetOrder = filmPresetOrder.split(',').filter { it.isNotBlank() && it != id }.joinToString(","),
+    filmPresetHidden = filmPresetHidden.split(',').filter { it.isNotBlank() && it != id }.joinToString(",")
 )
 
 /** The selected recipe's own look back (edits dropped). */
@@ -781,4 +792,7 @@ object FilmFactoryPresets {
         FilmPreset("stock_velvia_100", "Velvia 100", baseLook.copy(film = 18, paper = 3, process = 1, dirCouplersGammaSameLayerR = 0.108f, dirCouplersGammaSameLayerG = 0.072f, dirCouplersGammaSameLayerB = 0.054f, dirCouplersGammaRToG = 0.108f, dirCouplersGammaRToB = 0.054f, dirCouplersGammaGToR = 0.072f, dirCouplersGammaGToB = 0.054f, dirCouplersGammaBToR = 0.054f, dirCouplersGammaBToG = 0.054f)),
         FilmPreset("stock_provia_100f", "Provia 100F", baseLook.copy(film = 19, paper = 3, process = 1, dirCouplersGammaSameLayerR = 0.156f, dirCouplersGammaSameLayerG = 0.104f, dirCouplersGammaSameLayerB = 0.078f, dirCouplersGammaRToG = 0.156f, dirCouplersGammaRToB = 0.078f, dirCouplersGammaGToR = 0.104f, dirCouplersGammaGToB = 0.078f, dirCouplersGammaBToR = 0.078f, dirCouplersGammaBToG = 0.078f)),
     )
+
+    /** The plain stocks (upstream #227), hidden from the strip at first (X14U, Dec 21). */
+    val plainStockIds: String = all.filter { it.id.startsWith("stock_") }.joinToString(",") { it.id }
 }

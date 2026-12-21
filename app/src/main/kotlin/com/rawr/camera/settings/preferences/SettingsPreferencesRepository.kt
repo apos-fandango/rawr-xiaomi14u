@@ -527,6 +527,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             videoStabilize = enumOrDefault(p[Keys.videoStabilize], d.videoStabilize),
             videoProfiles = p[Keys.videoProfiles] ?: d.videoProfiles,
             filmPresetOrder = p[Keys.filmPresetOrder] ?: d.filmPresetOrder,
+            filmPresetHidden = p[Keys.filmPresetHidden] ?: d.filmPresetHidden,
             videoShutterAngle = p[Keys.videoShutterAngle] ?: d.videoShutterAngle,
             panoMerge = p[Keys.panoMerge] ?: d.panoMerge,
             panoKeepFrames = p[Keys.panoKeepFrames] ?: d.panoKeepFrames,
@@ -799,6 +800,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.videoStabilize] = v.videoStabilize.name
         p[Keys.videoProfiles] = v.videoProfiles
         p[Keys.filmPresetOrder] = v.filmPresetOrder
+        p[Keys.filmPresetHidden] = v.filmPresetHidden
         p[Keys.videoShutterAngle] = v.videoShutterAngle
         p[Keys.panoMerge] = v.panoMerge
         p[Keys.panoKeepFrames] = v.panoKeepFrames
@@ -1142,6 +1144,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val videoStabilize = stringPreferencesKey("x14u_video_stabilize")
         val videoProfiles = stringPreferencesKey("x14u_video_profiles")
         val filmPresetOrder = stringPreferencesKey("x14u_film_preset_order")
+        val filmPresetHidden = stringPreferencesKey("x14u_film_preset_hidden")
         val videoShutterAngle = booleanPreferencesKey("x14u_video_shutter_angle")
         val panoMerge = booleanPreferencesKey("x14u_pano_merge")
         val panoKeepFrames = booleanPreferencesKey("x14u_pano_keep_frames")

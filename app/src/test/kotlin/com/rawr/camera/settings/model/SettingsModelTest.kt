@@ -600,6 +600,26 @@ class SettingsModelTest {
             reduceFilmSettings(state, MoveFilmPreset(0, 3)).values.filmPresetOrder)
     }
 
+    @Test fun filmRecipesHideAndShow() {
+        val d = SettingsValues()
+        // The plain stocks start hidden (upstream #227); the rest show.
+        val stocks = FilmFactoryPresets.all.map { it.id }.filter { it.startsWith("stock_") }
+        assertTrue(stocks.isNotEmpty())
+        assertEquals(stocks.toSet(), d.hiddenFilmPresetIds())
+        val first = d.orderedFilmPresets().first().id
+        val hidden = d.withFilmPresetHidden(first, true)
+        assertTrue(first in hidden.hiddenFilmPresetIds())
+        // Shown again; hiding keeps the order.
+        assertEquals(d.hiddenFilmPresetIds(), hidden.withFilmPresetHidden(first, false).hiddenFilmPresetIds())
+        assertEquals(d.orderedFilmPresets().map { it.id }, hidden.orderedFilmPresets().map { it.id })
+        // Everything shown: an empty list (stored as "", not the default).
+        val none = stocks.fold(d) { v, id -> v.withFilmPresetHidden(id, false) }
+        assertEquals("", none.filmPresetHidden)
+        // A deleted recipe leaves the hidden list.
+        val saved = d.withFilmPresetSaved("Mine", "user-9").withFilmPresetHidden("user-9", true)
+        assertFalse("user-9" in saved.withFilmPresetDeleted("user-9").hiddenFilmPresetIds())
+    }
+
     @Test fun videoProfilesDefaultEditAndReset() {
         val d = VideoProfiles.DEFAULT
         val hd30 = VideoProfileMode.of(VideoCropSize.HD, 30)

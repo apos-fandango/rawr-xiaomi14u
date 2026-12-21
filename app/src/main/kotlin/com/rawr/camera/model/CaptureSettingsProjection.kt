@@ -75,7 +75,10 @@ internal fun SettingsValues.toFilmSimQuickState(): FilmSimQuickState {
         activePresetName = base?.name ?: "Custom",
         selectedPresetId = filmPresetId(),
         modified = isFilmPresetModified(),
-        presets = orderedFilmPresets().map { FilmSimQuickOption(it.id, it.name) },
+        // X14U (Dec 21): hidden recipes stay out of the FILM tab's chips (the active one stays in).
+        presets = hiddenFilmPresetIds().let { hidden ->
+            orderedFilmPresets().filter { it.id !in hidden || it.id == filmPresetId() }
+        }.map { FilmSimQuickOption(it.id, it.name) },
         sections = CaptureFilmCatalog.sections,
         params = CaptureFilmCatalog.controls.filterIsInstance<FilmControl.Numeric>().associate { control ->
             control.parameter.name to param(control)

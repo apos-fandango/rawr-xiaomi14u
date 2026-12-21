@@ -626,6 +626,9 @@ internal fun X14uCaptureLayout(
     }
     LaunchedEffect(presetsOpen, filmOpen) { if (presetsOpen || filmOpen) X14uPickerState.key = null }
     var filmSheet by remember { mutableStateOf<String?>(null) }
+    // X14U (Dec 21, user): the film strip's show / hide mode (ends when the strip closes).
+    var filmHideMode by remember { mutableStateOf(false) }
+    LaunchedEffect(filmOpen) { if (!filmOpen) filmHideMode = false }
     // The recipe editor (+ in the strip, or Edit in a recipe's details): FILM_NEW or the edited recipe's id.
     var filmEdit by remember { mutableStateOf<String?>(null) }
     // X14U (Dec 13): the Modes panel (swipe up on the picture).
@@ -1787,7 +1790,8 @@ internal fun X14uCaptureLayout(
         panelKey = key
     }
     val stepRecipe: (Int, Boolean) -> Unit = { steps, allowOff ->
-        val items = filmRecipes.items
+        // X14U (Dec 21): hidden recipes are skipped.
+        val items = filmRecipes.visible
         if (!isVideo && items.isNotEmpty()) {
             val on = state.filmSimEnabled
             val cur = if (!on) -1 else items.indexOfFirst { it.id == filmRecipes.activeId }
@@ -1965,7 +1969,7 @@ internal fun X14uCaptureLayout(
             com.rawr.camera.settings.model.GripButton.Film -> if (!isVideo) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
             com.rawr.camera.settings.model.GripButton.NextPreset -> stepPreset(1, true)
             com.rawr.camera.settings.model.GripButton.NextFilmRecipe -> {
-                val items = filmRecipes.items
+                val items = filmRecipes.visible
                 if (!isVideo && items.isNotEmpty()) {
                     if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
                     else {
@@ -2797,7 +2801,13 @@ internal fun X14uCaptureLayout(
             if (presetsShown && filmStripOpen) {
                 Box(Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)) {
                     X14uFilmRecipeStrip(
-                        recipes = filmRecipes,
+                        // X14U (Dec 21, user): hidden recipes stay out of the strip except in the show / hide mode.
+                        recipes = if (filmHideMode) filmRecipes else filmRecipes.copy(items = filmRecipes.visible),
+                        hiddenCount = filmRecipes.items.count { it.id in filmRecipes.hidden },
+                        hideMode = filmHideMode,
+                        onHideMode = { filmHideMode = it },
+                        onToggleHidden = { filmRecipeActions.setHidden(it.id, it.id !in filmRecipes.hidden) },
+                        onHide = { filmRecipeActions.setHidden(it.id, true); filmSheet = null },
                         enabled = true,
                         onApply = {
                             if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
@@ -2823,7 +2833,14 @@ internal fun X14uCaptureLayout(
                         },
                         onUpdate = { filmRecipes.activeId?.let(filmRecipeActions::update) },
                         onRevert = { filmRecipeActions.revert() },
-                        onMove = filmRecipeActions::move,
+                        // Strip positions are in the list shown; the move is made in the full list.
+                        onMove = { from, to ->
+                            val shown = if (filmHideMode) filmRecipes.items else filmRecipes.visible
+                            val all = filmRecipes.items.map { it.id }
+                            val a = shown.getOrNull(from)?.let { all.indexOf(it.id) } ?: -1
+                            val b = shown.getOrNull(to)?.let { all.indexOf(it.id) } ?: -1
+                            if (a >= 0 && b >= 0) filmRecipeActions.move(a, b)
+                        },
                         filmOn = state.filmSimEnabled,
                         // X14U (Dec 2): OFF turns film off; tapped while off, film comes back on with the last recipe
                         // (as a double tap on the FILM plate).

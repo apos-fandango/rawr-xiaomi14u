@@ -51,6 +51,8 @@ import com.rawr.camera.settings.model.isUserFilmPreset
 import com.rawr.camera.settings.model.orderedFilmPresets
 import com.rawr.camera.settings.model.withFilmPresetDeleted
 import com.rawr.camera.settings.model.withFilmPresetMoved
+import com.rawr.camera.settings.model.withFilmPresetHidden
+import com.rawr.camera.settings.model.hiddenFilmPresetIds
 import com.rawr.camera.settings.model.withFilmPresetRenamed
 import com.rawr.camera.settings.model.withFilmPresetReverted
 import com.rawr.camera.settings.model.withFilmPresetSaved
@@ -590,7 +592,9 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         .map { v ->
             com.rawr.camera.ui.FilmRecipesUi(
                 items = com.rawr.camera.ui.filmRecipeItems(v.orderedFilmPresets()) { v.isUserFilmPreset(it) },
-                activeId = v.selectedFilmPresetId,
+                // Rextone on: the look's own recipe (Ed's accessor); off: the selected one, as before.
+                activeId = v.filmPresetId(),
+                hidden = v.hiddenFilmPresetIds(),
                 modified = v.isFilmPresetModified()
             )
         }
@@ -615,6 +619,9 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         override fun rename(id: String, name: String) { settingsEditor.update { it.withFilmPresetRenamed(id, name) } }
         override fun delete(id: String) { settingsEditor.update { it.withFilmPresetDeleted(id) } }
         override fun move(from: Int, to: Int) { settingsEditor.update { it.withFilmPresetMoved(from, to) } }
+        override fun setHidden(id: String, hidden: Boolean) {
+            settingsEditor.update { it.withFilmPresetHidden(id, hidden) }
+        }
 
         /** Film look and recipe from before the editor opened. */
         private var beforeEdit: Pair<com.rawr.camera.settings.model.FilmSimLook, String?>? = null
