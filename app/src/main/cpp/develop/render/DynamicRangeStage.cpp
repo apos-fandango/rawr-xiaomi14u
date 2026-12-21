@@ -2,7 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <exception>
+
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 namespace rawrcam::develop::rendered {
 namespace lt = rawr::local_tone;
@@ -46,7 +51,17 @@ DynamicRangeStage::DynamicRangeStage(const rawr::vk::GpuContext& gpu, std::uint3
     : gpu_(gpu),
       slotCount_(std::clamp<std::uint32_t>(slots, 1u, lt::LocalLaplacianProcessor::kMaxSlots)),
       diagnostic_(std::move(diagnostic)),
-      slots_(slotCount_) {}
+      slots_(slotCount_) {
+#ifdef __ANDROID__
+    if (slotCount_ > 1) {
+        char value[PROP_VALUE_MAX] = {};
+        if (__system_property_get("debug.rawr.llf_vf", value) > 0) liveMode_ = std::clamp(std::atoi(value), 0, 4);
+        if (diagnostic_) diagnostic_("DYNAMIC_RANGE_LIVE_MODE llf_vf=" + std::to_string(liveMode_));
+    }
+#else
+    liveMode_ = 1;
+#endif
+}
 
 DynamicRangeStage::~DynamicRangeStage() = default;
 
@@ -54,7 +69,12 @@ bool DynamicRangeStage::ensure() {
     if (llf_ && dehaze_) return true;
     if (unavailable_) return false;
     try {
-        llf_ = std::make_unique<lt::LocalLaplacianProcessor>(gpu_, dynamicRangeConfig(), slotCount_);
+        auto config = dynamicRangeConfig();
+        if (slotCount_ > 1) {
+            config.halfPyramid = !(liveMode_ == 2 || liveMode_ == 4);
+            config.fullBarriers = liveMode_ == 3 || liveMode_ == 4;
+        }
+        llf_ = std::make_unique<lt::LocalLaplacianProcessor>(gpu_, config, slotCount_);
         dehaze_ = std::make_unique<lt::DehazeProcessor>(gpu_, slotCount_);
         return true;
     } catch (const std::exception& e) {
@@ -93,7 +113,8 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
         filter_.reset();
         return out;
     }
-    const bool filter = dr.localLaplacian();
+    // X14U: live Local tone off unless debug.rawr.llf_vf picks a variant (Dehaze still applies on its own below).
+    const bool filter = dr.localLaplacian() && liveMode_ != 0;
     const auto params = llfParams(dr);
     // The slot's previous frame completed (its fence was waited before this record): its statistics are readable.
     bool havePlan = false;

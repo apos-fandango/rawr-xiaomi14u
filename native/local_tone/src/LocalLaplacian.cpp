@@ -352,12 +352,17 @@ struct Recorder {
     VkPipelineLayout layout;
     VkDescriptorSet set;
     const LlfPhaseHook* hook;
+    bool full = false;  // LlfConfig::fullBarriers
     Push push{};
 
     void barrier(VkPipelineStageFlags src = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                  VkAccessFlags srcAccess = VK_ACCESS_SHADER_WRITE_BIT,
                  VkPipelineStageFlags dst = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                  VkAccessFlags dstAccess = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT) const {
+        if (full) {
+            src = dst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+            srcAccess = dstAccess = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        }
         VkMemoryBarrier b{};
         b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
         b.srcAccessMask = srcAccess;
@@ -406,7 +411,7 @@ bool LocalLaplacianProcessor::recordAnalyse(const LlfAnalyseInfo& info) {
         return false;
     }
     d.writeSet(slot, slot.set, info.image.view, VK_NULL_HANDLE, VK_NULL_HANDLE, info.dehaze);
-    Recorder rec{info.commandBuffer, d.layout, slot.set, &info.hook};
+    Recorder rec{info.commandBuffer, d.layout, slot.set, &info.hook, d.config.fullBarriers};
     auto& p = rec.push;
     p.width = info.width;
     p.height = info.height;
@@ -488,7 +493,8 @@ bool LocalLaplacianProcessor::recordApply(const LlfApplyInfo& info) {
         return false;
     d.writeSet(slot, slot.applySet, info.target.view, second ? info.secondTarget.view : VK_NULL_HANDLE,
                info.debugGain, info.dehaze);
-    Recorder rec{info.commandBuffer, d.layout, slot.applySet, &info.hook};
+    Recorder rec{info.commandBuffer, d.layout, slot.applySet, &info.hook, d.config.fullBarriers};
+    if (d.config.fullBarriers) rec.barrier();  // after the analyse's readback copies too
     auto& p = rec.push;
     const std::uint32_t s = d.config.baseLevel, top = slot.top;
     const auto& L = slot.levels;

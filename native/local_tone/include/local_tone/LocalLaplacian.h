@@ -162,6 +162,9 @@ struct LlfConfig {
     std::uint32_t baseLevel = 0;  // 0 = full resolution (published method); 1 = 1/2, 2 = 1/4 per axis
     bool halfPyramid = true;      // remapped pyramids stored as fp16 (anchor-relative); else fp32
     float guideEps = 0.01f;       // guided upsample regulariser, stops^2 (baseLevel > 0)
+    // X14U (Dec 21): every pass barrier as a full one (all commands, memory read / write), to test a sync race
+    // on Adreno (the viewfinder broke while applying; stills, which submit between analyse and apply, did not).
+    bool fullBarriers = false;
 };
 
 // Called after each pass group with the command buffer being recorded;
