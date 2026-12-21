@@ -10,6 +10,7 @@
 #include <map>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace rawrcam::develop::HotPixelMemory {
 namespace {
@@ -150,9 +151,14 @@ void learnWarm(const std::string& cameraId, std::uint32_t width, std::uint32_t h
     if (gFilesDir.empty() || width == 0 || height == 0 || sites.size() < 2) return;
     const std::string path = storePath(gFilesDir, cameraId, width, height, ".warm");
     Store& st = storeFor(path, width, height);
+    // One sighting per site per merge: a merge lists a site more than once when two cluster centres share a member
+    // (user's first merge, Dec 21: 267 sites "known" after one merge).
+    std::unordered_set<std::uint32_t> seen;
+    seen.reserve(sites.size() / 2);
     for (std::size_t i = 0; i + 1 < sites.size(); i += 2) {
         const std::int32_t x = sites[i], y = sites[i + 1];
         if (x < 0 || y < 0 || std::uint32_t(x) >= width || std::uint32_t(y) >= height) continue;
+        if (!seen.insert(std::uint32_t(y) * width + std::uint32_t(x)).second) continue;
         auto& n = st.hits[std::uint32_t(y) * width + std::uint32_t(x)];
         n = std::uint16_t(std::min<int>(int(n) + 1, 0xffff));
     }
