@@ -244,7 +244,10 @@ class LookLibraryTest {
         assertFalse(BuiltInLooks.NTRL_ID in v.withLookPinned(BuiltInLooks.NTRL_ID, false).pinnedLookIds())
         val many = films.fold(v) { acc, id -> acc.withLookRecent(id) }.withLookRecent(films[0])
         assertEquals(films[0], many.recentLookIds().first())
-        assertEquals(LOOK_RECENTS_KEPT, many.recentLookIds().size)
+        assertEquals(minOf(LOOK_RECENTS_KEPT, films.size), many.recentLookIds().size)
+        val past = (films + BuiltInLooks.NTRL_ID + BuiltInLooks.AGX_RAWR_ID + (1..10).map { "look:x$it" })
+            .fold(v) { acc, id -> acc.withLookRecent(id) }
+        assertEquals(LOOK_RECENTS_KEPT, past.recentLookIds().size)
         assertEquals(many.recentLookIds().distinct(), many.recentLookIds())
     }
 
