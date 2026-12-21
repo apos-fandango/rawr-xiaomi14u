@@ -4694,26 +4694,27 @@ internal fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
     }
 }
 
-/** X14U (Dec 21): stacked small pills (WB rail: WB over TINT), the selected one lit like a lit A button. */
+/**
+ * X14U (Dec 21): stacked pills (WB rail: WB over TINT), the selected one lit like a lit A button. User (Dec 21,
+ * 17:07, option A of the mockup): 56 x 26 dp, 6 dp apart, label 12 sp centred; each pill takes taps over its whole
+ * half of the rail's height, so a thumb landing between or beside them still counts.
+ */
 @Composable
 private fun X14uStackedSwitch(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
     val haptics = LocalCaptureHaptics.current
     val classic = isClassicStyle()
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    val pillWidth = if (classic) 60.dp else 56.dp
+    val pillHeight = if (classic) 28.dp else 26.dp
+    Column(Modifier.fillMaxHeight().width(pillWidth)) {
         labels.forEachIndexed { i, label ->
             val on = i == selected
+            val first = i == 0
+            val last = i == labels.lastIndex
             Box(
                 Modifier
-                    .size(if (classic) 48.dp else 44.dp, if (classic) 21.dp else 19.dp)
-                    .background(
-                        when {
-                            on -> CaptureColors.Accent.copy(alpha = .22f)
-                            classic -> ClassicColors.KnobText.copy(alpha = .14f)
-                            else -> Color.White.copy(alpha = .12f)
-                        },
-                        RoundedCornerShape(50)
-                    )
-                    .captureClickable(shape = RoundedCornerShape(50)) {
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .captureClickable(shape = androidx.compose.ui.graphics.RectangleShape) {
                         if (!on) {
                             haptics.selection()
                             onPick(i)
@@ -4723,16 +4724,50 @@ private fun X14uStackedSwitch(labels: List<String>, selected: Int, onPick: (Int)
                         contentDescription = label
                         this.selected = on
                     },
-                contentAlignment = Alignment.Center
+                // The pills meet in the middle, 6 dp apart; the rest of each half is tap area.
+                contentAlignment = when {
+                    first && !last -> Alignment.BottomCenter
+                    last && !first -> Alignment.TopCenter
+                    else -> Alignment.Center
+                }
             ) {
-                Text(
-                    label, fontFamily = X14uFont, fontWeight = FontWeight.Medium, fontSize = dpText(9.5f), maxLines = 1,
-                    color = when {
-                        on -> CaptureColors.Accent
-                        classic -> ClassicColors.KnobText.copy(alpha = .9f)
-                        else -> Color.White.copy(alpha = .85f)
-                    }
-                )
+                Box(
+                    Modifier
+                        .padding(top = if (first) 0.dp else 3.dp, bottom = if (last) 0.dp else 3.dp)
+                        .size(pillWidth, pillHeight)
+                        .background(
+                            when {
+                                on -> CaptureColors.Accent.copy(alpha = .22f)
+                                classic -> ClassicColors.KnobText.copy(alpha = .14f)
+                                else -> Color.White.copy(alpha = .12f)
+                            },
+                            RoundedCornerShape(50)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        fontFamily = X14uFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = dpText(12f),
+                        lineHeight = dpText(12f),
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        // Centred on the glyphs, not the font's padded line box.
+                        style = TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+                            )
+                        ),
+                        color = when {
+                            on -> CaptureColors.Accent
+                            classic -> ClassicColors.KnobText.copy(alpha = .9f)
+                            else -> Color.White.copy(alpha = .85f)
+                        }
+                    )
+                }
             }
         }
     }
