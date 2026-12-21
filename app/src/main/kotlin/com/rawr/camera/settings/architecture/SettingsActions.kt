@@ -141,6 +141,7 @@ data class SetExperimentalMultiframeEnabled(val enabled: Boolean) : SettingsAppl
 data class SetUltraHdrEnabled(val enabled: Boolean) : SettingsApplicationAction
 
 data class SetAePriorityDisabled(val disabled: Boolean) : SettingsApplicationAction
+data class SetFaceDetectionEnabled(val enabled: Boolean) : SettingsApplicationAction
 
 data class SetRawrAeSettings(val value: RawrAeSettings) : SettingsApplicationAction
 

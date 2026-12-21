@@ -234,6 +234,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     uint32_t fullSizeBurstLimit = 0;
     bool fullSizeBurstSequential = false;
     bool oisEnabledPreference = true;
+    bool faceDetectionPreference = true;
     // User preference to bypass Camera2 AE priority; the HAL's advertised
     // support is kept so the preference can be turned back off live.
     bool aePriorityDisabledPreference = false;
@@ -1379,6 +1380,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
                  " wbMode=" + std::to_string(static_cast<int>(control.whiteBalanceMode)));
         }
         control.oisEnabled = oisEnabledPreference;
+        control.faceDetectionEnabled = faceDetectionPreference;
         control.requestedAntibandingMode = antibandingPreference;
         control.autoMinFps = std::clamp(autoMinFpsPreference, 5, 30);
         const auto fixedFpsSupported = [&] {
@@ -2235,6 +2237,15 @@ struct NativeCameraController::Impl final : CameraEventSink {
         diag(std::string("CAMERA_AE_PRIORITY_PREFERENCE disabled=") + (disabled ? "true" : "false"));
         submitRepeatingLocked();
     }
+    void setFaceDetectionEnabledValue(bool enabled) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (faceDetectionPreference == enabled) return;
+        faceDetectionPreference = enabled;
+        control.faceDetectionEnabled = enabled;
+        if (!enabled) control.faceDetections.clear();
+        diag(std::string("CAMERA_FACE_DETECTION enabled=") + (enabled ? "true" : "false"));
+        submitRepeatingLocked();
+    }
     void setOisEnabledValue(bool enabled) {
         std::lock_guard<std::mutex> lock(mutex);
         oisEnabledPreference = enabled;
@@ -2846,6 +2857,7 @@ void NativeCameraController::setOisEnabled(bool enabled) { impl_->setOisEnabledV
 void NativeCameraController::setAntibandingMode(uint8_t mode) { impl_->setAntibandingModeValue(mode); }
 void NativeCameraController::setAutoMinFps(int fps) { impl_->setAutoMinFpsValue(fps); }
 void NativeCameraController::setAePriorityDisabled(bool disabled) { impl_->setAePriorityDisabledValue(disabled); }
+void NativeCameraController::setFaceDetectionEnabled(bool enabled) { impl_->setFaceDetectionEnabledValue(enabled); }
 void NativeCameraController::setVideoMode(bool video, int fps) { impl_->setVideoModeValue(video, fps); }
 void NativeCameraController::setShutterAngleDegrees(double degrees) { impl_->setShutterAngle(degrees); }
 void NativeCameraController::tickControls(int64_t nowMs) { impl_->tickControls(nowMs); }

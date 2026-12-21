@@ -130,8 +130,8 @@ object HelpEntries {
             "After a tap, focus stays where it landed for the time you set, like AF-L."
         ), "Settings → Capture → \"Tap focus holds for\".", listOf("af lock", "focus lock", "tap to focus"), SettingsSection.Capture),
         e("faces", HelpTopic.Lenses, "Faces", listOf("FOCUS"), listOf(
-            "\"Focus on Faces\" and \"Expose for Faces\" make focus and exposure follow faces in the frame."
-        ), "Settings → Capture → Focus on Faces; Settings → Capture → Expose for Faces.",
+            "\"Focus on Faces\" and \"Expose for Faces\" make focus and exposure follow faces in the frame. \"Face Detection\" off stops looking for faces altogether: no face boxes, and the two above have nothing to follow."
+        ), "Settings → Capture → Face Detection; Settings → Capture → Focus on Faces; Settings → Capture → Expose for Faces.",
             listOf("face detection", "portrait", "people"), SettingsSection.Capture),
 
         // Film

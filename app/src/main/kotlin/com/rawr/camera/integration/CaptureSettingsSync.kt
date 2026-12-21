@@ -91,6 +91,7 @@ internal class CaptureSettingsSync(
             previewCoordinator.setMaxAePostGain(com.rawr.camera.settings.model.maxPostGainForId(it))
         }
         syncSetting({ it.aePriorityDisabled }) { previewCoordinator.setAePriorityDisabled(it) }
+        syncSetting({ it.faceDetectionEnabled }) { previewCoordinator.setFaceDetectionEnabled(it) }
         // Dec 15: Slowest Shutter per lens (the chosen lens; its run-as lenses use its value).
         syncSetting({ Triple(it.rawrAe, it.lastLensId, it.isVideo) }) { (ae, lens, video) ->
             previewCoordinator.setRawrAutoExposure(ae, ae.maxShutterNsFor(lens, video))

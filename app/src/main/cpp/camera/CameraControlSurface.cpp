@@ -126,6 +126,9 @@ void CameraControlSurface::setAutoMinFps(int fps) {
 void CameraControlSurface::setAePriorityDisabled(bool disabled) {
     if (cameraController_) cameraController_->setAePriorityDisabled(disabled);
 }
+void CameraControlSurface::setFaceDetectionEnabled(bool enabled) {
+    if (cameraController_) cameraController_->setFaceDetectionEnabled(enabled);
+}
 void CameraControlSurface::setVideoMode(bool video, int fps) {
     if (cameraController_) cameraController_->setVideoMode(video, fps);
 }

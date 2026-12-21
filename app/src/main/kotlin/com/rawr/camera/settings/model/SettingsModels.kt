@@ -848,6 +848,8 @@ data class SettingsValues(
     // Ignore Camera2 shutter/ISO priority modes: locking SS or ISO always enters
     // full Manual. Off by default.
     val aePriorityDisabled: Boolean = false,
+    // Face detection: the face boxes and the autofocus steering to the face or eye. Off = the camera's own AF only.
+    val faceDetectionEnabled: Boolean = true,
     val rawrAe: RawrAeSettings = RawrAeSettings(),
     // Photo/Video capture mode + video recording selectors. Plain primitives
     // keep the DataStore schema stable; validated through the helpers below.

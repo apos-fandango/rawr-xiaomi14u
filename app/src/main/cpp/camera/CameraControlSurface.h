@@ -53,6 +53,7 @@ class CameraControlSurface final {
     void setRawrAeConfig(const RawrAeConfig& config);
     void setAutoMinFps(int fps);
     void setAePriorityDisabled(bool disabled);
+    void setFaceDetectionEnabled(bool enabled);
     void setVideoMode(bool video, int fps);
     bool setRecordingFps(int fps);
     void setShutterAngleDegrees(double degrees);

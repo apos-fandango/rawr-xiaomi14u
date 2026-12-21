@@ -75,15 +75,26 @@ internal fun CaptureSettings(state: SettingsUiState, dispatch: SettingsDispatch)
             SettingDivider()
             // X14U: faces steer focus / exposure unless a point is tapped (FaceSettings).
             val faces by com.rawr.camera.settings.model.FaceSettings.values.collectAsState()
+            // Upstream #239 (Ed): off asks the camera for no face statistics (no face boxes, no face / eye steering).
+            SettingsSwitchRow(
+                title = "Face Detection",
+                checked = state.values.faceDetectionEnabled,
+                supportingText = if (state.values.faceDetectionEnabled) "Face boxes; focus and exposure can follow faces"
+                    else "Off: no face boxes; continuous AF and exposure see the whole frame",
+                testTag = SettingsTestTags.row("Capture", "face_detection")
+            ) { dispatch.invoke(SetFaceDetectionEnabled(it)) }
+            SettingDivider()
             SettingsSwitchRow(
                 title = "Focus on Faces",
                 checked = faces.focus,
+                enabled = state.values.faceDetectionEnabled,
                 supportingText = "Continuous AF follows the main face (its eye when seen); a tap takes over"
             ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(focus = it)) }
             SettingDivider()
             SettingsSwitchRow(
                 title = "Expose for Faces",
                 checked = faces.exposure,
+                enabled = state.values.faceDetectionEnabled,
                 supportingText = "Brightness set for the face; a tapped exposure point takes over"
             ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(exposure = it)) }
             SettingDivider()

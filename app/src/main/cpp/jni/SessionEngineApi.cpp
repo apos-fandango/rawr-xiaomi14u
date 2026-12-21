@@ -216,6 +216,9 @@ void setAutoMinFps(EngineHandle h, int fps) noexcept {
 void setAePriorityDisabled(EngineHandle h, bool disabled) noexcept {
     if (h) engine(h)->cameraControls().setAePriorityDisabled(disabled);
 }
+void setFaceDetectionEnabled(EngineHandle h, bool enabled) noexcept {
+    if (h) engine(h)->cameraControls().setFaceDetectionEnabled(enabled);
+}
 bool setRecordingFps(EngineHandle h, int fps) noexcept { return h && engine(h)->cameraControls().setRecordingFps(fps); }
 void setPreviewForeground(EngineHandle h, bool foreground) noexcept {
     if (h) engine(h)->cameraControls().setForeground(foreground);

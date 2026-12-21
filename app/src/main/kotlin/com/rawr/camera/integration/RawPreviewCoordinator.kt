@@ -382,6 +382,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun pushStabilizerSample(timeNs: Long, pitch: Float, yaw: Float, roll: Float) =
         native.pushStabilizerSample(timeNs, pitch, yaw, roll)
     fun setAePriorityDisabled(disabled: Boolean) = postNative { native.setAePriorityDisabled(nativeHandle, disabled) }
+    fun setFaceDetectionEnabled(enabled: Boolean) = postNative { native.setFaceDetectionEnabled(nativeHandle, enabled) }
     fun setRawrAutoExposure(s: com.rawr.camera.settings.model.RawrAeSettings, maxShutterNs: Long) = postNative {
         native.setRawrAutoExposure(
             nativeHandle, s.enabled, s.nightLook.nativeId, 0, 0, 0L,

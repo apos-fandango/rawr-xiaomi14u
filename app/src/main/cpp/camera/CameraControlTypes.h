@@ -283,6 +283,8 @@ struct CameraControlState {
     uint8_t requestedAntibandingMode = 3;
     float requestedManualFocusNormalized = 1.0f;
     bool oisEnabled = true;
+    // The face-detection setting: off = no face statistics, no face boxes, no face-steered AF.
+    bool faceDetectionEnabled = true;
     // Auto-AE FPS floor for all Auto modes (5..30, default 15).
     // 30 == no override (template default). <30 writes
     // AE_TARGET_FPS_RANGE [floor, max] so the HAL can prefer longer

@@ -648,6 +648,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
     JNIEnv*, jobject, jlong h, jboolean v) {
     rawrcam::session::setAePriorityDisabled(handle(h), v == JNI_TRUE);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setFaceDetectionEnabled(
+    JNIEnv*, jobject, jlong h, jboolean v) {
+    rawrcam::session::setFaceDetectionEnabled(handle(h), v == JNI_TRUE);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setAutoMinFps(JNIEnv*, jobject,
                                                                                                      jlong h, jint v) {
     rawrcam::session::setAutoMinFps(handle(h), v);

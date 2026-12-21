@@ -80,6 +80,7 @@ void setLocalTone(EngineHandle handle, float shadowsEv, float highlightsEv, floa
 void setExpectedMergeFrames(EngineHandle handle, uint32_t frames) noexcept;
 void setAutoMinFps(EngineHandle handle, int fps) noexcept;
 void setAePriorityDisabled(EngineHandle handle, bool disabled) noexcept;
+void setFaceDetectionEnabled(EngineHandle handle, bool enabled) noexcept;
 bool setRecordingFps(EngineHandle handle, int fps) noexcept;
 void setPreviewForeground(EngineHandle handle, bool foreground) noexcept;
 void setUiPresentationActive(EngineHandle handle, bool active) noexcept;
