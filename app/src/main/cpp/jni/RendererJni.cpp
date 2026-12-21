@@ -369,6 +369,10 @@ Java_com_rawr_camera_renderer_RendererNative_render(JNIEnv* e, jobject, jlong id
         array("cameraToLinearSrgbRowMajor", s->source.cameraToSrgb.data(), 9);
         s->source.dcpWeight1 = std::clamp(float(frame.number("calibrationWeight1", s->source.dcpWeight1)), 0.0f, 1.0f);
         resolveAdaptiveTone(*s, o);
+        // A black level with a fraction (per-row and per-column offsets folded into it) changes every decoded value, so
+        // it is part of the cache identity; whole-number levels keep the existing names.
+        for (double level : s->source.black)
+            if (level != std::floor(level)) path += "-bl" + std::to_string(level);
         const auto proxyPath = path + ".proxy";
         if (o.bayerBin2x) path += "-natural2x-f32-v1";
         // Calibration participates in both binning and demosaic cache identity.

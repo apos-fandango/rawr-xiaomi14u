@@ -616,7 +616,7 @@ int main() {
     // Frames cross tile edges; RAWR_DNG_TILE_OUT also writes a full-size file
     // for external decoders.
     const char* tileOut = std::getenv("RAWR_DNG_TILE_OUT");
-    for (const auto dims : {std::pair<uint32_t, uint32_t>{600, 400}, std::pair<uint32_t, uint32_t>{4096, 3072}}) {
+    for (const auto& dims : {std::pair<uint32_t, uint32_t>{600, 400}, std::pair<uint32_t, uint32_t>{4096, 3072}}) {
         if (dims.first == 4096 && !tileOut) continue;
         auto big = makeFrame(true);
         big.width = dims.first;

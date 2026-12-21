@@ -38,24 +38,6 @@ std::string disabledAePriority() {
     return value;
 }
 
-void readWbMatrix(const ACameraMetadata* characteristics, uint32_t tag,
-                  rawrcam::metadata::Matrix3x3& out) {
-    const auto e = entry(characteristics, tag);
-    if (!e || !e->data.r || e->count < 9) return;
-    for (size_t i = 0; i < 9; ++i) {
-        const auto& r = e->data.r[i];
-        if (r.denominator == 0) return;
-        out.rowMajor[i] = static_cast<float>(r.numerator) / static_cast<float>(r.denominator);
-    }
-    out.valid = true;
-}
-
-int32_t readIlluminant(const ACameraMetadata* characteristics, uint32_t tag) {
-    const auto e = entry(characteristics, tag);
-    if (!e || e->count == 0) return -1;
-    return e->data.u8 ? static_cast<int32_t>(e->data.u8[0]) : -1;
-}
-
 }  // namespace
 
 CameraControlState readInitialCameraControlState(const ACameraMetadata* characteristics, const LensRoute& route,
@@ -241,19 +223,6 @@ CameraControlState readInitialCameraControlState(const ACameraMetadata* characte
     state.capabilities.oisSupported =
         containsU8(entry(characteristics, ACAMERA_LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION),
                    ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_ON);
-
-    // Static color calibration for the calibrated AUTO WB display readout
-    // (neutral -> CCT through the device matrices). Absent tags leave the
-    // calibration invalid and the UI falls back to the gains inverse.
-    auto& wbCal = state.capabilities.wbDisplayCalibration;
-    wbCal.referenceIlluminant1 = readIlluminant(characteristics, ACAMERA_SENSOR_REFERENCE_ILLUMINANT1);
-    wbCal.referenceIlluminant2 = readIlluminant(characteristics, ACAMERA_SENSOR_REFERENCE_ILLUMINANT2);
-    readWbMatrix(characteristics, ACAMERA_SENSOR_COLOR_TRANSFORM1, wbCal.colorTransform1);
-    readWbMatrix(characteristics, ACAMERA_SENSOR_COLOR_TRANSFORM2, wbCal.colorTransform2);
-    readWbMatrix(characteristics, ACAMERA_SENSOR_CALIBRATION_TRANSFORM1, wbCal.calibrationTransform1);
-    readWbMatrix(characteristics, ACAMERA_SENSOR_CALIBRATION_TRANSFORM2, wbCal.calibrationTransform2);
-    readWbMatrix(characteristics, ACAMERA_SENSOR_FORWARD_MATRIX1, wbCal.forwardMatrix1);
-    readWbMatrix(characteristics, ACAMERA_SENSOR_FORWARD_MATRIX2, wbCal.forwardMatrix2);
 
     state.exposureMode = ExposureControlMode::Auto;
     state.focusMode = FocusControlMode::Continuous;

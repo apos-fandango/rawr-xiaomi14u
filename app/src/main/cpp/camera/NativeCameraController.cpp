@@ -1409,6 +1409,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
             control.capabilities.maxAfRegions = 0;
         }
         if (workarounds.alwaysSendFrameRate) control.capabilities.targetFpsRangeRequired = true;
+        // The white-balance readout and Manual WB translate the camera's white through the same calibration the
+        // render uses (placeholder repair, borrowed sibling colour, selected lens profile), so the temperature shown
+        // describes the picture.
+        control.capabilities.wbDisplayCalibration = deviceSession.cameraContext()->color;
         diag(describeCameraControlCapabilities(control));
 
         diag(metadata::describe(*deviceSession.cameraContext()));

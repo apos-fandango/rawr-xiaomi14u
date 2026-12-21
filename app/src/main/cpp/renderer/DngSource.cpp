@@ -19,30 +19,10 @@
 #include "NaturalBayerBin.h"
 #include "support/JoinGuard.h"
 #include "color/ColorCalibration.h"
+#include "color/ColorMath.h"
 
 namespace rawrcam::renderer {
 namespace {
-using Matrix = std::array<double, 9>;
-Matrix multiply(const Matrix& a, const Matrix& b) {
-    Matrix c{};
-    for (int y = 0; y < 3; ++y)
-        for (int x = 0; x < 3; ++x)
-            for (int k = 0; k < 3; ++k) c[y * 3 + x] += a[y * 3 + k] * b[k * 3 + x];
-    return c;
-}
-Matrix inverse(const Matrix& a) {
-    Matrix b{a[4] * a[8] - a[5] * a[7], a[2] * a[7] - a[1] * a[8], a[1] * a[5] - a[2] * a[4],
-             a[5] * a[6] - a[3] * a[8], a[0] * a[8] - a[2] * a[6], a[2] * a[3] - a[0] * a[5],
-             a[3] * a[7] - a[4] * a[6], a[1] * a[6] - a[0] * a[7], a[0] * a[4] - a[1] * a[3]};
-    double d = a[0] * b[0] + a[1] * b[3] + a[2] * b[6];
-    if (!std::isfinite(d) || std::abs(d) < 1e-12) throw std::runtime_error("DNG has singular color calibration");
-    for (auto& v : b) v /= d;
-    return b;
-}
-std::array<double, 3> transform(const Matrix& a, const std::array<double, 3>& b) {
-    return {a[0] * b[0] + a[1] * b[1] + a[2] * b[2], a[3] * b[0] + a[4] * b[1] + a[5] * b[2],
-            a[6] * b[0] + a[7] * b[1] + a[8] * b[2]};
-}
 float gain(const tinydng_gainmap& g, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
     if (y < g.top || y >= g.bottom || x < g.left || x >= g.right || !g.row_pitch || !g.col_pitch ||
         (y - g.top) % g.row_pitch || (x - g.left) % g.col_pitch)
@@ -185,65 +165,42 @@ DngSource::DngSource(const std::string& path) : rawCachePath_(path + ".raw16-v1"
         const auto& calibrationRaw = root->raw;
         if (!calibrationRaw.color_matrix_present || !calibrationRaw.has_as_shot_neutral)
             throw std::runtime_error("DNG is missing color calibration or white balance");
-        Matrix color{};
-        std::copy_n(calibrationRaw.color_matrix1, 9, color.begin());
-        // Choose the closest calibration by reciprocal temperature, then adapt the
-        // recorded neutral to D65 with Bradford. Refinement is performed below.
-        auto illuminant = [](uint16_t id) {
-            return id == 17   ? 2856.0
-                   : id == 21 ? 6504.0
-                   : id == 23 ? 5003.0
-                   : id == 20 ? 5500.0
-                   : id == 22 ? 7500.0
-                              : 5003.0;
-        };
         std::array<double, 3> neutral{calibrationRaw.as_shot_neutral[0], calibrationRaw.as_shot_neutral[1],
-                          calibrationRaw.as_shot_neutral[2]};
+                                      calibrationRaw.as_shot_neutral[2]};
         for (double v : neutral)
             if (!std::isfinite(v) || v <= 0) throw std::runtime_error("Invalid DNG white balance");
         for (int i = 0; i < 3; ++i) wb[i] = float(neutral[1] / neutral[i]);
-        Matrix calibration{1, 0, 0, 0, 1, 0, 0, 0, 1};
-        if (calibrationRaw.camera_calibration_present)
-            std::copy_n(calibrationRaw.camera_calibration1, 9, calibration.begin());
-        Matrix analog{1, 0, 0, 0, 1, 0, 0, 0, 1};
-        if (calibrationRaw.has_analog_balance)
-            for (int i = 0; i < 3; ++i) analog[i * 3 + i] = calibrationRaw.analog_balance[i];
-        Matrix inv{};
-        for (int iteration = 0; iteration < 5; ++iteration) {
-            inv = inverse(multiply(analog, multiply(calibration, color)));
-            auto xyz = transform(inv, neutral);
-            double sum = xyz[0] + xyz[1] + xyz[2];
-            double x = xyz[0] / sum, y = xyz[1] / sum, n = (x - 0.3320) / (y - 0.1858);
-            double temp = std::clamp(-449 * n * n * n + 3525 * n * n - 6823.3 * n + 5520.33, 2000.0, 25000.0);
-            if (calibrationRaw.calibration_illuminant2) {
-                double t1 = illuminant(calibrationRaw.calibration_illuminant1),
-                       t2 = illuminant(calibrationRaw.calibration_illuminant2);
-                double a = t1 == t2 ? 0 : std::clamp((1 / temp - 1 / t1) / (1 / t2 - 1 / t1), 0.0, 1.0);
-                for (int i = 0; i < 9; ++i)
-                    color[i] = (1 - a) * calibrationRaw.color_matrix1[i] + a * calibrationRaw.color_matrix2[i];
-                if (calibrationRaw.camera_calibration_present &&
-                    std::any_of(calibrationRaw.camera_calibration2, calibrationRaw.camera_calibration2 + 9,
-                                [](double value) { return value != 0; }))
-                    for (int i = 0; i < 9; ++i)
-                        calibration[i] = (1 - a) * calibrationRaw.camera_calibration1[i] +
-                                         a * calibrationRaw.camera_calibration2[i];
-            }
+        // Same DNG-standard colour solve as the camera: white found from
+        // AsShotNeutral, matrices interpolated by reciprocal temperature,
+        // forward matrices when present, colour matrices otherwise.
+        const auto matrix = [](const double* values) {
+            color::math::Matrix3 m{};
+            for (int i = 0; i < 9; ++i) m[i] = float(values[i]);
+            return m;
+        };
+        color::math::DngColorSpecInput spec;
+        spec.colorMatrix1 = matrix(calibrationRaw.color_matrix1);
+        if (calibrationRaw.has_color_matrix2) spec.colorMatrix2 = matrix(calibrationRaw.color_matrix2);
+        if (calibrationRaw.camera_calibration_present) {
+            spec.cameraCalibration1 = matrix(calibrationRaw.camera_calibration1);
+            if (calibrationRaw.has_camera_calibration2) spec.cameraCalibration2 = matrix(calibrationRaw.camera_calibration2);
         }
-        inv = inverse(multiply(analog, multiply(calibration, color)));
-        auto white = transform(inv, neutral);
-        const double whiteY = white[1];
-        for (auto& v : white) v /= whiteY;
-        Matrix bradford{.8951, .2664, -.1614, -.7502, 1.7135, .0367, .0389, -.0685, 1.0296};
-        auto from = transform(bradford, white), to = transform(bradford, {.95047, 1, 1.08883});
-        Matrix scale{};
-        for (int i = 0; i < 3; ++i) scale[i * 3 + i] = to[i] / from[i];
-        Matrix unbalance{};
-        for (int i = 0; i < 3; ++i) unbalance[i * 3 + i] = 1 / wb[i];
-        Matrix xyzToRgb{3.2404542, -1.5371385, -.4985314, -.969266, 1.8760108, .041556, .0556434, -.2040259, 1.0572252};
-        auto final = multiply(
-            xyzToRgb, multiply(inverse(bradford), multiply(scale, multiply(bradford, multiply(inv, unbalance)))));
-        auto ref = transform(final, {1, 1, 1});
-        double normal = ref[1];
+        if (calibrationRaw.has_forward_matrix1) spec.forwardMatrix1 = matrix(calibrationRaw.forward_matrix1);
+        if (calibrationRaw.has_forward_matrix2) spec.forwardMatrix2 = matrix(calibrationRaw.forward_matrix2);
+        if (calibrationRaw.has_analog_balance)
+            for (int i = 0; i < 3; ++i) spec.analogBalance[i] = float(calibrationRaw.analog_balance[i]);
+        spec.illuminant1 = calibrationRaw.calibration_illuminant1;
+        if (calibrationRaw.has_color_matrix2) spec.illuminant2 = calibrationRaw.calibration_illuminant2;
+        const auto solved = color::math::solveDngColorSpec(
+            spec, {float(neutral[0]), float(neutral[1]), float(neutral[2])});
+        if (!solved) throw std::runtime_error("Invalid DNG color calibration");
+        // The renderer balances by wb before this matrix, so undo it here; then
+        // scale so balanced white (1,1,1) lands at G = 1.
+        const auto unbalance = color::math::diagonal({1.0f / wb[0], 1.0f / wb[1], 1.0f / wb[2]});
+        const auto final = color::math::multiply(
+            color::math::multiply(color::math::kXyzD65ToLinearSrgb, color::math::kD50ToD65Bradford),
+            color::math::multiply(solved->cameraToXyzD50, unbalance));
+        const double normal = double(final[3]) + final[4] + final[5];
         for (int i = 0; i < 9; ++i) {
             cameraToSrgb[i] = float(final[i] / normal);
             if (!std::isfinite(cameraToSrgb[i])) throw std::runtime_error("Invalid DNG color calibration");
