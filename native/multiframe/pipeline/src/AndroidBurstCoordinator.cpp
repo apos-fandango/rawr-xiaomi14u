@@ -26,12 +26,13 @@ struct DefectPatchPc {
     std::int32_t width, height;
 };
 struct DefectListPc {
-    std::int32_t count, width, height;
+    std::int32_t count, width, height, first, radius;
 };
 struct HotMeanPc {
     float black[4];
     float white;
     std::int32_t width, height, mode, frame, frames, shift, maxCount;
+    float alpha, beta;
 };
 struct NoiseEstimatePc {
     float referenceBlack[4];
@@ -106,25 +107,30 @@ void AndroidBurstCoordinator::recordDefectPatch(const BurstFrame& frame) {
     if (!frame.raw.view || !(n.whiteLevel > black) || !defectCount_.buffer) return;
     // X14U (Dec 20, user: a 3x 50 MP Rexture merge kept thousands of hot pixels): the learned list first (the rule
     // below only sees photosites that stand out in this one frame: 635 of 7699 there).
-    if (defectListCount_ > 0u && hotPixels_.buffer) {
-        DefectListPc lpc{std::int32_t(defectListCount_), std::int32_t(width_), std::int32_t(height_)};
+    // (Dec 21) Then the warm clusters found on the burst's mean, filled from 4 pixels out.
+    const std::uint32_t learned = defectListCount_ - std::min(defectListCount_, warmFound_);
+    const auto list = [&](std::uint32_t first, std::uint32_t count, std::int32_t radius) {
+        if (count == 0u || !hotPixels_.buffer) return;
+        DefectListPc lpc{std::int32_t(count), std::int32_t(width_), std::int32_t(height_), std::int32_t(first), radius};
         executor_.record(command_, ShaderId::RxDefectList,
                          {{ImageBinding{0u, frame.raw.view, VK_IMAGE_LAYOUT_GENERAL}},
                           {BufferBinding{1u, defectCount_.buffer}, BufferBinding{2u, hotPixels_.buffer}}},
-                         &lpc, sizeof(lpc), (defectListCount_ + 63u) / 64u, 1u);
+                         &lpc, sizeof(lpc), (count + 63u) / 64u, 1u);
         computeWriteBarrier(command_);
-    }
+    };
+    list(0u, learned, 2);
+    list(learned, defectListCount_ - learned, 4);
     DefectPatchPc pc{black, .015f * (n.whiteLevel - black), std::int32_t(width_), std::int32_t(height_)};
     executor_.record(command_, ShaderId::RxDefectPatch,
                      {{ImageBinding{0u, frame.raw.view, VK_IMAGE_LAYOUT_GENERAL}}, {BufferBinding{1u, defectCount_.buffer}}},
                      &pc, sizeof(pc), (width_ + 15u) / 16u, (height_ + 15u) / 16u);
     computeWriteBarrier(command_);
 }
-// X14U (Dec 21), ported from Paulo's 17U fork (93581241): warm pixels, a few steps over black, that one frame's noise
-// hides from rx_defect_patch but the merge leaves as coloured dots (user's 3x 50 MP Rexture and HDR+ merges: about half
-// their dots sat on the single shot's dots, same sites, not on the learned list). The frames as the sensor gave them are
-// summed and Paulo's single-frame rule runs on their mean (rx_hot_mean.comp); the sites join the learned list that
-// recordDefectPatch hides in every frame. 2 bytes a pixel for the sum, so it also runs on 50 MP (Paulo's: up to 25 MP).
+// X14U (Dec 21): warm pixels, a few steps over black, that one frame's noise hides from rx_defect_patch but the merge
+// leaves as coloured dots (user's 3x 50 MP Rexture and HDR+ merges: about half their dots sat on the single shot's dots).
+// Paulo's idea (17U fork, 93581241): the frames as the sensor gave them are summed and the defects found on the mean. The
+// 50 MP remosaic smears each one over a few same-colour sites, so rx_hot_mean.comp looks for such clusters (its header);
+// the sites join the learned list that recordDefectPatch hides in every frame. 2 + 2 bytes a pixel, freed after.
 void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& frames, std::uint32_t ref,
                                                 const FrameConsumed& frameConsumed, const FrameLoad& frameLoad) {
     constexpr std::uint32_t kMaxWarm = 1u << 18;
@@ -151,9 +157,10 @@ void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& f
             const auto white = std::uint32_t(std::ceil(n0.whiteLevel));
             std::int32_t shift = 0;
             while (std::uint64_t(pick.size()) * (white >> shift) > 65535u) ++shift;
-            HostBuffer sum{}, list{};
+            HostBuffer sum{}, list{}, excess{};
             try {
                 ensureHostBuffer(sum, VkDeviceSize(width_ / 2u) * height_ * sizeof(std::uint32_t));
+                ensureHostBuffer(excess, VkDeviceSize(width_ / 2u) * height_ * sizeof(std::uint32_t));
                 ensureHostBuffer(list, VkDeviceSize(16u) + VkDeviceSize(kMaxWarm) * 2u * sizeof(std::int32_t));
                 std::memset(list.mapped, 0, 16u);
                 HotMeanPc pc{};
@@ -163,13 +170,24 @@ void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& f
                 pc.height = std::int32_t(height_);
                 pc.shift = shift;
                 pc.maxCount = std::int32_t(kMaxWarm);
+                // Per-frame noise, normalised: the burst's profile when the camera gave one (averaged over the sites).
+                pc.alpha = merge_.noiseAlpha;
+                pc.beta = merge_.noiseBeta;
+                if (merge_.sensorNoiseProfile) {
+                    const auto& np = *merge_.sensorNoiseProfile;
+                    pc.alpha = .25f * (np.slopeBySite[0] + np.slopeBySite[1] + np.slopeBySite[2] + np.slopeBySite[3]);
+                    pc.beta = .25f * (np.offsetBySite[0] + np.offsetBySite[1] + np.offsetBySite[2] + np.offsetBySite[3]);
+                }
+                const auto bindings = [&](std::uint32_t frame) {
+                    return DispatchBindings{{ImageBinding{0u, frames[frame].raw.view, VK_IMAGE_LAYOUT_GENERAL}},
+                                      {BufferBinding{1u, sum.buffer}, BufferBinding{2u, list.buffer},
+                                       BufferBinding{3u, excess.buffer}}};
+                };
                 const auto add = [&](std::uint32_t frame, std::int32_t place) {
                     pc.mode = 0;
                     pc.frame = place;
-                    executor_.record(command_, ShaderId::RxHotMean,
-                                     {{ImageBinding{0u, frames[frame].raw.view, VK_IMAGE_LAYOUT_GENERAL}},
-                                      {BufferBinding{1u, sum.buffer}, BufferBinding{2u, list.buffer}}},
-                                     &pc, sizeof(pc), (width_ / 2u + 15u) / 16u, (height_ + 15u) / 16u);
+                    executor_.record(command_, ShaderId::RxHotMean, bindings(frame), &pc, sizeof(pc),
+                                     (width_ / 2u + 15u) / 16u, (height_ + 15u) / 16u);
                     computeWriteBarrier(command_);
                 };
                 if (lazy) {
@@ -184,13 +202,15 @@ void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& f
                 (void)executeChunk(5u, ref, 1u, [&] {
                     if (!lazy)
                         for (std::size_t k = 0; k < pick.size(); ++k) add(pick[k], std::int32_t(k));
-                    pc.mode = 1;
                     pc.frame = 0;
                     pc.frames = std::int32_t(pick.size());
-                    executor_.record(command_, ShaderId::RxHotMean,
-                                     {{ImageBinding{0u, frames[ref].raw.view, VK_IMAGE_LAYOUT_GENERAL}},
-                                      {BufferBinding{1u, sum.buffer}, BufferBinding{2u, list.buffer}}},
-                                     &pc, sizeof(pc), (width_ + 15u) / 16u, (height_ + 15u) / 16u);
+                    pc.mode = 1;  // the excess map
+                    executor_.record(command_, ShaderId::RxHotMean, bindings(ref), &pc, sizeof(pc),
+                                     (width_ / 2u + 15u) / 16u, (height_ + 15u) / 16u);
+                    computeWriteBarrier(command_);
+                    pc.mode = 2;  // the clusters
+                    executor_.record(command_, ShaderId::RxHotMean, bindings(ref), &pc, sizeof(pc),
+                                     (width_ + 15u) / 16u, (height_ + 15u) / 16u);
                     VkMemoryBarrier b{};
                     b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
                     b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -207,10 +227,12 @@ void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& f
             } catch (...) {
                 destroyHostBuffer(sum);
                 destroyHostBuffer(list);
+                destroyHostBuffer(excess);
                 throw;
             }
             destroyHostBuffer(sum);
             destroyHostBuffer(list);
+            destroyHostBuffer(excess);
         }
         warmMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
     }

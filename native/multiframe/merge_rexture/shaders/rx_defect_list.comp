@@ -13,13 +13,41 @@ layout(push_constant) uniform P {
     int count;
     int width;
     int height;
+    int first;   // X14U (Dec 21): this dispatch's first entry in the list
+    int radius;  // 2: the 4 nearest same-colour neighbours; 4: the 16 same-colour sites 4 pixels out (the warm clusters
+                 // rx_hot_mean finds: their nearer neighbours are part of the same defect)
 } p;
 
 void main() {
     int i = int(gl_GlobalInvocationID.x);
     if (i >= p.count) return;
-    ivec2 q = hot.xy[i];
+    ivec2 q = hot.xy[p.first + i];
     if (q.x < 0 || q.y < 0 || q.x >= p.width || q.y >= p.height) return;
+    if (p.radius == 4) {
+        float r[16];
+        int k = 0;
+        for (int dy = -4; dy <= 4; dy += 2)
+            for (int dx = -4; dx <= 4; dx += 2) {
+                if (abs(dx) != 4 && abs(dy) != 4) continue;
+                ivec2 n = q + ivec2(dx, dy);
+                if (n.x < 0 || n.y < 0 || n.x >= p.width || n.y >= p.height) continue;
+                r[k++] = float(imageLoad(raw, n).x);
+            }
+        if (k == 0) return;
+        for (int a = 1; a < k; ++a) {
+            float key = r[a];
+            int b = a - 1;
+            while (b >= 0 && r[b] > key) {
+                r[b + 1] = r[b];
+                --b;
+            }
+            r[b + 1] = key;
+        }
+        float ring = (k % 2 == 1) ? r[k / 2] : 0.5 * (r[k / 2 - 1] + r[k / 2]);
+        imageStore(raw, q, uvec4(uint(ring + 0.5), 0u, 0u, 0u));
+        atomicAdd(count.concealed, 1u);
+        return;
+    }
     float v[4];
     int n = 0;
     if (q.x - 2 >= 0) v[n++] = float(imageLoad(raw, q + ivec2(-2, 0)).x);
