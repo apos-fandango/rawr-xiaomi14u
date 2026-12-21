@@ -2942,7 +2942,7 @@ internal fun X14uCaptureLayout(
                         modifier = Modifier.widthIn(max = plateMax).alpha(recordingDim)
                     )
                     // FILM plate (Nov 26): the active recipe. Nov 29: the only film control: tap for the strip (OFF
-                    // first), double tap film on / off, long press film settings; dim but live with film off.
+                    // first), double tap film on / off, long press the recipe editor (Dec 21); dim but live with film off.
                     val activeRecipe = filmRecipes.active.takeIf { film }
                     X14uPresetPlate(
                         label = activeRecipe?.label ?: "F",
@@ -2965,7 +2965,9 @@ internal fun X14uCaptureLayout(
                         description = "Film recipe",
                         mirrored = true,
                         onDoubleTap = { dispatch(com.rawr.camera.architecture.ToggleFilmSim) },
-                        onLongPress = onOpenFilmSimSettings,
+                        // Dec 21 (user): a long press opens the active recipe in the editor on the capture screen (as Edit on
+                        // its card: a built-in one as a copy; film off turns on); Settings only when no recipe is active.
+                        onLongPress = { filmRecipes.active?.let(beginFilmEdit) ?: onOpenFilmSimSettings() },
                         dim = !film
                     )
                 }
@@ -4731,17 +4733,19 @@ private fun X14uStackedSwitch(labels: List<String>, selected: Int, onPick: (Int)
                     else -> Alignment.Center
                 }
             ) {
+                val pill = RoundedCornerShape(50)
                 Box(
                     Modifier
                         .padding(top = if (first) 0.dp else 3.dp, bottom = if (last) 0.dp else 3.dp)
                         .size(pillWidth, pillHeight)
-                        .background(
-                            when {
-                                on -> CaptureColors.Accent.copy(alpha = .22f)
-                                classic -> ClassicColors.KnobText.copy(alpha = .14f)
-                                else -> Color.White.copy(alpha = .12f)
-                            },
-                            RoundedCornerShape(50)
+                        .then(
+                            // Classic / Bronze (Dec 21, user): brushed metal like the P / F plates, the picked one with
+                            // the accent rim; Minimal keeps the tinted fill.
+                            if (classic) Modifier.clip(pill)
+                                .drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
+                                .border(if (on) 1.5.dp else 1.dp, if (on) CaptureColors.Accent else Color.White.copy(alpha = .2f), pill)
+                            else Modifier.background(
+                                if (on) CaptureColors.Accent.copy(alpha = .22f) else Color.White.copy(alpha = .12f), pill)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -4763,7 +4767,7 @@ private fun X14uStackedSwitch(labels: List<String>, selected: Int, onPick: (Int)
                         ),
                         color = when {
                             on -> CaptureColors.Accent
-                            classic -> ClassicColors.KnobText.copy(alpha = .9f)
+                            classic -> ClassicColors.Engraved
                             else -> Color.White.copy(alpha = .85f)
                         }
                     )
