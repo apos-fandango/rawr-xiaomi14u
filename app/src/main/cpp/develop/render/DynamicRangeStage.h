@@ -95,9 +95,10 @@ class DynamicRangeStage final {
     std::unique_ptr<rawr::local_tone::DehazeProcessor> dehaze_;
     bool unavailable_ = false;
     // X14U (Dec 21): debug.rawr.llf_vf for the viewfinder / video (instances with more than one slot):
-    // 0 (default) = Local tone not applied live (stills keep it; it broke the viewfinder on the X14U's Adreno,
-    // Ed's own build too), 1 = Ed's as is, 2 = fp32 pyramid, 3 = full barriers, 4 = both. Read at creation.
-    int liveMode_ = 0;
+    // 0 = Local tone not applied live, 1 = Ed's as is (fp16 pyramid: broke the viewfinder on the X14U's
+    // Adreno 750 whenever it applied, Ed's own build too), 2 (default) = fp32 pyramid (user: clean), 3 = full
+    // barriers (did not help), 4 = both. Read at creation.
+    int liveMode_ = 2;
     std::vector<SlotState> slots_;
     rawr::local_tone::LlfStatsFilter filter_;  // realtime plan statistics, shared by the slots (frame order)
     std::chrono::steady_clock::time_point lastPlan_{};

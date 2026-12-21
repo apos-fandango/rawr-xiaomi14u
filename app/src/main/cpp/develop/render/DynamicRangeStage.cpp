@@ -55,7 +55,8 @@ DynamicRangeStage::DynamicRangeStage(const rawr::vk::GpuContext& gpu, std::uint3
 #ifdef __ANDROID__
     if (slotCount_ > 1) {
         char value[PROP_VALUE_MAX] = {};
-        if (__system_property_get("debug.rawr.llf_vf", value) > 0) liveMode_ = std::clamp(std::atoi(value), 0, 4);
+        if (__system_property_get("debug.rawr.llf_vf", value) > 0 && value[0] >= '0' && value[0] <= '9')
+            liveMode_ = std::clamp(std::atoi(value), 0, 4);
         if (diagnostic_) diagnostic_("DYNAMIC_RANGE_LIVE_MODE llf_vf=" + std::to_string(liveMode_));
     }
 #else
@@ -113,7 +114,7 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
         filter_.reset();
         return out;
     }
-    // X14U: live Local tone off unless debug.rawr.llf_vf picks a variant (Dehaze still applies on its own below).
+    // X14U: debug.rawr.llf_vf 0 leaves live Local tone out (Dehaze still applies on its own below).
     const bool filter = dr.localLaplacian() && liveMode_ != 0;
     const auto params = llfParams(dr);
     // The slot's previous frame completed (its fence was waited before this record): its statistics are readable.
