@@ -283,9 +283,8 @@ void RendererEngine::renderWaveform(uint32_t width, uint32_t height, uint32_t or
         info.commandBuffer = commands.command;
         info.input = {processor_.outputImageView(), VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, width, height};
         info.renderTarget = {scopeImage_.view, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_GENERAL, scopeWidth, scopeHeight};
-        info.render.mode = scope == 1 ? image_scopes::WaveformMode::Luma
-                         : scope == 3 ? image_scopes::WaveformMode::RgbParade
-                                      : image_scopes::WaveformMode::RgbOverlay;
+        // X14U: our scope library has no RGB parade (upstream #197); 3 draws the RGB overlay.
+        info.render.mode = scope == 1 ? image_scopes::WaveformMode::Luma : image_scopes::WaveformMode::RgbOverlay;
         info.samplingMode = image_scopes::SamplingMode::FullReference;
         info.sourceQuarterTurns = orientation == 5 || orientation == 6 ? 1 : orientation == 3 || orientation == 4 ? 2 : orientation == 7 || orientation == 8 ? 3 : 0;
         scopeEngine_->recordDisplayWaveform(info);
