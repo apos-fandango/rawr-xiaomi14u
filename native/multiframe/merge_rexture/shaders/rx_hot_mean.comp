@@ -7,10 +7,10 @@
 // sensor's remosaic smears each defect over 2-5 same-colour photosites (a small cross, up to 4 pixels away), so a rule
 // that wants one photosite above every same-colour neighbour (Paulo's, rx_defect_patch, the learned map) finds none of
 // them. Here a cluster is: a same-colour local maximum 12+ steps (or 6 noise sigmas of the mean) above the median of the
-// 16 same-colour sites 4 pixels out, with no comparable rise in the touching other colours (a real light lights them
-// all), over a dark background (its excess at least twice the background's level). Its centre and every same-colour site
-// within 4 pixels that carries 30% of its excess are listed for rx_defect_list. On that burst: 396 of the merge's 507
-// coloured dots covered, ~720 clusters; the misses checked were real multi-colour lights.
+// 16 same-colour sites 4 pixels out, with no comparable rise in the 4 photosites beside it (a real light lights
+// them too), over a dark background (its excess at least twice the background's level). Its centre and every same-colour site
+// within 4 pixels that carries 30% of its excess are listed for rx_defect_list. On that burst: 443 of the merge's 507
+// coloured dots covered, ~1,140 clusters; the misses checked were real multi-colour lights.
 // Sum: two 16-bit halves per uint (each mode-0 invocation owns one even/odd pair of a row, so no atomics), frames shifted
 // right by `shift` so it cannot overflow: 2 bytes a pixel, so it runs at 50 MP. The excess map: two halves per uint too.
 layout(local_size_x = 16, local_size_y = 16) in;
@@ -112,10 +112,12 @@ void main() {
             float u = excessAt(q + ivec2(dx, dy));
             if (u > v || (u == v && (dy < 0 || (dy == 0 && dx < 0)))) return;
         }
-    // One colour only: a real light raises the touching other-colour photosites too.
-    for (int dy = -1; dy <= 1; ++dy)
-        for (int dx = -1; dx <= 1; ++dx)
-            if (((dx | dy) & 1) != 0 && excessAt(q + ivec2(dx, dy)) >= 0.4 * v) return;
+    // One colour only: a real light raises the photosites beside it too. Only the 4 beside it, always another colour:
+    // the diagonal ones of a green site are the other green, which a green defect's smear also reaches (Dec 21: with the
+    // diagonals counted, 2 of the burst's 54 green dots were found; with these 4, 49).
+    if (excessAt(q + ivec2(-1, 0)) >= 0.4 * v || excessAt(q + ivec2(1, 0)) >= 0.4 * v ||
+        excessAt(q + ivec2(0, -1)) >= 0.4 * v || excessAt(q + ivec2(0, 1)) >= 0.4 * v)
+        return;
     float member = max(0.3 * v, 0.5 * threshold);
     for (int dy = -4; dy <= 4; dy += 2)
         for (int dx = -4; dx <= 4; dx += 2) {
