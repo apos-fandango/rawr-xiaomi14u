@@ -23,4 +23,6 @@ sealed interface CaptureQuickEvent {
         CaptureQuickEvent
     /** Look engine on (upstream #230): the look's Local tone switch on the capture screen. */
     data class SetLocalTone(val on: Boolean) : CaptureQuickEvent
+    /** X14U (Dec 21): Face Detection (upstream #239) from the AE panel's FACES cell. */
+    data class SetFaceDetection(val on: Boolean) : CaptureQuickEvent
 }

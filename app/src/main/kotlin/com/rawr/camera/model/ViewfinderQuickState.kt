@@ -50,6 +50,8 @@ data class ViewfinderQuickState(
     val highlight: HighlightQuickState = HighlightQuickState(),
     /** The look's Local tone while the look engine is on; null otherwise (upstream #230). */
     val localTone: LocalToneQuick? = null,
+    /** Face Detection (upstream #239): off = no faces, so Expose for Faces can't act. */
+    val faceDetection: Boolean = true,
     val dcps: List<DcpQuickState> = emptyList(),
     /** Lenses that have option rows. */
     val lensOptions: List<LensOptionsQuickState> = emptyList(),
@@ -122,6 +124,7 @@ internal fun SettingsValues.toViewfinderQuickState(
         rawrAeEnabled = rawrAe.enabled,
         metering = rawrAe.metering,
         localTone = if (lookEngineEnabled) LocalToneQuick(effectiveLook().localToneOn) else null,
+        faceDetection = faceDetectionEnabled,
         highlight = HighlightQuickState(
             mode = when {
                 !enabled -> HighlightQuickMode.Off

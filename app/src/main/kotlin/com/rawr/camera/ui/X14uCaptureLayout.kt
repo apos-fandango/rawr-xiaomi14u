@@ -4419,7 +4419,8 @@ private fun aeCells(quick: ViewfinderQuickState, faceExposure: Boolean): List<X1
     return listOf(
         X14uCell("ae", if (on) "Rawr" else "Device", "AE", changed = on),
         // Expose for faces (Nov 17, also in Settings → Capture): either AE meters the main face when one is seen.
-        X14uCell("ae.faces", if (faceExposure) "On" else "Off", "FACES"),
+        // X14U (Dec 21, user): linked to Settings → Face Detection (off there = Off here).
+        X14uCell("ae.faces", if (faceExposure && quick.faceDetection) "On" else "Off", "FACES"),
         X14uCell("ae.metering", ae.metering.label, "METER", enabled = on),
         X14uCell("ae.night", ae.nightLook.label, "NIGHT", enabled = on),
         X14uCell("ae.balance", ae.balance.label.replace("Balanced", "Bal."), "BALANCE", enabled = on),
@@ -4450,8 +4451,10 @@ private fun aeEditor(key: String, quick: ViewfinderQuickState, onQuickEvent: (Ca
         }
         "ae.faces" -> {
             val faces = com.rawr.camera.settings.model.FaceSettings.values.value
-            X14uEditor.Chips(listOf("Off", "On"), if (faces.exposure) 1 else 0, enabled) { i ->
+            // On also turns Face Detection back on; Off leaves detection (and Focus on Faces) alone.
+            X14uEditor.Chips(listOf("Off", "On"), if (faces.exposure && quick.faceDetection) 1 else 0, enabled) { i ->
                 com.rawr.camera.settings.model.FaceSettings.update(faces.copy(exposure = i == 1))
+                if (i == 1 && !quick.faceDetection) onQuickEvent(CaptureQuickEvent.SetFaceDetection(true))
             }
         }
         "ae.gain" -> X14uEditor.Chips(RawrDigitalGain.entries.map { it.label }, ae.digitalGain.ordinal, enabled) { i ->

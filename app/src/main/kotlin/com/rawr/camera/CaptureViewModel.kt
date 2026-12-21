@@ -1422,12 +1422,17 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 settingsEditor.update { c -> c.withLensQuickEvent(event) }
                 return
             }
+            // Global, not per lens.
+            is CaptureQuickEvent.SetFaceDetection -> {
+                settingsEditor.update { c -> c.copy(faceDetectionEnabled = event.on) }
+                return
+            }
             else -> Unit
         }
         updateForLens { c ->
             val video = c.isVideo
             when (event) {
-                is CaptureQuickEvent.SelectDcp, is CaptureQuickEvent.SelectLensOption -> c
+                is CaptureQuickEvent.SelectDcp, is CaptureQuickEvent.SelectLensOption, is CaptureQuickEvent.SetFaceDetection -> c
                 is CaptureQuickEvent.SetRawrAeOption -> c.copy(rawrAe = event.edit(c.rawrAe))
                 CaptureQuickEvent.ToggleRawrAe -> c.copy(rawrAe = c.rawrAe.copy(enabled = !c.rawrAe.enabled))
                 is CaptureQuickEvent.SetMergeFrames -> c.copy(multiframeTuning = c.multiframeTuning.copy(
