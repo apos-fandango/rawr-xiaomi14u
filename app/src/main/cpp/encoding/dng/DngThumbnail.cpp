@@ -28,7 +28,24 @@ std::vector<uint8_t> makeDngThumbnailRgb(const TinyDngWriteParams& params, uint3
         bottom = raw.active_area[2];
         right = raw.active_area[3];
     }
-    const uint32_t W = (right - left) & ~1u, H = (bottom - top) & ~1u;
+    // X14U (Dec 21, user): the preview frames what the DNG's DefaultCrop frames (digital zoom such as 35mm, the
+    // aspect ratio). It was the whole sensor, so the PC showed a 35mm DNG at 23mm and Google Photos drew it grey.
+    // The crop is relative to the active area; even offsets keep the CFA phase and the black-level pattern.
+    uint32_t cropX = 0, cropY = 0, cropW = right - left, cropH = bottom - top;
+    if (raw.has_crop && raw.crop_size[0] >= 16.0 && raw.crop_size[1] >= 16.0 && raw.crop_origin[0] >= 0.0 &&
+        raw.crop_origin[1] >= 0.0) {
+        const uint32_t x = uint32_t(raw.crop_origin[0]) & ~1u, y = uint32_t(raw.crop_origin[1]) & ~1u;
+        const uint32_t w = uint32_t(raw.crop_size[0] + 0.5), h = uint32_t(raw.crop_size[1] + 0.5);
+        if (uint64_t(x) + w <= right - left && uint64_t(y) + h <= bottom - top) {
+            cropX = x;
+            cropY = y;
+            cropW = w;
+            cropH = h;
+        }
+    }
+    top += cropY;
+    left += cropX;
+    const uint32_t W = cropW & ~1u, H = cropH & ~1u;
     if (W < 16 || H < 16) return empty;
     const double scale = double(maxSide) / std::max(W, H);
     const uint32_t ow = std::max(1u, uint32_t(W * scale)), oh = std::max(1u, uint32_t(H * scale));
