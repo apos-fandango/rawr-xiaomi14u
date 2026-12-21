@@ -28,6 +28,11 @@ struct DefectPatchPc {
 struct DefectListPc {
     std::int32_t count, width, height;
 };
+struct HotMeanPc {
+    float black[4];
+    float white;
+    std::int32_t width, height, mode, frame, frames, shift, maxCount;
+};
 struct NoiseEstimatePc {
     float referenceBlack[4];
     float neighbourBlack[4];
@@ -114,6 +119,108 @@ void AndroidBurstCoordinator::recordDefectPatch(const BurstFrame& frame) {
                      {{ImageBinding{0u, frame.raw.view, VK_IMAGE_LAYOUT_GENERAL}}, {BufferBinding{1u, defectCount_.buffer}}},
                      &pc, sizeof(pc), (width_ + 15u) / 16u, (height_ + 15u) / 16u);
     computeWriteBarrier(command_);
+}
+// X14U (Dec 21), ported from Paulo's 17U fork (93581241): warm pixels, a few steps over black, that one frame's noise
+// hides from rx_defect_patch but the merge leaves as coloured dots (user's 3x 50 MP Rexture and HDR+ merges: about half
+// their dots sat on the single shot's dots, same sites, not on the learned list). The frames as the sensor gave them are
+// summed and Paulo's single-frame rule runs on their mean (rx_hot_mean.comp); the sites join the learned list that
+// recordDefectPatch hides in every frame. 2 bytes a pixel for the sum, so it also runs on 50 MP (Paulo's: up to 25 MP).
+void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& frames, std::uint32_t ref,
+                                                const FrameConsumed& frameConsumed, const FrameLoad& frameLoad) {
+    constexpr std::uint32_t kMaxWarm = 1u << 18;
+    const std::uint32_t learned = std::uint32_t(std::min<std::size_t>(merge_.hotPixels.size() / 2u, 1u << 20));
+    warmFound_ = 0;
+    warmFrames_ = 0;
+    warmMs_ = 0.0;
+    std::vector<std::int32_t> warm;
+    const auto& n0 = frames[ref].parameters.normalization;
+    const std::uint32_t total = std::uint32_t(frames.size());
+    const bool lazy = static_cast<bool>(frameLoad);
+    const std::uint32_t use = std::min<std::uint32_t>(total, lazy ? 8u : 16u);
+    if (warmMean_ && total >= 3u && (width_ & 1u) == 0u && width_ >= 6u && height_ >= 6u && n0.whiteLevel > 0.0f) {
+        const auto begin = std::chrono::steady_clock::now();
+        // Spread over the burst (the whole burst when it fits); one black / white level set, as the pair accumulation.
+        std::vector<std::uint32_t> pick;
+        for (std::uint32_t k = 0; k < use; ++k) {
+            const std::uint32_t i = use == 1u ? ref : std::uint32_t((std::uint64_t(k) * (total - 1u) + (use - 1u) / 2u) / (use - 1u));
+            if (frames[i].parameters.normalization.whiteLevel == n0.whiteLevel &&
+                frames[i].parameters.normalization.blackByPhase == n0.blackByPhase)
+                pick.push_back(i);
+        }
+        if (pick.size() >= 3u) {
+            const auto white = std::uint32_t(std::ceil(n0.whiteLevel));
+            std::int32_t shift = 0;
+            while (std::uint64_t(pick.size()) * (white >> shift) > 65535u) ++shift;
+            HostBuffer sum{}, list{};
+            try {
+                ensureHostBuffer(sum, VkDeviceSize(width_ / 2u) * height_ * sizeof(std::uint32_t));
+                ensureHostBuffer(list, VkDeviceSize(16u) + VkDeviceSize(kMaxWarm) * 2u * sizeof(std::int32_t));
+                std::memset(list.mapped, 0, 16u);
+                HotMeanPc pc{};
+                for (int i = 0; i < 4; ++i) pc.black[i] = n0.blackByPhase[std::size_t(i)];
+                pc.white = n0.whiteLevel;
+                pc.width = std::int32_t(width_);
+                pc.height = std::int32_t(height_);
+                pc.shift = shift;
+                pc.maxCount = std::int32_t(kMaxWarm);
+                const auto add = [&](std::uint32_t frame, std::int32_t place) {
+                    pc.mode = 0;
+                    pc.frame = place;
+                    executor_.record(command_, ShaderId::RxHotMean,
+                                     {{ImageBinding{0u, frames[frame].raw.view, VK_IMAGE_LAYOUT_GENERAL}},
+                                      {BufferBinding{1u, sum.buffer}, BufferBinding{2u, list.buffer}}},
+                                     &pc, sizeof(pc), (width_ / 2u + 15u) / 16u, (height_ + 15u) / 16u);
+                    computeWriteBarrier(command_);
+                };
+                if (lazy) {
+                    // A journal-backed burst holds one companion at a time: each is loaded for its share of the sum and
+                    // released again (the merge loads it once more when it reaches it).
+                    for (std::size_t k = 0; k < pick.size(); ++k) {
+                        frameLoad(pick[k]);
+                        (void)executeChunk(5u, pick[k], 1u, [&] { add(pick[k], std::int32_t(k)); });
+                        if (pick[k] != ref && frameConsumed) frameConsumed(pick[k]);
+                    }
+                }
+                (void)executeChunk(5u, ref, 1u, [&] {
+                    if (!lazy)
+                        for (std::size_t k = 0; k < pick.size(); ++k) add(pick[k], std::int32_t(k));
+                    pc.mode = 1;
+                    pc.frame = 0;
+                    pc.frames = std::int32_t(pick.size());
+                    executor_.record(command_, ShaderId::RxHotMean,
+                                     {{ImageBinding{0u, frames[ref].raw.view, VK_IMAGE_LAYOUT_GENERAL}},
+                                      {BufferBinding{1u, sum.buffer}, BufferBinding{2u, list.buffer}}},
+                                     &pc, sizeof(pc), (width_ + 15u) / 16u, (height_ + 15u) / 16u);
+                    VkMemoryBarrier b{};
+                    b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+                    b.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+                    b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+                    vkCmdPipelineBarrier(command_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1,
+                                         &b, 0, nullptr, 0, nullptr);
+                });
+                const auto* words = static_cast<const std::uint32_t*>(list.mapped);
+                const std::uint32_t found = std::min(words[0], kMaxWarm);
+                const auto* sites = reinterpret_cast<const std::int32_t*>(words + 4);
+                warm.assign(sites, sites + std::size_t(found) * 2u);
+                warmFound_ = found;
+                warmFrames_ = std::uint32_t(pick.size());
+            } catch (...) {
+                destroyHostBuffer(sum);
+                destroyHostBuffer(list);
+                throw;
+            }
+            destroyHostBuffer(sum);
+            destroyHostBuffer(list);
+        }
+        warmMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+    }
+    defectListCount_ = learned + warmFound_;
+    if (defectListCount_ > 0u) {
+        ensureHostBuffer(hotPixels_, VkDeviceSize(defectListCount_) * 2u * sizeof(std::int32_t));
+        auto* dst = static_cast<std::int32_t*>(hotPixels_.mapped);
+        if (learned > 0u) std::memcpy(dst, merge_.hotPixels.data(), std::size_t(learned) * 2u * sizeof(std::int32_t));
+        if (!warm.empty()) std::memcpy(dst + std::size_t(learned) * 2u, warm.data(), warm.size() * sizeof(std::int32_t));
+    }
 }
 void AndroidBurstCoordinator::resetDefectCount() {
     ensureHostBuffer(defectCount_, sizeof(std::uint32_t));
@@ -581,12 +688,9 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
     }
     if (frameLoad) frameLoad(ref);
     resetDefectCount();
-    // X14U (Dec 20): the learned hot pixels go to each frame's defect patch (HDR+ hides them in its own pass).
-    defectListCount_ = std::uint32_t(std::min<std::size_t>(merge_.hotPixels.size() / 2u, 1u << 20));
-    if (defectListCount_ > 0u) {
-        ensureHostBuffer(hotPixels_, VkDeviceSize(defectListCount_) * 2u * sizeof(std::int32_t));
-        std::memcpy(hotPixels_.mapped, merge_.hotPixels.data(), std::size_t(defectListCount_) * 2u * sizeof(std::int32_t));
-    }
+    // X14U (Dec 20): the learned hot pixels go to each frame's defect patch; (Dec 21) with the warm pixels found on the
+    // burst's mean.
+    prepareDefectList(frames, ref, frameConsumed, frameLoad);
     using Clock = std::chrono::steady_clock;
     const auto runBegin = Clock::now();
     BurstStageTimings timings{};
@@ -916,6 +1020,9 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
     result.noiseEstimated = noiseFitted;
     if (noiseFitted) result.estimatedNoise = *merge_.sensorNoiseProfile;
     result.defectsConcealed = defectCount();
+    result.warmPixelsFound = warmFound_;
+    result.warmFramesUsed = warmFrames_;
+    result.warmMs = warmMs_;
     return result;
 }
 BurstRunResult AndroidBurstCoordinator::runHdrPlusFrequency(const std::vector<BurstFrame>& frames, std::uint32_t ref,
@@ -928,11 +1035,8 @@ BurstRunResult AndroidBurstCoordinator::runHdrPlusFrequency(const std::vector<Bu
     resetDefectCount();
     // X14U (Dec 20, user: HDR+ merges kept the 3x's hot pixels too): setHotPixels below only cleans the alignment's
     // padded copy; the merge passes read the frames themselves. The learned list now cleans every frame in place first.
-    defectListCount_ = std::uint32_t(std::min<std::size_t>(merge_.hotPixels.size() / 2u, 1u << 20));
-    if (defectListCount_ > 0u) {
-        ensureHostBuffer(hotPixels_, VkDeviceSize(defectListCount_) * 2u * sizeof(std::int32_t));
-        std::memcpy(hotPixels_.mapped, merge_.hotPixels.data(), std::size_t(defectListCount_) * 2u * sizeof(std::int32_t));
-    }
+    // (Dec 21) With the warm pixels found on the burst's mean (every frame is resident here).
+    prepareDefectList(frames, ref, {}, {});
     (void)executeChunk(4u, ref, 1u, [&] {
         for (const auto& frame : frames) recordDefectPatch(frame);
     });
@@ -977,12 +1081,8 @@ BurstRunResult AndroidBurstCoordinator::runHdrPlusFrequency(const std::vector<Bu
         for (std::uint32_t i = 0; i < frames.size(); ++i) gains[i] = exposureGain(frames, ref, i);
         recorder.setExposureNormalization(std::move(gains));
     }
-    const std::size_t pairs = std::min<std::size_t>(merge_.hotPixels.size() / 2u, 1u << 20);
-    if (pairs > 0u) {
-        ensureHostBuffer(hotPixels_, VkDeviceSize(pairs) * 2u * sizeof(std::int32_t));
-        std::memcpy(hotPixels_.mapped, merge_.hotPixels.data(), pairs * 2u * sizeof(std::int32_t));
-        recorder.alignment().setHotPixels(hotPixels_.buffer, std::uint32_t(pairs));
-    }
+    // The alignment's padded copy gets the same list (learned + warm, uploaded by prepareDefectList).
+    if (defectListCount_ > 0u && hotPixels_.buffer) recorder.alignment().setHotPixels(hotPixels_.buffer, defectListCount_);
     const auto frameCount = std::uint32_t(frames.size());
     for (std::uint32_t i = 0; i < frameCount; ++i)
         if (frames[i].raw.ref.width != width_ || frames[i].raw.ref.height != height_)
@@ -1112,6 +1212,9 @@ BurstRunResult AndroidBurstCoordinator::runHdrPlusFrequency(const std::vector<Bu
     if (noiseFitted) result.estimatedNoise = fittedNoise;
     result.effectiveFrames = effectiveFrames;
     result.defectsConcealed = defectCount();
+    result.warmPixelsFound = warmFound_;
+    result.warmFramesUsed = warmFrames_;
+    result.warmMs = warmMs_;
     return result;
 }
 void AndroidBurstCoordinator::releaseScratch() noexcept {

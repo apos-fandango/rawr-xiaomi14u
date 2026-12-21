@@ -88,6 +88,7 @@
 #include "mf_rx_fit_motion_prod.h"
 #include "mf_rx_defect_patch_prod.h"
 #include "mf_rx_defect_list_prod.h"
+#include "mf_rx_hot_mean_prod.h"
 #include "mf_rx_merged_cfa_prod.h"
 namespace rawr::raw_gpu_pipeline {
 namespace {
@@ -326,6 +327,9 @@ const std::array<Spec, static_cast<size_t>(ShaderId::Count)> specs{{{"noise_esti
                                   {"rx_defect_list", mf_rx_defect_list_prod_spv, mf_rx_defect_list_prod_spv_size,
                                    mf_rx_defect_list_prod_spv, mf_rx_defect_list_prod_spv_size,
                                    {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}, {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}}},
+                                  {"rx_hot_mean", mf_rx_hot_mean_prod_spv, mf_rx_hot_mean_prod_spv_size,
+                                   mf_rx_hot_mean_prod_spv, mf_rx_hot_mean_prod_spv_size,
+                                   {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}, {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER}}},
                                   {"rx_merged_cfa", mf_rx_merged_cfa_prod_spv, mf_rx_merged_cfa_prod_spv_size, mf_rx_merged_cfa_prod_spv, mf_rx_merged_cfa_prod_spv_size,
                                    {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {7, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {8, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {9, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {10, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {11, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}, {12, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE}}},
                                   {"rx_accumulate_fit_uniform_black", mf_rx_accumulate_fit_uniform_black_prod_spv, mf_rx_accumulate_fit_uniform_black_prod_spv_size, mf_rx_accumulate_fit_uniform_black_prod_spv, mf_rx_accumulate_fit_uniform_black_prod_spv_size,
@@ -417,6 +421,7 @@ void VulkanExecutor::initialize(VkDevice d, bool wantTrace) {
         "rx_fit_motion",
         "rx_defect_patch",
         "rx_defect_list",
+        "rx_hot_mean",
         "rx_merged_cfa",
         "rx_accumulate_fit_uniform_black",
         "rx_robust_shadow",

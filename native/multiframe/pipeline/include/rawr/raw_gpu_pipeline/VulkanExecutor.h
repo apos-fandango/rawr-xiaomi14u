@@ -66,6 +66,8 @@ enum class ShaderId : std::uint32_t {
     RxDefectPatch,
     // X14U (Dec 20): the learned hot-pixel list hidden in each Rexture frame (rx_defect_list.comp).
     RxDefectList,
+    // X14U (Dec 21, from Paulo's 93581241): warm pixels found on the burst's mean (rx_hot_mean.comp).
+    RxHotMean,
     RxMergedCfa,
     RxAccumulateFitUniformBlack,
     RxRobustShadow,

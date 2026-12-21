@@ -84,6 +84,11 @@ struct BurstRunResult {
     float effectiveFrames = 0.0f;
     // X14U: photosites hidden as sensor defects across the burst's frames (rx_defect_patch.comp).
     std::uint32_t defectsConcealed = 0;
+    // X14U (Dec 21, from Paulo's 93581241): warm pixels found on the burst's mean and added to the defect list
+    // (rx_hot_mean.comp); the frames that went into the mean (0 = the pass did not run) and its wall time with loads.
+    std::uint32_t warmPixelsFound = 0;
+    std::uint32_t warmFramesUsed = 0;
+    double warmMs = 0.0;
 };
 // Synchronous correctness executor. The app runs it on a background worker while
 // borrowing pinned RAW16 images from RawImageRing. It uses the app's existing Vulkan queue via Submit.
@@ -167,6 +172,8 @@ class AndroidBurstCoordinator final {
     void setRextureFullDetailStep(bool on) noexcept { rextureFullDetailStep_ = on; }
     // Rexture moving-texture restore (raw_merge_rexture_gpu::Config::movingRestore) for the next run(); on by default.
     void setRextureMovingRestore(bool on) noexcept { rextureMovingRestore_ = on; }
+    // X14U (Dec 21): warm pixels found on the burst's mean (debug.rawr.hot.mean 0 turns it off, for A/B).
+    void setWarmPixelMean(bool on) noexcept { warmMean_ = on; }
     // X14U: Rexture grain evening (raw_merge_rexture_gpu::Config::grainEven) for the next run(): 1 on, 0 off.
     void setRextureGrainEven(int mode) noexcept { rextureGrainEven_ = mode; }
     // Rexture companions: submit each chunk while the previous one still runs, so the GPU does not idle between them (on
@@ -281,6 +288,14 @@ class AndroidBurstCoordinator final {
     HostBuffer defectCount_{};
     // X14U (Dec 20): learned hot pixels in hotPixels_ that recordDefectPatch hides first (Rexture runs; 0 otherwise).
     std::uint32_t defectListCount_ = 0;
+    // X14U (Dec 21): the learned list plus the warm pixels found on the burst's mean, uploaded to hotPixels_ for
+    // recordDefectPatch. A journal-backed burst (frameLoad set) loads up to 8 spread frames for the mean and releases
+    // the companions again (frameConsumed); a resident one uses up to 16.
+    void prepareDefectList(const std::vector<BurstFrame>& frames, std::uint32_t ref, const FrameConsumed& frameConsumed,
+                           const FrameLoad& frameLoad);
+    bool warmMean_ = true;
+    std::uint32_t warmFound_ = 0, warmFrames_ = 0;
+    double warmMs_ = 0.0;
     // Hides the frame's sensor defects in place, before a merge reads it (records into command_).
     void recordDefectPatch(const BurstFrame& frame);
     void resetDefectCount();

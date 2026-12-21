@@ -53,7 +53,11 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
         const bool moving = !(__system_property_get("debug.rawr.rx_moving", value) > 0 && value[0] == '0');
         coordinator.setRextureGrainEven(grainEven);
         coordinator.setRextureMovingRestore(moving);
-        LOGI("REXTURE_SWITCHES rx_even=%d rx_moving=%d", grainEven, moving ? 1 : 0);
+        // debug.rawr.hot.mean 0 turns off the warm pixels found on the burst's mean (Paulo's switch name), for A/B.
+        value[0] = '\0';
+        const bool warmMean = !(__system_property_get("debug.rawr.hot.mean", value) > 0 && value[0] == '0');
+        coordinator.setWarmPixelMean(warmMean);
+        LOGI("REXTURE_SWITCHES rx_even=%d rx_moving=%d hot_mean=%d", grainEven, moving ? 1 : 0, warmMean ? 1 : 0);
     }
     coordinator.setRextureFullDetailStep(tuning.rextureDetailRestore == 2u);
     std::optional<std::uint32_t> firstLongFrame;
@@ -115,8 +119,9 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
                         : rawr::raw_gpu_pipeline::AndroidBurstCoordinator::FrameLoad{},
         burst.snapshot != nullptr);
 
-    LOGI("MULTIFRAME_DEFECTS concealed=%u frames=%u reported=%zu", result.defectsConcealed, result.frameCount,
-         mergeConfig.hotPixels.size() / 2);
+    LOGI("MULTIFRAME_DEFECTS concealed=%u frames=%u reported=%zu warm=%u warmFrames=%u warmMs=%.1f",
+         result.defectsConcealed, result.frameCount, mergeConfig.hotPixels.size() / 2, result.warmPixelsFound,
+         result.warmFramesUsed, result.warmMs);
     if (cpuFlow) {
         const auto stats = cpuFlow->stats();
         LOGI("MULTIFRAME_CPU_ALIGN cpuFrames=%u gpuFrames=%u referenceMs=%.1f prepareMs=%.1f alignMs=%.1f waitMs=%.1f",

@@ -1,0 +1,87 @@
+#version 450
+// X14U (Dec 21), ported from Paulo's 17U fork (93581241, "Bursts: warm pixels found on the mean of the frames"): warm
+// pixels, a few steps over black. One frame's noise hides them from rx_defect_patch, but the merge averages the noise away
+// and leaves them as coloured dots (user's 3x 50 MP merges at ISO 3400-4100: about half the dots left sat on the single
+// shot's own dots, same sites, not on the learned list). The frames as the sensor gave them are summed (not aligned: a
+// defect stays on its site while the scene moves with the hand) and Paulo's single-frame rule runs on their mean with his
+// lower floor (6 steps instead of 20). The sites found join the learned list that rx_defect_list hides in every frame.
+// Differences from Paulo's: the sum is two 16-bit halves per uint (each invocation of mode 0 owns one even/odd pair of a
+// row, so no atomics), the frames shifted right by `shift` so it cannot overflow: 2 bytes a pixel, which lets it run on
+// 50 MP frames (Paulo's stops at 25 MP).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, r16ui) readonly uniform uimage2D raw;
+layout(std430, set = 0, binding = 1) buffer Sum { uint pairs[]; } acc;
+layout(std430, set = 0, binding = 2) buffer Found {
+    uint count;
+    uint pad0, pad1, pad2;
+    ivec2 sites[];
+} found;
+layout(push_constant) uniform P {
+    vec4 black;    // per raster phase (y & 1) * 2 + (x & 1)
+    float white;
+    int width, height;
+    int mode;      // 0 = add this frame to the sum; 1 = the rule on the mean
+    int frame;     // mode 0: this frame's place in the sum (0 starts it)
+    int frames;    // mode 1: how many frames were added
+    int shift;     // each frame is added as v >> shift
+    int maxCount;
+} p;
+
+float norm(float v, ivec2 q) {
+    int phase = (q.y & 1) * 2 + (q.x & 1);
+    return (v - p.black[phase]) / max(1.0, p.white - p.black[phase]);
+}
+
+float meanAt(ivec2 q) {
+    uint word = acc.pairs[q.y * (p.width >> 1) + (q.x >> 1)];
+    uint s = (q.x & 1) == 0 ? (word & 0xFFFFu) : (word >> 16);
+    float scale = float(1 << p.shift);
+    // + half a dropped step: the shifted frames round down
+    return norm((float(s) * scale + 0.5 * (scale - 1.0) * float(p.frames)) / float(max(p.frames, 1)), q);
+}
+
+void append(ivec2 q) {
+    uint i = atomicAdd(found.count, 1u);
+    if (i < uint(p.maxCount)) found.sites[i] = q;
+}
+
+void main() {
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (p.mode == 0) {
+        if (g.x >= (p.width >> 1) || g.y >= p.height) return;
+        uint a = imageLoad(raw, ivec2(2 * g.x, g.y)).x >> uint(p.shift);
+        uint b = imageLoad(raw, ivec2(2 * g.x + 1, g.y)).x >> uint(p.shift);
+        uint i = uint(g.y * (p.width >> 1) + g.x);
+        uint add = a | (b << 16);
+        acc.pairs[i] = p.frame == 0 ? add : acc.pairs[i] + add;  // the halves cannot carry: frames x (white >> shift) < 65536
+        return;
+    }
+    ivec2 q = g;
+    if (q.x < 2 || q.y < 2 || q.x >= p.width - 2 || q.y >= p.height - 2) return;
+    // Paulo's single-frame rule on the mean: 6 or more 10-bit steps over black, 3x every same-colour neighbour (distance 2)
+    // and every touching pixel; one touching pixel of another colour may be as bright (a pair) and is then listed too.
+    const float unit = 1.0 / 959.0;
+    float v = meanAt(q);
+    if (v <= 6.0 * unit) return;
+    float limit = v / 3.0, floorLevel = 2.0 * unit;
+    int partners = 0;
+    ivec2 partner = q;
+    for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            bool same = (dx & 1) == 0 && (dy & 1) == 0;
+            bool near = abs(dx) <= 1 && abs(dy) <= 1;
+            if (!same && !near) continue;
+            ivec2 n = q + ivec2(dx, dy);
+            float u = max(meanAt(n), floorLevel);
+            if (u < limit) continue;
+            if (!same && u <= v && partners == 0) {
+                partners = 1;
+                partner = n;
+                continue;
+            }
+            return;
+        }
+    append(q);
+    if (partners != 0) append(partner);
+}
