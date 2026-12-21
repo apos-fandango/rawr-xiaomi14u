@@ -23,7 +23,9 @@ internal class CaptureSettingsSync(
     private val values: Flow<SettingsValues>,
     private val latestSettings: () -> SettingsValues,
     private val previewCoordinator: RawPreviewCoordinator,
-    private val controller: CaptureScreenController
+    private val controller: CaptureScreenController,
+    /** The region the phone is in, for the mains frequency guess (re-read whenever the setting is applied). */
+    private val mainsRegion: () -> String = { java.util.Locale.getDefault().country }
 ) {
     private val bindings = mutableListOf<suspend () -> Unit>()
     private var firstApplies = 0
@@ -63,8 +65,10 @@ internal class CaptureSettingsSync(
         // the user's own switches, and replaying one could undo a newer switch.
         // Native falls back to the first lens if this one left the profile.
         syncStream(values.map { it.lastLensId }.take(1)) { id -> id?.let(previewCoordinator::selectLens) }
-        syncSetting({ it.antiFlicker }) {
-            previewCoordinator.setAntibandingMode(com.rawr.camera.settings.model.antibandingModeFor(it))
+        syncSetting({ it.antiFlicker to it.rawrAe.enabled }) { (flicker, rawrAeOn) ->
+            previewCoordinator.setAntibandingMode(
+                com.rawr.camera.settings.model.antibandingModeFor(flicker, rawrAeOn, mainsRegion())
+            )
         }
         syncSetting({ it.highlightProtection }) {
             previewCoordinator.setPostGainKneeWidthEv(com.rawr.camera.settings.model.postGainKneeWidthEvFor(it))

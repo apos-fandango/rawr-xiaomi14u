@@ -155,6 +155,7 @@ internal fun ExposureSettings(state: SettingsUiState, dispatch: SettingsDispatch
     val hardware = LocalLensHardware.current
     val prioritySupported by produceState(true, hardware) { value = hardware.aePrioritySupported() }
     val boostLimited = state.values.maxPostGainId != "gain.100"
+    val mainsRegion = com.rawr.camera.integration.MainsRegion.current(LocalContext.current)
     SettingsPageContainer {
         val ae = state.values.rawrAe
         val setAe: (RawrAeSettings) -> Unit = { dispatch.invoke(SetRawrAeSettings(it)) }
@@ -246,9 +247,14 @@ internal fun ExposureSettings(state: SettingsUiState, dispatch: SettingsDispatch
                 title = "Anti-flicker",
                 selected = state.values.antiFlicker,
                 values = AntiFlicker.entries,
-                label = { it.label },
+                // With rawr AE, Auto uses the mains frequency of where the phone is (its own detection is off).
+                label = { value ->
+                    val hz = if (value == AntiFlicker.Auto && ae.enabled) mainsHzForRegion(mainsRegion) else null
+                    if (hz != null) "${value.label} ($hz Hz)" else value.label
+                },
                 supportingText = "Keeps shutter speeds in step with mains lighting so it doesn't band. " +
-                    "Applies to both auto exposures; no effect in Manual."
+                    "Applies to both auto exposures; no effect in Manual. With rawr AE, Auto assumes the mains " +
+                    "frequency of the country the phone is in; pick 50 or 60 Hz if that is wrong."
             ) { dispatch.invoke(SetAntiFlicker(it)) }
         }
         // Device AE only: rawr AE has its own Digital Gain and runs S/I itself.

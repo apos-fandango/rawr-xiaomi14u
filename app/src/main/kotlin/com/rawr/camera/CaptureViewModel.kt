@@ -990,7 +990,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 // Pano, Burst and Night shoot 12 MP frames: a "50 mp" pick from Photo is off there (its aperture lock too).
                 if (burst || pano || night) shots.copy(lensProfiles = shots.lensProfiles?.withRunAsRowsOff()) else shots
             },
-            { latestSettings }, previewCoordinator, controller
+            { latestSettings }, previewCoordinator, controller,
+            { com.rawr.camera.integration.MainsRegion.current(application) }
         )
     }
 
