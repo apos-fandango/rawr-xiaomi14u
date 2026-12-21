@@ -601,7 +601,7 @@ class SettingsModelTest {
     }
 
     @Test fun filmRecipesHideAndShow() {
-        val d = SettingsValues()
+        val d = SettingsFixtures.initialState().values
         // The plain stocks start hidden (upstream #227); the rest show.
         val stocks = FilmFactoryPresets.all.map { it.id }.filter { it.startsWith("stock_") }
         assertTrue(stocks.isNotEmpty())

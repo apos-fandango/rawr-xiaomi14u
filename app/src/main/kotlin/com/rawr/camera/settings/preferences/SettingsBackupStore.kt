@@ -114,7 +114,7 @@ class SettingsBackupStore(
             zip.putNextEntry(ZipEntry(SETTINGS))
             val prefs = repository.encodeForBackup(exported)
             zip.write(encodePreferences(prefs) {
-                it == SCHEMA_KEY || (it !in DEVICE_LOCAL_KEYS && BackupSection.sectionOf(it) in sections)
+                it == SCHEMA_KEY || (!isDeviceLocal(it) && BackupSection.sectionOf(it) in sections)
             }.toString(2).toByteArray())
             zip.closeEntry()
             if (BackupSection.LensProfiles in sections) {
@@ -208,7 +208,7 @@ class SettingsBackupStore(
             if (BackupSection.Settings in found) {
                 val known = repository.encodeForBackup(defaults).asMap().keys.map { it.name }.toSet()
                 require(json.keys().asSequence().any {
-                    it != SCHEMA_KEY && it !in DEVICE_LOCAL_KEYS &&
+                    it != SCHEMA_KEY && !isDeviceLocal(it) &&
                         it in known && BackupSection.sectionOf(it) == BackupSection.Settings
                 }) { "Backup has no settings values" }
             }
@@ -334,8 +334,8 @@ class SettingsBackupStore(
         return p
     }
 
-    private companion object {
-        const val FORMAT_VERSION = 1
+    companion object {
+        private const val FORMAT_VERSION = 1
         const val MANIFEST = "manifest.json"
         const val SETTINGS = "settings.json"
         const val SCHEMA_KEY = "settings_schema_version"
@@ -345,8 +345,12 @@ class SettingsBackupStore(
                 "save_location_id",
                 "last_lens_id",
                 "debug_custom_gpu_driver_enabled",
-                "debug_custom_gpu_driver_name"
+                "debug_custom_gpu_driver_name",
+                // upstream #230: Rextone's reference pictures are links to files on this phone.
+                "rextone_references_v1"
             )
+        /** Settings that stay on this phone (backups neither write nor restore them). */
+        fun isDeviceLocal(key: String) = key in DEVICE_LOCAL_KEYS
         const val LUT_DIR = "luts/"
         const val DCP_DIR = "dcp/"
         const val LUT_FILES_PATH = "lut_profiles/files"
