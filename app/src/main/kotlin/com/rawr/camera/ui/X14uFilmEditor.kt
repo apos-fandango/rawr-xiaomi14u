@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.rawr.camera.model.FilmSimQuickSection
 import com.rawr.camera.model.FilmSimQuickState
 import com.rawr.camera.model.FilmStripItem
@@ -53,11 +55,11 @@ import com.rawr.camera.model.Orientation
 
 /**
  * X14U (Dec 13): the film recipe editor as its own screen part, under a full-width live picture (status bar, top bar
- * and shutter row hidden). Sections down the left (Basics first, then the catalog's nine), the open section's settings
- * as tiles in their groups on the right, the chosen setting's ruler (or choices) along the foot with a reset knob.
- * R / G / B triplets show as one linked tile (⛓ knob unlinks). Lists (stock, paper…) open as tiles in the right column.
- * Drawn from the app's own parts: the panel kit (Minimal) or the smoked-glass panel, engraving and knobs (Classic /
- * Bronze), the ruler (with its window in Classic / Bronze) and the film-card ribbon for stocks.
+ * and shutter row hidden). Dec 21 (user's mockup, Rawr-style rows): the sections as a row under the header (Basics
+ * first, then the catalog's nine), the open section's parts (subsections) as a second row, then one row per setting
+ * with its own slider (relative drag, fine-drag away from the row, double tap resets). R / G / B triplets show as one
+ * linked row (⛓ unlinks). Lists (stock, paper…) open as tiles in place of the rows. Drawn from the app's own parts: the
+ * panel kit (Minimal) or the smoked-glass panel, engraving and knobs (Classic / Bronze), the film-card ribbon for stocks.
  */
 internal const val FILM_BASICS = "basics"
 
@@ -154,8 +156,9 @@ internal fun X14uFilmEditorPanel(
     val engraved = if (classic) ClassicColors.Engraved else Color.White
     val dimText = if (classic) ClassicColors.EngravedDim else Color.White.copy(alpha = .55f)
     var sectionKey by remember { mutableStateOf(FILM_BASICS) }
-    var chosen by remember { mutableStateOf<String?>(null) }
-    // A list setting (stock, paper…) open as tiles in the right column.
+    // The open part of the section (its subsections), when it has more than one.
+    var partIndex by remember { mutableStateOf(0) }
+    // A list setting (stock, paper…) open as rows in place of the settings.
     var picking by remember { mutableStateOf<String?>(null) }
     // Triplets the user linked (true) or unlinked (false); otherwise linked while the three are equal.
     val linkOverride = remember { mutableStateMapOf<String, Boolean>() }
@@ -184,25 +187,18 @@ internal fun X14uFilmEditorPanel(
             }
         }
     }
-    val tiles = groups.flatMap { it.second }
-    val current = tiles.firstOrNull { it.key == chosen && it.item !is FilmStripItem.Flag }
-        ?: tiles.firstOrNull { it.item is FilmStripItem.Numeric }
+    val showParts = groups.size > 1
+    val part = partIndex.coerceIn(0, (groups.size - 1).coerceAtLeast(0))
+    val rows = if (showParts) groups[part].second else groups.flatMap { it.second }
     val masterOff = { m: String? -> m != null && q.flags[m]?.enabled != true }
-
-    fun pick(t: FilmTile) {
-        val item = t.item
-        // Every switch (an effect's, UV / IR cut, sublayers, animate…) toggles on its tile; no Off / On choice below.
-        if (item is FilmStripItem.Flag) {
-            if (item.key !in FilmMasterFlags && masterOff(t.master)) actions.flag(t.master!!, true)
-            actions.flag(item.key, q.flags[item.key]?.enabled != true)
-            return
-        }
+    // Touching a setting whose effect is off turns the effect on (as tapping its tile did).
+    val wake: (FilmTile) -> Unit = { t -> if (t.item !is FilmStripItem.Flag || t.item.key !in FilmMasterFlags) {
         if (masterOff(t.master)) actions.flag(t.master!!, true)
-        chosen = t.key
-        picking = if (item is FilmStripItem.Discrete) item.key else null
-    }
+    } }
 
     // Square, edge to edge under the picture (rounded corners showed the picture around them on a curved screen).
+    // X14U (Dec 21, user's mockup): header, then the sections as a row, then the open section's parts, then one row
+    // per setting with its own slider (the thumb works lowest; the old ruler and the left column are gone).
     Column(
         modifier
             .then(if (classic) Modifier.classicPanel(corner = 0.dp, opaque = true) else Modifier.background(X14uPanelStyle.Panel.copy(alpha = 1f)))
@@ -212,7 +208,7 @@ internal fun X14uFilmEditorPanel(
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("x14u_film_editor")
     ) {
-        // Header: ✕, the recipe, ✓ (the save sheet names a new one).
+        // Header: ✕, the recipe, before / after, ✓ (the save sheet names a new one).
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             X14uTextRoundButton("✕", false, orientation, onCancel)
             Row(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center,
@@ -226,98 +222,241 @@ internal fun X14uFilmEditorPanel(
             Spacer(Modifier.width(8.dp))
             X14uTextRoundButton("✓", true, orientation, onSave)
         }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth().weight(1f)) {
-            // Sections: the open one marked by a bar, changed ones in the accent.
-            Column(Modifier.width(74.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                val entries = listOf(FILM_BASICS to "BASICS") + q.sections.map { it.key to (FilmEditorSectionNames[it.key] ?: it.label) }
-                entries.forEach { (key, name) ->
-                    val open = key == sectionKey
-                    val changed = if (key == FILM_BASICS) false
-                    else q.sections.firstOrNull { it.key == key }?.items?.any { itemChanged(q, it) } == true
-                    Text(
-                        name, fontFamily = CaptureMono, fontSize = dpText(11.5f), maxLines = 1,
-                        color = when {
-                            open -> engraved
-                            changed -> accent
-                            else -> dimText
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                            .drawBehind {
-                                if (open) drawRect(accent, Offset.Zero, Size(2.dp.toPx(), size.height))
-                            }
-                            .clickable {
-                                haptics.selection()
-                                sectionKey = key
-                                chosen = null
-                                picking = null
-                            }
-                            .padding(start = 9.dp, top = 7.dp, bottom = 7.dp)
-                            .testTag("x14u_film_editor_section_$key")
-                    )
+        // Sections: the open one underlined, a dot after those with changes.
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val entries = listOf(FILM_BASICS to "BASICS") + q.sections.map { it.key to (FilmEditorSectionNames[it.key] ?: it.label) }
+            entries.forEach { (key, name) ->
+                val open = key == sectionKey
+                val changed = key != FILM_BASICS && q.sections.firstOrNull { it.key == key }?.items?.any { itemChanged(q, it) } == true
+                Row(
+                    Modifier
+                        .clickable {
+                            haptics.selection()
+                            sectionKey = key
+                            partIndex = 0
+                            picking = null
+                        }
+                        .drawBehind {
+                            if (open) drawRect(accent, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx()))
+                        }
+                        .padding(horizontal = 9.dp, vertical = 9.dp)
+                        .testTag("x14u_film_editor_section_$key"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(name, fontFamily = CaptureMono, fontSize = dpText(11.5f), maxLines = 1,
+                        color = if (open) engraved else dimText)
+                    if (changed) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.size(5.dp).background(accent, CircleShape))
+                    }
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                val pickKey = picking
-                val discrete = pickKey?.let { q.discretes[it] }
-                if (discrete != null) {
-                    FilmEditorOptions(discrete.shortLabel, discrete.options, discrete.selectedIndex, ribbons = pickKey == "Film",
-                        onBack = { picking = null }) { actions.discrete(pickKey, it) }
-                } else groups.forEach { (name, list) ->
-                    if (name != null) Text(name, fontFamily = X14uFont, fontSize = dpText(11f), color = dimText,
-                        modifier = Modifier.padding(start = 2.dp, top = 4.dp, bottom = 3.dp))
-                    list.chunked(2).forEach { pair ->
-                        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            pair.forEach { t ->
-                                FilmEditorTile(t, selected = t.key == current?.key && picking == null,
-                                    dim = masterOff(t.master), modifier = Modifier.weight(1f)) { pick(t) }
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+        // The open section's parts (its subsections), when there is more than one.
+        if (showParts && picking == null) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                groups.forEachIndexed { i, (name, _) ->
+                    Text(name ?: "", fontFamily = X14uFont, fontSize = dpText(12f), maxLines = 1,
+                        color = if (i == part) accent else dimText,
+                        modifier = Modifier
+                            .clickable { haptics.selection(); partIndex = i }
+                            .padding(horizontal = 9.dp, vertical = 7.dp)
+                            .testTag("x14u_film_editor_part_$i"))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(1.dp).background(Color.White.copy(alpha = .1f)))
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
+            val pickKey = picking
+            val discrete = pickKey?.let { q.discretes[it] }
+            if (discrete != null) {
+                FilmEditorOptions(discrete.shortLabel, discrete.options, discrete.selectedIndex, ribbons = pickKey == "Film",
+                    onBack = { picking = null }) { actions.discrete(pickKey, it) }
+            } else rows.forEach { t ->
+                val linkBase = if (t.triplet) t.key.dropLast(1) else tripletOf(q, t.key)?.takeIf { t.key.endsWith("R") }
+                FilmEditorRow(
+                    t = t,
+                    q = q,
+                    dim = masterOff(t.master),
+                    linkBase = linkBase,
+                    onTouch = { wake(t) },
+                    onSet = { v ->
+                        val p = q.params[t.keys[0]] ?: return@FilmEditorRow
+                        val delta = v - p.value
+                        actions.set(t.keys[0], v)
+                        // A linked triplet moves its three together.
+                        if (t.triplet) t.keys.drop(1).forEach { k ->
+                            q.params[k]?.let { o -> actions.set(k, (o.value + delta).coerceIn(o.minimum, o.maximum)) }
+                        }
+                    },
+                    onReset = { t.keys.forEach { actions.reset(it) } },
+                    onToggle = {
+                        val item = t.item as FilmStripItem.Flag
+                        if (item.key !in FilmMasterFlags && masterOff(t.master)) actions.flag(t.master!!, true)
+                        actions.flag(item.key, q.flags[item.key]?.enabled != true)
+                    },
+                    onOpenList = {
+                        wake(t)
+                        picking = t.key
+                    },
+                    onLink = { base -> linkOverride[base] = !t.triplet }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One setting as a row (Dec 21): its name, its own slider and value. Drag the slider (it moves from where it is, so a
+ * stray touch doesn't jump it); move the finger away from the row while dragging for 1/4, further for 1/16 of the speed.
+ * Double tap the row resets. Switches toggle on their row; lists open with ›.
+ */
+@Composable
+private fun FilmEditorRow(
+    t: FilmTile,
+    q: FilmSimQuickState,
+    dim: Boolean,
+    linkBase: String?,
+    onTouch: () -> Unit,
+    onSet: (Float) -> Unit,
+    onReset: () -> Unit,
+    onToggle: () -> Unit,
+    onOpenList: () -> Unit,
+    onLink: (String) -> Unit
+) {
+    val classic = isClassicStyle()
+    val haptics = LocalCaptureHaptics.current
+    val accent = CaptureColors.Accent
+    val labelColor = if (classic) ClassicColors.EngravedDim else Color.White.copy(alpha = .7f)
+    val valueColor = when {
+        t.changed -> accent
+        classic -> ClassicColors.Engraved
+        else -> Color.White
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .alpha(if (dim) .45f else 1f)
+            .pointerInput(t.key) {
+                detectTapGestures(
+                    onDoubleTap = { if (t.item is FilmStripItem.Numeric) { haptics.selection(); onReset() } },
+                    onTap = {
+                        when (t.item) {
+                            is FilmStripItem.Flag -> { haptics.selection(); onToggle() }
+                            is FilmStripItem.Discrete -> { haptics.selection(); onOpenList() }
+                            is FilmStripItem.Numeric -> Unit
                         }
                     }
-                }
+                )
             }
-        }
-        // The chosen setting's ruler (or Off / On), with reset and, for a triplet, the link knob.
-        Row(Modifier.fillMaxWidth().height(58.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            val t = current
-            val editor: X14uEditor = when {
-                t == null || picking != null -> X14uEditor.Message("")
-                t.triplet -> {
-                    val base = configEditor(t.keys[0], q, actions)
-                    if (base is X14uEditor.Ruler) {
-                        val p = q.params.getValue(t.keys[0])
-                        val step = if (p.step > 0f) p.step else .01f
-                        base.copy(onIndex = { new, _ ->
-                            val v = (p.minimum + new * step).coerceIn(p.minimum, p.maximum)
-                            val delta = v - p.value
-                            actions.set(t.keys[0], v)
-                            t.keys.drop(1).forEach { k ->
-                                q.params[k]?.let { o -> actions.set(k, (o.value + delta).coerceIn(o.minimum, o.maximum)) }
-                            }
-                        })
-                    } else base
-                }
-                t.item is FilmStripItem.Discrete -> X14uEditor.Message(t.value)
-                else -> configEditor(t.key, q, actions)
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) { X14uEditorView(editor, orientation) }
-            if (t != null && picking == null && t.item is FilmStripItem.Numeric) {
-                Spacer(Modifier.width(6.dp))
-                val linkBase = if (t.triplet) t.key.dropLast(1) else tripletOf(q, t.key)
+            .padding(horizontal = 2.dp)
+            .testTag("x14u_film_row_${t.key}"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(t.label, fontFamily = X14uFont, fontSize = dpText(12f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = labelColor, modifier = Modifier.width(96.dp))
+        when (t.item) {
+            is FilmStripItem.Numeric -> {
+                val p = q.params[t.keys[0]]
+                if (p != null) FilmRowSlider(p, onTouch, onSet, Modifier.weight(1f).fillMaxHeight())
+                else Spacer(Modifier.weight(1f))
+                Text(t.value, fontFamily = CaptureMono, fontSize = dpText(12f), maxLines = 1, textAlign = TextAlign.End,
+                    color = valueColor, modifier = Modifier.width(60.dp))
                 if (linkBase != null) {
-                    val base = linkBase
-                    val on = t.triplet
-                    X14uTextRoundButton("⛓", on, orientation) {
-                        linkOverride[base] = !on
-                        chosen = base + "R"
-                    }
-                    Spacer(Modifier.width(6.dp))
+                    // ⛓: linked R / G / B move together; tap to set each on its own (or link them again).
+                    Text("⛓", fontSize = dpText(13f), color = if (t.triplet) accent else labelColor,
+                        modifier = Modifier.clickable { haptics.selection(); onLink(linkBase) }
+                            .padding(start = 6.dp, end = 2.dp, top = 8.dp, bottom = 8.dp))
                 }
-                X14uTextRoundButton("↺", false, orientation) { t.keys.forEach { actions.reset(it) } }
+            }
+            is FilmStripItem.Flag -> {
+                Spacer(Modifier.weight(1f))
+                val on = q.flags[t.key]?.enabled == true
+                Text(if (on) "On" else "Off", fontFamily = X14uFont, fontSize = dpText(12f),
+                    color = if (on) accent else labelColor,
+                    modifier = Modifier
+                        .background(if (on) accent.copy(alpha = .18f) else Color.White.copy(alpha = .08f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 4.dp))
+            }
+            is FilmStripItem.Discrete -> {
+                Text(t.value, fontFamily = X14uFont, fontSize = dpText(12.5f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = valueColor, modifier = Modifier.weight(1f))
+                Text("›", fontSize = dpText(16f), color = labelColor, modifier = Modifier.padding(horizontal = 6.dp))
             }
         }
+    }
+}
+
+/** The row's slider: a thin track, the default as a tick, a round thumb; relative drag with fine-drag. */
+@Composable
+private fun FilmRowSlider(
+    p: com.rawr.camera.model.FilmSimQuickParam,
+    onTouch: () -> Unit,
+    onSet: (Float) -> Unit,
+    modifier: Modifier
+) {
+    val classic = isClassicStyle()
+    val haptics = LocalCaptureHaptics.current
+    val accent = CaptureColors.Accent
+    val latest by androidx.compose.runtime.rememberUpdatedState(p)
+    val set by androidx.compose.runtime.rememberUpdatedState(onSet)
+    val touch by androidx.compose.runtime.rememberUpdatedState(onTouch)
+    val range = (p.maximum - p.minimum).coerceAtLeast(1e-6f)
+    val step = if (p.step > 0f) p.step else range / 200f
+    val track = if (classic) ClassicColors.EngravedDim.copy(alpha = .5f) else Color.White.copy(alpha = .18f)
+    val thumb = if (p.isDefault) (if (classic) ClassicColors.Engraved else Color.White) else accent
+    androidx.compose.foundation.Canvas(
+        modifier
+            .pointerInput(p.key) {
+                var value = 0f
+                var lastStep = 0
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    onDragStart = {
+                        touch()
+                        value = latest.value
+                        lastStep = ((value - latest.minimum) / step).roundToInt()
+                    }
+                ) { change, dx ->
+                    change.consume()
+                    val inset = 7.dp.toPx()
+                    val width = (size.width - inset * 2).coerceAtLeast(1f)
+                    // Fine-drag: the further the finger is from the row, the slower the value moves.
+                    val away = kotlin.math.abs(change.position.y - size.height / 2f)
+                    val speed = when {
+                        away < 48.dp.toPx() -> 1f
+                        away < 120.dp.toPx() -> .25f
+                        else -> 1f / 16f
+                    }
+                    value = (value + dx / width * range * speed).coerceIn(latest.minimum, latest.maximum)
+                    val idx = ((value - latest.minimum) / step).roundToInt()
+                    if (idx != lastStep) {
+                        lastStep = idx
+                        haptics.sliderTick()
+                        set((latest.minimum + idx * step).coerceIn(latest.minimum, latest.maximum))
+                    }
+                }
+            }
+            .semantics { contentDescription = "${p.shortLabel} ${p.displayValue}" }
+    ) {
+        val inset = 7.dp.toPx()
+        val y = size.height / 2f
+        val width = size.width - inset * 2
+        val fraction = ((p.value - p.minimum) / range).coerceIn(0f, 1f)
+        val x = inset + fraction * width
+        drawLine(track, Offset(inset, y), Offset(size.width - inset, y), 3.dp.toPx(),
+            androidx.compose.ui.graphics.StrokeCap.Round)
+        val dx = inset + ((p.defaultValue - p.minimum) / range).coerceIn(0f, 1f) * width
+        drawLine(track, Offset(dx, y - 6.dp.toPx()), Offset(dx, y + 6.dp.toPx()), 1.5.dp.toPx())
+        if (!p.isDefault) drawLine(accent.copy(alpha = .6f), Offset(dx, y), Offset(x, y), 3.dp.toPx(),
+            androidx.compose.ui.graphics.StrokeCap.Round)
+        drawCircle(thumb, 7.dp.toPx(), Offset(x, y))
     }
 }
 
@@ -359,40 +498,20 @@ private fun FilmCompareKnob(onCompare: (Boolean) -> Unit) {
             .testTag("x14u_film_compare"),
         contentAlignment = Alignment.Center
     ) {
-        Text(if (held) "A" else "A|B", fontFamily = X14uFont, fontSize = dpText(if (held) 12f else 9.5f), maxLines = 1,
-            color = when {
-                held -> CaptureColors.Accent
-                classic -> ClassicColors.KnobText.copy(alpha = .9f)
-                else -> Color.White.copy(alpha = .85f)
-            })
-    }
-}
-
-@Composable
-private fun FilmEditorTile(t: FilmTile, selected: Boolean, dim: Boolean, modifier: Modifier, onTap: () -> Unit) {
-    val classic = isClassicStyle()
-    val haptics = LocalCaptureHaptics.current
-    val accent = CaptureColors.Accent
-    val shape = RoundedCornerShape(10.dp)
-    Column(
-        modifier
-            .alpha(if (dim) .45f else 1f)
-            .clip(shape)
-            .background(if (classic) ClassicColors.Glass else X14uPanelStyle.Track)
-            .border(1.dp, if (selected) accent else Color.White.copy(alpha = .12f), shape)
-            .clickable { haptics.selection(); onTap() }
-            .padding(horizontal = 6.dp, vertical = 5.dp)
-            .testTag("x14u_film_tile_${t.key}"),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(t.label, fontFamily = X14uFont, fontSize = dpText(11f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (classic) ClassicColors.EngravedDim else Color.White.copy(alpha = .6f))
-        Text(t.value, fontFamily = CaptureMono, fontSize = dpText(12.5f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = when {
-                t.changed -> accent
-                classic -> ClassicColors.Engraved
-                else -> Color.White
-            })
+        // Before / after (Dec 21, user): a square, one half filled.
+        val ink = when {
+            held -> CaptureColors.Accent
+            classic -> ClassicColors.KnobText.copy(alpha = .9f)
+            else -> Color.White.copy(alpha = .85f)
+        }
+        androidx.compose.foundation.Canvas(Modifier.size(16.dp)) {
+            val stroke = 1.5.dp.toPx()
+            val r = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
+            drawRoundRect(ink, topLeft = Offset(stroke / 2, stroke / 2),
+                size = Size(size.width - stroke, size.height - stroke), cornerRadius = r,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+            drawRect(ink, topLeft = Offset(stroke, stroke), size = Size(size.width / 2 - stroke, size.height - stroke * 2))
+        }
     }
 }
 
