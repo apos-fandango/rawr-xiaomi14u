@@ -768,6 +768,96 @@ int main() {
         std::cout << "DNG_CAPTURE_FIX_BAD_PIXELS_PASS\n";
     }
 
+    // X14U (Dec 21): a digitally zoomed still stores only its frame (Google Photos draws a DNG whose DefaultCrop is
+    // smaller than the image as a grey tile): the image is the crop, the active area and the default crop are all of
+    // it, the pixels are the crop's, the shading map still spans the whole sensor and the warp maps the same points.
+    {
+        auto frame = makeFrame(true);
+        frame.width = 64;
+        frame.height = 48;
+        frame.packedRowStrideBytes = 128;
+        frame.sourceRowStrideBytes = 128;
+        frame.raw16.resize(64u * 48u * 2u);
+        for (size_t i = 0; i < frame.raw16.size(); ++i) frame.raw16[i] = static_cast<uint8_t>((i * 7u) & 0xffu);
+        auto ctx = std::make_shared<rawrcam::metadata::CameraContextMetadata>(*frame.metadata.cameraContext);
+        ctx->geometry.rawBufferWidth = 64;
+        ctx->geometry.rawBufferHeight = 48;
+        ctx->geometry.pixelArrayWidth = 64;
+        ctx->geometry.pixelArrayHeight = 48;
+        ctx->geometry.preCorrectionActiveArray = {0, 0, 64, 48, true};
+        rawrcam::geometry::LensDistortionModel lens;
+        lens.width = 4096;
+        lens.height = 3072;
+        lens.fx = 1698.182744;
+        lens.fy = 1696.500137;
+        lens.cx = 2042.360233;
+        lens.cy = 1548.313918;
+        lens.k = {-0.051307, 0.015171, 0.000123, 0.000357, 0, 0, -0.023536, 0.014256};
+        lens.outputScale = 0.975811;
+        ctx->profileDistortion = lens;
+        frame.metadata.cameraContext = ctx;
+        frame.metadata.lensShadingMapWidth = 2;
+        frame.metadata.lensShadingMapHeight = 2;
+        frame.metadata.lensShadingMap.assign(16, 1.5f);
+        auto zoomed = capture;
+        zoomed.cropZoom = 2.0f;
+        zoomed.appDistortionCorrection = true;
+        auto params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, zoomed, &error);
+        if (!params) return 120;
+        params->rebind();
+        const auto& r = params->raw;
+        if (params->image.width != 32 || params->image.height != 24) return 121;
+        if (r.active_area[0] != 0 || r.active_area[1] != 0 || r.active_area[2] != 24 || r.active_area[3] != 32) return 122;
+        if (r.crop_origin[0] != 0.0 || r.crop_origin[1] != 0.0 || r.crop_size[0] != 32.0 || r.crop_size[1] != 24.0) return 123;
+        // The crop is centred: (16, 12) of the 64 x 48 frame.
+        for (uint32_t y = 0; y < 24; ++y)
+            if (std::memcmp(params->pixelData + size_t(y) * 64u, frame.raw16.data() + (size_t(12 + y) * 64u + 16u) * 2u, 64u) != 0)
+                return 124;
+        // Written and read back: shading over the whole sensor area, warp mapping the same points.
+        tinydng_config cfg{};
+        tinydng_error err{};
+        tinydng_context* tctx = tinydng_context_create(&cfg, &err);
+        uint8_t* out = nullptr;
+        size_t outSize = 0;
+        tinydng_document* doc = nullptr;
+        tinydng_open_options oopts{};
+        bool ok = tctx && tinydng_write_memory(tctx, &params->image, &params->options, &out, &outSize, &err) == TINYDNG_OK &&
+                  tinydng_open_memory(tctx, out, outSize, &oopts, &doc, &err) == TINYDNG_OK;
+        const tinydng_image_info* img = ok ? tinydng_image_get(doc, 0) : nullptr;
+        ok = img && img->width == 32 && img->height == 24 && img->raw.gainmap_count == 4 && img->raw.warp_count == 1;
+        if (ok) {
+            const auto& g = img->raw.gainmaps[0];
+            ok = std::abs(g.map_origin_v + 0.5) < 1e-12 && std::abs(g.map_origin_h + 0.5) < 1e-12 &&
+                 std::abs(g.map_spacing_v - 2.0) < 1e-12 && std::abs(g.map_spacing_h - 2.0) < 1e-12;
+        }
+        // DNG WarpRectilinear: the source of destination (x, y), both in the image's own pixels.
+        const auto warpSource = [](const double* kr, const double* kt, double cxN, double cyN, double w, double h,
+                                   double x, double y) {
+            const double cx = cxN * w, cy = cyN * h;
+            const double norm = std::hypot(std::max(cx, w - cx), std::max(cy, h - cy));
+            const double u = (x - cx) / norm, v = (y - cy) / norm, r2 = u * u + v * v;
+            const double f = kr[0] + r2 * (kr[1] + r2 * (kr[2] + r2 * kr[3]));
+            const double su = u * f + kt[0] * 2.0 * u * v + kt[1] * (r2 + 2.0 * u * u);
+            const double sv = v * f + kt[1] * 2.0 * u * v + kt[0] * (r2 + 2.0 * v * v);
+            return std::array<double, 2>{cx + su * norm, cy + sv * norm};
+        };
+        const auto full = rawrcam::geometry::fitWarpRectilinear(lens, 64, 48);
+        if (ok && full) {
+            const auto& w = img->raw.warps[0];
+            for (const auto& pt : {std::array<double, 2>{3.0, 2.0}, {16.0, 12.0}, {31.0, 23.0}, {10.5, 20.25}}) {
+                const auto a = warpSource(full->kr.data(), full->kt.data(), full->center[0], full->center[1], 64, 48,
+                                          pt[0] + 16.0, pt[1] + 12.0);
+                const auto b = warpSource(w.coeff[0], w.coeff[0] + 4, w.center[0], w.center[1], 32, 24, pt[0], pt[1]);
+                ok = ok && std::abs(a[0] - 16.0 - b[0]) < 1e-9 && std::abs(a[1] - 12.0 - b[1]) < 1e-9;
+            }
+        } else ok = false;
+        if (doc) tinydng_document_destroy(tctx, doc);
+        tinydng_buffer_free(tctx, out);
+        tinydng_context_destroy(tctx);
+        if (!ok) return 125;
+        std::cout << "DNG_CAPTURE_ZOOM_CROP_PASS\n";
+    }
+
 
     auto bad = makeFrame(false);
     error.clear();

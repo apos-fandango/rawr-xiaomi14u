@@ -1,6 +1,8 @@
 #include "encoding/dng/DngGainMapOpcode.h"
 
+#include <algorithm>
 #include <cmath>
+#include <string>
 #include <cstring>
 #include <vector>
 
@@ -63,8 +65,8 @@ bool appendGainMapChannel(std::vector<uint8_t>& params, const DngGainMapArea& ar
             }
         }
     if (want != channel) return false;
-    const double spacingH = 1.0 / double(mapCols - 1u);
-    const double spacingV = 1.0 / double(mapRows - 1u);
+    const double spacingH = area.mapSpanH / double(mapCols - 1u);
+    const double spacingV = area.mapSpanV / double(mapRows - 1u);
     be32(params, pr);
     be32(params, pc);
     be32(params, area.height);
@@ -77,8 +79,8 @@ bool appendGainMapChannel(std::vector<uint8_t>& params, const DngGainMapArea& ar
     be32(params, mapCols);
     beDouble(params, spacingV);
     beDouble(params, spacingH);
-    beDouble(params, 0.0);
-    beDouble(params, 0.0);
+    beDouble(params, area.mapOriginV);
+    beDouble(params, area.mapOriginH);
     be32(params, 1);  // mapPlanes
     for (uint32_t y = 0; y < mapRows; ++y)
         for (uint32_t x = 0; x < mapCols; ++x)
@@ -131,11 +133,42 @@ bool appendLensShadingGainMaps(TinyDngWriteParams& p, const rawrcam::metadata::F
 
 bool appendLensDistortionWarp(TinyDngWriteParams& p, const rawrcam::geometry::LensDistortionModel& model,
                               uint32_t width, uint32_t height, std::string* error) {
-    const auto fit = rawrcam::geometry::fitWarpRectilinear(model, width, height);
+    return appendLensDistortionWarp(p, model, width, height, 0u, 0u, width, height, error);
+}
+
+bool appendLensDistortionWarp(TinyDngWriteParams& p, const rawrcam::geometry::LensDistortionModel& model,
+                              uint32_t width, uint32_t height, uint32_t cropX, uint32_t cropY, uint32_t cropWidth,
+                              uint32_t cropHeight, std::string* error) {
+    auto fit = rawrcam::geometry::fitWarpRectilinear(model, width, height);
     if (!fit) {
         if (error) *error = "lens distortion: calibration does not fit " + std::to_string(width) + "x" +
                             std::to_string(height);
         return false;
+    }
+    if (cropWidth == 0 || cropHeight == 0 || uint64_t(cropX) + cropWidth > width || uint64_t(cropY) + cropHeight > height) {
+        if (error) *error = "lens distortion: crop outside the area";
+        return false;
+    }
+    if (cropX != 0 || cropY != 0 || cropWidth != width || cropHeight != height) {
+        // DNG WarpRectilinear works in units of the distance from the centre to the farthest corner of the image it is
+        // applied to. A crop has a nearer farthest corner: s = full / crop, so r_crop = s * r_full, and the radial
+        // coefficient of r^2i becomes kr_i / s^2i, the tangential ones kt / s.
+        const double cx = fit->center[0] * width, cy = fit->center[1] * height;
+        const double fullNorm = std::hypot(std::max(cx, width - cx), std::max(cy, height - cy));
+        const double ccx = cx - cropX, ccy = cy - cropY;
+        const double cropNorm = std::hypot(std::max(ccx, cropWidth - ccx), std::max(ccy, cropHeight - ccy));
+        if (!(cropNorm > 0.0)) {
+            if (error) *error = "lens distortion: empty crop";
+            return false;
+        }
+        const double s = fullNorm / cropNorm;
+        double scale = 1.0;
+        for (auto& k : fit->kr) {
+            k /= scale;
+            scale *= s * s;
+        }
+        for (auto& k : fit->kt) k /= s;
+        fit->center = {ccx / cropWidth, ccy / cropHeight};
     }
     std::vector<uint8_t> params;
     be32(params, 1);  // planes: one set for all

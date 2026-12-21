@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <sstream>
 #include <vector>
 
@@ -260,6 +261,15 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
 
     TinyDngWriteParams p{};
 
+    // X14U (Dec 21, user): a digital-zoom or aspect-ratio still stores only its frame. It kept every pixel with a
+    // DefaultCrop, but Google Photos (Android's DNG decoding) shows any DNG whose DefaultCrop is smaller than the image
+    // as a grey tile. The crop is even (CFA phase and black pattern unchanged) and relative to the active area.
+    const uint32_t activeW = uint32_t(gm->activeRight - gm->activeLeft), activeH = uint32_t(gm->activeBottom - gm->activeTop);
+    const auto frameCrop = rawrcam::encoding::stillCrop(activeW, activeH, captureContext.cropZoom, captureContext.cropAspect);
+    const bool cropped = !frameCrop.full(activeW, activeH) && frameCrop.width >= 16u && frameCrop.height >= 16u;
+    // The crop in stored-image pixels.
+    const uint32_t cropLeft = uint32_t(gm->activeLeft) + frameCrop.x, cropTop = uint32_t(gm->activeTop) + frameCrop.y;
+
     // --- CFA ---
     p.cfa.present = 1;
     p.cfa.pattern_dim[0] = 2;
@@ -293,21 +303,16 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     raw.white_level_present = 1;
     raw.white_level[0] = std::max(1, int(std::round(frame.metadata.effectiveWhiteLevel)));
     raw.has_active_area = 1;
-    raw.active_area[0] = gm->activeTop;
-    raw.active_area[1] = gm->activeLeft;
-    raw.active_area[2] = gm->activeBottom;
-    raw.active_area[3] = gm->activeRight;
+    raw.active_area[0] = cropped ? 0u : gm->activeTop;
+    raw.active_area[1] = cropped ? 0u : gm->activeLeft;
+    raw.active_area[2] = cropped ? frameCrop.height : gm->activeBottom;
+    raw.active_area[3] = cropped ? frameCrop.width : gm->activeRight;
     raw.has_crop = 1;
-    {
-        // X14U aspect ratio: every pixel stays; the default crop (which Lightroom applies) frames the ratio.
-        const auto crop = rawrcam::encoding::stillCrop(uint32_t(gm->activeRight - gm->activeLeft),
-                                                       uint32_t(gm->activeBottom - gm->activeTop),
-                                                       captureContext.cropZoom, captureContext.cropAspect);
-        raw.crop_origin[0] = double(crop.x);
-        raw.crop_origin[1] = double(crop.y);
-        raw.crop_size[0] = double(crop.width);
-        raw.crop_size[1] = double(crop.height);
-    }
+    // The whole stored frame (a crop is cut out of the data below).
+    raw.crop_origin[0] = 0.0;
+    raw.crop_origin[1] = 0.0;
+    raw.crop_size[0] = double(cropped ? frameCrop.width : activeW);
+    raw.crop_size[1] = double(cropped ? frameCrop.height : activeH);
     raw.has_default_scale = 1;
     raw.default_scale[0] = 1.0;
     raw.default_scale[1] = 1.0;
@@ -449,8 +454,17 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     // shading-applied flag: the stored CFA never has shading baked in, so the
     // DNG always describes the correction. Both flags are recorded in provenance.
     if (!frame.metadata.lensShadingMap.empty()) {
-        const DngGainMapArea area{gm->activeTop, gm->activeLeft, gm->activeBottom - gm->activeTop,
-                                  gm->activeRight - gm->activeLeft, storedPattern};
+        DngGainMapArea area{gm->activeTop, gm->activeLeft, gm->activeBottom - gm->activeTop,
+                            gm->activeRight - gm->activeLeft, storedPattern};
+        if (cropped) {
+            // The stored image is the crop; the map still covers the whole active area around it.
+            area = DngGainMapArea{0u, 0u, frameCrop.height, frameCrop.width,
+                                  rawrcam::geometry::shiftCfaPatternCode(storedPattern, cropLeft, cropTop)};
+            area.mapOriginV = -double(frameCrop.y) / double(frameCrop.height);
+            area.mapOriginH = -double(frameCrop.x) / double(frameCrop.width);
+            area.mapSpanV = double(activeH) / double(frameCrop.height);
+            area.mapSpanH = double(activeW) / double(frameCrop.width);
+        }
         if (!appendLensShadingGainMaps(p, frame.metadata, area, error)) return std::nullopt;
     }
     // Lens profile distortion as WarpRectilinear (OpcodeList3), under the
@@ -458,8 +472,8 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     // calibration doesn't fit keeps its DNG, uncorrected (provenance says so).
     if (const auto& lens = frame.metadata.cameraContext->profileDistortion;
         lens && captureContext.appDistortionCorrection)
-        (void)appendLensDistortionWarp(p, *lens, gm->activeRight - gm->activeLeft, gm->activeBottom - gm->activeTop,
-                                       nullptr);
+        (void)appendLensDistortionWarp(p, *lens, activeW, activeH, cropped ? frameCrop.x : 0u, cropped ? frameCrop.y : 0u,
+                                       cropped ? frameCrop.width : activeW, cropped ? frameCrop.height : activeH, nullptr);
 
     // X14U (Nov 19): sensor defects as a FixBadPixelsList, so DNG readers hide them as Rawr's own JPEG does. The
     // camera's map when it has one; else (X14U: none on any camera) found in this frame by the JPEG's rule. The CFA
@@ -475,7 +489,7 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         writeBadPixels = __system_property_get("debug.rawr.dng_badpixels", value) > 0 && value[0] == '1';
     }
 #endif
-    if (writeBadPixels && frame.width * sizeof(uint16_t) == frame.packedRowStrideBytes) {
+    if (writeBadPixels && !cropped && frame.width * sizeof(uint16_t) == frame.packedRowStrideBytes) {
         std::vector<int32_t> found;
         if (frame.metadata.hotPixelMap.empty()) {
             float blackMean = 0.0f;
@@ -536,6 +550,24 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
             p.image.data = p.pixelData;
             p.dngHotPixelsFixed = fixed;
         }
+    }
+    if (cropped) {
+        // Cut the frame out of the (hot-pixel fixed) RAW and lay the image, strips or tiles out for its size.
+        rawrcam::imaging::RawSnapshot cut;
+        cut.width = frameCrop.width;
+        cut.height = frameCrop.height;
+        cut.packedRowStrideBytes = frameCrop.width * 2u;
+        cut.raw16.resize(std::size_t(frameCrop.width) * frameCrop.height * 2u);
+        const std::size_t fullRow = std::size_t(frame.width) * 2u;
+        for (uint32_t y = 0; y < frameCrop.height; ++y)
+            std::memcpy(cut.raw16.data() + std::size_t(y) * cut.packedRowStrideBytes,
+                        p.pixelData + (std::size_t(cropTop) + y) * fullRow + std::size_t(cropLeft) * 2u,
+                        cut.packedRowStrideBytes);
+        if (!bindDngPixelPayload(p, cut, captureContext.compression, error)) return std::nullopt;
+        p.packedPixels = std::move(cut.raw16);
+        p.pixelData = p.packedPixels.data();
+        p.pixelBytes = p.packedPixels.size();
+        p.image.data = p.pixelData;
     }
     return p;
 }
