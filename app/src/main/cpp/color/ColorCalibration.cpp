@@ -18,6 +18,14 @@ bool nearlyIdentity(const Matrix3& m) {
     return true;
 }
 
+bool finiteInvertible(const Matrix3& matrix) {
+    const auto inverse = math::inverse(matrix);
+    if (!inverse) return false;
+    for (float value : *inverse)
+        if (!std::isfinite(value)) return false;
+    return true;
+}
+
 Vec3 frameCameraNeutral(const metadata::FrameMetadataSnapshot& f) {
     // With AWB off (Manual WB) the render's white is the requested gains, not the HAL's own AWB guess (upstream;
     // CameraMetadataReader already rewrites the neutral for camera frames, this covers any other source).
@@ -41,10 +49,11 @@ struct DngSolution {
 // The phone's DNG calibration through the DNG SDK colour spec. A placeholder
 // forward matrix (sRGB primaries, no calibration) counts as absent, so the
 // colour-matrix path runs instead, as for a DNG without forward matrices.
-std::optional<DngSolution> solveDng(const metadata::FrameMetadataSnapshot& f, const std::array<float, 4>& wb) {
+std::optional<DngSolution> solveDng(const metadata::FrameMetadataSnapshot& f, const std::array<float, 4>& wb,
+                                    bool* singular = nullptr) {
     if (!f.cameraContext) return std::nullopt;
     const auto in = dngColorSpecInput(f.cameraContext->color);
-    const auto spec = math::solveDngColorSpec(in, frameCameraNeutral(f));
+    const auto spec = math::solveDngColorSpec(in, frameCameraNeutral(f), singular);
     if (!spec) return std::nullopt;
     // raw_preview has already multiplied the individual camera RGB by the
     // supplied WB gains, so compose their inverse: the DNG transform expects
@@ -53,6 +62,10 @@ std::optional<DngSolution> solveDng(const metadata::FrameMetadataSnapshot& f, co
     if (!inverseAppliedWb) return std::nullopt;
     const Matrix3 d50ToLinearSrgb = math::multiply(math::kXyzD65ToLinearSrgb, math::kD50ToD65Bradford);
     DngSolution out{*spec, math::multiply(d50ToLinearSrgb, math::multiply(spec->cameraToXyzD50, *inverseAppliedWb))};
+    if (!finiteInvertible(out.cameraToLinearSrgbAfterWb)) {
+        if (singular) *singular = true;
+        return std::nullopt;
+    }
     return out;
 }
 
@@ -85,26 +98,36 @@ std::optional<Matrix3> ispColorCorrection(const metadata::FrameMetadataSnapshot&
     return out;
 }
 
-Matrix3 endpointForwardToLinearSrgbAfterWb(const metadata::FrameMetadataSnapshot& f, const std::array<float, 4>& wb,
-                                           bool second) {
-    if (!f.cameraContext) return math::identity3();
+std::optional<Matrix3> endpointForwardToLinearSrgbAfterWb(const metadata::FrameMetadataSnapshot& f,
+                                                           const std::array<float, 4>& wb, bool second,
+                                                           bool* singular = nullptr) {
+    if (!f.cameraContext) return std::nullopt;
     const auto& c = f.cameraContext->color;
     const auto& forward = second ? c.forwardMatrix2 : c.forwardMatrix1;
     const auto& calibration = second ? c.calibrationTransform2 : c.calibrationTransform1;
-    if (!forward.valid || !calibration.valid) return math::identity3();
+    if (!forward.valid || !calibration.valid) return std::nullopt;
     const auto individualToReference = math::inverse(calibration.rowMajor);
-    if (!individualToReference) return math::identity3();
+    if (!individualToReference) {
+        if (singular) *singular = true;
+        return std::nullopt;
+    }
 
     const Vec3 neutral = frameCameraNeutral(f);
     const Vec3 referenceNeutral = math::multiply(*individualToReference, neutral);
     const auto invReferenceNeutral = math::inverseDiagonal(referenceNeutral);
     const auto invAppliedWb = math::inverseDiagonal(rawPreviewRgbGains(wb));
-    if (!invReferenceNeutral || !invAppliedWb) return math::identity3();
+    if (!invReferenceNeutral || !invAppliedWb) return std::nullopt;
 
     const Matrix3 cameraToD50AfterWb =
         math::multiply(math::normalizeForwardMatrix(forward.rowMajor),
                        math::multiply(*invReferenceNeutral, math::multiply(*individualToReference, *invAppliedWb)));
-    return math::multiply(math::multiply(math::kXyzD65ToLinearSrgb, math::kD50ToD65Bradford), cameraToD50AfterWb);
+    const Matrix3 result =
+        math::multiply(math::multiply(math::kXyzD65ToLinearSrgb, math::kD50ToD65Bradford), cameraToD50AfterWb);
+    if (!finiteInvertible(result)) {
+        if (singular) *singular = true;
+        return std::nullopt;
+    }
+    return result;
 }
 
 }  // namespace
@@ -136,23 +159,43 @@ FrameColorTransform deriveFrameColorTransform(const metadata::FrameMetadataSnaps
 
     if (mode == PreviewColorMode::Result && f.colorCorrectionTransform.valid &&
         !nearlyIdentity(f.colorCorrectionTransform.rowMajor)) {
-        out.cameraToLinearSrgbRowMajor = f.colorCorrectionTransform.rowMajor;
-        out.source = "COLOR_CORRECTION_TRANSFORM_RESULT_DIAGNOSTIC";
+        if (finiteInvertible(f.colorCorrectionTransform.rowMajor)) {
+            out.cameraToLinearSrgbRowMajor = f.colorCorrectionTransform.rowMajor;
+            out.source = "COLOR_CORRECTION_TRANSFORM_RESULT_DIAGNOSTIC";
+        } else {
+            out.cameraToLinearSrgbRowMajor = math::identity3();
+            out.source = "COLOR_CORRECTION_TRANSFORM_RESULT_DIAGNOSTIC_SINGULAR_FALLBACK";
+        }
         return out;
     }
 
     if (mode == PreviewColorMode::Forward1 || mode == PreviewColorMode::NeutralWb) {
-        out.cameraToLinearSrgbRowMajor = endpointForwardToLinearSrgbAfterWb(f, out.baselineWbRggb, false);
-        out.source = "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC";
+        bool singular = false;
+        if (const auto matrix = endpointForwardToLinearSrgbAfterWb(f, out.baselineWbRggb, false, &singular)) {
+            out.cameraToLinearSrgbRowMajor = *matrix;
+            out.source = "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC";
+        } else {
+            out.cameraToLinearSrgbRowMajor = math::identity3();
+            out.source = singular ? "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC_SINGULAR_FALLBACK"
+                                  : "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC_UNAVAILABLE";
+        }
         return out;
     }
     if (mode == PreviewColorMode::Forward2) {
-        out.cameraToLinearSrgbRowMajor = endpointForwardToLinearSrgbAfterWb(f, out.baselineWbRggb, true);
-        out.source = "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC";
+        bool singular = false;
+        if (const auto matrix = endpointForwardToLinearSrgbAfterWb(f, out.baselineWbRggb, true, &singular)) {
+            out.cameraToLinearSrgbRowMajor = *matrix;
+            out.source = "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC";
+        } else {
+            out.cameraToLinearSrgbRowMajor = math::identity3();
+            out.source = singular ? "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC_SINGULAR_FALLBACK"
+                                  : "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC_UNAVAILABLE";
+        }
         return out;
     }
 
-    const auto solution = solveDng(f, out.baselineWbRggb);
+    bool singular = false;
+    const auto solution = solveDng(f, out.baselineWbRggb, &singular);
     // No real calibration: the DNG transform collapses to identity (camera RGB
     // shown as sRGB, visibly dull) or cannot be solved. Use the ISP's own
     // per-frame colour correction instead; never stay at identity silently.
@@ -180,7 +223,12 @@ FrameColorTransform deriveFrameColorTransform(const metadata::FrameMetadataSnaps
         return out;
     }
 
-    out.source = "NO_COLOR_CALIBRATION_IDENTITY";
+    if (singular) {
+        out.cameraToLinearSrgbRowMajor = math::identity3();
+        out.source = "SINGULAR_COLOR_CALIBRATION_IDENTITY";
+    } else {
+        out.source = "NO_COLOR_CALIBRATION_IDENTITY";
+    }
     return out;
 }
 

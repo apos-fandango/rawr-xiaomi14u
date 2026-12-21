@@ -365,7 +365,7 @@ void SwapchainRenderer::createPipeline() {
     pipelineInfo.layout = pipelineLayout_;
     pipelineInfo.renderPass = renderPass_;
     const VkResult pipelineResult =
-        vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline_);
+        vkCreateGraphicsPipelines(device_, context_->pipelineCache(), 1, &pipelineInfo, nullptr, &pipeline_);
     // Scope cards: the same pipeline with alpha blending, so their background lets the picture through.
     if (pipelineResult == VK_SUCCESS) {
         VkPipelineColorBlendAttachmentState scopeBlend = blendAttachment;
@@ -380,7 +380,7 @@ void SwapchainRenderer::createPipeline() {
         scopeBlendState.pAttachments = &scopeBlend;
         VkGraphicsPipelineCreateInfo scopeInfo = pipelineInfo;
         scopeInfo.pColorBlendState = &scopeBlendState;
-        if (vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &scopeInfo, nullptr, &scopePipeline_) != VK_SUCCESS)
+        if (vkCreateGraphicsPipelines(device_, context_->pipelineCache(), 1, &scopeInfo, nullptr, &scopePipeline_) != VK_SUCCESS)
             scopePipeline_ = VK_NULL_HANDLE;
     }
     vkDestroyShaderModule(device_, vertex, nullptr);

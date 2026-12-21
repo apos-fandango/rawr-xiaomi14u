@@ -282,5 +282,64 @@ int main() {
     const auto f2 = deriveFrameColorTransform(wide, PreviewColorMode::Forward2);
     assert(f1.source == "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC");
     assert(f2.source == "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC");
+
+    // DEF-003: singular Camera2 colour matrices fall back to an invertible
+    // identity transform with an explicit source instead of reaching render
+    // stages as a degenerate matrix.
+    {
+        auto result = wideFixture();
+        result.colorCorrectionTransform = matrix({1, 0, 0, 2, 0, 0, 0, 1, 1});
+        const auto state = deriveFrameColorTransform(result, PreviewColorMode::Result);
+        assert(state.source == "COLOR_CORRECTION_TRANSFORM_RESULT_DIAGNOSTIC_SINGULAR_FALLBACK");
+        assert(math::inverse(state.cameraToLinearSrgbRowMajor).has_value());
+        const auto identity = math::identity3();
+        for (size_t i = 0; i < 9; ++i) assert(near(state.cameraToLinearSrgbRowMajor[i], identity[i], 1e-6f));
+    }
+    {
+        auto singularEndpoint = wideFixture();
+        auto singularContext =
+            std::make_shared<rawrcam::metadata::CameraContextMetadata>(*singularEndpoint.cameraContext);
+        const auto rank2 = matrix({1, 0, 0, 0, 1, 0, 0, 0, 0});
+        singularContext->color.forwardMatrix1 = rank2;
+        singularEndpoint.cameraContext = singularContext;
+        const auto diag = deriveFrameColorTransform(singularEndpoint, PreviewColorMode::Forward1);
+        assert(diag.source == "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC_SINGULAR_FALLBACK");
+        assert(math::inverse(diag.cameraToLinearSrgbRowMajor).has_value());
+        singularContext->color.forwardMatrix2 = rank2;
+        const auto autoState = deriveFrameColorTransform(singularEndpoint, PreviewColorMode::Auto);
+        assert(autoState.source == "SINGULAR_COLOR_CALIBRATION_IDENTITY");
+        assert(math::inverse(autoState.cameraToLinearSrgbRowMajor).has_value());
+        const auto identity = math::identity3();
+        for (size_t i = 0; i < 9; ++i) assert(near(autoState.cameraToLinearSrgbRowMajor[i], identity[i], 1e-6f));
+        const auto diag2 = deriveFrameColorTransform(singularEndpoint, PreviewColorMode::Forward2);
+        assert(diag2.source == "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC_SINGULAR_FALLBACK");
+    }
+    // Missing forward data is reported as unavailable, not singular, and keeps
+    // the identity fallback.
+    {
+        const auto missingForward = withContext(wide, [&](auto& c) { c.forwardMatrix1 = absent; });
+        const auto state = deriveFrameColorTransform(missingForward, PreviewColorMode::Forward1);
+        assert(state.source == "FORWARD_MATRIX1_POST_WB_DIAGNOSTIC_UNAVAILABLE");
+        const auto identity = math::identity3();
+        for (size_t i = 0; i < 9; ++i) assert(near(state.cameraToLinearSrgbRowMajor[i], identity[i], 1e-6f));
+
+        auto zeroWb = wideFixture();
+        zeroWb.colorCorrectionGainsRggb = {0, 0, 0, 0};
+        const auto wbState = deriveFrameColorTransform(zeroWb, PreviewColorMode::Forward2);
+        assert(wbState.source == "FORWARD_MATRIX2_POST_WB_DIAGNOSTIC_UNAVAILABLE");
+    }
+    // A singular Camera2 colour matrix (ColorMatrix1/2) fails in neutralToXy
+    // and is still reported as a singular calibration.
+    {
+        auto singularColor = wideFixture();
+        auto context = std::make_shared<rawrcam::metadata::CameraContextMetadata>(*singularColor.cameraContext);
+        context->color.colorTransform1 = matrix({1, 0, 0, 0, 1, 0, 0, 0, 0});
+        context->color.colorTransform2 = absent;
+        singularColor.cameraContext = context;
+        const auto state = deriveFrameColorTransform(singularColor, PreviewColorMode::Auto);
+        assert(state.source == "SINGULAR_COLOR_CALIBRATION_IDENTITY");
+        const auto identity = math::identity3();
+        for (size_t i = 0; i < 9; ++i) assert(near(state.cameraToLinearSrgbRowMajor[i], identity[i], 1e-6f));
+    }
     return 0;
 }

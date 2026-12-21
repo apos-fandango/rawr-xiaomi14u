@@ -22,5 +22,7 @@ class DcpRenderStage final {
     std::array<VkDescriptorSet, 2> sets_{};
     VkBuffer buffer_ = VK_NULL_HANDLE;
     color::DcpProfilePtr profile_;
+    std::array<float, 9> singularMatrix_{};
+    color::DcpProfilePtr singularProfile_;
 };
 }  // namespace rawrcam::develop::rendered
