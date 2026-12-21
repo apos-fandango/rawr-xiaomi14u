@@ -623,34 +623,44 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             settingsEditor.update { it.withFilmPresetHidden(id, hidden) }
         }
 
-        /** Film look and recipe from before the editor opened. */
-        private var beforeEdit: Pair<com.rawr.camera.settings.model.FilmSimLook, String?>? = null
+        /**
+         * Film look and recipe from before the editor opened. X14U Rextone: with the look engine on the film lives in
+         * the look, so the look is kept and put back too.
+         */
+        private data class FilmEditSnapshot(
+            val film: com.rawr.camera.settings.model.FilmSimLook,
+            val recipe: String?,
+            val look: com.rawr.camera.settings.model.LookSettings?
+        )
+        private fun snapshot(v: SettingsValues) = FilmEditSnapshot(v.filmSimLook, v.selectedFilmPresetId, v.look)
+        private fun restore(v: SettingsValues, s: FilmEditSnapshot) =
+            v.copy(filmSimLook = s.film, selectedFilmPresetId = s.recipe, look = if (v.lookEngineEnabled) s.look else v.look)
+        private var beforeEdit: FilmEditSnapshot? = null
 
         override fun beginEdit(id: String?) {
             val v = settingsEditor.state.value
-            beforeEdit = v.filmSimLook to v.selectedFilmPresetId
+            beforeEdit = snapshot(v)
             if (id != null) settingsEditor.update { it.withFilmPreset(id) }
         }
         override fun cancelEdit() {
-            val (look, selected) = beforeEdit ?: return
+            val before = beforeEdit ?: return
             beforeEdit = null
             peekSaved = null
-            settingsEditor.update { it.copy(filmSimLook = look, selectedFilmPresetId = selected) }
+            settingsEditor.update { restore(it, before) }
         }
         override fun finishEdit() { beforeEdit = null; peekSaved = null }
         // X14U (Dec 13): hold-to-compare in the recipe editor: the edit is kept aside while the before settings show.
-        private var peekSaved: Pair<com.rawr.camera.settings.model.FilmSimLook, String?>? = null
+        private var peekSaved: FilmEditSnapshot? = null
         override fun peekBefore(on: Boolean) {
             if (on) {
-                val (look, selected) = beforeEdit ?: return
+                val before = beforeEdit ?: return
                 if (peekSaved != null) return
-                val v = settingsEditor.state.value
-                peekSaved = v.filmSimLook to v.selectedFilmPresetId
-                settingsEditor.update { it.copy(filmSimLook = look, selectedFilmPresetId = selected) }
+                peekSaved = snapshot(settingsEditor.state.value)
+                settingsEditor.update { restore(it, before) }
             } else {
-                val (look, selected) = peekSaved ?: return
+                val saved = peekSaved ?: return
                 peekSaved = null
-                settingsEditor.update { it.copy(filmSimLook = look, selectedFilmPresetId = selected) }
+                settingsEditor.update { restore(it, saved) }
             }
         }
     }
@@ -1386,7 +1396,12 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             selection is com.rawr.camera.model.RenderProfileSelection.SaveLookAsNew) discardedLookTweak.value = null
         val next = settingsEditor.update { it.withRenderProfile(selection) }.withLensOverrides()
         mutableRenderProfiles.value = next.toRenderProfileQuickState()
-        previewCoordinator.setColorRenderProfile(next.effectiveRenderProfileId(), next.regularLutProfileId())
+        // Upstream #240 (Ed): only a changed profile or LUT reaches native: it rebakes the look table under the session
+        // lock, which a look edit from the capture screen (Local tone, Dehaze, a look switch) must not repeat. Look edits
+        // sync through setLook.
+        if (next.effectiveRenderProfileId() != before.effectiveRenderProfileId() ||
+            next.regularLutProfileId() != before.regularLutProfileId())
+            previewCoordinator.setColorRenderProfile(next.effectiveRenderProfileId(), next.regularLutProfileId())
         controller.dispatch(SyncToneControls.fromImageTone(next.activeImageTone()))
     }
 

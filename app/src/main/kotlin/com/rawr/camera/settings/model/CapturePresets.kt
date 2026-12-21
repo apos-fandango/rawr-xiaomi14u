@@ -186,6 +186,17 @@ fun SettingsValues.withPresetGroups(snap: SettingsValues, groups: Set<PresetGrou
             videoHighlightThreshold = snap.videoHighlightThreshold,
             videoHighlightCompression = snap.videoHighlightCompression
         )
+        // X14U Rextone step 3 (Dec 21): with the look engine on, the Look group is the look in use (a tone or film
+        // look, with any unsaved changes). A look deleted since the preset was saved leaves the current one.
+        if (v.lookEngineEnabled && snap.lookEngineEnabled) {
+            val saved = snap.activeLookId?.let { v.lookLibrary.byId(it) }
+            if (saved != null) v = v.copy(activeLookId = saved.id, look = snap.look ?: saved.look)
+        }
+    }
+    // Rextone: film is part of the look, so a Look group already brought it; a Film group alone sets the look's film.
+    if (PresetGroup.Film in groups && v.lookEngineEnabled && snap.lookEngineEnabled && PresetGroup.Look !in groups) {
+        val f = snap.effectiveLook()
+        v = v.copy(look = v.effectiveLook().copy(filmOn = f.filmOn, film = f.film, filmPresetId = f.filmPresetId))
     }
     if (PresetGroup.Film in groups) {
         val known = snap.selectedFilmPresetId == null || v.filmPresets.any { it.id == snap.selectedFilmPresetId } ||
@@ -216,7 +227,9 @@ fun SettingsValues.presetSummary(group: PresetGroup): String = when (group) {
     PresetGroup.Exposure -> if (rawrAe.enabled) "Rawr AE" else "Device AE"
     PresetGroup.WhiteBalance -> ""
     PresetGroup.Lens -> ""
-    PresetGroup.Look -> activeProfileLabel()
+    PresetGroup.Look -> if (lookEngineEnabled) lookLibrary.resolve(activeLookId).let { saved ->
+            (lookLibrary.numbers()[saved.id]?.let { "$it " } ?: "") + saved.name
+        } else activeProfileLabel()
     PresetGroup.Film -> if (!filmSimEnabled) "Off"
         else (filmPresets.firstOrNull { it.id == selectedFilmPresetId }?.name
             ?: FilmFactoryPresets.all.firstOrNull { it.id == selectedFilmPresetId }?.name ?: "On")

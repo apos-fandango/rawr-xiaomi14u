@@ -408,6 +408,8 @@ internal sealed interface X14uEditor {
 private const val PRESET_SAVE = "+save"
 private const val FILM_SAVE = "+film"
 private const val FILM_NEW = "+new"
+/** Rextone step 3: the film editor working on the film look in use (✓ saves into the look). */
+private const val FILM_LOOK = "+look"
 
 private object X14uGeometry {
     /** Stock content height (status and navigation bars excluded) the dp values below were measured at. */
@@ -674,6 +676,8 @@ internal fun X14uCaptureLayout(
         toolsChoice = null
     }
     val film = state.filmSimEnabled && !isVideo && filmQuick != null
+    // X14U Rextone step 3: the look engine is on (renderProfiles carries the look and the library's looks).
+    val lookEngine = renderProfiles.look != null && !renderProfiles.log
     // X14U (Nov 29): the FILM plate is the only film control (its strip leads with OFF), so it works with film off too.
     val filmAvailable = !isVideo && filmQuick != null
     val lutStrengths by com.rawr.camera.settings.model.LutStrengthSettings.strengths.collectAsState()
@@ -1606,9 +1610,38 @@ internal fun X14uCaptureLayout(
             editorFor = { key -> aeEditor(key, quick, onQuickEvent) }
         }
         X14uPanel.Look -> {
-            val tabs = lookTabs(film)
-            val tab = lookTab.takeIf { it in tabs } ?: "PROFILE"
+            val tabs = lookTabs(film, lookEngine)
+            val tab = lookTab.takeIf { it in tabs } ?: tabs.first()
             when (tab) {
+                // X14U Rextone step 3 (Dec 21): every shown look as chips (L for tone looks, F for film looks); with
+                // unsaved changes, CHANGES saves them into the look or reverts.
+                "LOOK" -> {
+                    val looks = renderProfiles.looks
+                    val active = looks.firstOrNull { it.id == renderProfiles.activeLookId }
+                    cells = listOf(X14uCell("look", active?.let { "${it.number} ${it.name}" } ?: "—", "LOOK",
+                        changed = renderProfiles.lookModified)) +
+                        if (renderProfiles.lookModified) listOf(X14uCell("look.changes", "Unsaved", "CHANGES", changed = true))
+                        else emptyList()
+                    editorFor = { key ->
+                        if (key == "look.changes") {
+                            // Keep (the resting choice, so a grip step never drops changes by itself), Revert, Save (not
+                            // into a built-in look: Settings saves it as a new look).
+                            val canSave = !renderProfiles.lookBuiltIn
+                            X14uEditor.Chips(listOf("Keep", "Revert") + if (canSave) listOf("Save") else emptyList(), 0,
+                                enabled = !renderProfiles.locked) { i ->
+                                when (i) {
+                                    1 -> onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.RevertLook)
+                                    2 -> onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLook)
+                                    else -> Unit
+                                }
+                            }
+                        } else X14uEditor.Chips(
+                            looks.map { "${it.number} ${it.name}" },
+                            looks.indexOfFirst { it.id == renderProfiles.activeLookId },
+                            enabled = !renderProfiles.locked
+                        ) { i -> onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SavedLook(looks[i].id)) }
+                    }
+                }
                 "PROFILE" -> {
                     val label = renderProfiles.options.firstOrNull { it.id == renderProfiles.selectedId }?.label ?: "RAWR NTRL"
                     // X14U: an imported LUT gets its own STRENGTH (mixed over RAWR NTRL); film doesn't use the profile.
@@ -1654,7 +1687,9 @@ internal fun X14uCaptureLayout(
                 }
                 "FILM" -> {
                     val q = filmQuick!!
-                    cells = listOf(X14uCell("film.preset", q.activePresetName, "PRESET", changed = q.modified)) +
+                    // Rextone: the look in use is the film look (LOOK chooses it), so no PRESET here.
+                    cells = (if (lookEngine) emptyList()
+                        else listOf(X14uCell("film.preset", q.activePresetName, "PRESET", changed = q.modified))) +
                         filmSectionCells(q)
                     editorFor = { key ->
                         if (key == "film.preset") {
@@ -1670,10 +1705,25 @@ internal fun X14uCaptureLayout(
                     val agx = renderProfiles.agx
                     val profileLabel = renderProfiles.options.firstOrNull { it.id == renderProfiles.selectedId }?.label ?: "AgX"
                     val q = if (agx != null) agxStripState(agx, state.renderExposureTenths, profileLabel) else toneStripState(state)
+                    // Rextone step 3: the look's Local tone and Dehaze switches follow the tone settings.
+                    val look = renderProfiles.look.takeIf { lookEngine }
                     cells = if (renderProfiles.log) listOf(X14uCell("tone.log", "—", "NO TONE IN LOG", enabled = false))
-                    else configCells(q)
+                    else configCells(q) + if (look != null) listOf(
+                        X14uCell("look.localtone", if (look.localToneOn) "On" else "Off", "LOCAL TONE",
+                            changed = look.localToneOn != (renderProfiles.savedLook?.localToneOn ?: look.localToneOn), groupStart = true),
+                        X14uCell("look.dehaze", if (look.dehazeOn) "On" else "Off", "DEHAZE",
+                            changed = look.dehazeOn != (renderProfiles.savedLook?.dehazeOn ?: look.dehazeOn))
+                    ) else emptyList()
                     val actions = if (agx != null) agxActions(dispatch) else toneActions(state, dispatch)
-                    editorFor = { key -> configEditor(key, q, actions) }
+                    editorFor = { key ->
+                        if (look != null && (key == "look.localtone" || key == "look.dehaze")) {
+                            val on = if (key == "look.localtone") look.localToneOn else look.dehazeOn
+                            X14uEditor.Chips(listOf("Off", "On"), if (on) 1 else 0, enabled = !renderProfiles.locked) { i ->
+                                val next = if (key == "look.localtone") look.copy(localToneOn = i == 1) else look.copy(dehazeOn = i == 1)
+                                onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(next))
+                            }
+                        } else configEditor(key, q, actions)
+                    }
                 }
             }
         }
@@ -1786,13 +1836,28 @@ internal fun X14uCaptureLayout(
         presetsOpen = false
         filmOpen = false
         panel = X14uPanel.Look
-        lookTab = "PROFILE"
+        lookTab = if (lookEngine) "LOOK" else "PROFILE"
         panelKey = key
+    }
+    // X14U Rextone step 3: with the look engine on, the grip steps through the shown looks (film looks only for the
+    // film recipe controls), stopping at the ends unless [wrap].
+    val stepLook: (Int, Boolean, Boolean) -> Unit = { steps, filmOnly, wrap ->
+        val items = renderProfiles.looks.filter { !filmOnly || it.film }
+        if (items.isNotEmpty() && !renderProfiles.locked) {
+            val cur = items.indexOfFirst { it.id == renderProfiles.activeLookId }
+            val next = when {
+                cur < 0 -> if (steps > 0) 0 else items.lastIndex
+                wrap -> (cur + steps).mod(items.size)
+                else -> (cur + steps).coerceIn(0, items.lastIndex)
+            }
+            if (next != cur) onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SavedLook(items[next].id))
+        }
     }
     val stepRecipe: (Int, Boolean) -> Unit = { steps, allowOff ->
         // X14U (Dec 21): hidden recipes are skipped.
         val items = filmRecipes.visible
-        if (!isVideo && items.isNotEmpty()) {
+        if (lookEngine) stepLook(steps, true, false)
+        else if (!isVideo && items.isNotEmpty()) {
             val on = state.filmSimEnabled
             val cur = if (!on) -1 else items.indexOfFirst { it.id == filmRecipes.activeId }
             val next = (cur + steps).coerceIn(if (allowOff) -1 else 0, items.lastIndex)
@@ -1845,7 +1910,11 @@ internal fun X14uCaptureLayout(
                     markGripShown()
                 }
             }
-            com.rawr.camera.settings.model.GripTarget.Profile -> {
+            com.rawr.camera.settings.model.GripTarget.Profile -> if (lookEngine) {
+                stepLook(steps, false, false)
+                showLook("look")
+                markGripShown()
+            } else {
                 val options = renderProfiles.options
                 if (!renderProfiles.locked && options.isNotEmpty()) {
                     val cur = options.indexOfFirst { it.id == renderProfiles.selectedId }
@@ -1889,7 +1958,7 @@ internal fun X14uCaptureLayout(
                 while (n in cells.indices && !cells[n].enabled) n += dir
                 if (panel == X14uPanel.Look && n !in cells.indices) {
                     // Past the tab's ends: the next / previous tab (round).
-                    val tabs = lookTabs(film)
+                    val tabs = lookTabs(film, lookEngine)
                     val t = (tabs.indexOf(lookTab).coerceAtLeast(0) + dir).mod(tabs.size)
                     lookTab = tabs[t]
                     panelMemory.lookTab = tabs[t]
@@ -1929,7 +1998,7 @@ internal fun X14uCaptureLayout(
             toolsOpen && toolsChoice != null -> toolsChoice = null
             toolsOpen -> toolsNav.tap()
             panel == X14uPanel.Look -> {
-                val tabs = lookTabs(film)
+                val tabs = lookTabs(film, lookEngine)
                 val t = (tabs.indexOf(lookTab).coerceAtLeast(0) + 1).mod(tabs.size)
                 lookTab = tabs[t]
                 panelMemory.lookTab = tabs[t]
@@ -1968,7 +2037,7 @@ internal fun X14uCaptureLayout(
             com.rawr.camera.settings.model.GripButton.Hdr -> if (!isVideo) dispatch(com.rawr.camera.architecture.ToggleMultiframe)
             com.rawr.camera.settings.model.GripButton.Film -> if (!isVideo) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
             com.rawr.camera.settings.model.GripButton.NextPreset -> stepPreset(1, true)
-            com.rawr.camera.settings.model.GripButton.NextFilmRecipe -> {
+            com.rawr.camera.settings.model.GripButton.NextFilmRecipe -> if (lookEngine) stepLook(1, true, true) else {
                 val items = filmRecipes.visible
                 if (!isVideo && items.isNotEmpty()) {
                     if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
@@ -2466,7 +2535,7 @@ internal fun X14uCaptureLayout(
                     dispatch = dispatch,
                     quick = quick,
                     panel = panel,
-                    lookTabs = lookTabs(film),
+                    lookTabs = lookTabs(film, lookEngine),
                     lookTab = lookTab,
                     onLookTab = {
                         lookTab = it
@@ -2688,16 +2757,38 @@ internal fun X14uCaptureLayout(
                 selected = null
             }
             val cancelFilmEdit: () -> Unit = {
+                val lookEdit = filmEdit == FILM_LOOK
                 filmRecipeActions.cancelEdit()
                 filmEdit = null
                 if (filmEditTurnedOn && state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
                 filmEditTurnedOn = false
                 selected = null
-                filmOpen = true
+                filmOpen = !lookEdit
             }
+            // Rextone step 3: the film look in use in the editor (long press on the look pill).
+            val beginLookFilmEdit: () -> Unit = {
+                filmSheet = null
+                filmEditTurnedOn = false
+                filmRecipeActions.beginEdit(null)
+                filmEdit = FILM_LOOK
+                filmOpen = false
+                presetsOpen = false
+                panel = null
+                selected = null
+            }
+            val activeLook = renderProfiles.looks.firstOrNull { it.id == renderProfiles.activeLookId }
             val editingRecipe = filmRecipes.items.firstOrNull { it.id == filmEdit }
             val saveFilmEdit: () -> Unit = {
-                if (editingRecipe != null) {
+                if (filmEdit == FILM_LOOK) {
+                    // Into the look (a built-in look asks for a name and becomes a look of its own).
+                    if (renderProfiles.lookBuiltIn) filmSheet = FILM_SAVE
+                    else {
+                        onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLook)
+                        filmRecipeActions.finishEdit()
+                        filmEdit = null
+                        selected = null
+                    }
+                } else if (editingRecipe != null) {
                     filmRecipeActions.update(editingRecipe.id)
                     filmRecipeActions.finishEdit()
                     filmEdit = null
@@ -2732,8 +2823,8 @@ internal fun X14uCaptureLayout(
                 X14uFilmEditorPanel(
                     q = filmQuick,
                     actions = filmActions(onFilmEvent),
-                    label = editingRecipe?.label ?: "F${filmRecipes.items.size + 1}",
-                    title = editingRecipe?.name ?: "New recipe",
+                    label = if (filmEdit == FILM_LOOK) activeLook?.number ?: "F" else editingRecipe?.label ?: "F${filmRecipes.items.size + 1}",
+                    title = if (filmEdit == FILM_LOOK) activeLook?.name ?: "Look" else editingRecipe?.name ?: "New recipe",
                     orientation = orientation,
                     onCancel = cancelFilmEdit,
                     onSave = saveFilmEdit,
@@ -2746,8 +2837,16 @@ internal fun X14uCaptureLayout(
                     .uprightLayoutInLandscape(orientation).width(minOf(fullHeight - top * 2, 560.dp))
                 else Modifier.zIndex(50f).align(Alignment.TopCenter).offset(y = top + 6.dp).padding(horizontal = 12.dp).fillMaxWidth()
                 X14uFilmRecipeSaveSheet(
-                    label = "F${filmRecipes.items.size + 1}",
+                    label = if (filmEdit == FILM_LOOK) "F${renderProfiles.looks.count { it.film } + 1}" else "F${filmRecipes.items.size + 1}",
                     onSave = { name ->
+                        if (filmEdit == FILM_LOOK) {
+                            onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLookAsNew(name))
+                            filmRecipeActions.finishEdit()
+                            filmEdit = null
+                            selected = null
+                            filmSheet = null
+                            return@X14uFilmRecipeSaveSheet
+                        }
                         filmRecipeActions.save(name)
                         filmSheet = null
                         if (filmEdit != null) {
@@ -2961,7 +3060,44 @@ internal fun X14uCaptureLayout(
                     // FILM plate (Nov 26): the active recipe. Nov 29: the only film control: tap for the strip (OFF
                     // first), double tap film on / off, long press the recipe editor (Dec 21); dim but live with film off.
                     val activeRecipe = filmRecipes.active.takeIf { film }
-                    X14uPresetPlate(
+                    // X14U Rextone step 3 (Dec 21): with the look engine on, the plate is the look in use ("L1 RAWR
+                    // NTRL", "F7 Portra", the changed mark while unsaved): tap opens the Look button on LOOK, long press
+                    // the editor (a film look's in the film editor; a tone look's in Settings until step 4), double tap
+                    // the default look (RAWR NTRL).
+                    if (lookEngine) X14uPresetPlate(
+                        label = activeLook?.number ?: "L",
+                        changed = renderProfiles.lookModified,
+                        name = activeLook?.name ?: "Look",
+                        accent = true,
+                        enabled = !recordingLock && !panoLocked,
+                        orientation = orientation,
+                        onTap = {
+                            val open = !(panel == X14uPanel.Look && lookTab == "LOOK")
+                            closeAll()
+                            if (open) {
+                                panel = X14uPanel.Look
+                                lookTab = "LOOK"
+                                panelMemory.lookTab = "LOOK"
+                                panelKey = "look"
+                            }
+                        },
+                        modifier = Modifier.widthIn(max = plateMax).alpha(recordingDim),
+                        tag = "x14u_look_badge",
+                        description = "Look",
+                        mirrored = true,
+                        onDoubleTap = {
+                            val default = renderProfiles.looks.firstOrNull { it.id == com.rawr.camera.settings.model.BuiltInLooks.NTRL_ID }
+                                ?: renderProfiles.looks.firstOrNull()
+                            if (default != null && !renderProfiles.locked)
+                                onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SavedLook(default.id))
+                        },
+                        onLongPress = {
+                            if (film && !isVideo) beginLookFilmEdit()
+                            else hostView.context.startActivity(com.rawr.camera.settings.SettingsActivity.openIntent(
+                                hostView.context, com.rawr.camera.settings.model.SettingsSection.Looks))
+                        },
+                        dim = false
+                    ) else X14uPresetPlate(
                         label = activeRecipe?.label ?: "F",
                         changed = activeRecipe != null && filmRecipes.modified,
                         name = when {
@@ -3029,8 +3165,9 @@ internal fun X14uCaptureLayout(
     }
 }
 
-private fun lookTabs(film: Boolean): List<String> = buildList {
-    add("PROFILE")
+private fun lookTabs(film: Boolean, lookEngine: Boolean = false): List<String> = buildList {
+    // Rextone (step 3): LOOK chooses the look (film looks too) in PROFILE's place.
+    add(if (lookEngine) "LOOK" else "PROFILE")
     add("TONE")
     add("HL")
     if (film) add("FILM")
@@ -3367,7 +3504,7 @@ private fun X14uLensRow(
             when (panel) {
                 X14uPanel.Look -> {
                     lookTabs.forEach { tab ->
-                        val on = tab == lookTab || (tab == "PROFILE" && lookTab !in lookTabs)
+                        val on = tab == lookTab || (tab == lookTabs.firstOrNull() && lookTab !in lookTabs)
                         PillItem(if (tab == "HL") "HIGHLIGHTS" else tab, on, orientation, width = null) {
                             haptics.selection()
                             onLookTab(tab)

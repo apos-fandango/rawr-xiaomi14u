@@ -626,6 +626,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 p[Keys.lookLibrary]?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }
             ),
             activeLookId = p[Keys.activeLookId],
+            filmLooksMade = p[Keys.filmLooksMade] ?: d.filmLooksMade,
             rextoneReferences = rextoneReferencesFromJson(p[Keys.rextoneReferences]?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }),
             filmSimEnabled = p[Keys.filmSimEnabled] ?: d.filmSimEnabled,
             viewfinderDivisor = (p[Keys.viewfinderDivisor] ?: d.viewfinderDivisor).coerceIn(1, 4),
@@ -901,6 +902,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         if (look != null) p[Keys.lookSettings] = look.toJson().toString() else p.remove(Keys.lookSettings)
         p[Keys.lookLibrary] = v.lookLibrary.toJson().toString()
         if (v.activeLookId != null) p[Keys.activeLookId] = v.activeLookId else p.remove(Keys.activeLookId)
+        p[Keys.filmLooksMade] = v.filmLooksMade
         p[Keys.rextoneReferences] = v.rextoneReferences.toJson().toString()
         p[Keys.filmSimEnabled] = v.filmSimEnabled
         p[Keys.viewfinderDivisor] = v.viewfinderDivisor.coerceIn(1, 4)
@@ -1233,6 +1235,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val lookSettings = stringPreferencesKey("look_engine_look_v1")
         val lookLibrary = stringPreferencesKey("look_library_v1")
         val activeLookId = stringPreferencesKey("active_look_id")
+        val filmLooksMade = booleanPreferencesKey("x14u_film_looks_made")
         val rextoneReferences = stringPreferencesKey("rextone_references_v1")
         val filmSimEnabled = booleanPreferencesKey("film_sim_enabled")
         val viewfinderDivisor = intPreferencesKey("viewfinder_divisor")

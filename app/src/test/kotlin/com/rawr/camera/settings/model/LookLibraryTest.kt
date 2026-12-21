@@ -121,7 +121,8 @@ class LookLibraryTest {
     @Test fun existingSettingsLandOnABuiltInOrBecomeTheUsersOwnLook() {
         val ntrl = base().copy(lookEngineEnabled = true).withLookLibraryReady()
         assertEquals(BuiltInLooks.NTRL_ID, ntrl.activeLookId)
-        assertEquals(2, ntrl.lookLibrary.looks.size)
+        // X14U: the film recipes join as film looks; the tone looks are the two built-ins.
+        assertEquals(2, ntrl.lookLibrary.looks.count { !it.id.startsWith(FILM_LOOK_PREFIX) })
         val custom = base().copy(lookEngineEnabled = true, look = soft).withLookLibraryReady()
         assertEquals("My Sigmoid", custom.activeSavedLook()?.name)
         assertEquals(soft, custom.activeSavedLook()?.look)
@@ -170,7 +171,56 @@ class LookLibraryTest {
         assertEquals(LookSettings(), c.state.value.values.effectiveLook())
         c.dispatch(AddLookToLibrary("From a file", soft))
         c.dispatch(DeleteLook(c.state.value.values.lookLibrary.looks.last().id))
-        assertEquals(2, c.state.value.values.lookLibrary.looks.size)
+        assertEquals(2, c.state.value.values.lookLibrary.looks.count { !it.id.startsWith(FILM_LOOK_PREFIX) })
+    }
+
+    // ---- X14U Rextone step 3: film recipes as film looks ----
+
+    @Test fun filmRecipesBecomeFilmLooksOnce() {
+        val v = base().copy(lookEngineEnabled = true).withLookLibraryReady()
+        val recipes = v.orderedFilmPresets()
+        val filmLooks = v.lookLibrary.looks.filter { it.id.startsWith(FILM_LOOK_PREFIX) }
+        assertEquals(recipes.map { filmLookId(it.id) }, filmLooks.map { it.id })
+        assertTrue(filmLooks.all { it.look.filmOn })
+        assertEquals(recipes.first().look, filmLooks.first().look.film)
+        // Hidden recipes (the plain stocks) are hidden looks.
+        assertEquals(v.hiddenFilmPresetIds().map(::filmLookId).toSet(), filmLooks.filter { !it.enabled }.map { it.id }.toSet())
+        assertTrue(v.filmLooksMade)
+        // Once: a deleted film look stays deleted.
+        val gone = v.withLookLibrary(v.lookLibrary.delete(filmLooks.first().id)).withLookLibraryReady()
+        assertNull(gone.lookLibrary.byId(filmLooks.first().id))
+        // Numbers: L for tone looks, F for film looks, each in list order.
+        val n = v.lookLibrary.numbers()
+        assertEquals("L1", n[BuiltInLooks.NTRL_ID])
+        assertEquals("L2", n[BuiltInLooks.AGX_RAWR_ID])
+        assertEquals("F1", n[filmLooks.first().id])
+        assertEquals("F${filmLooks.size}", n[filmLooks.last().id])
+    }
+
+    @Test fun aRecipeInUseLandsOnItsFilmLook() {
+        val recipe = base().orderedFilmPresets()[2]
+        val before = base().copy(filmSimEnabled = true, filmSimLook = recipe.look, selectedFilmPresetId = recipe.id)
+        val v = before.copy(lookEngineEnabled = true).withLookLibraryReady()
+        assertEquals(filmLookId(recipe.id), v.activeLookId)
+        assertTrue(v.filmOn())
+        assertEquals(recipe.look, v.filmValues())
+        assertFalse(v.isLookModified())
+    }
+
+    @Test fun presetLookGroupKeepsTheLook() {
+        val v = base().copy(lookEngineEnabled = true).withLookLibraryReady()
+        val film = v.lookLibrary.looks.first { it.id.startsWith(FILM_LOOK_PREFIX) && it.enabled }
+        val snap = v.selectingLook(film.id)
+        val back = v.withPresetGroups(snap, setOf(PresetGroup.Look))
+        assertEquals(film.id, back.activeLookId)
+        assertEquals(film.look, back.effectiveLook())
+        // A Film group alone gives the look in use the preset's film.
+        val filmOnly = v.withPresetGroups(snap, setOf(PresetGroup.Film))
+        assertEquals(BuiltInLooks.NTRL_ID, filmOnly.activeLookId)
+        assertTrue(filmOnly.effectiveLook().filmOn)
+        assertEquals(film.look.film, filmOnly.effectiveLook().film)
+        // Presets saved without the engine leave the look alone.
+        assertEquals(v.activeLookId, v.withPresetGroups(base(), setOf(PresetGroup.Look)).activeLookId)
     }
 
     @Test fun agxEditsGoIntoTheLookNotIntoTheAppsOwnAgxSettings() {

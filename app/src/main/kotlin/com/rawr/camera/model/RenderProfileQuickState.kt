@@ -74,4 +74,11 @@ data class RenderProfileQuickState(
     val lookDiscarded: Boolean = false
 )
 
-data class LookQuickItem(val id: String, val name: String, val film: Boolean, val builtIn: Boolean = false)
+data class LookQuickItem(
+    val id: String,
+    val name: String,
+    val film: Boolean,
+    val builtIn: Boolean = false,
+    /** X14U: "L2" / "F7", the look's number on the capture screen (X14uFilmLooks.numbers). */
+    val number: String = ""
+)

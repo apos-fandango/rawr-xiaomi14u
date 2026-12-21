@@ -172,6 +172,8 @@ fun SettingsValues.savingLookAsNew(name: String): SettingsValues {
  */
 fun SettingsValues.withLookLibraryReady(): SettingsValues {
     if (!lookEngineEnabled && look == null) return this
+    // X14U: the film recipes join the library as film looks first (once).
+    if (lookEngineEnabled && !filmLooksMade) return withFilmLooks().withLookLibraryReady()
     if (activeSavedLook() != null) return this
     val current = effectiveLook()
     BuiltInLooks.all.firstOrNull { it.look == current }?.let { return copy(look = current, activeLookId = it.id) }
