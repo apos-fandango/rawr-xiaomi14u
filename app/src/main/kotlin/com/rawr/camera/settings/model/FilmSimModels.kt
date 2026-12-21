@@ -716,6 +716,7 @@ fun SettingsValues.withFilmPresetRenamed(id: String, name: String): SettingsValu
 
 fun SettingsValues.withFilmPresetDeleted(id: String): SettingsValues = copy(
     filmPresets = filmPresets.filterNot { it.id == id },
+    filmDrafts = filmDrafts - id,  // upstream #221: a deleted recipe's unsaved edits go with it
     selectedFilmPresetId = selectedFilmPresetId?.takeUnless { it == id },
     filmPresetOrder = filmPresetOrder.split(',').filter { it.isNotBlank() && it != id }.joinToString(",")
 )

@@ -3,6 +3,8 @@ package com.rawr.camera.settings.preferences
 import com.rawr.camera.settings.model.withLensOverrides
 import com.rawr.camera.settings.model.AgxCatalog
 import com.rawr.camera.settings.model.FocusLoupeSettings
+import com.rawr.camera.settings.model.FilmPreset
+import com.rawr.camera.settings.model.FlashMode
 import com.rawr.camera.settings.model.AgxParameter
 import com.rawr.camera.settings.model.AgxPreset
 import com.rawr.camera.settings.model.AgxValues
@@ -588,6 +590,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             selectedAgxLookId = savedAgxId(Keys.selectedAgxLookId, agxPreset),
             videoAgxLookId = savedAgxId(Keys.videoAgxLookId, videoAgxPreset),
             agxValues = agxValues,
+            agxDrafts = decodeAgxDrafts(p[Keys.agxDrafts]),
             agxLooks = agxLooks,
             srgbTone = ProfileTone(
                 renderExposure = p[Keys.srgbToneRenderExposure] ?: 0f,
@@ -618,6 +621,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             filmSimLook = FilmSimCodec.decodeLook(p[Keys.filmSimLook]) ?: d.filmSimLook,
             selectedFilmPresetId = p[Keys.selectedFilmPresetId],
             filmPresets = FilmSimCodec.decodePresets(p[Keys.filmPresets]),
+            filmDrafts = FilmSimCodec.decodePresets(p[Keys.filmDrafts]).associate { it.id to it.look },
             multiframeBaseFrameMode = enumOrDefault(p[Keys.multiframeBaseFrameMode], d.multiframeBaseFrameMode),
             multiframeCpuAlign = enumOrDefault(p[Keys.multiframeCpuAlign], d.multiframeCpuAlign),
             multiframeChromaDenoise = p[Keys.multiframeChromaDenoise] ?: d.multiframeChromaDenoise,
@@ -842,6 +846,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.selectedAgxLookId] = v.selectedAgxLookId.orEmpty()
         p[Keys.videoAgxLookId] = v.videoAgxLookId.orEmpty()
         p[Keys.agxValues] = encodeAgxValues(v.agxValues)
+        p[Keys.agxDrafts] = encodeAgxDrafts(v.agxDrafts)
         p[Keys.agxLooks] = LookFileCodec.encodeAgxLooks(v.agxLooks)
         p[Keys.srgbToneRenderExposure] = v.srgbTone.renderExposure
         p[Keys.srgbToneBlacks] = v.srgbTone.blacks
@@ -887,6 +892,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             p[Keys.selectedFilmPresetId] = v.selectedFilmPresetId
         }
         p[Keys.filmPresets] = FilmSimCodec.encodePresets(v.filmPresets)
+        p[Keys.filmDrafts] = FilmSimCodec.encodePresets(v.filmDrafts.map { (id, look) -> FilmPreset(id, "", look) })
         p[Keys.multiframeBaseFrameMode] = v.multiframeBaseFrameMode.name
         p[Keys.multiframeCpuAlign] = v.multiframeCpuAlign.name
         p[Keys.multiframeChromaDenoise] = v.multiframeChromaDenoise
@@ -1047,6 +1053,16 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             }
         }.toMap()
 
+    private fun encodeAgxDrafts(drafts: Map<String, AgxValues>): String =
+        drafts.entries.sortedBy { it.key }.joinToString(";") { (key, v) -> key + "=" + v.toNativeArray().joinToString(",") }
+
+    private fun decodeAgxDrafts(raw: String?): Map<String, AgxValues> =
+        raw.orEmpty().split(';').mapNotNull { entry ->
+            val key = entry.substringBefore('=').takeIf { it.isNotEmpty() && '=' in entry } ?: return@mapNotNull null
+            val n = entry.substringAfter('=').split(',').mapNotNull { it.toFloatOrNull() }
+            if (n.size == AgxParameter.entries.size) key to AgxValues(n) else null
+        }.toMap()
+
     private companion object {
         const val LEGACY_SCHEMA_VERSION = 0
         const val CURRENT_SCHEMA_VERSION = 39
@@ -1168,6 +1184,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val selectedAgxLookId = stringPreferencesKey("selected_agx_look_id")
         val videoAgxLookId = stringPreferencesKey("video_agx_look_id")
         val agxValues = stringPreferencesKey("agx_values")
+        val agxDrafts = stringPreferencesKey("agx_drafts")
         val videoColorRenderProfile = stringPreferencesKey("video_color_render_profile")
         val videoUserLutProfileId = stringPreferencesKey("video_user_lut_profile_id")
         val videoLogEnabled = booleanPreferencesKey("video_log_enabled")
@@ -1196,6 +1213,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val filmSimLook = stringPreferencesKey("film_sim_look")
         val selectedFilmPresetId = stringPreferencesKey("selected_film_preset_id")
         val filmPresets = stringPreferencesKey("film_presets")
+        val filmDrafts = stringPreferencesKey("film_drafts")
         val agxLooks = stringPreferencesKey("agx_looks")
         val multiframeBaseFrameMode = stringPreferencesKey("multiframe_base_frame_mode")
         val multiframeCpuAlign = stringPreferencesKey("multiframe_cpu_align")

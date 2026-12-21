@@ -5,7 +5,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import com.rawr.camera.model.RenderProfileSelection
 import com.rawr.camera.settings.architecture.withAgxDefault
+import com.rawr.camera.settings.architecture.SetFilmSimNumericValue
 import com.rawr.camera.settings.architecture.withAgxValue
+import com.rawr.camera.settings.architecture.withFilmNumeric
+import com.rawr.camera.settings.architecture.withFilmPreset
 import com.rawr.camera.settings.model.*
 import kotlin.test.*
 import org.junit.runner.RunWith
@@ -55,5 +58,22 @@ class AgxLookSelectionPreferencesTest {
         assertEquals(photo, migrated.selectedAgxLook())
         val builtIn = migrated.withRenderProfile(RenderProfileSelection.Agx(photo.base))
         assertNull(repository.decodeBackup(repository.encodeForBackup(builtIn))!!.selectedAgxLook())
+    }
+
+    @Test fun draftsOfInactiveLooksSurviveStorage() {
+        val film = FilmFactoryPresets.all
+        val edited = defaults.copy(agxLooks = listOf(photo))
+            .withRenderProfile(RenderProfileSelection.SavedAgx(photo.id))
+            .withAgxValue(AgxParameter.Contrast, 2.5f)
+            .withRenderProfile(RenderProfileSelection.Agx(photo.base))
+            .withFilmPreset(film[0].id)
+            .withFilmNumeric(SetFilmSimNumericValue(FilmSimNumericParameter.GrainAmount, 0.9f))
+            .withFilmPreset(film[1].id)
+        val restored = repository.decodeBackup(repository.encodeForBackup(edited))!!
+        assertEquals(2.5f, restored.agxDrafts.getValue(photo.id).valueOf(AgxParameter.Contrast))
+        assertEquals(0.9f, restored.filmDrafts.getValue(film[0].id).grainAmount)
+        assertEquals(2.5f, restored.withRenderProfile(RenderProfileSelection.SavedAgx(photo.id))
+            .activeAgxValues().valueOf(AgxParameter.Contrast))
+        assertEquals(0.9f, restored.withFilmPreset(film[0].id).filmSimLook.grainAmount)
     }
 }

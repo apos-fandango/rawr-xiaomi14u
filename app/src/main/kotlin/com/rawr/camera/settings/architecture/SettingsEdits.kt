@@ -3,9 +3,17 @@ package com.rawr.camera.settings.architecture
 import com.rawr.camera.settings.model.*
 
 /** Shared edit rules for global settings, capture shortcuts, and independent renderer recipes. */
+/**
+ * Selects a film preset without losing edits: the look being left is kept as its draft when it differs from its
+ * preset, and the target comes back as its draft if it has one. Selecting the active preset reverts it.
+ */
 internal fun SettingsValues.withFilmPreset(id: String): SettingsValues {
     val preset = (FilmFactoryPresets.all + filmPresets).firstOrNull { it.id == id } ?: return this
-    return copy(filmSimLook = preset.look, selectedFilmPresetId = preset.id)
+    val from = selectedFilmPreset()
+    val kept = if (from == null || from.id == id) filmDrafts
+        else if (filmSimLook != from.look) filmDrafts + (from.id to filmSimLook) else filmDrafts - from.id
+    val look = if (from?.id == id) preset.look else kept[id] ?: preset.look
+    return copy(filmSimLook = look, selectedFilmPresetId = preset.id, filmDrafts = kept - id)
 }
 
 internal fun SettingsValues.withFilmNumeric(

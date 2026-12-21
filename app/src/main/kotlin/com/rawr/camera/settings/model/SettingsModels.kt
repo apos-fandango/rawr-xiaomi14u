@@ -762,6 +762,8 @@ data class SettingsValues(
     val agxValues: Map<AgxPreset, AgxValues> = emptyMap(),
     /** User-saved AgX looks; applying one writes its values into its base look. */
     val agxLooks: List<AgxLook> = emptyList(),
+    /** Unsaved AgX edits of the looks that are not active, by [agxLookKey]; the active look's live in [agxValues]. */
+    val agxDrafts: Map<String, AgxValues> = emptyMap(),
     val videoColorRenderProfile: ColorRenderProfile = ColorRenderProfile.RawrBase,
     val videoUserLutProfileId: String? = null,
     val videoLogEnabled: Boolean = false,
@@ -775,6 +777,8 @@ data class SettingsValues(
     val filmSimLook: FilmSimLook = FilmFactoryPresets.baseLook,
     val selectedFilmPresetId: String? = null,
     val filmPresets: List<FilmPreset> = emptyList(),
+    /** Unsaved edits of the film presets that are not selected, by preset id; the selected one's live in [filmSimLook]. */
+    val filmDrafts: Map<String, FilmSimLook> = emptyMap(),
     val multiframeBaseFrameMode: MultiframeBaseFrameMode = MultiframeBaseFrameMode.Sharpest,
     // Rexture only: render the JPEG from the merged RGB (no re-mosaic, no demosaic setting). The DNG is unaffected. Off by
     // default in X14U (upstream #158 turns it on): with site chroma it is as clean and sharp as re-mosaic + AMaZE and ~210 ms faster per 12 MP capture.

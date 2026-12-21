@@ -60,8 +60,7 @@ internal fun reduceAgxLooks(state: SettingsUiState, action: SettingsApplicationA
             if (name.isEmpty() || !v.isAgxActive()) state
             else {
                 val look = AgxLook(newPresetId(v.agxLooks.map { it.id }), name, v.regularAgxPreset(), v.activeAgxValues())
-                state.withValues(v.copy(agxLooks = v.agxLooks + look).withRenderProfile(
-                    com.rawr.camera.model.RenderProfileSelection.SavedAgx(look.id)))
+                state.withValues(v.copy(agxLooks = v.agxLooks + look).withSavedAgxApplied(look))
             }
         }
         is ImportAgxLook -> {
@@ -79,11 +78,15 @@ internal fun reduceAgxLooks(state: SettingsUiState, action: SettingsApplicationA
             else state.withValues(v.copy(agxLooks = v.agxLooks.map { if (it.id == action.id) it.copy(name = name) else it }))
         }
         is DeleteAgxLook -> state.withValues(v.copy(agxLooks = v.agxLooks.filterNot { it.id == action.id },
+            agxDrafts = v.agxDrafts - action.id,
             selectedAgxLookId = v.selectedAgxLookId?.takeUnless { it == action.id },
             videoAgxLookId = v.videoAgxLookId?.takeUnless { it == action.id }))
-        is UpdateAgxLook -> if (!v.isAgxActive()) state else state.withValues(v.copy(agxLooks = v.agxLooks.map {
-            if (it.id == action.id) it.copy(base = v.regularAgxPreset(), values = v.activeAgxValues()) else it
-        }).withRenderProfile(com.rawr.camera.model.RenderProfileSelection.SavedAgx(action.id)))
+        is UpdateAgxLook -> if (!v.isAgxActive()) state else {
+            val updated = AgxLook(action.id, v.agxLooks.firstOrNull { it.id == action.id }?.name ?: return state,
+                v.regularAgxPreset(), v.activeAgxValues())
+            state.withValues(v.copy(agxLooks = v.agxLooks.map { if (it.id == action.id) updated else it })
+                .withSavedAgxApplied(updated))
+        }
         else -> error("Unsupported AgX look action: $action")
     }
 }

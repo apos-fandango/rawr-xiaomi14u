@@ -10,20 +10,10 @@ fun SettingsValues.withRenderProfile(selection: RenderProfileSelection): Setting
         else if (isVideo) copy(videoColorRenderProfile = selection.profile, videoUserLutProfileId = null)
         else copy(colorRenderProfile = selection.profile, selectedUserLutProfileId = null)
     }
-    is RenderProfileSelection.Agx -> when {
-        isLogActive -> this
-        isVideo -> copy(videoColorRenderProfile = ColorRenderProfile.AgX, videoAgxPreset = selection.preset,
-            videoUserLutProfileId = null, videoAgxLookId = null)
-        else -> copy(colorRenderProfile = ColorRenderProfile.AgX, agxPreset = selection.preset,
-            selectedUserLutProfileId = null, selectedAgxLookId = null)
-    }
+    is RenderProfileSelection.Agx -> if (isLogActive) this else withAgxLook(selection.preset, null)
     is RenderProfileSelection.SavedAgx -> {
         val look = agxLooks.firstOrNull { it.id == selection.lookId }
-        if (isLogActive || look == null) this
-        else withRenderProfile(RenderProfileSelection.Agx(look.base))
-            .copy(agxValues = agxValues + (look.base to look.values),
-                selectedAgxLookId = if (isVideo) selectedAgxLookId else look.id,
-                videoAgxLookId = if (isVideo) look.id else videoAgxLookId)
+        if (isLogActive || look == null) this else withAgxLook(look.base, look)
     }
     is RenderProfileSelection.Imported -> {
         if (isLogActive || userLutProfiles.none { it.id == selection.profileId && it.stages.isNotEmpty() }) this
