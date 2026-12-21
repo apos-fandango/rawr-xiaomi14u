@@ -125,6 +125,17 @@ class SettingsModelTest {
         }
     }
 
+    @Test fun factoryPresetsAreUniqueAndKnownStocks() {
+        val all = FilmFactoryPresets.all
+        assertEquals(all.size, all.map { it.id }.toSet().size)
+        assertEquals(all.size, all.map { it.look }.toSet().size)
+        for (preset in all) {
+            assertTrue(preset.look.film in FilmStocks.films.indices, preset.id)
+            assertTrue(preset.look.paper in FilmStocks.papers.indices, preset.id)
+            assertEquals(preset.look.film in FilmStocks.positiveFilmIndices, preset.look.process == 1, preset.id)
+        }
+    }
+
     @Test fun dngCompressionDefaultsToLossless() {
         val controller = PersistentSettingsController()
         assertEquals("dng.lossless", controller.state.value.values.dngCompressionId)

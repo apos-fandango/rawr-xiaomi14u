@@ -17,6 +17,7 @@ import com.rawr.camera.settings.model.withWideOpenF163
 import com.rawr.camera.settings.model.runAsTarget
 import com.rawr.camera.settings.model.runsAsCompanion
 import com.rawr.camera.settings.model.runsAsCompanionForShot
+import com.rawr.camera.settings.model.filmNumericBase
 import com.rawr.camera.integration.NativeCaptureScreenController
 import com.rawr.camera.integration.RawPreviewCoordinator
 import com.rawr.camera.integration.StillCaptureCoordinator
@@ -1368,7 +1369,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                     SetFilmSimNumericValue(event.parameter, event.value), quantize = true, enableGrain = true
                 )
                 is com.rawr.camera.architecture.CaptureFilmEvent.ResetNumeric -> current.withFilmNumeric(
-                    SetFilmSimNumericValue(event.parameter, FilmSimSpecs.forParameter(event.parameter).defaultValue)
+                    SetFilmSimNumericValue(event.parameter, current.filmNumericBase(event.parameter))
                 )
                 is com.rawr.camera.architecture.CaptureFilmEvent.ScrubDiscrete -> {
                     if (event.index !in event.field.options().indices) current else current.withFilmDiscrete(

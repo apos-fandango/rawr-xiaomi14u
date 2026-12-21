@@ -678,6 +678,13 @@ fun SettingsValues.isFilmPresetModified(): Boolean {
     return filmSimLook != base.look
 }
 
+/**
+ * What "unchanged" means for a film control: the selected preset's own value (the look Revert
+ * restores), or the catalog default when no preset is selected (Custom).
+ */
+fun SettingsValues.filmNumericBase(parameter: FilmSimNumericParameter): Float =
+    selectedFilmPreset()?.look?.numericValue(parameter) ?: FilmSimSpecs.forParameter(parameter).defaultValue
+
 fun SettingsValues.isUserFilmPreset(id: String): Boolean =
     filmPresets.any { it.id == id }
 
@@ -750,6 +757,28 @@ object FilmFactoryPresets {
         FilmPreset(
             "velvia", "Velvia Vivid",
             baseLook.copy(film = 18, filmExposureEv = -0.2f, printGamma = 1.15f, process = 1)
-        )
+        ),
+        // Plain stocks: each stock with its upstream default paper, workflow and DIR coupling
+        // matrix, and nothing else (no grain, halation, diffusion or scanner). Portra 400 on
+        // Portra Endura is the first preset above.
+        FilmPreset("stock_ektar_100", "Ektar 100", baseLook.copy(film = 0, paper = 4)),
+        FilmPreset("stock_portra_160", "Portra 160", baseLook.copy(film = 1, paper = 4)),
+        FilmPreset("stock_portra_800", "Portra 800", baseLook.copy(film = 3, paper = 4)),
+        FilmPreset("stock_portra_800_1", "Portra 800 +1", baseLook.copy(film = 4, paper = 4)),
+        FilmPreset("stock_portra_800_2", "Portra 800 +2", baseLook.copy(film = 5, paper = 4)),
+        FilmPreset("stock_gold_200", "Gold 200", baseLook.copy(film = 6, paper = 4)),
+        FilmPreset("stock_ultramax_400", "Ultramax 400", baseLook.copy(film = 7, paper = 4)),
+        FilmPreset("stock_vision3_50d", "Vision3 50D", baseLook.copy(film = 8, paper = 6)),
+        FilmPreset("stock_vision3_250d", "Vision3 250D", baseLook.copy(film = 9, paper = 6)),
+        FilmPreset("stock_verita_200d", "Verita 200D", baseLook.copy(film = 10, paper = 6)),
+        FilmPreset("stock_vision3_200t", "Vision3 200T", baseLook.copy(film = 11, paper = 6)),
+        FilmPreset("stock_vision3_500t", "Vision3 500T", baseLook.copy(film = 12, paper = 6)),
+        FilmPreset("stock_pro_400h", "Pro 400H", baseLook.copy(film = 13, paper = 5)),
+        FilmPreset("stock_c200", "C200", baseLook.copy(film = 14, paper = 5)),
+        FilmPreset("stock_xtra_400", "Xtra 400", baseLook.copy(film = 15, paper = 5)),
+        FilmPreset("stock_ektachrome_100", "Ektachrome 100", baseLook.copy(film = 16, paper = 3, process = 1, dirCouplersGammaSameLayerR = 0.12f, dirCouplersGammaSameLayerG = 0.08f, dirCouplersGammaSameLayerB = 0.06f, dirCouplersGammaRToG = 0.12f, dirCouplersGammaRToB = 0.06f, dirCouplersGammaGToR = 0.08f, dirCouplersGammaGToB = 0.06f, dirCouplersGammaBToR = 0.06f, dirCouplersGammaBToG = 0.06f)),
+        FilmPreset("stock_kodachrome_64", "Kodachrome 64", baseLook.copy(film = 17, paper = 3, process = 1, dirCouplersGammaSameLayerR = 0.12f, dirCouplersGammaSameLayerG = 0.08f, dirCouplersGammaSameLayerB = 0.06f, dirCouplersGammaRToG = 0.12f, dirCouplersGammaRToB = 0.06f, dirCouplersGammaGToR = 0.08f, dirCouplersGammaGToB = 0.06f, dirCouplersGammaBToR = 0.06f, dirCouplersGammaBToG = 0.06f)),
+        FilmPreset("stock_velvia_100", "Velvia 100", baseLook.copy(film = 18, paper = 3, process = 1, dirCouplersGammaSameLayerR = 0.108f, dirCouplersGammaSameLayerG = 0.072f, dirCouplersGammaSameLayerB = 0.054f, dirCouplersGammaRToG = 0.108f, dirCouplersGammaRToB = 0.054f, dirCouplersGammaGToR = 0.072f, dirCouplersGammaGToB = 0.054f, dirCouplersGammaBToR = 0.054f, dirCouplersGammaBToG = 0.054f)),
+        FilmPreset("stock_provia_100f", "Provia 100F", baseLook.copy(film = 19, paper = 3, process = 1, dirCouplersGammaSameLayerR = 0.156f, dirCouplersGammaSameLayerG = 0.104f, dirCouplersGammaSameLayerB = 0.078f, dirCouplersGammaRToG = 0.156f, dirCouplersGammaRToB = 0.078f, dirCouplersGammaGToR = 0.104f, dirCouplersGammaGToB = 0.078f, dirCouplersGammaBToR = 0.078f, dirCouplersGammaBToG = 0.078f)),
     )
 }
