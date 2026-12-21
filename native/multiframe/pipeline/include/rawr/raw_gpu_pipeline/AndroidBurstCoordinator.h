@@ -89,6 +89,10 @@ struct BurstRunResult {
     std::uint32_t warmPixelsFound = 0;
     std::uint32_t warmFramesUsed = 0;
     double warmMs = 0.0;
+    // X14U (Dec 21): the sites the mean found ([x0, y0, ...], frame coordinates of this run), for the app's per-lens
+    // memory; and how many known sites (setKnownWarmSites) were hidden with them.
+    std::vector<std::int32_t> warmSites{};
+    std::uint32_t warmKnown = 0;
 };
 // Synchronous correctness executor. The app runs it on a background worker while
 // borrowing pinned RAW16 images from RawImageRing. It uses the app's existing Vulkan queue via Submit.
@@ -174,6 +178,9 @@ class AndroidBurstCoordinator final {
     void setRextureMovingRestore(bool on) noexcept { rextureMovingRestore_ = on; }
     // X14U (Dec 21): warm pixels found on the burst's mean (debug.rawr.hot.mean 0 turns it off, for A/B).
     void setWarmPixelMean(bool on) noexcept { warmMean_ = on; }
+    // X14U (Dec 21): warm-cluster sites learned from earlier merges of this lens and size ([x0, y0, ...], coordinates of the
+    // next run's frames), hidden with the ones the mean finds (radius 4). Kept until replaced; off with the mean switch.
+    void setKnownWarmSites(std::vector<std::int32_t> sites) { knownWarm_ = std::move(sites); }
     // X14U: Rexture grain evening (raw_merge_rexture_gpu::Config::grainEven) for the next run(): 1 on, 0 off.
     void setRextureGrainEven(int mode) noexcept { rextureGrainEven_ = mode; }
     // Rexture companions: submit each chunk while the previous one still runs, so the GPU does not idle between them (on
@@ -294,6 +301,8 @@ class AndroidBurstCoordinator final {
     void prepareDefectList(const std::vector<BurstFrame>& frames, std::uint32_t ref, const FrameConsumed& frameConsumed,
                            const FrameLoad& frameLoad);
     bool warmMean_ = true;
+    std::vector<std::int32_t> knownWarm_, warmSites_;
+    std::uint32_t warmListCount_ = 0, warmKnownUsed_ = 0;
     std::uint32_t warmFound_ = 0, warmFrames_ = 0;
     double warmMs_ = 0.0;
     // Hides the frame's sensor defects in place, before a merge reads it (records into command_).

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <atomic>
 #include <cmath>
 #include <thread>
@@ -35,6 +36,34 @@ std::size_t concealHotPixelsInPackedRaw16(std::vector<uint8_t>& raw16, uint32_t 
                                     ? candidates[n / 2]
                                     : static_cast<uint16_t>((candidates[n / 2 - 1] + candidates[n / 2] + 1) / 2);
         pixels[static_cast<std::size_t>(y) * width + x] = median;
+        ++concealed;
+    }
+    return concealed;
+}
+
+std::size_t concealClustersInPackedRaw16(std::vector<uint8_t>& raw16, uint32_t width, uint32_t height,
+                                         const std::vector<int32_t>& sites) noexcept {
+    if (width == 0 || height == 0 || sites.size() < 2) return 0;
+    if (raw16.size() != static_cast<std::size_t>(width) * height * sizeof(uint16_t)) return 0;
+    auto* pixels = reinterpret_cast<uint16_t*>(raw16.data());
+    const int32_t w = static_cast<int32_t>(width), h = static_cast<int32_t>(height);
+    std::size_t concealed = 0;
+    for (std::size_t i = 0; i + 1 < sites.size(); i += 2) {
+        const int32_t x = sites[i], y = sites[i + 1];
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        std::array<uint16_t, 16> ring{};
+        std::size_t n = 0;
+        for (int32_t dy = -4; dy <= 4; dy += 2)
+            for (int32_t dx = -4; dx <= 4; dx += 2) {
+                if (std::abs(dx) != 4 && std::abs(dy) != 4) continue;
+                const int32_t qx = x + dx, qy = y + dy;
+                if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue;
+                ring[n++] = pixels[static_cast<std::size_t>(qy) * width + qx];
+            }
+        if (n == 0) continue;
+        std::sort(ring.begin(), ring.begin() + n);
+        pixels[static_cast<std::size_t>(y) * width + x] =
+            (n % 2 == 1) ? ring[n / 2] : static_cast<uint16_t>((ring[n / 2 - 1] + ring[n / 2] + 1) / 2);
         ++concealed;
     }
     return concealed;

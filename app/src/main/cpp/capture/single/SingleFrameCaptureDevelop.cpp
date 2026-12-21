@@ -65,6 +65,8 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
         std::shared_ptr<const std::vector<uint8_t>> demosaicRaw(capturedHandle, &captured.raw16);
         // No map from the camera (X14U: none on any camera): find the defects in this frame.
         std::vector<int32_t> detectedHot;
+        // X14U (Dec 21): warm-pixel clusters learned from this lens's merges (HotPixelMemory::knownWarm), filled from 4 pixels out.
+        std::vector<int32_t> warmHot;
         const bool detect = captured.metadata.hotPixelMap.empty() && !captured.raw16.empty() &&
                             captured.width * sizeof(uint16_t) == captured.packedRowStrideBytes;
         if (detect) {
@@ -140,19 +142,21 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
             }
             const auto learned = develop::HotPixelMemory::learn(filesDir_, mapKey, captured.width, captured.height,
                                                                 weight > 1 ? teachSites : candidates, 2, weight);
+            warmHot = develop::HotPixelMemory::knownWarm(mapKey, captured.width, captured.height);
             detectedHot.insert(detectedHot.end(), paired.begin(), paired.end());
             detectedHot.insert(detectedHot.end(), learned.begin(), learned.end());
             emit("HOT_PIXEL_DETECT requestId=" + std::to_string(captured.requestId) + " found=" + std::to_string(own) +
                  " paired=" + std::to_string(paired.size() / 2) + " candidates=" + std::to_string(candidates.size() / 2) +
-                 " learned=" + std::to_string(learned.size() / 2) + " lens=" + mapKey + " ms=" +
+                 " learned=" + std::to_string(learned.size() / 2) + " warm=" + std::to_string(warmHot.size() / 2) + " lens=" + mapKey + " ms=" +
                  std::to_string(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin)
                                     .count()));
         }
         const auto& hotMap = detectedHot.empty() ? captured.metadata.hotPixelMap : detectedHot;
-        if (!hotMap.empty() && !captured.raw16.empty()) {
+        if ((!hotMap.empty() || !warmHot.empty()) && !captured.raw16.empty()) {
             auto concealed = std::make_shared<std::vector<uint8_t>>(captured.raw16);
-            const std::size_t fixed =
+            std::size_t fixed =
                 develop::concealHotPixelsInPackedRaw16(*concealed, captured.width, captured.height, hotMap);
+            fixed += develop::concealClustersInPackedRaw16(*concealed, captured.width, captured.height, warmHot);
             emit("HOT_PIXEL_CONCEAL requestId=" + std::to_string(captured.requestId) + " fixed=" +
                  std::to_string(fixed) + " reported=" + std::to_string(captured.metadata.hotPixelMap.size() / 2) +
                  " detected=" + std::to_string(detectedHot.size() / 2));

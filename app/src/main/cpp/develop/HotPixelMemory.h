@@ -26,6 +26,17 @@ void setFilesDir(const std::string& filesDir);
 std::vector<std::int32_t> known(const std::string& cameraId, std::uint32_t width, std::uint32_t height,
                                 int minHits = 2);
 
+// X14U (Dec 21, user: merges came out clean of warm pixels, single photos still had them): the warm-pixel clusters a
+// merge finds on its burst's mean (rx_hot_mean.comp: on the 50 MP remosaic each defect is a cross of 2-5 same-colour
+// photosites, which no single-photo rule finds) are counted per lens and RAW size in their own file
+// (<lens>_<W>x<H>.warm, same format), one sighting per merge. Sites seen in [minHits] merges are hidden in single
+// photos and their DNGs (filled from the same-colour ring 4 pixels out: concealClustersInPackedRaw16) and in later
+// merges, also where that burst's mean misses them. Settings → Hot pixels shows and forgets them with the lens's map.
+void learnWarm(const std::string& cameraId, std::uint32_t width, std::uint32_t height,
+               const std::vector<std::int32_t>& sites);
+std::vector<std::int32_t> knownWarm(const std::string& cameraId, std::uint32_t width, std::uint32_t height,
+                                    int minHits = 2);
+
 // Dec 11, Settings → Hot pixels "Learn from the next photo": the flag file the app writes, and the result it reads.
 std::string teachFlagPath(const std::string& filesDir);
 std::string teachResultPath(const std::string& filesDir);

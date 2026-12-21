@@ -14,7 +14,10 @@ import java.nio.ByteOrder
  * ("ok <lens> <n>" or "bright <lens> 0"), which the camera shows as a short message.
  */
 internal object HotPixelTeach {
-    data class LearnedMap(val file: File, val lens: String, val width: Int, val height: Int, val learned: Int)
+    /** [warm]: warm-pixel clusters learned from merges (X14U, Dec 21: [file] with the .warm extension, same format). */
+    data class LearnedMap(val file: File, val lens: String, val width: Int, val height: Int, val learned: Int, val warm: Int = 0) {
+        val warmFile: File get() = File(file.parentFile, file.nameWithoutExtension + ".warm")
+    }
 
     /** Armed: the viewfinder shows the hint until the next photo answers. Compose state. */
     var armed by mutableStateOf(false)
@@ -26,10 +29,18 @@ internal object HotPixelTeach {
 
     /** The stored maps, largest lens name order; [LearnedMap.learned] counts sites seen in 2 photos or more. */
     fun maps(filesDir: File): List<LearnedMap> =
-        dir(filesDir).listFiles { f -> f.isFile && f.name.endsWith(".bin") }.orEmpty().mapNotNull { f ->
-            val m = Regex("^(.+)_(\\d+)x(\\d+)\\.bin$").find(f.name) ?: return@mapNotNull null
-            LearnedMap(f, m.groupValues[1], m.groupValues[2].toInt(), m.groupValues[3].toInt(), countLearned(f))
-        }.sortedBy { it.lens }
+        dir(filesDir).listFiles { f -> f.isFile && (f.name.endsWith(".bin") || f.name.endsWith(".warm")) }.orEmpty()
+            .mapNotNull { f -> Regex("^(.+)_(\\d+)x(\\d+)\\.(bin|warm)$").find(f.name)?.let { it to f } }
+            .groupBy { (m, _) -> keyOf(m) }
+            .map { (key, entries) ->
+                val (lens, w, h) = key
+                val bin = entries.firstOrNull { it.first.groupValues[4] == "bin" }?.second
+                val warm = entries.firstOrNull { it.first.groupValues[4] == "warm" }?.second
+                LearnedMap(bin ?: File(dir(filesDir), "${lens}_${w}x$h.bin"), lens, w, h,
+                    bin?.let(::countLearned) ?: 0, warm?.let(::countLearned) ?: 0)
+            }.sortedBy { it.lens }
+
+    private fun keyOf(m: MatchResult) = Triple(m.groupValues[1], m.groupValues[2].toInt(), m.groupValues[3].toInt())
 
     /** Entries: 5 uint32 header (magic "RHPM", version 1, width, height, count), then uint32 site + uint16 hits. */
     private fun countLearned(file: File): Int = runCatching {
@@ -49,6 +60,7 @@ internal object HotPixelTeach {
 
     fun forget(map: LearnedMap) {
         map.file.delete()
+        map.warmFile.delete()
     }
 
     fun arm(filesDir: File) {

@@ -502,11 +502,15 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         const std::string mapKey = camera.lensId.empty() ? camera.cameraId : camera.lensId;
         const auto learned =
             fixHot ? rawrcam::develop::HotPixelMemory::known(mapKey, frame.width, frame.height) : std::vector<int32_t>{};
-        if (!learned.empty()) {
+        // X14U (Dec 21): and the warm-pixel clusters learned from this lens's merges, filled from 4 pixels out as in the JPEG.
+        const auto warm =
+            fixHot ? rawrcam::develop::HotPixelMemory::knownWarm(mapKey, frame.width, frame.height) : std::vector<int32_t>{};
+        if (!learned.empty() || !warm.empty()) {
             const std::size_t bytes = std::size_t(frame.width) * frame.height * 2u;
             if (p.packedPixels.empty()) p.packedPixels.assign(p.pixelData, p.pixelData + bytes);
-            const std::size_t fixed = rawrcam::develop::concealHotPixelsInPackedRaw16(p.packedPixels, frame.width,
-                                                                                     frame.height, learned);
+            std::size_t fixed = rawrcam::develop::concealHotPixelsInPackedRaw16(p.packedPixels, frame.width,
+                                                                               frame.height, learned);
+            fixed += rawrcam::develop::concealClustersInPackedRaw16(p.packedPixels, frame.width, frame.height, warm);
             p.pixelData = p.packedPixels.data();
             p.pixelBytes = p.packedPixels.size();
             p.image.data = p.pixelData;

@@ -22,14 +22,16 @@ internal fun HotPixelSettings() {
     SettingsGroup(
         title = "Hot pixels",
         description = "Photos learn stuck pixels by themselves: one that stands out alone in two photos is fixed in " +
-            "the JPEG and the DNG from then on. To teach a lens at once, tap Learn: the camera switches to Pro at " +
+            "the JPEG and the DNG from then on. Merged photos also find warm pixels, faint dots that show in dark " +
+            "shots (on 50 MP each is a small cluster); one found in two merges is fixed in single photos too. " +
+            "To teach a lens at once, tap Learn: the camera switches to Pro at " +
             "1/2 s, ISO 800, merge off; cover the lens completely and take one photo. Your settings come back after."
     ) {
         maps.forEachIndexed { i, m ->
             if (i > 0) SettingDivider()
             SettingsRow(
                 title = "${m.lens} · ${m.width}×${m.height}",
-                value = "%,d pixels learned".format(m.learned),
+                value = if (m.warm > 0) "%,d pixels · %,d warm".format(m.learned, m.warm) else "%,d pixels learned".format(m.learned),
                 testTag = "hot_pixels_${m.file.nameWithoutExtension}",
                 trailing = {
                     CompactPill("Forget", selected = false) {

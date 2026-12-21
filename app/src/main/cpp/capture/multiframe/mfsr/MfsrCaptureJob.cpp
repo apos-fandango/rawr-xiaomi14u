@@ -590,6 +590,15 @@ void MfsrCaptureJob::runStages(Published& published) {
                  map.size() / 2 - added, learned.size() / 2, added);
         }
     }
+    // X14U (Dec 21): warm-pixel clusters learned from earlier merges of this lens and size (HotPixelMemory::knownWarm) go
+    // to the merge with the ones its mean finds; what this merge finds is counted after it (learnWarm below).
+    const std::string warmKey = [&] {
+        const auto& camera = job->referenceMetadata.cameraContext;
+        return !camera ? std::string() : (camera->lensId.empty() ? camera->cameraId : camera->lensId);
+    }();
+    const auto knownWarm = warmKey.empty() ? std::vector<std::int32_t>{}
+                                           : rawrcam::develop::HotPixelMemory::knownWarm(warmKey, ctx.rawWidth, ctx.rawHeight);
+    std::vector<std::int32_t> foundWarm;
     try {
         auto& coordinator = ctx.burstCoordinator;
         if (stripMode) {
@@ -616,9 +625,26 @@ void MfsrCaptureJob::runStages(Published& published) {
                         stripHot.push_back(hotPixels[i]);
                         stripHot.push_back(hotPixels[i + 1] - int32_t(window.y0));
                     }
+                {
+                    std::vector<std::int32_t> stripWarm;
+                    for (std::size_t i = 0; i + 1 < knownWarm.size(); i += 2)
+                        if (knownWarm[i + 1] >= int32_t(window.y0) && knownWarm[i + 1] < int32_t(window.y0 + window.rows)) {
+                            stripWarm.push_back(knownWarm[i]);
+                            stripWarm.push_back(knownWarm[i + 1] - int32_t(window.y0));
+                        }
+                    coordinator.setKnownWarmSites(std::move(stripWarm));
+                }
                 diagnostics::CaptureStageTimer mergeTiming("merge_strip_compute_and_load", requestId, window.y0);
                 auto merged = MergeProcessor::run(ctx.vulkan, coordinator, *job, ctx.rawWidth, window.rows, ctx.cfa,
                                                   tuning, false, queueSubmit, mergeSubmit);
+                // Found sites back to frame rows; only each strip's written rows (the overlaps are merged twice).
+                for (std::size_t i = 0; i + 1 < merged.warmSites.size(); i += 2) {
+                    const int32_t y = merged.warmSites[i + 1] + int32_t(window.y0);
+                    if (y >= int32_t(window.writeBegin) && y < int32_t(window.writeEnd)) {
+                        foundWarm.push_back(merged.warmSites[i]);
+                        foundWarm.push_back(y);
+                    }
+                }
                 mergeTiming.finish();
                 diagnostics::CaptureStageTimer projectionTiming("merge_strip_project_and_stitch", requestId, window.y0);
                 if (!outputAdapterReady) {
@@ -797,8 +823,17 @@ void MfsrCaptureJob::runStages(Published& published) {
                  double(stacked.bytesRead) / 1048576.0, stacked.totalMs);
         } else {
             diagnostics::CaptureStageTimer mergeTiming("merge_whole_compute_and_load", requestId);
+            coordinator.setKnownWarmSites(knownWarm);
             mergeResult = MergeProcessor::run(ctx.vulkan, coordinator, *job, ctx.rawWidth, ctx.rawHeight, ctx.cfa,
                                               tuning, dumpRzslRequested, queueSubmit, mergeSubmit);
+            foundWarm = mergeResult->warmSites;
+        }
+        coordinator.setKnownWarmSites({});
+        // One sighting per site per merge; sites seen in two merges are hidden in single photos and later merges too.
+        if (!warmKey.empty() && !foundWarm.empty()) {
+            rawrcam::develop::HotPixelMemory::learnWarm(warmKey, ctx.rawWidth, ctx.rawHeight, foundWarm);
+            LOGI("MULTIFRAME_WARM_LEARN lens=%s found=%zu known=%zu", warmKey.c_str(), foundWarm.size() / 2,
+                 knownWarm.size() / 2);
         }
         if (work->awaitDurable) work->awaitDurable();  // outputs follow: the journal must be durable first
         if (startBaseDng) std::exchange(startBaseDng, {})();

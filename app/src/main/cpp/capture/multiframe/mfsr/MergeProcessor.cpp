@@ -119,9 +119,9 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
                         : rawr::raw_gpu_pipeline::AndroidBurstCoordinator::FrameLoad{},
         burst.snapshot != nullptr);
 
-    LOGI("MULTIFRAME_DEFECTS concealed=%u frames=%u reported=%zu warm=%u warmFrames=%u warmMs=%.1f",
+    LOGI("MULTIFRAME_DEFECTS concealed=%u frames=%u reported=%zu warm=%u warmKnown=%u warmFrames=%u warmMs=%.1f",
          result.defectsConcealed, result.frameCount, mergeConfig.hotPixels.size() / 2, result.warmPixelsFound,
-         result.warmFramesUsed, result.warmMs);
+         result.warmKnown, result.warmFramesUsed, result.warmMs);
     if (cpuFlow) {
         const auto stats = cpuFlow->stats();
         LOGI("MULTIFRAME_CPU_ALIGN cpuFrames=%u gpuFrames=%u referenceMs=%.1f prepareMs=%.1f alignMs=%.1f waitMs=%.1f",

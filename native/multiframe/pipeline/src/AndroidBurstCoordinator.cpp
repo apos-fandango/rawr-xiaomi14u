@@ -108,7 +108,7 @@ void AndroidBurstCoordinator::recordDefectPatch(const BurstFrame& frame) {
     // X14U (Dec 20, user: a 3x 50 MP Rexture merge kept thousands of hot pixels): the learned list first (the rule
     // below only sees photosites that stand out in this one frame: 635 of 7699 there).
     // (Dec 21) Then the warm clusters found on the burst's mean, filled from 4 pixels out.
-    const std::uint32_t learned = defectListCount_ - std::min(defectListCount_, warmFound_);
+    const std::uint32_t learned = defectListCount_ - std::min(defectListCount_, warmListCount_);
     const auto list = [&](std::uint32_t first, std::uint32_t count, std::int32_t radius) {
         if (count == 0u || !hotPixels_.buffer) return;
         DefectListPc lpc{std::int32_t(count), std::int32_t(width_), std::int32_t(height_), std::int32_t(first), radius};
@@ -138,6 +138,9 @@ void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& f
     warmFound_ = 0;
     warmFrames_ = 0;
     warmMs_ = 0.0;
+    warmListCount_ = 0;
+    warmKnownUsed_ = 0;
+    warmSites_.clear();
     std::vector<std::int32_t> warm;
     const auto& n0 = frames[ref].parameters.normalization;
     const std::uint32_t total = std::uint32_t(frames.size());
@@ -236,7 +239,18 @@ void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& f
         }
         warmMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
     }
-    defectListCount_ = learned + warmFound_;
+    warmSites_ = warm;  // what this burst's mean found, for the app's memory
+    // Sites learned from earlier merges of this lens and size: hidden too, also where this burst's mean misses them.
+    if (warmMean_)
+        for (std::size_t i = 0; i + 1 < knownWarm_.size() && warm.size() / 2 < std::size_t(kMaxWarm) * 2u; i += 2)
+            if (knownWarm_[i] >= 0 && knownWarm_[i + 1] >= 0 && std::uint32_t(knownWarm_[i]) < width_ &&
+                std::uint32_t(knownWarm_[i + 1]) < height_) {
+                warm.push_back(knownWarm_[i]);
+                warm.push_back(knownWarm_[i + 1]);
+                ++warmKnownUsed_;
+            }
+    warmListCount_ = std::uint32_t(warm.size() / 2);
+    defectListCount_ = learned + warmListCount_;
     if (defectListCount_ > 0u) {
         ensureHostBuffer(hotPixels_, VkDeviceSize(defectListCount_) * 2u * sizeof(std::int32_t));
         auto* dst = static_cast<std::int32_t*>(hotPixels_.mapped);
@@ -1045,6 +1059,8 @@ BurstRunResult AndroidBurstCoordinator::runRexture(const std::vector<BurstFrame>
     result.warmPixelsFound = warmFound_;
     result.warmFramesUsed = warmFrames_;
     result.warmMs = warmMs_;
+    result.warmSites = warmSites_;
+    result.warmKnown = warmKnownUsed_;
     return result;
 }
 BurstRunResult AndroidBurstCoordinator::runHdrPlusFrequency(const std::vector<BurstFrame>& frames, std::uint32_t ref,
@@ -1237,6 +1253,8 @@ BurstRunResult AndroidBurstCoordinator::runHdrPlusFrequency(const std::vector<Bu
     result.warmPixelsFound = warmFound_;
     result.warmFramesUsed = warmFrames_;
     result.warmMs = warmMs_;
+    result.warmSites = warmSites_;
+    result.warmKnown = warmKnownUsed_;
     return result;
 }
 void AndroidBurstCoordinator::releaseScratch() noexcept {

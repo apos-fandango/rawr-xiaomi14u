@@ -28,7 +28,8 @@ std::mutex gMutex;
 std::map<std::string, Store> gStores;
 std::string gFilesDir;
 
-std::string storePath(const std::string& filesDir, const std::string& cameraId, std::uint32_t w, std::uint32_t h);
+std::string storePath(const std::string& filesDir, const std::string& cameraId, std::uint32_t w, std::uint32_t h,
+                      const char* ext = ".bin");
 
 bool fileExists(const std::string& path) {
     struct stat st {};
@@ -85,8 +86,9 @@ Store& storeFor(const std::string& path, std::uint32_t w, std::uint32_t h) {
     return st;
 }
 
-std::string storePath(const std::string& filesDir, const std::string& cameraId, std::uint32_t w, std::uint32_t h) {
-    return filesDir + "/hot_pixels/" + sanitize(cameraId) + "_" + std::to_string(w) + "x" + std::to_string(h) + ".bin";
+std::string storePath(const std::string& filesDir, const std::string& cameraId, std::uint32_t w, std::uint32_t h,
+                      const char* ext) {
+    return filesDir + "/hot_pixels/" + sanitize(cameraId) + "_" + std::to_string(w) + "x" + std::to_string(h) + ext;
 }
 
 }  // namespace
@@ -133,6 +135,38 @@ std::vector<std::int32_t> known(const std::string& cameraId, std::uint32_t width
     std::lock_guard<std::mutex> lock(gMutex);
     if (gFilesDir.empty() || width == 0 || height == 0) return out;
     const std::string path = storePath(gFilesDir, cameraId, width, height);
+    const Store& st = storeFor(path, width, height);
+    for (const auto& [idx, n] : st.hits)
+        if (n >= minHits) {
+            out.push_back(std::int32_t(idx % width));
+            out.push_back(std::int32_t(idx / width));
+        }
+    return out;
+}
+
+void learnWarm(const std::string& cameraId, std::uint32_t width, std::uint32_t height,
+               const std::vector<std::int32_t>& sites) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (gFilesDir.empty() || width == 0 || height == 0 || sites.size() < 2) return;
+    const std::string path = storePath(gFilesDir, cameraId, width, height, ".warm");
+    Store& st = storeFor(path, width, height);
+    for (std::size_t i = 0; i + 1 < sites.size(); i += 2) {
+        const std::int32_t x = sites[i], y = sites[i + 1];
+        if (x < 0 || y < 0 || std::uint32_t(x) >= width || std::uint32_t(y) >= height) continue;
+        auto& n = st.hits[std::uint32_t(y) * width + std::uint32_t(x)];
+        n = std::uint16_t(std::min<int>(int(n) + 1, 0xffff));
+    }
+    if (st.hits.size() > kMaxSites)
+        for (auto it = st.hits.begin(); it != st.hits.end();) it = it->second < 2 ? st.hits.erase(it) : std::next(it);
+    save(gFilesDir + "/hot_pixels", path, width, height, st);
+    st.onDisk = fileExists(path);
+}
+
+std::vector<std::int32_t> knownWarm(const std::string& cameraId, std::uint32_t width, std::uint32_t height, int minHits) {
+    std::vector<std::int32_t> out;
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (gFilesDir.empty() || width == 0 || height == 0) return out;
+    const std::string path = storePath(gFilesDir, cameraId, width, height, ".warm");
     const Store& st = storeFor(path, width, height);
     for (const auto& [idx, n] : st.hits)
         if (n >= minHits) {

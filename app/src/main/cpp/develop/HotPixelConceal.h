@@ -15,6 +15,12 @@ namespace rawrcam::develop {
 std::size_t concealHotPixelsInPackedRaw16(std::vector<uint8_t>& raw16, uint32_t width, uint32_t height,
                                           const std::vector<int32_t>& hotPixelMap) noexcept;
 
+// X14U (Dec 21): warm-pixel cluster sites (HotPixelMemory::knownWarm): each takes the median of the same-colour
+// photosites on the ring 4 pixels out (16 sites), outside the cluster; the nearer neighbours are part of the same defect.
+// Sequential and in place. Returns how many were filled.
+std::size_t concealClustersInPackedRaw16(std::vector<uint8_t>& raw16, uint32_t width, uint32_t height,
+                                         const std::vector<int32_t>& sites) noexcept;
+
 // Finds defective photosites the camera didn't report (X14U: no hot pixel map on any camera): a pixel far above
 // (hot) or below (dead) all 8 same-colour neighbours at distance 2 whose 4 adjacent other-colour pixels don't
 // share the peak (a real point of light spreads into them). Returns [x0,y0,...] for concealHotPixelsInPackedRaw16,
