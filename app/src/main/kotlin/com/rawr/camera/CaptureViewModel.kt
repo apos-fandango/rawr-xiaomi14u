@@ -1114,6 +1114,23 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         captureVisible = true
         viewModelScope.launch {
             previewStopJob?.join()
+            if (captureVisible && !lookRefPaused) previewCoordinator.start()
+        }
+    }
+
+    /**
+     * X14U Rextone REF (Dec 22, user: save power): while an editor shows a reference picture the live camera stops (the
+     * renderer gets the GPU to itself) and starts again on LIVE or when the editor closes. Never while recording.
+     */
+    private var lookRefPaused = false
+
+    fun setLookRefShown(shown: Boolean) {
+        if (shown) {
+            if (lookRefPaused || !captureVisible || recording.state.value.let { it.busy || it.recording }) return
+            lookRefPaused = true
+            previewCoordinator.stop()
+        } else if (lookRefPaused) {
+            lookRefPaused = false
             if (captureVisible) previewCoordinator.start()
         }
     }

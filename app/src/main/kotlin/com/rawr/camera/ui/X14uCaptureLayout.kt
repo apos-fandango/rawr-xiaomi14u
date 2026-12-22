@@ -2856,6 +2856,12 @@ internal fun X14uCaptureLayout(
             val refAvailable = filmFull && lookEngine && refSettings != null
             if (refAvailable && lookRefOn) {
                 val stage = rememberLookRefStage(refSettings, onLookReferences)
+                // The live camera rests while the reference shows (user, Dec 22: save power).
+                val refShown = LocalCaptureExtras.current.onLookRefShown
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    refShown(true)
+                    onDispose { refShown(false) }
+                }
                 val h = lookRefHistogram(stage)
                 LaunchedEffect(h) { refHistogram = h }
                 androidx.activity.compose.BackHandler(enabled = lookRefSheet) { lookRefSheet = false }

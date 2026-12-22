@@ -80,7 +80,9 @@ data class CaptureExtras(
     val onLookHistogram: (Boolean) -> Unit = {},
     /** X14U Rextone REF (Dec 22): the settings for the reference picture (collected only while REF shows) and its list. */
     val lookRefSettings: kotlinx.coroutines.flow.StateFlow<com.rawr.camera.settings.model.SettingsValues>? = null,
-    val onLookReferences: (List<com.rawr.camera.settings.model.LookReference>) -> Unit = {}
+    val onLookReferences: (List<com.rawr.camera.settings.model.LookReference>) -> Unit = {},
+    /** True while REF shows (the live camera pauses meanwhile). */
+    val onLookRefShown: (Boolean) -> Unit = {}
 )
 
 val LocalCaptureExtras = staticCompositionLocalOf { CaptureExtras() }

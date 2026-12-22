@@ -316,6 +316,7 @@ class MainActivity : ComponentActivity() {
                     onLookHistogram = captureViewModel::setLookHistogram,
                     lookRefSettings = captureViewModel.lookRefSettings,
                     onLookReferences = captureViewModel::setLookReferences,
+                    onLookRefShown = captureViewModel::setLookRefShown,
                     onToggleAudioMuted = captureViewModel::toggleAudioMuted,
                     onOpenVideoSettings = {
                         startActivity(
