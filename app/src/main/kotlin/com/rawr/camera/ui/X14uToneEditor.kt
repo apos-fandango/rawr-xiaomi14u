@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -163,6 +161,12 @@ private val EqHues = listOf(20f, 50f, 90f, 140f, 190f, 230f, 270f, 320f)
 
 private fun eqControl(mode: Int, colour: Int): LookControl =
     LookControl.valueOf(listOf("EqHue", "EqSat", "EqBright")[mode] + EqColours[colour])
+
+/** How far out (0..1) a wheel draws a chroma: its square root, so the small chromas used most get the room. */
+private fun wheelRadius(chroma: Float) = kotlin.math.sqrt((chroma / 100f).coerceIn(0f, 1f))
+
+/** The large wheel's dot moves at this share of the finger's speed. */
+private const val WHEEL_SPEED = .35f
 
 /** The colour wheels: Global, Shadows, Mid (darktable "power"), Highlights. */
 private val WheelNames = listOf("Global", "Shadows", "Mid", "Highs")
@@ -385,7 +389,9 @@ private fun toneRows(
         "Wheels" -> listOf(
             look.row(wheelControl(wheel, "Luminance"), "Luminance", "%"),
             look.row(wheelControl(wheel, "Hue"), "Hue", "°"),
-            look.row(wheelControl(wheel, "Chroma"), "Chroma", "%", 1)
+            (look.row(wheelControl(wheel, "Chroma"), "Chroma", "%", 1) as ToneRow.Slider).let {
+                it.copy(max = maxOf(30f, it.value), step = .1f)
+            }
         )
         "Equalizer" -> listOf(
             look.row(eqControl(eqMode, eqColour), EqColours[eqColour], if (eqMode == 0) "°" else "%"),
@@ -621,7 +627,7 @@ private fun ToneWheels(look: LookSettings, wheel: Int, onWheel: (Int) -> Unit, o
                     drawCircle(hueSweep, r, alpha = wheelAlpha * .55f)
                     drawCircle(if (i == wheel) accent else ring, r, style = Stroke(if (i == wheel) 2.dp.toPx() else 1.dp.toPx()))
                     val a = Math.toRadians(h.toDouble())
-                    val d = r * (c / 100f).coerceIn(0f, 1f)
+                    val d = r * wheelRadius(c)
                     drawCircle(Color.White, 2.5.dp.toPx(), center + Offset((cos(a) * d).toFloat(), (-sin(a) * d).toFloat()))
                 }
                 Text(name, fontFamily = X14uFont, fontSize = dpText(10.5f), maxLines = 1,
@@ -632,18 +638,31 @@ private fun ToneWheels(look: LookSettings, wheel: Int, onWheel: (Int) -> Unit, o
     val hue = look[wheelControl(wheel, "Hue")]
     val chroma = look[wheelControl(wheel, "Chroma")]
     val push by rememberUpdatedState(onPush)
+    val latestHue by rememberUpdatedState(hue)
+    val latestChroma by rememberUpdatedState(chroma)
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         Canvas(
             Modifier.size(160.dp)
                 .pointerInput(wheel) {
-                    fun at(p: Offset) {
-                        val v = p - Offset(size.width / 2f, size.height / 2f)
+                    // User (Dec 22): the wheel moved too much for a slight touch. The dot now follows the finger's
+                    // movement, not its spot (a touch alone changes nothing), at a third of the finger's speed, and the
+                    // distance from the centre is the square root of the chroma, so small chromas get most of the wheel.
+                    var dot = Offset.Zero
+                    detectDragGestures(onDragStart = {
+                        val d = wheelRadius(latestChroma)
+                        val a = Math.toRadians(latestHue.toDouble())
+                        dot = Offset((cos(a) * d).toFloat(), (-sin(a) * d).toFloat())
+                    }) { change, drag ->
+                        change.consume()
                         val r = size.width / 2f
-                        val deg = ((Math.toDegrees(atan2(-v.y, v.x).toDouble()).toFloat()) + 360f) % 360f
-                        val c = (hypot(v.x, v.y) / r * 100f).coerceIn(0f, 100f)
-                        push(deg, c)
+                        dot += drag / r * WHEEL_SPEED
+                        val len = hypot(dot.x, dot.y)
+                        if (len > 1f) dot /= len
+                        val deg = ((Math.toDegrees(atan2(-dot.y, dot.x).toDouble()).toFloat()) + 360f) % 360f
+                        val c = (len.coerceAtMost(1f).let { it * it } * 100f)
+                        // Near the centre the hue would spin with every tiny move: keep it until the dot is out a little.
+                        push(if (len < .04f) latestHue else (deg * 10f).roundToInt() / 10f, (c * 10f).roundToInt() / 10f)
                     }
-                    detectDragGestures(onDragStart = { at(it) }) { change, _ -> change.consume(); at(change.position) }
                 }
                 .pointerInput(wheel) { detectTapGestures(onDoubleTap = { haptics.selection(); push(0f, 0f) }) }
                 .semantics { contentDescription = "${WheelNames[wheel]} wheel: hue ${hue.roundToInt()}°, chroma ${chroma.roundToInt()} %" }
@@ -656,7 +675,7 @@ private fun ToneWheels(look: LookSettings, wheel: Int, onWheel: (Int) -> Unit, o
             drawLine(ring.copy(alpha = .4f), Offset(center.x - r, center.y), Offset(center.x + r, center.y), 1.dp.toPx())
             drawLine(ring.copy(alpha = .4f), Offset(center.x, center.y - r), Offset(center.x, center.y + r), 1.dp.toPx())
             val a = Math.toRadians(hue.toDouble())
-            val d = r * (chroma / 100f).coerceIn(0f, 1f)
+            val d = r * wheelRadius(chroma)
             val dot = center + Offset((cos(a) * d).toFloat(), (-sin(a) * d).toFloat())
             drawLine(accent.copy(alpha = .7f), center, dot, 1.5.dp.toPx(), StrokeCap.Round)
             drawCircle(Color.White, 7.dp.toPx(), dot)
@@ -747,9 +766,11 @@ private fun ToneCurveGraph(
     val lo = span.start
     val hi = span.endInclusive
     val w = hi - lo
-    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+        // An explicit square (user, Dec 22: width-led sizing let it grow over the L R G B buttons).
+        val side = minOf(maxWidth * .8f, 240.dp)
         Canvas(
-            Modifier.fillMaxWidth(.82f).heightIn(max = 260.dp).aspectRatio(1f)
+            Modifier.size(side)
                 .background(if (classic) ClassicColors.Glass else X14uPanelStyle.Track, RoundedCornerShape(6.dp))
                 .pointerInput(span) {
                     fun toValue(p: Offset) = CurvePoint(lo + p.x / size.width * w, lo + (1f - p.y / size.height) * w)
