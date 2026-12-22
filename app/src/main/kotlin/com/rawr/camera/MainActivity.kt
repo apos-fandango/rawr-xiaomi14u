@@ -314,6 +314,8 @@ class MainActivity : ComponentActivity() {
                     lookCardActions = captureViewModel.lookCardActions,
                     lookHistogram = lookHistogram,
                     onLookHistogram = captureViewModel::setLookHistogram,
+                    lookRefSettings = captureViewModel.lookRefSettings,
+                    onLookReferences = captureViewModel::setLookReferences,
                     onToggleAudioMuted = captureViewModel::toggleAudioMuted,
                     onOpenVideoSettings = {
                         startActivity(

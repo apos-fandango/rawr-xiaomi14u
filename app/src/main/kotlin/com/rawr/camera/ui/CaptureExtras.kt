@@ -77,7 +77,10 @@ data class CaptureExtras(
     val lookCardActions: FilmRecipeActions = FilmRecipeActions.None,
     /** X14U Rextone (Dec 22): the tone editor's live histograms (null until the editor asks and a frame is in). */
     val lookHistogram: LookHistogram? = null,
-    val onLookHistogram: (Boolean) -> Unit = {}
+    val onLookHistogram: (Boolean) -> Unit = {},
+    /** X14U Rextone REF (Dec 22): the settings for the reference picture (collected only while REF shows) and its list. */
+    val lookRefSettings: kotlinx.coroutines.flow.StateFlow<com.rawr.camera.settings.model.SettingsValues>? = null,
+    val onLookReferences: (List<com.rawr.camera.settings.model.LookReference>) -> Unit = {}
 )
 
 val LocalCaptureExtras = staticCompositionLocalOf { CaptureExtras() }

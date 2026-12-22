@@ -682,6 +682,13 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         .distinctUntilChanged()
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.rawr.camera.ui.FilmRecipesUi())
 
+    /** X14U Rextone REF (Dec 22): the settings the reference picture renders with, and its picture list. */
+    val lookRefSettings: StateFlow<SettingsValues> get() = settingsEditor.state
+
+    fun setLookReferences(list: List<com.rawr.camera.settings.model.LookReference>) {
+        settingsEditor.update { it.copy(rextoneReferences = com.rawr.camera.settings.model.LookReference.tidy(list)) }
+    }
+
     /** X14U Rextone (Dec 22): the tone editor's histograms, read about 4 times a second while it is open. */
     private val mutableLookHistogram = MutableStateFlow<com.rawr.camera.ui.LookHistogram?>(null)
     val lookHistogram: StateFlow<com.rawr.camera.ui.LookHistogram?> = mutableLookHistogram.asStateFlow()

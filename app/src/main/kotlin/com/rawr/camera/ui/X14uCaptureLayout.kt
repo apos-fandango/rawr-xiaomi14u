@@ -645,6 +645,10 @@ internal fun X14uCaptureLayout(
     var filmItem by remember { mutableStateOf<String?>(null) }
     // X14U Rextone step 4 (Dec 22): the tone look editor is open; holds the look as it was (✕ and hold-to-compare).
     var toneBefore by remember { mutableStateOf<com.rawr.camera.settings.model.LookSettings?>(null) }
+    // X14U Rextone REF (Dec 22, user): the editors show a reference DNG instead of the live picture; remembered
+    // between openings (user: yes). The contact sheet opens over it.
+    var lookRefOn by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var lookRefSheet by remember { mutableStateOf(false) }
     // A look tapped Edit on the strip that is not the one in use: the editor opens once it is.
     var pendingLookEdit by remember { mutableStateOf<String?>(null) }
     val closeAll: () -> Boolean = {
@@ -2844,6 +2848,24 @@ internal fun X14uCaptureLayout(
                 if (filmSheet == FILM_SAVE || filmSheet == LOOK_SAVE) filmSheet = null
                 else if (toneEditing) cancelToneEdit() else cancelFilmEdit()
             }
+            // REF (Rextone): with the look engine on, either editor can show a reference DNG with the look in place of
+            // the live picture (the band above the panel); its histogram then feeds the curves.
+            val refSettings = LocalCaptureExtras.current.lookRefSettings
+            val onLookReferences = LocalCaptureExtras.current.onLookReferences
+            var refHistogram by remember { mutableStateOf<LookHistogram?>(null) }
+            val refAvailable = filmFull && lookEngine && refSettings != null
+            if (refAvailable && lookRefOn && refSettings != null) {
+                val stage = rememberLookRefStage(refSettings, onLookReferences)
+                val h = lookRefHistogram(stage)
+                LaunchedEffect(h) { refHistogram = h }
+                androidx.activity.compose.BackHandler(enabled = lookRefSheet) { lookRefSheet = false }
+                X14uLookReferencePicture(stage, refSettings, lookRefSheet, { lookRefSheet = it },
+                    Modifier.zIndex(30f).align(Alignment.TopCenter).fillMaxWidth().height(editBand))
+            } else if (refHistogram != null) {
+                LaunchedEffect(Unit) { refHistogram = null; lookRefSheet = false }
+            }
+            if (refAvailable) X14uLookRefSwitch(lookRefOn, { lookRefOn = it; lookRefSheet = false },
+                Modifier.zIndex(31f).align(Alignment.TopStart).padding(start = 10.dp, top = 10.dp))
             if (toneEditing) {
                 val toneLook = renderProfiles.look
                 // Hold to compare: the look as it was while held, then the edited one again.
@@ -2861,7 +2883,7 @@ internal fun X14uCaptureLayout(
                     title = activeLook?.name ?: "Look",
                     modified = renderProfiles.lookModified,
                     orientation = orientation,
-                    histogram = LocalCaptureExtras.current.lookHistogram,
+                    histogram = if (lookRefOn && refAvailable) refHistogram else LocalCaptureExtras.current.lookHistogram,
                     onChange = { if (toneHeld == null) onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it)) },
                     onCancel = cancelToneEdit,
                     onSave = saveToneEdit,
