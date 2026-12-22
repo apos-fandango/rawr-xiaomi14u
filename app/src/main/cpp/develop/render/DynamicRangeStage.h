@@ -94,8 +94,8 @@ class DynamicRangeStage final {
     std::unique_ptr<rawr::local_tone::LocalLaplacianProcessor> llf_;
     std::unique_ptr<rawr::local_tone::DehazeProcessor> dehaze_;
     bool unavailable_ = false;
-    // X14U (Dec 21): debug.rawr.llf_vf for the viewfinder / video (instances with more than one slot):
-    // 0 = Local tone not applied live, 1 = Ed's as is (fp16 pyramid: broke the viewfinder on the X14U's
+    // X14U (Dec 21): debug.rawr.llf_vf for the viewfinder / video, and since Dec 22 for every instance (photos, the
+    // DNG renderer and its preview, which a Rextone REF picture showed broken the same way): 0 = Local tone not applied, 1 = Ed's as is (fp16 pyramid: broke the viewfinder on the X14U's
     // Adreno 750 whenever it applied, Ed's own build too), 2 (default) = fp32 pyramid (user: clean), 3 = full
     // barriers (did not help), 4 = both. Read at creation.
     int liveMode_ = 2;

@@ -53,11 +53,14 @@ DynamicRangeStage::DynamicRangeStage(const rawr::vk::GpuContext& gpu, std::uint3
       diagnostic_(std::move(diagnostic)),
       slots_(slotCount_) {
 #ifdef __ANDROID__
-    if (slotCount_ > 1) {
+    // X14U (Dec 22, user: a Rextone REF picture showed the same breakage): single-slot instances (photos, the DNG
+    // renderer and its preview) take the same switch; fp32 by default there too.
+    {
         char value[PROP_VALUE_MAX] = {};
         if (__system_property_get("debug.rawr.llf_vf", value) > 0 && value[0] >= '0' && value[0] <= '9')
             liveMode_ = std::clamp(std::atoi(value), 0, 4);
-        if (diagnostic_) diagnostic_("DYNAMIC_RANGE_LIVE_MODE llf_vf=" + std::to_string(liveMode_));
+        if (diagnostic_)
+            diagnostic_("DYNAMIC_RANGE_LIVE_MODE llf_vf=" + std::to_string(liveMode_) + " slots=" + std::to_string(slotCount_));
     }
 #else
     liveMode_ = 1;
@@ -71,10 +74,8 @@ bool DynamicRangeStage::ensure() {
     if (unavailable_) return false;
     try {
         auto config = dynamicRangeConfig();
-        if (slotCount_ > 1) {
-            config.halfPyramid = !(liveMode_ == 2 || liveMode_ == 4);
-            config.fullBarriers = liveMode_ == 3 || liveMode_ == 4;
-        }
+        config.halfPyramid = !(liveMode_ == 2 || liveMode_ == 4);
+        config.fullBarriers = liveMode_ == 3 || liveMode_ == 4;
         llf_ = std::make_unique<lt::LocalLaplacianProcessor>(gpu_, config, slotCount_);
         dehaze_ = std::make_unique<lt::DehazeProcessor>(gpu_, slotCount_);
         return true;

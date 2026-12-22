@@ -2859,8 +2859,11 @@ internal fun X14uCaptureLayout(
                 val h = lookRefHistogram(stage)
                 LaunchedEffect(h) { refHistogram = h }
                 androidx.activity.compose.BackHandler(enabled = lookRefSheet) { lookRefSheet = false }
+                // From the live picture's own top (it starts above this box by -editPicY) down to the panel, so none
+                // of the live picture shows around the reference (user, Dec 22).
+                val refTop = minOf(editPicY, 0.dp)
                 X14uLookReferencePicture(stage, refSettings, lookRefSheet, { lookRefSheet = it },
-                    Modifier.zIndex(30f).align(Alignment.TopCenter).fillMaxWidth().height(editBand))
+                    Modifier.zIndex(30f).align(Alignment.TopCenter).offset(y = refTop).fillMaxWidth().height(editBand - refTop))
             } else if (refHistogram != null) {
                 LaunchedEffect(Unit) { refHistogram = null; lookRefSheet = false }
             }
