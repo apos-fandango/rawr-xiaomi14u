@@ -231,8 +231,13 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
     }
     if (state.width != targets.width || state.height != targets.height) filter_.reset();
     state = {targets.width, targets.height, false};
-    // Idle: nothing to compress last time and no Dehaze, so only slot 0 measures (its next frame reads the result).
-    const bool idle = live_ && idleSkip_ && lastIdentity_ && slot != 0 && !out.dehaze;
+    // Idle: nothing to compress last time and no Dehaze, so one frame in three measures (the next frame on that slot
+    // reads the result). Counted by frame, not slot: the viewfinder reuses slot 0 almost always (user's bench, Dec 22).
+    bool idle = false;
+    if (live_ && idleSkip_ && lastIdentity_ && !out.dehaze)
+        idle = (++idleFrames_ % 3u) != 0u;
+    else
+        idleFrames_ = 0;
     if (filter && idle) out.identity = true;
     if (filter && !idle) {
         lt::LlfAnalyseInfo analyse{};
