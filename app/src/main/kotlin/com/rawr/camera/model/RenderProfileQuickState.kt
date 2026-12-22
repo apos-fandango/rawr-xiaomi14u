@@ -82,5 +82,7 @@ data class LookQuickItem(
     val film: Boolean,
     val builtIn: Boolean = false,
     /** X14U: "L2" / "F7", the look's number on the capture screen (X14uFilmLooks.numbers). */
-    val number: String = ""
+    val number: String = "",
+    /** X14U (Dec 22): the saved look (NEW LOOK copies it). */
+    val look: com.rawr.camera.settings.model.LookSettings? = null
 )

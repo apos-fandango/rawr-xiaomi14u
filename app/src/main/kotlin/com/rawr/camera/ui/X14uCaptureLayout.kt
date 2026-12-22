@@ -516,6 +516,12 @@ internal fun X14uCaptureLayout(
     // X14U (Dec 22): a TONE cell asks for the tone editor at a section (Custom curve's CURVES); the section it opens at.
     var toneEditAt by remember { mutableStateOf<String?>(null) }
     var toneStartSection by remember { mutableStateOf<String?>(null) }
+    // X14U Rextone (Dec 22, user's mockup): the Looks strip's + opens NEW LOOK in the editor's place. [newLookFrom] is
+    // the look before it (put back by ✕, here or in the editor that follows); non-null while a new look is made.
+    var newLookOpen by remember { mutableStateOf(false) }
+    var newLookFilm by remember { mutableStateOf(false) }
+    var newLookPick by remember { mutableStateOf<NewLookStart?>(null) }
+    var newLookFrom by remember { mutableStateOf<com.rawr.camera.settings.model.LookSettings?>(null) }
     var panelKey by remember { mutableStateOf<String?>(null) }
     var showNumbers by remember { mutableStateOf(false) }
     // WB editor: Kelvin ruler, or tint after TINT.
@@ -710,7 +716,8 @@ internal fun X14uCaptureLayout(
     val toneEditing = toneBefore != null && lookEngine
     // X14U (Dec 13): the recipe editor takes the screen: a full-width live picture (cropped top and bottom) over the
     // editor panel; the status bar, top bar and shutter row go meanwhile. The tone editor does the same.
-    val filmFull = filmEditing || toneEditing
+    val newLooking = newLookOpen && lookEngine
+    val filmFull = filmEditing || toneEditing || newLooking
     // X14U Rextone (Dec 22): the card strip under the FILM / look plate (recipes, or every look with the engine on).
     val cardStripAvailable = (lookEngine || filmAvailable) && !filmFull
     androidx.compose.runtime.DisposableEffect(filmFull) {
@@ -2814,6 +2821,9 @@ internal fun X14uCaptureLayout(
             val cancelFilmEdit: () -> Unit = {
                 val lookEdit = filmEdit == FILM_LOOK
                 filmRecipeActions.cancelEdit()
+                // NEW LOOK: the look before it comes back.
+                newLookFrom?.let { onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it)) }
+                newLookFrom = null
                 filmEdit = null
                 if (filmEditTurnedOn && state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
                 filmEditTurnedOn = false
@@ -2874,11 +2884,12 @@ internal fun X14uCaptureLayout(
             }
             val cancelToneEdit: () -> Unit = {
                 toneBefore?.let { onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it)) }
+                newLookFrom = null
                 endToneEdit()
             }
             val saveToneEdit: () -> Unit = {
-                // A built-in look is saved as a new look (the sheet names it).
-                if (renderProfiles.lookBuiltIn) filmSheet = LOOK_SAVE
+                // A built-in look, or a new one (NEW LOOK), is saved as a new look (the sheet names it).
+                if (renderProfiles.lookBuiltIn || newLookFrom != null) filmSheet = LOOK_SAVE
                 else {
                     onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLook)
                     endToneEdit()
@@ -2887,8 +2898,8 @@ internal fun X14uCaptureLayout(
             val editingRecipe = filmRecipes.items.firstOrNull { it.id == filmEdit }
             val saveFilmEdit: () -> Unit = {
                 if (filmEdit == FILM_LOOK) {
-                    // Into the look (a built-in look asks for a name and becomes a look of its own).
-                    if (renderProfiles.lookBuiltIn) filmSheet = FILM_SAVE
+                    // Into the look (a built-in look, or a new one, asks for a name and becomes a look of its own).
+                    if (renderProfiles.lookBuiltIn || newLookFrom != null) filmSheet = FILM_SAVE
                     else {
                         onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLook)
                         filmRecipeActions.finishEdit()
@@ -2923,8 +2934,15 @@ internal fun X14uCaptureLayout(
                     modifier = Modifier.zIndex(45f).align(Alignment.BottomCenter).fillMaxWidth()
                 )
             }
+            val cancelNewLook: () -> Unit = {
+                newLookFrom?.let { onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it)) }
+                newLookFrom = null
+                newLookOpen = false
+                filmOpen = true
+            }
             androidx.activity.compose.BackHandler(enabled = filmFull) {
                 if (filmSheet == FILM_SAVE || filmSheet == LOOK_SAVE) filmSheet = null
+                else if (newLooking) cancelNewLook()
                 else if (toneEditing) cancelToneEdit() else cancelFilmEdit()
             }
             // REF (Rextone): with the look engine on, either editor can show a reference DNG with the look in place of
@@ -2956,7 +2974,58 @@ internal fun X14uCaptureLayout(
             }
             if (refAvailable) X14uLookRefSwitch(lookRefOn, { lookRefOn = it; lookRefSheet = false },
                 Modifier.zIndex(31f).align(Alignment.TopStart).padding(start = 10.dp, top = 10.dp))
-            if (toneEditing) {
+            if (newLooking) {
+                val luts = renderProfiles.lookLuts
+                val mappers = com.rawr.camera.settings.model.LookTonemap.entries.filter {
+                    it != com.rawr.camera.settings.model.LookTonemap.TechnicalLut || luts.isNotEmpty()
+                }
+                val shown = lookCards.visible.map { it.id }.toSet()
+                val items = renderProfiles.looks.filter { it.id in shown || it.id == renderProfiles.activeLookId }
+                val saved = renderProfiles.looks.mapNotNull { i -> i.look?.let { i.id to it } }.toMap() +
+                    listOfNotNull(renderProfiles.activeLookId?.let { id -> newLookFrom?.let { id to it } })
+                val pick: (NewLookStart) -> Unit = { start ->
+                    newLookPick = start
+                    start.look(saved, luts.firstOrNull()?.first)?.let {
+                        onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it))
+                    }
+                }
+                X14uNewLookPanel(
+                    film = newLookFilm,
+                    toneNumber = "L${renderProfiles.looks.count { !it.film } + 1}",
+                    filmNumber = "F${renderProfiles.looks.count { it.film } + 1}",
+                    filmAvailable = items.any { it.film },
+                    mappers = mappers,
+                    toneLooks = items.filter { !it.film },
+                    filmLooks = items.filter { it.film },
+                    activeId = renderProfiles.activeLookId,
+                    picked = newLookPick,
+                    orientation = orientation,
+                    onKind = { f ->
+                        if (f != newLookFilm) {
+                            newLookFilm = f
+                            // The kind's first choice: the look in use if it is of that kind, else its first look
+                            // (a film look) or RAWR NTRL (a tone look).
+                            val active = items.firstOrNull { it.id == renderProfiles.activeLookId && it.film == f }
+                            val start = active?.let { NewLookStart.Copy(it.id) }
+                                ?: if (f) items.firstOrNull { it.film }?.let { NewLookStart.Copy(it.id) }
+                                else NewLookStart.Mapper(com.rawr.camera.settings.model.LookTonemap.Ntrl)
+                            start?.let(pick)
+                        }
+                    },
+                    onPick = pick,
+                    onCancel = cancelNewLook,
+                    onEdit = {
+                        newLookOpen = false
+                        if (renderProfiles.look?.filmOn == true) beginLookFilmEdit()
+                        else {
+                            beginToneEdit()
+                            // ✕ in the editor puts back the look before NEW LOOK.
+                            toneBefore = newLookFrom ?: toneBefore
+                        }
+                    },
+                    modifier = Modifier.zIndex(40f).align(Alignment.BottomCenter).fillMaxWidth().height(editPanelH)
+                )
+            } else if (toneEditing) {
                 val toneLook = renderProfiles.look
                 // Hold to compare: the look as it was while held, then the edited one again.
                 var toneHeld by remember { mutableStateOf<com.rawr.camera.settings.model.LookSettings?>(null) }
@@ -2969,9 +3038,9 @@ internal fun X14uCaptureLayout(
                 X14uToneEditorPanel(
                     look = toneHeld ?: toneLook,
                     luts = renderProfiles.lookLuts.map { ToneLut(it.first, it.second) },
-                    label = activeLook?.number ?: "L",
-                    title = activeLook?.name ?: "Look",
-                    modified = renderProfiles.lookModified,
+                    label = if (newLookFrom != null) "L${renderProfiles.looks.count { !it.film } + 1}" else activeLook?.number ?: "L",
+                    title = if (newLookFrom != null) "New look" else activeLook?.name ?: "Look",
+                    modified = renderProfiles.lookModified || newLookFrom != null,
                     orientation = orientation,
                     startSection = toneStartSection,
                     histogram = if (lookRefOn && refAvailable) refHistogram else LocalCaptureExtras.current.lookHistogram,
@@ -2994,8 +3063,10 @@ internal fun X14uCaptureLayout(
                 X14uFilmEditorPanel(
                     q = filmQuick,
                     actions = filmActions(onFilmEvent),
-                    label = if (filmEdit == FILM_LOOK) activeLook?.number ?: "F" else editingRecipe?.label ?: "F${filmRecipes.items.size + 1}",
-                    title = if (filmEdit == FILM_LOOK) activeLook?.name ?: "Look" else editingRecipe?.name ?: "New recipe",
+                    label = if (filmEdit == FILM_LOOK && newLookFrom != null) "F${renderProfiles.looks.count { it.film } + 1}"
+                        else if (filmEdit == FILM_LOOK) activeLook?.number ?: "F" else editingRecipe?.label ?: "F${filmRecipes.items.size + 1}",
+                    title = if (filmEdit == FILM_LOOK && newLookFrom != null) "New look"
+                        else if (filmEdit == FILM_LOOK) activeLook?.name ?: "Look" else editingRecipe?.name ?: "New recipe",
                     orientation = orientation,
                     onCancel = cancelFilmEdit,
                     onSave = saveFilmEdit,
@@ -3030,6 +3101,7 @@ internal fun X14uCaptureLayout(
                         else -> "F${filmRecipes.items.size + 1}"
                     },
                     onSave = { name ->
+                        newLookFrom = null
                         if (filmSheet == LOOK_SAVE) {
                             // The strip's + or the tone editor's ✓ on a built-in look: the look in use, saved as a new one.
                             onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.SaveLookAsNew(name))
@@ -3122,8 +3194,19 @@ internal fun X14uCaptureLayout(
                         onRename = { item, name -> lookCardActions.rename(item.id, name) },
                         onDuplicate = { item -> lookCardActions.duplicate(item.id); filmSheet = null },
                         onDelete = { item -> lookCardActions.delete(item.id); filmSheet = null },
-                        // + saves the look in use (with its changes) as a new look; the sheet names it.
-                        onSaveNew = { filmSheet = LOOK_SAVE },
+                        // + (Dec 22, user): NEW LOOK, a tone or film look from a tone mapper or a copy of a look.
+                        onSaveNew = {
+                            renderProfiles.look?.let { now ->
+                                filmSheet = null
+                                newLookFrom = now
+                                newLookFilm = now.filmOn
+                                newLookPick = renderProfiles.activeLookId?.let { NewLookStart.Copy(it) }
+                                newLookOpen = true
+                                filmOpen = false
+                                panel = null
+                                selected = null
+                            }
+                        },
                         onUpdate = { lookCards.activeId?.let(lookCardActions::update) },
                         onRevert = { lookCardActions.revert() },
                         onMove = { from, to ->
