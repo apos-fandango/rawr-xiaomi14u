@@ -11,4 +11,10 @@ namespace rawrcam::pipeline {
  */
 inline std::atomic<std::uint64_t> gViewfinderFramesCompleted{0};
 
+/**
+ * X14U (Dec 22, user: compare without a PC): the live Local tone idle skip from the power card's switch. -1 follows
+ * debug.rawr.llf_idle (default on), 0 off, 1 on; read by DynamicRangeStage on every viewfinder frame.
+ */
+inline std::atomic<int> gLlfIdleSkipOverride{-1};
+
 }  // namespace rawrcam::pipeline

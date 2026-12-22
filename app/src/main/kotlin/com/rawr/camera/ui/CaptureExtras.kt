@@ -85,6 +85,9 @@ data class CaptureExtras(
     val onLookRefShown: (Boolean) -> Unit = {},
     /** X14U (Dec 22): the power readout's numbers (shown when Settings > Debug > Power Readout is on). */
     val powerReading: kotlinx.coroutines.flow.StateFlow<com.rawr.camera.integration.PowerReading?>? = null,
+    /** The power card's Local tone idle skip switch (a bench aid, Dec 22). */
+    val llfIdleSkip: kotlinx.coroutines.flow.StateFlow<Boolean>? = null,
+    val onLlfIdleSkip: (Boolean) -> Unit = {},
     /** X14U (Dec 22): the right menu's DR and DETAIL cells edit the settings (the same values as Settings > Image). */
     val onEditSettings: ((com.rawr.camera.settings.model.SettingsValues) -> com.rawr.camera.settings.model.SettingsValues) -> Unit = {}
 )

@@ -408,6 +408,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
 extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_viewfinderFrames(JNIEnv*, jobject) {
     return static_cast<jlong>(rawrcam::pipeline::gViewfinderFramesCompleted.load(std::memory_order_relaxed));
 }
+// X14U (Dec 22): the power card's Local tone idle skip switch (-1 = debug.rawr.llf_idle, 0 off, 1 on).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLlfIdleSkip(JNIEnv*, jobject,
+                                                                                                     jint mode) {
+    rawrcam::pipeline::gLlfIdleSkipOverride.store(static_cast<int>(mode), std::memory_order_relaxed);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLookHistogramActive(
     JNIEnv*, jobject, jlong h, jboolean on) {
     rawrcam::session::setLookHistogramActive(handle(h), on == JNI_TRUE);

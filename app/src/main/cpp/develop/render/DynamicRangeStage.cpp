@@ -1,4 +1,5 @@
 #include "develop/render/DynamicRangeStage.h"
+#include "pipeline/ViewfinderFrameCounter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -133,7 +134,7 @@ void DynamicRangeStage::timeCollect(std::uint32_t slot) {
     }
     names.clear();
     if (++timedFrames_ < 120) return;
-    std::string line = "LLF_GPU_PHASES base=" + std::to_string(baseLevel_) + " idle=" + (idleSkip_ ? "1" : "0") +
+    std::string line = "LLF_GPU_PHASES base=" + std::to_string(baseLevel_) + " idle=" + (skipNow_ ? "1" : "0") +
                        " frames=" + std::to_string(timedFrames_);
     double total = 0;
     for (const auto& [name, ms] : phaseMs_) {
@@ -233,8 +234,10 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
     state = {targets.width, targets.height, false};
     // Idle: nothing to compress last time and no Dehaze, so one frame in three measures (the next frame on that slot
     // reads the result). Counted by frame, not slot: the viewfinder reuses slot 0 almost always (user's bench, Dec 22).
+    const int skipOverride = ::rawrcam::pipeline::gLlfIdleSkipOverride.load(std::memory_order_relaxed);
+    skipNow_ = skipOverride < 0 ? idleSkip_ : skipOverride != 0;
     bool idle = false;
-    if (live_ && idleSkip_ && lastIdentity_ && !out.dehaze)
+    if (live_ && skipNow_ && lastIdentity_ && !out.dehaze)
         idle = (++idleFrames_ % 3u) != 0u;
     else
         idleFrames_ = 0;

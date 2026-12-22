@@ -1,6 +1,7 @@
 package com.rawr.camera.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,10 +41,16 @@ internal fun rememberPowerReadout(): ScopeReadout? {
     val settings = extras.lookRefSettings ?: return null
     val enabled by settings.collectAsState()
     if (!enabled.powerReadoutEnabled) return null
-    return remember(readings) {
+    val skip = extras.llfIdleSkip
+    val onSkip = extras.onLlfIdleSkip
+    return remember(readings, skip) {
         ScopeReadout(
             compact = { val r by readings.collectAsState(); PowerCompact(r) },
-            card = { val r by readings.collectAsState(); PowerCard(r) }
+            card = {
+                val r by readings.collectAsState()
+                val skipOn = skip?.collectAsState()?.value
+                PowerCard(r, skipOn, onSkip)
+            }
         )
     }
 }
@@ -115,7 +122,7 @@ private fun PowerCompact(r: PowerReading?) {
 }
 
 @Composable
-private fun PowerCard(r: PowerReading?) {
+private fun PowerCard(r: PowerReading?, skipOn: Boolean? = null, onSkip: (Boolean) -> Unit = {}) {
     val c = powerColors()
     val size = dpText(11f)
     @Composable
@@ -170,6 +177,27 @@ private fun PowerCard(r: PowerReading?) {
             row("") { value("native ${r.nativeMb ?: "–"} · GPU ${r.graphicsMb ?: "–"}", c.dim) }
         }
         row("View") { value(if (r.fps < 0.5f) "resting" else fmt(r.fps, 0) + " fps") }
+        // Dec 22: did a saving idle the GPU or only clock it down? Null where the kernel files aren't readable.
+        row("GPU") {
+            value(
+                if (r.gpuMhz == null && r.gpuBusy == null) "not readable"
+                else listOfNotNull(r.gpuMhz?.let { "$it MHz" }, r.gpuBusy?.let { "$it % busy" }).joinToString(" · "),
+                if (r.gpuMhz == null && r.gpuBusy == null) c.dim else c.text
+            )
+        }
+        // A bench aid (Dec 22): Local tone measures 1 frame in 3 while it has nothing to compress; tap to compare.
+        if (skipOn != null) {
+            row("LT skip") {
+                Text(
+                    if (skipOn) "On" else "Off",
+                    color = if (skipOn) c.accent else c.dim, fontSize = size, fontFamily = FontFamily.Monospace, maxLines = 1,
+                    modifier = Modifier
+                        .background((if (skipOn) c.accent else c.dim).copy(alpha = .18f), RoundedCornerShape(50))
+                        .clickable { onSkip(!skipOn) }
+                        .padding(horizontal = 10.dp, vertical = 1.dp)
+                )
+            }
+        }
         Spacer(Modifier.height(6.dp).fillMaxWidth())
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(c.dim.copy(alpha = .4f)))
         Text(

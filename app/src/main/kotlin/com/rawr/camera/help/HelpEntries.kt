@@ -292,9 +292,10 @@ object HelpEntries {
 
         e("power-readout", HelpTopic.Troubleshooting, "Power readout", listOf("DEBUG"), listOf(
             "Shows what the app costs while you use it, without root: the power drawn from the battery (watts, a 10 second average), the phone's heat state, the battery temperature, Rawr's share of the CPU, its memory and the viewfinder's frame rate. The dot is the heat state: dim none, accent light, orange moderate, red severe. Tap the box for the full card; tap again to close it.",
-            "The power is measured at the battery, so it only works unplugged; while charging the box shows USB. The same numbers go into Export Diagnostic Bundle every 10 seconds with what was on at the time (looks, Local tone, Dehaze, the tone editor, REF, scopes, recording), whether the readout is shown or not."
+            "The power is measured at the battery, so it only works unplugged; while charging the box shows USB. The same numbers go into Export Diagnostic Bundle every 10 seconds with what was on at the time (looks, Local tone, Dehaze, the tone editor, REF, scopes, recording), whether the readout is shown or not.",
+            "The card's GPU row shows the GPU's clock and how busy it is, where Android lets an app read them (otherwise \"not readable\"). LT skip is a test switch: while Local tone has nothing to compress it measures the scene on one frame in three instead of every frame. Tap it to compare the power with it on and off in one sitting."
         ), "Settings > Debug > Power Readout.",
-            listOf("power", "battery", "watts", "heat", "temperature", "thermal", "cpu", "memory", "fps", "drain", "hot"), SettingsSection.Debug),
+            listOf("power", "battery", "watts", "heat", "temperature", "thermal", "cpu", "memory", "fps", "drain", "hot", "gpu", "clock", "skip"), SettingsSection.Debug),
 
         // Credits
         e("credits", HelpTopic.Credits, "Credits", emptyList(), listOf(

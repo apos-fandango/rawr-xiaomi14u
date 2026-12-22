@@ -89,6 +89,8 @@ class NativePreviewEngine {
     external fun setLookHistogramActive(handle: Long, on: Boolean)
     /** X14U power readout (Dec 22): viewfinder frames finished so far, for the whole process. */
     external fun viewfinderFrames(): Long
+    /** X14U (Dec 22): the power card's Local tone idle skip switch: -1 follows debug.rawr.llf_idle, 0 off, 1 on. */
+    external fun setLlfIdleSkip(mode: Int)
     external fun lookHistogram(handle: Long): FloatArray
     /** X14U exposure bracket (Dec 13): the next still's own shutter and ISO (one shot); 0 clears. */
     external fun setStillExposureOverride(handle: Long, exposureTimeNs: Long, sensitivity: Int)

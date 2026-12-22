@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import kotlin.math.roundToInt
 import java.util.Locale
 
 /**
@@ -26,6 +27,9 @@ import java.util.Locale
  * slowing the phone; NaN unknown). [cpu] is this process's share of all CPU cores over the last 2 s, in percent.
  * Memory is in MB (PSS: total, native heap, graphics), read every 10 s. [fps] is viewfinder frames the GPU finished
  * per second (0 while the camera rests, e.g. in REF). [on] lists what was on: see the VM's powerState.
+ * [gpuMhz] and [gpuBusy] (Dec 22, after the Local tone bench: did the GPU idle or clock down?) are the GPU clock and
+ * busy percent from the kernel's kgsl files, averaged over the last 10 s; null where Android doesn't let an app read
+ * them (the log says which, once: GPU_SYSFS).
  */
 data class PowerReading(
     val watts: Float?,
@@ -41,7 +45,9 @@ data class PowerReading(
     val nativeMb: Int?,
     val graphicsMb: Int?,
     val fps: Float,
-    val on: String
+    val on: String,
+    val gpuMhz: Int? = null,
+    val gpuBusy: Int? = null
 )
 
 /**
@@ -74,6 +80,39 @@ class PowerMonitor(
     private var lastFrames = 0L
     private val wattSamples = ArrayDeque<Float>()
     private var memory: Triple<Int, Int, Int>? = null
+    private val gpuClockSamples = ArrayDeque<Float>()
+    private val gpuBusySamples = ArrayDeque<Float>()
+    private var gpuClockFile: File? = null
+    private var gpuBusyFile: File? = null
+    private var gpuProbed = false
+
+    /** Finds which GPU files this app may read (SELinux decides; varies by ROM). Once per process. */
+    private fun probeGpu() {
+        if (gpuProbed) return
+        gpuProbed = true
+        fun readable(path: String) = File(path).takeIf { f -> runCatching { f.readText().isNotBlank() }.getOrDefault(false) }
+        gpuClockFile = CLOCK_FILES.firstNotNullOfOrNull { readable(it) }
+        gpuBusyFile = BUSY_FILES.firstNotNullOfOrNull { readable(it) }
+        Log.i(TAG, "GPU_SYSFS clock=${gpuClockFile?.path ?: "none"} busy=${gpuBusyFile?.path ?: "none"}")
+    }
+
+    /** MHz from Hz (kgsl gpuclk, devfreq cur_freq) or MHz (/sys/kernel/gpu/gpu_clock). */
+    private fun readGpuMhz(): Float? {
+        val v = gpuClockFile?.let { f -> runCatching { f.readText().trim().split(Regex("\\s+")).first().toDouble() }.getOrNull() }
+            ?: return null
+        return (if (v > 100_000) v / 1e6 else v).toFloat()
+    }
+
+    /** Percent: "NN %" (gpu_busy_percentage, gpu_busy) or "busy total" (gpubusy, the kernel's last window). */
+    private fun readGpuBusy(): Float? {
+        val parts = gpuBusyFile?.let { f -> runCatching { f.readText().trim().replace("%", " ").split(Regex("\\s+")) }.getOrNull() }
+            ?.mapNotNull { it.toDoubleOrNull() } ?: return null
+        return when {
+            parts.size >= 2 -> if (parts[1] > 0) (parts[0] * 100 / parts[1]).toFloat() else null
+            parts.size == 1 -> parts[0].toFloat()
+            else -> null
+        }
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -90,6 +129,9 @@ class PowerMonitor(
             active = value
             if (value) {
                 ticks = 0
+                probeGpu()
+                gpuClockSamples.clear()
+                gpuBusySamples.clear()
                 wattSamples.clear()
                 memory = null
                 lastWall = SystemClock.elapsedRealtime()
@@ -148,12 +190,16 @@ class PowerMonitor(
                 Triple(info.totalPss / 1024, stat("summary.native-heap"), stat("summary.graphics"))
             }.getOrNull()
         }
+        readGpuMhz()?.let { gpuClockSamples.addLast(it); while (gpuClockSamples.size > AVERAGE_SAMPLES) gpuClockSamples.removeFirst() }
+        readGpuBusy()?.let { gpuBusySamples.addLast(it); while (gpuBusySamples.size > AVERAGE_SAMPLES) gpuBusySamples.removeFirst() }
+        val gpuMhz = gpuClockSamples.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
+        val gpuBusy = gpuBusySamples.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
         val heat = runCatching { power?.currentThermalStatus ?: -1 }.getOrDefault(-1)
         val headroom = runCatching { power?.getThermalHeadroom(10) ?: Float.NaN }.getOrDefault(Float.NaN)
         val on = runCatching(state).getOrDefault("")
         val reading = PowerReading(
             watts, milliamps, volts, plugged, heat, headroom, batteryC, cpu, cores,
-            memory?.first, memory?.second, memory?.third, fps, on
+            memory?.first, memory?.second, memory?.third, fps, on, gpuMhz, gpuBusy
         )
         if (active) mutableReading.value = reading
         if (log) write(why, reading)
@@ -165,10 +211,11 @@ class PowerMonitor(
         Log.i(
             TAG,
             ("THERMAL %s status=%d headroom=%.2f battery=%sC appMin=%.1f power=%sW current=%smA volt=%sV plugged=%d " +
-                "cpu=%.1f%% pssMB=%s nativeMB=%s gfxMB=%s fps=%.1f on=%s").format(
+                "cpu=%.1f%% pssMB=%s nativeMB=%s gfxMB=%s fps=%.1f gpuMHz=%s gpuBusy=%s on=%s").format(
                 Locale.ROOT, why, r.heat, r.headroom, f(r.batteryC).ifEmpty { "?" }, appMin, f(r.watts, 2).ifEmpty { "?" },
                 r.milliamps?.toString() ?: "?", f(r.volts, 2).ifEmpty { "?" }, if (r.plugged) 1 else 0, r.cpu,
-                r.memoryMb?.toString() ?: "?", r.nativeMb?.toString() ?: "?", r.graphicsMb?.toString() ?: "?", r.fps, r.on
+                r.memoryMb?.toString() ?: "?", r.nativeMb?.toString() ?: "?", r.graphicsMb?.toString() ?: "?", r.fps,
+                r.gpuMhz?.toString() ?: "?", r.gpuBusy?.toString() ?: "?", r.on
             )
         )
         runCatching {
@@ -179,13 +226,13 @@ class PowerMonitor(
             }
             val header = !logFile.exists() || logFile.length() == 0L
             logFile.appendText(buildString {
-                if (header) append("time,why,watts,mA,volts,plugged,heat,headroom,batteryC,cpuPct,cores,pssMB,nativeMB,gfxMB,fps,appMin,on\n")
+                if (header) append("time,why,watts,mA,volts,plugged,heat,headroom,batteryC,cpuPct,cores,pssMB,nativeMB,gfxMB,fps,appMin,gpuMHz,gpuBusy,on\n")
                 val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(java.util.Date())
                 append(listOf(
                     time, why, f(r.watts, 2), r.milliamps?.toString() ?: "", f(r.volts, 2), if (r.plugged) "1" else "0",
                     r.heat.toString(), f(r.headroom, 2), f(r.batteryC), f(r.cpu), r.cores.toString(),
                     r.memoryMb?.toString() ?: "", r.nativeMb?.toString() ?: "", r.graphicsMb?.toString() ?: "",
-                    f(r.fps), f(appMin), "\"${r.on}\""
+                    f(r.fps), f(appMin), r.gpuMhz?.toString() ?: "", r.gpuBusy?.toString() ?: "", "\"${r.on}\""
                 ).joinToString(","))
                 append('\n')
             })
@@ -201,5 +248,15 @@ class PowerMonitor(
         /** The watts shown: the last 5 samples (10 s). */
         private const val AVERAGE_SAMPLES = 5
         private const val MAX_LOG_BYTES = 1_000_000L
+        private val CLOCK_FILES = listOf(
+            "/sys/class/kgsl/kgsl-3d0/gpuclk",
+            "/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
+            "/sys/kernel/gpu/gpu_clock"
+        )
+        private val BUSY_FILES = listOf(
+            "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+            "/sys/kernel/gpu/gpu_busy",
+            "/sys/class/kgsl/kgsl-3d0/gpubusy"
+        )
     }
 }

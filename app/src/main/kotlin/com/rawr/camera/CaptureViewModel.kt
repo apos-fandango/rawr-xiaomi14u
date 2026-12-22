@@ -122,6 +122,13 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     private val powerMonitor = com.rawr.camera.integration.PowerMonitor(application, { previewCoordinator.viewfinderFrames() }) { powerState() }
     /** The power readout's numbers while the capture screen is in the foreground (Settings > Debug > Power Readout). */
     val powerReading: StateFlow<com.rawr.camera.integration.PowerReading?> get() = powerMonitor.reading
+    /** X14U (Dec 22): the power card's Local tone idle skip switch, to compare in one session without a PC. */
+    private val mutableLlfIdleSkip = MutableStateFlow(true)
+    val llfIdleSkip: StateFlow<Boolean> = mutableLlfIdleSkip.asStateFlow()
+    fun setLlfIdleSkip(on: Boolean) {
+        mutableLlfIdleSkip.value = on
+        previewCoordinator.setLlfIdleSkip(on)
+    }
     val foreground = com.rawr.camera.integration.CaptureForeground { active ->
         cameraLocation.setForeground(active)
         levelSensor.setActive(active)
@@ -706,6 +713,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             on += "looks"
             val look = s.effectiveLookForMode()
             if (look.localToneOn) on += "localtone"
+            if (look.localToneOn && !mutableLlfIdleSkip.value) on += "skipoff"
             if (look.dehazeOn) on += "dehaze"
             // The colour balance stage runs only while a COLOUR / CON setting is off its default (Dec 22 bench).
             if (!look.filmOn && look.isTabChanged(com.rawr.camera.settings.model.LookTab.Colour)) on += "colour"

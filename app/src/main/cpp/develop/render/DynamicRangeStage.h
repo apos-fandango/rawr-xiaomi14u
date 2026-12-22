@@ -122,6 +122,7 @@ class DynamicRangeStage final {
     bool idleSkip_ = true;
     bool lastIdentity_ = false;
     std::uint32_t idleFrames_ = 0;
+    bool skipNow_ = true;  // idleSkip_ or the power card's switch (pipeline::gLlfIdleSkipOverride)
 };
 
 }  // namespace rawrcam::develop::rendered
