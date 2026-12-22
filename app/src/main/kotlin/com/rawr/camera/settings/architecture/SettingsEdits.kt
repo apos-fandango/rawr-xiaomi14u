@@ -40,15 +40,11 @@ internal fun SettingsValues.withFilmFlag(action: SetFilmSimFlag): SettingsValues
 
 internal fun SettingsValues.editActiveProfileTone(edit: (ProfileTone) -> ProfileTone): SettingsValues {
     if (isLogActive) return this
-    // X14U (Dec 22): with Rextone a RAWR NTRL look keeps its tone settings (the look shows as changed); render
-    // exposure goes where it always did. Other tone mappers have none here (their settings are the look's own).
-    val look = effectiveLook()
-    if (lookEngineEnabled && look.tonemap != com.rawr.camera.settings.model.LookTonemap.TechnicalLut) {
-        val next = edit(activeProfileTone())
-        val ev = if (regularRenderProfile() == ColorRenderProfile.AgX) copy(agxTone = agxTone.copy(renderExposure = next.renderExposure))
-            else copy(rawrBaseTone = rawrBaseTone.copy(renderExposure = next.renderExposure))
-        if (look.tonemap != com.rawr.camera.settings.model.LookTonemap.Ntrl) return ev
-        return ev.copy(look = look.copy(ntrlTone = next.copy(renderExposure = 0f).takeIf { it != ProfileTone.Neutral }))
+    // X14U (Dec 22): with Rextone the old tone sliders are retired (only render exposure is kept, as before).
+    if (lookEngineEnabled && effectiveLook().tonemap != com.rawr.camera.settings.model.LookTonemap.TechnicalLut) {
+        val ev = edit(activeProfileTone()).renderExposure
+        return if (regularRenderProfile() == ColorRenderProfile.AgX) copy(agxTone = agxTone.copy(renderExposure = ev))
+        else copy(rawrBaseTone = rawrBaseTone.copy(renderExposure = ev))
     }
     if (regularRenderProfile() == ColorRenderProfile.SRgb) return copy(srgbTone = edit(srgbTone))
     if (regularRenderProfile() == ColorRenderProfile.Rec709) return copy(rec709Tone = edit(rec709Tone))

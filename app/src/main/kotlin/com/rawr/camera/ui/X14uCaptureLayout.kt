@@ -707,6 +707,8 @@ internal fun X14uCaptureLayout(
     val film = state.filmSimEnabled && !isVideo && filmQuick != null
     // X14U Rextone step 3: the look engine is on (renderProfiles carries the look and the library's looks).
     val lookEngine = renderProfiles.look != null && !renderProfiles.log
+    // X14U (Dec 22, user): a tone look's COLOUR tab (saturation, vibrance, brilliance, chroma); a film look has none.
+    val lookColour = lookEngine && renderProfiles.look?.filmOn != true
     // X14U (Nov 29): the FILM plate is the only film control (its strip leads with OFF), so it works with film off too.
     val filmAvailable = !isVideo && filmQuick != null
     val lutStrengths by com.rawr.camera.settings.model.LutStrengthSettings.strengths.collectAsState()
@@ -1653,7 +1655,7 @@ internal fun X14uCaptureLayout(
             }
         }
         X14uPanel.Look -> {
-            val tabs = lookTabs(film, lookEngine)
+            val tabs = lookTabs(film, lookEngine, lookColour)
             val tab = lookTab.takeIf { it in tabs } ?: tabs.first()
             when (tab) {
                 "PROFILE" -> {
@@ -1724,18 +1726,19 @@ internal fun X14uCaptureLayout(
                     // X14U (Dec 22, user): with Rextone, TONE is the look's tone mapper settings: RAWR NTRL's (now in
                     // the look) and AgX's as before, the others' main TONEMAP settings; no EV (render exposure is per
                     // shot, on the exposure row in full manual).
+                    // Dec 22, later (user, after Ed): CON first (tonal contrast, every tone look), then the mapper's
+                    // main settings (CURVE = the mapper's own contrast); RAWR NTRL has none; a film look only the switches.
                     val toneLuts = renderProfiles.lookLuts.map { ToneLut(it.first, it.second) }
-                    val quickTone = look?.takeIf { it.tonemap != com.rawr.camera.settings.model.LookTonemap.Ntrl &&
-                        it.tonemap != com.rawr.camera.settings.model.LookTonemap.AgX }?.let { toneQuickCells(it, toneLuts) }
+                    val quickTone = look?.takeIf { !it.filmOn }?.let { toneQuickCells(it, toneLuts, colour = tab == "COLOUR") }
                     val mapperCells = when {
                         quickTone != null -> quickTone.map { X14uCell(it.key, it.value, it.label, changed = it.changed) } +
-                            if (look.tonemap == com.rawr.camera.settings.model.LookTonemap.CustomCurve)
+                            if (tab != "COLOUR" && look.tonemap == com.rawr.camera.settings.model.LookTonemap.CustomCurve)
                                 listOf(X14uCell("look.curves", "Edit ›", "CURVES")) else emptyList()
-                        lookEngine -> configCells(q).filter { it.key != AGX_STRIP_EXPOSURE_KEY }
+                        look != null -> emptyList()
                         else -> configCells(q)
                     }
                     cells = if (renderProfiles.log) listOf(X14uCell("tone.log", "—", "NO TONE IN LOG", enabled = false))
-                    else mapperCells + if (look != null) listOf(
+                    else mapperCells + if (look != null && tab != "COLOUR") listOf(
                         X14uCell("look.localtone", if (look.localToneOn) "On" else "Off", "LOCAL TONE",
                             changed = look.localToneOn != (renderProfiles.savedLook?.localToneOn ?: look.localToneOn), groupStart = true),
                         X14uCell("look.dehaze", if (look.dehazeOn) "On" else "Off", "DEHAZE",
@@ -1994,7 +1997,7 @@ internal fun X14uCaptureLayout(
                 while (n in cells.indices && !cells[n].enabled) n += dir
                 if (panel == X14uPanel.Look && n !in cells.indices) {
                     // Past the tab's ends: the next / previous tab (round).
-                    val tabs = lookTabs(film, lookEngine)
+                    val tabs = lookTabs(film, lookEngine, lookColour)
                     val t = (tabs.indexOf(lookTab).coerceAtLeast(0) + dir).mod(tabs.size)
                     lookTab = tabs[t]
                     panelMemory.lookTab = tabs[t]
@@ -2039,7 +2042,7 @@ internal fun X14uCaptureLayout(
             toolsOpen && toolsChoice != null -> toolsChoice = null
             toolsOpen -> toolsNav.tap()
             panel == X14uPanel.Look -> {
-                val tabs = lookTabs(film, lookEngine)
+                val tabs = lookTabs(film, lookEngine, lookColour)
                 val t = (tabs.indexOf(lookTab).coerceAtLeast(0) + 1).mod(tabs.size)
                 lookTab = tabs[t]
                 panelMemory.lookTab = tabs[t]
@@ -2584,7 +2587,7 @@ internal fun X14uCaptureLayout(
                     dispatch = dispatch,
                     quick = quick,
                     panel = panel,
-                    lookTabs = lookTabs(film, lookEngine),
+                    lookTabs = lookTabs(film, lookEngine, lookColour),
                     lookTab = lookTab,
                     onLookTab = {
                         lookTab = it
@@ -3480,10 +3483,11 @@ internal fun X14uCaptureLayout(
     }
 }
 
-private fun lookTabs(film: Boolean, lookEngine: Boolean = false): List<String> = buildList {
+private fun lookTabs(film: Boolean, lookEngine: Boolean = false, colour: Boolean = false): List<String> = buildList {
     // Rextone: the look is the rendering, chosen on the look strip (the right pill), so no PROFILE tab.
     if (!lookEngine) add("PROFILE")
     add("TONE")
+    if (colour) add("COLOUR")
     add("HL")
     if (film) add("FILM")
 }
