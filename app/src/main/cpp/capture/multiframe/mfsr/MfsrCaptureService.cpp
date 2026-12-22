@@ -2,6 +2,7 @@
 
 #include <android/log.h>
 #include <sys/resource.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -139,11 +140,26 @@ void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
                 // Pipelines + arena (last merge algorithm/scale): first burst
                 // fully warm when geometry matches. ~0.8GB (Rexture) or
                 // ~0.5GB (HDR+) held while the camera is open; reset() releases it.
-                burstCoordinator_.warmAll(vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily(), rawW,
-                                          rawH);
+                // X14U (Dec 23, user: the phone slows while Rawr is open): pipelines only. The arena (~0.75 GB here,
+                // next to the 0.84 GB ZSL ring) is laid out by the first burst (~0.1 s on the user's phone) and freed
+                // a minute after the last merge (releaseIdleArena). debug.rawr.mf_warm_arena 1 = the old warm-up.
+                bool arena = false;
+#ifdef __ANDROID__
+                char prop[PROP_VALUE_MAX] = {};
+                arena = __system_property_get("debug.rawr.mf_warm_arena", prop) > 0 && prop[0] == '1';
+#endif
+                if (arena) {
+                    burstCoordinator_.warmAll(vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily(), rawW,
+                                              rawH);
+                    std::lock_guard<std::mutex> lock(queueMutex_);
+                    arenaMayBeHeld_ = true;
+                    lastMergeBusy_ = std::chrono::steady_clock::now();
+                } else {
+                    burstCoordinator_.warmPipelines(vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily());
+                }
                 const double ms =
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-                LOGI("MULTIFRAME_WARM arena+pipelines ready in %.1f ms", ms);
+                LOGI("MULTIFRAME_WARM %s ready in %.1f ms", arena ? "arena+pipelines" : "pipelines (arena at the shutter)", ms);
             } catch (const std::exception& e) {
                 LOGE("MULTIFRAME_WARM_FAIL %s", e.what());
             } catch (...) {
@@ -155,6 +171,25 @@ void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
         // to cold init.
         LOGE("MULTIFRAME_WARM_START_FAIL %s", e.what());
     }
+}
+
+void MfsrCaptureService::releaseIdleArena() noexcept {
+    constexpr auto kArenaIdleRelease = std::chrono::seconds(60);
+    const auto now = std::chrono::steady_clock::now();
+    // Held across the release so start() cannot begin a merge meanwhile.
+    std::lock_guard<std::mutex> lock(queueMutex_);
+    if (workerActive_ || spooling_.load(std::memory_order_acquire) > 0) {
+        lastMergeBusy_ = now;
+        return;
+    }
+    if (!arenaMayBeHeld_ || now - lastMergeBusy_ < kArenaIdleRelease) return;
+    const auto begin = now;
+    const int result = burstCoordinator_.releaseArenaIfIdle();
+    if (result >= 0) arenaMayBeHeld_ = false;
+    if (result > 0)
+        LOGI("MULTIFRAME_ARENA_RELEASED idleS=%.0f tookMs=%.1f",
+             std::chrono::duration<double>(now - lastMergeBusy_).count(),
+             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
 }
 
 void MfsrCaptureService::reset() noexcept {
@@ -192,6 +227,11 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                                                   false);
     if (!reservation) return 0;
     const uint64_t requestId = nextRequestId_++;
+    {
+        std::lock_guard<std::mutex> lock(queueMutex_);
+        arenaMayBeHeld_ = true;  // this burst lays the arena out (releaseIdleArena frees it later)
+        lastMergeBusy_ = std::chrono::steady_clock::now();
+    }
     auto work = std::make_unique<MultiframeWorkItem>();
     work->requestId = requestId;
     work->acceptedAt = std::chrono::steady_clock::now();

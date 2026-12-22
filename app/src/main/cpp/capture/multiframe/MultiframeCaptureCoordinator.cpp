@@ -115,6 +115,8 @@ void MultiframeCaptureCoordinator::initializeZslIfNeeded() noexcept {
 }
 
 void MultiframeCaptureCoordinator::retireFrame(uint64_t timestampNs) noexcept {
+    // X14U (Dec 23): the merge arena is freed a minute after the last merge (checked once a viewfinder frame).
+    if (mfsrService_) mfsrService_->releaseIdleArena();
     if (!multiframeFrameRing_) return;
     const auto frameId = multiframeFrameRing_->markReadyForTimestamp(timestampNs);
     if (!frameId || !activeBracket_) return;

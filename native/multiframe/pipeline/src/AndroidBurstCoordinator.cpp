@@ -1257,6 +1257,15 @@ BurstRunResult AndroidBurstCoordinator::runHdrPlusFrequency(const std::vector<Bu
     result.warmKnown = warmKnownUsed_;
     return result;
 }
+int AndroidBurstCoordinator::releaseArenaIfIdle() noexcept {
+    std::unique_lock<std::mutex> runLock(runMutex_, std::try_to_lock);
+    if (!runLock.owns_lock()) return -1;
+    std::unique_lock<std::mutex> lock(initMutex_, std::try_to_lock);
+    if (!lock.owns_lock()) return -1;
+    if (!arenaReady_) return 0;
+    releaseScratch();
+    return 1;
+}
 void AndroidBurstCoordinator::releaseScratch() noexcept {
     waitAllSubmissions();
     destroyHostBuffers();

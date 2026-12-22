@@ -4,6 +4,7 @@
 #include <spektrafilm/SpektraFilm.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -52,6 +53,9 @@ class MfsrCaptureService {
     void reset() noexcept;
 
     bool isWorkerActive() const noexcept { return workerActive_; }
+    // X14U (Dec 23): called on every viewfinder frame; frees the merge arena (~0.75-1.3 GB) once no merge has run for
+    // kArenaIdleRelease. The next burst lays it out again (~0.1 s, measured on the user's phone).
+    void releaseIdleArena() noexcept;
     // Bursts not yet saved: they may still pin camera images (full-size bursts) or wait for
     // post-shutter bracket frames. Once saved, merging needs no camera.
     bool spoolingActive() const noexcept { return spooling_.load(std::memory_order_acquire) != 0; }
@@ -127,6 +131,8 @@ class MfsrCaptureService {
     std::thread warmThread_;
     std::atomic<std::uint64_t> warmGeneration_{0};
     std::atomic<bool> workerActive_{false};
+    std::chrono::steady_clock::time_point lastMergeBusy_ = std::chrono::steady_clock::now();
+    bool arenaMayBeHeld_ = false;
     std::uint64_t nextRequestId_ = (std::uint64_t{1} << 62u);
 };
 

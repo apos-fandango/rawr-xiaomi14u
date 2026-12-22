@@ -195,6 +195,9 @@ class AndroidBurstCoordinator final {
     // Frees the large per-geometry image/buffer arena after the merged output
     // has been projected, while retaining pipelines and command infrastructure.
     void releaseScratch() noexcept;
+    // X14U (Dec 23): releaseScratch when no merge runs and no warm-up holds the locks. 1 released, 0 nothing was
+    // held, -1 busy (try again later).
+    int releaseArenaIfIdle() noexcept;
     void reset() noexcept;
 
    private:
