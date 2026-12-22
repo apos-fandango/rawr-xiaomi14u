@@ -707,6 +707,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             val look = s.effectiveLookForMode()
             if (look.localToneOn) on += "localtone"
             if (look.dehazeOn) on += "dehaze"
+            // The colour balance stage runs only while a COLOUR / CON setting is off its default (Dec 22 bench).
+            if (!look.filmOn && look.isTabChanged(com.rawr.camera.settings.model.LookTab.Colour)) on += "colour"
             if (look.filmOn) on += "film"
         } else if (s.filmSimEnabled) on += "film"
         if (lookHistogramJob != null) on += "toneeditor"
