@@ -219,14 +219,17 @@ class PowerMonitor(
             )
         )
         runCatching {
-            if (logFile.length() > MAX_LOG_BYTES) {
+            // A log from an older build has other columns: start a new one (the old one stays as .1).
+            val stale = logFile.exists() && logFile.length() > 0L &&
+                logFile.bufferedReader().use { it.readLine() } != CSV_HEADER
+            if (stale || logFile.length() > MAX_LOG_BYTES) {
                 val old = File(logFile.path + ".1")
                 old.delete()
                 logFile.renameTo(old)
             }
             val header = !logFile.exists() || logFile.length() == 0L
             logFile.appendText(buildString {
-                if (header) append("time,why,watts,mA,volts,plugged,heat,headroom,batteryC,cpuPct,cores,pssMB,nativeMB,gfxMB,fps,appMin,gpuMHz,gpuBusy,on\n")
+                if (header) append(CSV_HEADER).append('\n')
                 val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(java.util.Date())
                 append(listOf(
                     time, why, f(r.watts, 2), r.milliamps?.toString() ?: "", f(r.volts, 2), if (r.plugged) "1" else "0",
@@ -241,6 +244,8 @@ class PowerMonitor(
 
     companion object {
         const val LOG_FILE = "rawr_power_log.csv"
+        private const val CSV_HEADER =
+            "time,why,watts,mA,volts,plugged,heat,headroom,batteryC,cpuPct,cores,pssMB,nativeMB,gfxMB,fps,appMin,gpuMHz,gpuBusy,on"
         private const val TAG = "RawrThermal"
         private const val PERIOD_MS = 2_000L
         /** A log line every 5 samples (10 s). */
