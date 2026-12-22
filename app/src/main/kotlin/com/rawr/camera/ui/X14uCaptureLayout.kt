@@ -2844,8 +2844,8 @@ internal fun X14uCaptureLayout(
                 if (filmSheet == FILM_SAVE || filmSheet == LOOK_SAVE) filmSheet = null
                 else if (toneEditing) cancelToneEdit() else cancelFilmEdit()
             }
-            val toneLook = renderProfiles.look
-            if (toneEditing && toneLook != null) {
+            if (toneEditing) {
+                val toneLook = renderProfiles.look
                 // Hold to compare: the look as it was while held, then the edited one again.
                 var toneHeld by remember { mutableStateOf<com.rawr.camera.settings.model.LookSettings?>(null) }
                 X14uToneEditorPanel(
@@ -2870,7 +2870,7 @@ internal fun X14uCaptureLayout(
                     },
                     modifier = Modifier.zIndex(40f).align(Alignment.BottomCenter).fillMaxWidth().height(editPanelH)
                 )
-            } else if (filmEditing && filmQuick != null) {
+            } else if (filmEditing) {
                 X14uFilmEditorPanel(
                     q = filmQuick,
                     actions = filmActions(onFilmEvent),
