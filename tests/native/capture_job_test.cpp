@@ -492,6 +492,39 @@ int main(int argc, char** argv) {
             constexpr size_t distortionBytes = sizeof(uint32_t) + sizeof(bool);  // absent optional
             constexpr size_t dcpBytes = sizeof(uint32_t) + sizeof(uint64_t);     // empty string
             size_t fieldEnd = acquisition ? bytes.size() - footerBytes : offset;
+            // X14U v21..v24 append the still framing (six floats and a bool) and then the "25MP" bool after the GPS
+            // fix: take those off first (each field is a uint32 size, then its bytes), checking each older journal
+            // still loads, so the GPS block below is again the last field.
+            const auto field = [](size_t n) { return sizeof(uint32_t) + n; };
+            const size_t halfAreaBytes = field(sizeof(bool));
+            const size_t cropBytes = 6 * field(sizeof(float)) + field(sizeof(bool));
+            const auto loadsAs = [&](const std::string& data, uint64_t version, const char* name) {
+                auto copy = data;
+                std::memcpy(copy.data() + sizeof(uint32_t), &version, sizeof(version));
+                const auto legacyPath = jobPath(root, name);
+                {
+                    std::ofstream output(legacyPath, std::ios::binary);
+                    output.write(copy.data(), copy.size());
+                }
+                const auto legacy = loadHeader(legacyPath, offset);
+                assert(!legacy.jpeg.output.halfArea);
+                size_t count = 0;
+                (void)load(legacyPath, [&](CaptureJob&, size_t, const std::vector<uint8_t>& pixels) {
+                    assert(pixels == j.frame.raw16);
+                    ++count;
+                });
+                assert(count == 2);
+                return legacy;
+            };
+            bytes.erase(fieldEnd - halfAreaBytes, halfAreaBytes);
+            fieldEnd -= halfAreaBytes;
+            (void)loadsAs(bytes, acquisition ? 0x524157524a4f4216ull : 0x524157524a4f4215ull, "v21-no-half-area.dng");
+            bytes.erase(fieldEnd - cropBytes, cropBytes);
+            fieldEnd -= cropBytes;
+            {
+                const auto v19 = loadsAs(bytes, acquisition ? 0x524157524a4f4214ull : 0x524157524a4f4213ull, "v19-no-crop.dng");
+                assert(v19.dng.cropZoom == 1.0f && v19.jpeg.output.cropZoom == 1.0f);
+            }
             const size_t gpsBytes = sizeof(uint32_t) + sizeof(bool) + sizeof(uint32_t) + sizeof(tinydng_gps);
             bytes.erase(fieldEnd - gpsBytes, gpsBytes);
             fieldEnd -= gpsBytes;
