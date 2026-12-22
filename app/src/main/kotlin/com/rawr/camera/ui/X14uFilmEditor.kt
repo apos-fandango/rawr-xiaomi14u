@@ -45,6 +45,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -408,7 +410,10 @@ private fun FilmEditorRow(
     }
 }
 
-/** The row's slider: a thin track, the default as a tick, a round thumb; relative drag with fine-drag. */
+/**
+ * The row's slider: a thin track, the default as a tick, a round thumb; relative drag with fine-drag. While dragging,
+ * a teardrop above the thumb shows the value (the finger hides the one on the right; user, Dec 22).
+ */
 @Composable
 internal fun FilmRowSlider(
     p: com.rawr.camera.model.FilmSimQuickParam,
@@ -426,13 +431,24 @@ internal fun FilmRowSlider(
     val step = if (p.step > 0f) p.step else range / 200f
     val track = if (classic) ClassicColors.EngravedDim.copy(alpha = .5f) else Color.White.copy(alpha = .18f)
     val thumb = if (p.isDefault) (if (classic) ClassicColors.Engraved else Color.White) else accent
+    var dragging by remember { mutableStateOf(false) }
+    val bubble by androidx.compose.animation.core.animateFloatAsState(
+        if (dragging) 1f else 0f,
+        androidx.compose.animation.core.tween(if (dragging) 90 else 220, delayMillis = if (dragging) 0 else 500),
+        label = "slider_bubble"
+    )
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val bubbleStyle = androidx.compose.ui.text.TextStyle(fontFamily = CaptureMono, fontSize = dpText(15f), color = Color.White)
     androidx.compose.foundation.Canvas(
         modifier
             .pointerInput(p.key) {
                 var value = 0f
                 var lastStep = 0
                 detectHorizontalDragGestures(
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
                     onDragStart = {
+                        dragging = true
                         touch()
                         value = latest.value
                         lastStep = ((value - latest.minimum) / step).roundToInt()
@@ -471,6 +487,26 @@ internal fun FilmRowSlider(
         if (!p.isDefault) drawLine(accent.copy(alpha = .6f), Offset(dx, y), Offset(x, y), 3.dp.toPx(),
             androidx.compose.ui.graphics.StrokeCap.Round)
         drawCircle(thumb, 7.dp.toPx(), Offset(x, y))
+        if (bubble > 0f) {
+            // A teardrop (circle with its point down at the thumb), drawn over the row above.
+            val r = 23.dp.toPx()
+            val tipY = y - 10.dp.toPx()
+            val cy = tipY - r * 1.41421356f
+            val c45 = r * .70710678f
+            val drop = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x, tipY)
+                lineTo(x - c45, cy + c45)
+                arcTo(androidx.compose.ui.geometry.Rect(Offset(x, cy), r), 135f, 270f, false)
+                close()
+            }
+            drawPath(drop, accent, alpha = bubble)
+            val label = measurer.measure(p.displayValue, bubbleStyle, maxLines = 1)
+            // Long values ("−0.25 EV") shrink to fit the drop.
+            val shrink = ((r * 1.7f) / label.size.width.coerceAtLeast(1).toFloat()).coerceAtMost(1f)
+            scale(shrink, Offset(x, cy)) {
+                drawText(label, topLeft = Offset(x - label.size.width / 2f, cy - label.size.height / 2f), alpha = bubble)
+            }
+        }
     }
 }
 
