@@ -63,6 +63,8 @@ import com.rawr.camera.model.Orientation
  * panel kit (Minimal) or the smoked-glass panel, engraving and knobs (Classic / Bronze), the film-card ribbon for stocks.
  */
 internal const val FILM_BASICS = "basics"
+/** X14U Rextone (Dec 22): a film look's SPATIAL section (Local tone, Dehaze). */
+internal const val FILM_SPATIAL = "spatial"
 
 /** Basics: the settings most recipes change, gathered from their sections. */
 private val FilmBasicKeys = listOf(
@@ -149,6 +151,12 @@ internal fun X14uFilmEditorPanel(
     onSave: () -> Unit,
     /** Hold to compare: true while the before settings should show. */
     onCompare: (Boolean) -> Unit = {},
+    /**
+     * X14U Rextone (Dec 22): a film look's SPATIAL section (Local tone, Dehaze), drawn by the caller; null for a
+     * recipe. [spatialChanged] puts its dot.
+     */
+    spatial: (@Composable () -> Unit)? = null,
+    spatialChanged: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val classic = isClassicStyle()
@@ -188,7 +196,8 @@ internal fun X14uFilmEditorPanel(
             }
         }
     }
-    val showParts = groups.size > 1
+    val spatialOpen = spatial != null && sectionKey == FILM_SPATIAL
+    val showParts = groups.size > 1 && !spatialOpen
     val part = partIndex.coerceIn(0, (groups.size - 1).coerceAtLeast(0))
     val rows = if (showParts) groups[part].second else groups.flatMap { it.second }
     val masterOff = { m: String? -> m != null && q.flags[m]?.enabled != true }
@@ -228,10 +237,12 @@ internal fun X14uFilmEditorPanel(
             Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val entries = listOf(FILM_BASICS to "BASICS") + q.sections.map { it.key to (FilmEditorSectionNames[it.key] ?: it.label) }
+            val entries = listOf(FILM_BASICS to "BASICS") + q.sections.map { it.key to (FilmEditorSectionNames[it.key] ?: it.label) } +
+                (if (spatial != null) listOf(FILM_SPATIAL to "SPATIAL") else emptyList())
             entries.forEach { (key, name) ->
                 val open = key == sectionKey
-                val changed = key != FILM_BASICS && q.sections.firstOrNull { it.key == key }?.items?.any { itemChanged(q, it) } == true
+                val changed = if (key == FILM_SPATIAL) spatialChanged
+                    else key != FILM_BASICS && q.sections.firstOrNull { it.key == key }?.items?.any { itemChanged(q, it) } == true
                 Row(
                     Modifier
                         .clickable {
@@ -276,7 +287,9 @@ internal fun X14uFilmEditorPanel(
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
             val pickKey = picking
             val discrete = pickKey?.let { q.discretes[it] }
-            if (discrete != null) {
+            if (spatialOpen) {
+                spatial?.invoke()
+            } else if (discrete != null) {
                 FilmEditorOptions(discrete.shortLabel, discrete.options, discrete.selectedIndex, ribbons = pickKey == "Film",
                     onBack = { picking = null }) { actions.discrete(pickKey, it) }
             } else rows.forEach { t ->

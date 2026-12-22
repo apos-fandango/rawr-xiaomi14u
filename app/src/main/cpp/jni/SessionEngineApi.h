@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "capture/CaptureRequest.h"
 #include "capture/multiframe/MultiframeBaseFrame.h"
@@ -30,6 +31,9 @@ void releaseVideoProcessing(EngineHandle handle) noexcept;
 std::string videoStats(EngineHandle handle);
 std::string nightProbe(EngineHandle handle);
 void setNightProbeActive(EngineHandle handle, bool on);
+// X14U Rextone (Dec 22): the tone editor's histograms (SessionFrameCallbacks::lookHistogram).
+void setLookHistogramActive(EngineHandle handle, bool on);
+std::vector<float> lookHistogram(EngineHandle handle);
 void setStillExposureOverride(EngineHandle handle, int64_t exposureTimeNs, int32_t sensitivity);
 void setBracketViewfinder(EngineHandle handle, int64_t meterExposureNs, int32_t meterSensitivity);
 bool beginBracketBurst(EngineHandle handle, int64_t setExposureNs);

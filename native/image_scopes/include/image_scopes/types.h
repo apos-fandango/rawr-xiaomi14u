@@ -83,8 +83,12 @@ struct SceneExposureStatsData {
     // Luma bins of the samples inside the focus rectangle only (weight 1,
     // spot or not): the meter blends them in at a chosen share.
     std::uint32_t focusBins[kSceneExposureBins]{};
+    // X14U (Dec 22, the tone editor's curves): unweighted whole-frame bins, in the same log2 layout, of the working
+    // space's luma and of its R, G and B (input RGB times displayMatrix); clipped samples (luma at clipLuma, or a
+    // channel at its ceiling) land in the top bin. Empty while displayMatrix is all zero.
+    std::uint32_t displayBins[4 * kSceneExposureBins]{};
 };
-static_assert(sizeof(SceneExposureStatsData) == (3u * kSceneExposureBins + 8u) * 4u);
+static_assert(sizeof(SceneExposureStatsData) == (7u * kSceneExposureBins + 8u) * 4u);
 
 // Mean log2 luma of the whole frame.
 inline std::optional<float> sceneFrameLogMeanEv(const SceneExposureStatsData& s) noexcept {

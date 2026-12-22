@@ -74,7 +74,10 @@ data class CaptureExtras(
     val filmRecipeActions: FilmRecipeActions = FilmRecipeActions.None,
     /** X14U Rextone (Dec 22): the look strip's cards and actions (empty with the engine off). */
     val lookCards: FilmRecipesUi = FilmRecipesUi(),
-    val lookCardActions: FilmRecipeActions = FilmRecipeActions.None
+    val lookCardActions: FilmRecipeActions = FilmRecipeActions.None,
+    /** X14U Rextone (Dec 22): the tone editor's live histograms (null until the editor asks and a frame is in). */
+    val lookHistogram: LookHistogram? = null,
+    val onLookHistogram: (Boolean) -> Unit = {}
 )
 
 val LocalCaptureExtras = staticCompositionLocalOf { CaptureExtras() }

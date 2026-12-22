@@ -73,6 +73,8 @@ class SessionEngine {
     std::string videoStats();
     std::string nightProbe() const;
     void setNightProbeActive(bool on) { pipelineCallbacks_.setNightProbeActive(on); }
+    void setLookHistogramActive(bool on) { pipelineCallbacks_.setLookHistogramActive(on); }
+    std::vector<float> lookHistogram() const { return pipelineCallbacks_.lookHistogram(); }
     // X14U exposure bracket (Dec 13): the next still's own (shutter, ISO); <= 0 clears.
     void setStillExposureOverride(int64_t exposureTimeNs, int32_t sensitivity);
     void setBracketViewfinder(int64_t meterExposureNs, int32_t meterSensitivity);

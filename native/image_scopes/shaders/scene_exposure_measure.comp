@@ -14,6 +14,8 @@
 // Every sample, spot or not, adds its quantised log2 luma to a whole-frame
 // sum (the spot's night look judges the scene). Samples inside the focus
 // rectangle (packed like the spot, nonzero) also fill focus luma bins.
+// X14U (Dec 22): with a display matrix, every sample (weight 1) also fills
+// four display histograms: the working space's luma and its R, G, B.
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(binding = 0, rgba16f) uniform readonly image2D src;
 layout(std430, binding = 1) buffer Partial { uint data[]; }
@@ -26,14 +28,15 @@ const uint BIN_COUNT = 256u;
 const uint COUNTERS = 8u;
 const uint CHANNEL = BIN_COUNT;
 const uint FOCUS = 2u * BIN_COUNT;
-const uint STRIDE = 3u * BIN_COUNT + COUNTERS;
+const uint DISPLAY = 3u * BIN_COUNT;
+const uint STRIDE = 7u * BIN_COUNT + COUNTERS;
 const float CHANNEL_CLIP = 0.95;
 const float FRAME_LOG_MIN = -24.0;
 const float FRAME_LOG_SCALE = 16.0;
 const float FRAME_LOG_MAX = 448.0;
 const float MIN_EV = -20.0;
 const float BINS_PER_EV = 256.0 / 24.0;
-shared uint bins[3u * BIN_COUNT];
+shared uint bins[7u * BIN_COUNT];
 shared uint counters[COUNTERS];
 layout(push_constant) uniform PC {
     uint width;
@@ -48,6 +51,7 @@ layout(push_constant) uniform PC {
     float invCeilG;
     float invCeilB;
     uint focus;
+    float d0, d1, d2, d3, d4, d5, d6, d7, d8;
 }
 pc;
 
@@ -68,6 +72,7 @@ void main() {
     bins[li] = 0u;
     bins[CHANNEL + li] = 0u;
     bins[FOCUS + li] = 0u;
+    for (uint k = 0u; k < 4u; ++k) bins[DISPLAY + k * BIN_COUNT + li] = 0u;
     if (li < COUNTERS) counters[li] = 0u;
     barrier();
 
@@ -82,6 +87,8 @@ void main() {
     vec3 lumaRow = vec3(pc.lumaR, pc.lumaG, pc.lumaB);
     vec3 invCeil = vec3(pc.invCeilR, pc.invCeilG, pc.invCeilB);
     bool channelOn = invCeil.r > 0.0 || invCeil.g > 0.0 || invCeil.b > 0.0;
+    mat3 display = mat3(pc.d0, pc.d3, pc.d6, pc.d1, pc.d4, pc.d7, pc.d2, pc.d5, pc.d8);
+    bool displayOn = pc.d0 != 0.0 || pc.d4 != 0.0 || pc.d8 != 0.0;
 
     for (uint by = by0; by < by1; ++by) {
         uint y0 = by * block;
@@ -102,6 +109,15 @@ void main() {
             float frameLog = frameLuma > 0.0 ? (log2(frameLuma) - FRAME_LOG_MIN) * FRAME_LOG_SCALE : 0.0;
             atomicAdd(counters[4], uint(clamp(frameLog + 0.5, 0.0, FRAME_LOG_MAX)));
             atomicAdd(counters[5], 1u);
+            if (displayOn) {
+                vec3 w3 = display * c;
+                vec3 rel = c * invCeil;
+                bool any = channelOn && max(rel.r, max(rel.g, rel.b)) >= CHANNEL_CLIP;
+                atomicAdd(bins[DISPLAY + (clipped ? BIN_COUNT - 1u : sceneBin(luma))], 1u);
+                atomicAdd(bins[DISPLAY + BIN_COUNT + (any ? BIN_COUNT - 1u : sceneBin(w3.r))], 1u);
+                atomicAdd(bins[DISPLAY + 2u * BIN_COUNT + (any ? BIN_COUNT - 1u : sceneBin(w3.g))], 1u);
+                atomicAdd(bins[DISPLAY + 3u * BIN_COUNT + (any ? BIN_COUNT - 1u : sceneBin(w3.b))], 1u);
+            }
             if (pc.focus != 0u && insideRect(pc.focus, x, y)) {
                 atomicAdd(bins[FOCUS + (clipped ? BIN_COUNT - 1u : sceneBin(luma))], 1u);
                 atomicAdd(counters[6], 1u);
@@ -137,5 +153,6 @@ void main() {
     partial.data[base + li] = bins[li];
     partial.data[base + CHANNEL + li] = bins[CHANNEL + li];
     partial.data[base + FOCUS + li] = bins[FOCUS + li];
-    if (li < COUNTERS) partial.data[base + 3u * BIN_COUNT + li] = counters[li];
+    for (uint k = 0u; k < 4u; ++k) partial.data[base + DISPLAY + k * BIN_COUNT + li] = bins[DISPLAY + k * BIN_COUNT + li];
+    if (li < COUNTERS) partial.data[base + 7u * BIN_COUNT + li] = counters[li];
 }

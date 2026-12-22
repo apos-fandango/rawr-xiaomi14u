@@ -85,6 +85,9 @@ class NativePreviewEngine {
     /** Night Astro's probe (Dec 9): the latest viewfinder frame's exposure and scene median, as JSON. */
     external fun nightProbe(handle: Long): String
     external fun setNightProbeActive(handle: Long, on: Boolean)
+    /** X14U Rextone (Dec 22): the tone editor's histograms (L, R, G, B in stops from mid-grey; see LookHistogram). */
+    external fun setLookHistogramActive(handle: Long, on: Boolean)
+    external fun lookHistogram(handle: Long): FloatArray
     /** X14U exposure bracket (Dec 13): the next still's own shutter and ISO (one shot); 0 clears. */
     external fun setStillExposureOverride(handle: Long, exposureTimeNs: Long, sensitivity: Int)
     external fun setBracketViewfinder(handle: Long, meterExposureNs: Long, meterSensitivity: Int)

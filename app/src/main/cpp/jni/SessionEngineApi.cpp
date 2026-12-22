@@ -53,6 +53,10 @@ void setStillExposureOverride(EngineHandle h, int64_t exposureTimeNs, int32_t se
 void setNightProbeActive(EngineHandle h, bool on) {
     if (h) engine(h)->setNightProbeActive(on);
 }
+void setLookHistogramActive(EngineHandle h, bool on) {
+    if (h) engine(h)->setLookHistogramActive(on);
+}
+std::vector<float> lookHistogram(EngineHandle h) { return h ? engine(h)->lookHistogram() : std::vector<float>{}; }
 std::string nightProbe(EngineHandle h) { return h ? engine(h)->nightProbe() : std::string("{\"valid\":false}"); }
 void astroFlatCommand(EngineHandle h, int command) {
     if (h) engine(h)->astroFlatCommand(command);

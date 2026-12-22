@@ -111,6 +111,8 @@ int main() {
             info.focusY0 = focus[1];
             info.focusX1 = focus[2];
             info.focusY1 = focus[3];
+            // X14U display bins: identity working space (the R / G / B bins are the input channels).
+            info.displayMatrix[0] = info.displayMatrix[4] = info.displayMatrix[8] = 1.0f;
             if (spot) {
                 info.spotX0 = info.spotY0 = 0.4f;
                 info.spotX1 = info.spotY1 = 0.6f;
@@ -153,11 +155,32 @@ int main() {
             // log2 precision may round a sample differently; the mean must match.
             require(std::abs(double(gpu.frameLogSum) - double(cpu.frameLogSum)) <= double(gpu.frameSamples) * 0.01,
                     "frame log sum differs from CPU reference");
+            // X14U display bins: every sample once (weight 1, spot or not); the luma bins hold the same samples as the
+            // weighted luma histogram, only unweighted; a saturated colour clips the channel bins.
+            for (std::uint32_t k = 0; k < 4u; ++k) {
+                std::uint64_t n = 0;
+                for (std::uint32_t b = 0; b < kSceneExposureBins; ++b) n += gpu.displayBins[k * kSceneExposureBins + b];
+                require(n == gpu.sampleCount, "display bins do not sum to the sample count");
+            }
+            require(gpu.displayBins[kSceneExposureBins - 1] == gpu.clippedWeight || gpu.clippedWeight > gpu.displayBins[kSceneExposureBins - 1],
+                    "display luma's top bin must hold only clipped samples");
+            {
+                std::uint64_t lumaDiff = 0;
+                for (std::uint32_t b = 0; b + 1 < kSceneExposureBins; ++b) {
+                    const bool any = gpu.weightedBins[b] != 0u;
+                    lumaDiff += (any != (gpu.displayBins[b] != 0u)) ? 1u : 0u;
+                }
+                require(lumaDiff == 0u, "display luma bins must fill the same bins as the weighted histogram");
+            }
+            require(gpu.displayBins[kSceneExposureBins + kSceneExposureBins - 1] > 0u,
+                    "a saturated colour must reach the top of the channel display bins");
             const auto spot = measure(block, true);
             require(spot.sampleCount < gpu.sampleCount / 10u && spot.sampleCount > 0, "spot must restrict the bins");
             require(spot.frameSamples == gpu.frameSamples && spot.frameLogSum == gpu.frameLogSum,
                     "the frame log sum must cover the whole frame under a spot");
             require(spot.focusSamples == gpu.focusSamples, "the focus bins must not depend on a spot");
+            for (std::uint32_t b = 0; b < 4u * kSceneExposureBins; ++b)
+                require(spot.displayBins[b] == gpu.displayBins[b], "the display bins must not depend on a spot");
             std::cout << "SCENE_CHANNEL_PARITY block=" << block << " binDiff=" << diff << " frameLogMean="
                       << *sceneFrameLogMeanEv(gpu) << "\n";
         }

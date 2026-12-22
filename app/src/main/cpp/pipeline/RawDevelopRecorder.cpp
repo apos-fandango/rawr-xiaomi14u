@@ -765,8 +765,12 @@ void RawDevelopRecorder::recordSceneExposure(VkCommandBuffer command, uint32_t f
     const std::array<float, 3> ceilings{wb[0], 0.5f * (wb[1] + wb[2]), wb[3]};
     float whiteLuma = 0.0f;
     for (size_t c = 0; c < 3; ++c) whiteLuma += lumaRow[c] * ceilings[c];
+    // X14U (Dec 22): the tone editor's histograms are of AP1 R, G, B, the space the look's curves work in.
+    std::array<float, 9> display{};
+    for (size_t r = 0; r < 3; ++r)
+        for (size_t c = 0; c < 3; ++c) display[r * 3 + c] = cameraToAp1[c * 3 + r];
     monitor_.recordSceneExposure(command, frameSlot, view, width, height, lumaRow, 0.9f * whiteLuma, spot, weighting,
-                                 ceilings, focus);
+                                 ceilings, focus, display);
 }
 
 void RawDevelopRecorder::recordVideoScopes(VkCommandBuffer command, uint32_t slot, VkImageView view, VkImage image,

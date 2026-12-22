@@ -403,6 +403,17 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
                                                                                                           jboolean on) {
     rawrcam::session::setNightProbeActive(handle(h), on == JNI_TRUE);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLookHistogramActive(
+    JNIEnv*, jobject, jlong h, jboolean on) {
+    rawrcam::session::setLookHistogramActive(handle(h), on == JNI_TRUE);
+}
+extern "C" JNIEXPORT jfloatArray JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_lookHistogram(JNIEnv* env,
+                                                                                                          jobject, jlong h) {
+    const auto values = rawrcam::session::lookHistogram(handle(h));
+    jfloatArray out = env->NewFloatArray(static_cast<jsize>(values.size()));
+    if (out && !values.empty()) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(values.size()), values.data());
+    return out;
+}
 extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_nightProbe(JNIEnv* env,
                                                                                                      jobject, jlong h) {
     return env->NewStringUTF(rawrcam::session::nightProbe(handle(h)).c_str());

@@ -188,6 +188,35 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     }
 }
 
+void SessionFrameCallbacks::publishLookHistogram(const image_scopes::SceneExposureStatsData& stats, float clipLuma,
+                                                 float gain) {
+    // The meter's bins are log2 of the measured light over [-20, +4) EV, before the render gain; the curves' axis is
+    // stops from mid-grey 0.18 after it. Each meter bin goes to the display bin holding its centre.
+    constexpr int kIn = static_cast<int>(image_scopes::kSceneExposureBins);
+    constexpr float kInWidth = (image_scopes::kSceneExposureMaxEv - image_scopes::kSceneExposureMinEv) / float(kIn);
+    const float shift = std::log2(std::max(gain, 1e-6f)) - std::log2(0.18f);
+    constexpr float kOutWidth = (kLookHistogramMax - kLookHistogramMin) / float(kLookHistogramBins);
+    std::vector<float> out(4 * kLookHistogramBins + 5, 0.0f);
+    bool any = false;
+    for (int ch = 0; ch < 4; ++ch) {
+        const std::uint32_t* bins = stats.displayBins + ch * kIn;
+        double total = 0.0;
+        for (int b = 0; b < kIn; ++b) total += bins[b];
+        if (!(total > 0.0)) continue;
+        any = true;
+        for (int b = 0; b + 1 < kIn; ++b) {
+            if (bins[b] == 0u) continue;
+            const float stops = image_scopes::kSceneExposureMinEv + (float(b) + 0.5f) * kInWidth + shift;
+            const int o = static_cast<int>(std::floor((stops - kLookHistogramMin) / kOutWidth));
+            out[ch * kLookHistogramBins + std::clamp(o, 0, kLookHistogramBins - 1)] += float(double(bins[b]) / total);
+        }
+        out[4 * kLookHistogramBins + ch] = float(double(bins[kIn - 1]) / total);
+    }
+    out[4 * kLookHistogramBins + 4] = clipLuma > 0.0f ? std::log2(clipLuma) + shift : kLookHistogramMax;
+    std::lock_guard<std::mutex> lock(lookHistogramMutex_);
+    if (any) lookHistogram_ = std::move(out);
+}
+
 float SessionFrameCallbacks::postGainFor(const rawrcam::metadata::FrameMetadataSnapshot& metadata) {
     // rawr AE: the frame is shown at the smoothed target, whatever exposure
     // the sensor actually delivered (latency, integer ISO, flicker steps,
@@ -280,6 +309,10 @@ std::array<float, 4> SessionFrameCallbacks::sceneMeteringFocus() {
 }
 
 bool SessionFrameCallbacks::sceneKeyMeteringEnabled() {
+    return lookHistogramActive_.load(std::memory_order_relaxed) || autoKeyMeteringEnabled();
+}
+
+bool SessionFrameCallbacks::autoKeyMeteringEnabled() {
     return nightProbeActive_.load(std::memory_order_relaxed) || rawrAeEngaged() || (engine_->autoKeyMode() != rawrcam::color::AutoKeyMode::Off &&
                                                    !engine_->sceneReferredRender_.load(std::memory_order_relaxed));
 }
@@ -293,8 +326,11 @@ std::optional<rawrcam::pipeline::FrameDiagnosticsPort::SceneKeyFeedback> Session
     const auto stats = engine_->monitoringCoordinator_.scopes().consumeSceneExposure(slotIndex);
     updateRawrAe(stats ? &*stats : nullptr, engine_->monitoringCoordinator_.scopes().sceneClipLuma(slotIndex), metadata,
                  timestampNs);
+    if (stats && lookHistogramActive_.load(std::memory_order_relaxed) &&
+        !(metadata.optimizedStillRequestId && *metadata.optimizedStillRequestId != 0))
+        publishLookHistogram(*stats, engine_->monitoringCoordinator_.scopes().sceneClipLuma(slotIndex), postGainFor(metadata));
     const auto mode = engine_->autoKeyMode();
-    if (mode == rawrcam::color::AutoKeyMode::Off || !sceneKeyMeteringEnabled()) {
+    if (mode == rawrcam::color::AutoKeyMode::Off || !autoKeyMeteringEnabled()) {
         autoKeySmoother_.reset();
         keySmoother_.reset();
         highlightSmoother_.reset();

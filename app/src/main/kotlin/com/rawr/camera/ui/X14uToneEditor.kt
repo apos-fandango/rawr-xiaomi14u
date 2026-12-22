@@ -63,6 +63,7 @@ import com.rawr.camera.settings.model.LookSettings
 import com.rawr.camera.settings.model.LookTab
 import com.rawr.camera.settings.model.LookTonemap
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -78,6 +79,29 @@ import kotlin.math.sin
  * in their own colours (metal panel, engraved lettering), as the film editor.
  */
 internal data class ToneLut(val id: String, val name: String)
+
+/**
+ * X14U Rextone (Dec 22, user's mockup): the live picture's histograms behind the curves, from the scene meter: L
+ * (luminance) and AP1 R, G, B, each [BINS] shares over [MIN]..[MAX] stops from mid-grey after the render gain (the
+ * curves' own axis), each channel's clipped share, and where clipping starts in stops.
+ */
+class LookHistogram(val bins: List<FloatArray>, val clipped: FloatArray, val clipStops: Float) {
+    companion object {
+        const val BINS = 72
+        const val MIN = -10f
+        const val MAX = 8f
+
+        /** From the native layout (4 x [BINS] bins, 4 clipped shares, the clip point); null when empty. */
+        fun fromNative(values: FloatArray): LookHistogram? {
+            if (values.size != 4 * BINS + 5) return null
+            return LookHistogram(
+                bins = (0 until 4).map { c -> values.copyOfRange(c * BINS, (c + 1) * BINS) },
+                clipped = values.copyOfRange(4 * BINS, 4 * BINS + 4),
+                clipStops = values[4 * BINS + 4]
+            )
+        }
+    }
+}
 
 private enum class ToneSection(val title: String, val tab: LookTab, val parts: List<String>) {
     Spatial("SPATIAL", LookTab.Spatial, listOf("Local tone", "Dehaze")),
@@ -118,6 +142,12 @@ private sealed interface ToneRow {
         val toggle: (LookSettings) -> LookSettings
     ) : ToneRow {
         override val changed get() = on != default
+    }
+
+    /** A small heading over the rows that follow (AgX's groups, SPATIAL's two stages in the film editor). */
+    data class Header(override val label: String) : ToneRow {
+        override val key get() = "header_$label"
+        override val changed get() = false
     }
 
     data class Choice(
@@ -188,6 +218,8 @@ internal fun X14uToneEditorPanel(
     onSave: () -> Unit,
     /** Hold to compare: true while the look as it was should show. */
     onCompare: (Boolean) -> Unit = {},
+    /** The live picture's histograms (CURVES). */
+    histogram: LookHistogram? = null,
     modifier: Modifier = Modifier
 ) {
     val classic = isClassicStyle()
@@ -275,7 +307,7 @@ internal fun X14uToneEditorPanel(
                 }
             } else ToneEditorBody(look, section, part, rows, wheel, eqMode, eqColour, curveChannel, engraved, dimText,
                 onWheel = { wheel = it }, onEqMode = { eqMode = it }, onEqColour = { eqColour = it },
-                onCurveChannel = { curveChannel = it }, onOpenList = { picking = it }, edit = edit)
+                onCurveChannel = { curveChannel = it }, onOpenList = { picking = it }, histogram = histogram, edit = edit)
         }
     }
 }
@@ -298,6 +330,7 @@ private fun ToneEditorBody(
     onEqColour: (Int) -> Unit,
     onCurveChannel: (Int) -> Unit,
     onOpenList: (String) -> Unit,
+    histogram: LookHistogram?,
     edit: ((LookSettings) -> LookSettings) -> Unit
 ) {
         // The drawn parts sit over their rows.
@@ -317,7 +350,10 @@ private fun ToneEditorBody(
                     span = GradingCurves.SPAN_MIN..GradingCurves.SPAN_MAX,
                     maxPoints = GradingCurves.MAX_POINTS,
                     ink = listOf(engraved, Color(0xFFE5564B), Color(0xFF5BC26A), Color(0xFF5A8DEB))[curveChannel],
-                    grid = 2f
+                    grid = 2f,
+                    histogram = histogram?.bins?.getOrNull(curveChannel),
+                    clipAt = histogram?.clipStops,
+                    stops = true
                 ) { pts -> edit { it.copy(curves = it.curves.with(curveChannel, pts)) } }
                 Text("Tap adds a point · drag moves it · drag it out removes it · double tap straightens",
                     fontFamily = X14uFont, fontSize = dpText(10.5f), color = dimText, textAlign = TextAlign.Center,
@@ -351,7 +387,7 @@ private fun ToneEditorBody(
                     when (r) {
                         is ToneRow.Slider -> edit { r.set(it, r.default) }
                         is ToneRow.Choice -> if (r.default in r.options.indices) edit { r.pick(it, r.default) }
-                        is ToneRow.Switch -> Unit
+                        is ToneRow.Switch, is ToneRow.Header -> Unit
                     }
                 },
                 onToggle = { edit { (r as ToneRow.Switch).toggle(it) } },
@@ -401,7 +437,10 @@ private fun toneRows(
         )
         "Limit" -> listOf(
             look.row(LookControl.LimitOn, "Gamut limit"),
-            look.row(LookControl.LimitGamut, "Strength", "", 2),
+            (look.row(LookControl.LimitGamut, "Compression", "", 2) as ToneRow.Slider).let { r ->
+                // Touching it switches the limit on (as Local tone and Dehaze).
+                r.copy(set = { l, v -> l.with(LookControl.LimitGamut, v).with(LookControl.LimitOn, 1f) })
+            },
             look.row(LookControl.LimitClip, "Clip negatives")
         )
         else -> listOf(
@@ -438,10 +477,32 @@ private fun toneRows(
         listOf<ToneRow>(mapper) + when (look.tonemap) {
             LookTonemap.AgX -> {
                 val presets = AgxPreset.entries
-                val at = presets.indexOf(look.agx?.preset ?: AgxPreset.Rawr)
-                listOf(ToneRow.Choice("agxPreset", "AgX preset", presets.map { it.label }, at, presets.indexOf(AgxPreset.Rawr)) { l, i ->
+                val agx = look.agx ?: AgxLookData.Rawr
+                val at = presets.indexOf(agx.preset)
+                val preset = ToneRow.Choice("agxPreset", "AgX preset", presets.map { it.label }, at, presets.indexOf(AgxPreset.Rawr)) { l, i ->
                     l.copy(agx = AgxLookData(presets[i], presets[i].defaults))
-                })
+                }
+                // Every AgX setting under its group (darktable's sections), changed against the preset's own values.
+                listOf<ToneRow>(preset) + com.rawr.camera.settings.model.AgxGroup.entries.flatMap { g ->
+                    val specs = com.rawr.camera.settings.model.AgxCatalog.group(g)
+                    if (specs.isEmpty()) emptyList() else listOf<ToneRow>(ToneRow.Header(g.title)) + specs.map { spec ->
+                        ToneRow.Slider(
+                            key = "agx_${spec.jsonKey}",
+                            label = spec.longLabel.replace("Relative Exposure", "exp.").replace("Target ", "T. "),
+                            value = agx.values.valueOf(spec.parameter),
+                            default = agx.preset.defaults.valueOf(spec.parameter),
+                            min = minOf(spec.minimum, spec.maximum),
+                            max = maxOf(spec.minimum, spec.maximum),
+                            step = spec.step,
+                            decimals = spec.decimals,
+                            unit = spec.unit,
+                            scale = spec.displayScale
+                        ) { l, v ->
+                            val d = l.agx ?: AgxLookData.Rawr
+                            l.copy(agx = d.copy(values = d.values.with(spec.parameter, v)))
+                        }
+                    }
+                }
             }
             LookTonemap.Sigmoid -> listOf(
                 ToneRow.Slider("sigmoidContrast", "Contrast", look.sigmoidContrast, 1.5f, .1f, 10f, .01f, 2) { l, v -> l.copy(sigmoidContrast = v) },
@@ -521,6 +582,12 @@ private fun ToneEditorRow(
     val toggle by rememberUpdatedState(onToggle)
     val open by rememberUpdatedState(onOpenList)
     val reset by rememberUpdatedState(onReset)
+    if (r is ToneRow.Header) {
+        Text(r.label.uppercase(), fontFamily = CaptureMono, fontSize = dpText(10.5f), maxLines = 1,
+            color = if (classic) ClassicColors.EngravedDim else Color.White.copy(alpha = .45f),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp, start = 2.dp))
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -533,7 +600,7 @@ private fun ToneEditorRow(
                         when (r) {
                             is ToneRow.Switch -> { haptics.selection(); toggle() }
                             is ToneRow.Choice -> { haptics.selection(); open() }
-                            is ToneRow.Slider -> Unit
+                            is ToneRow.Slider, is ToneRow.Header -> Unit
                         }
                     }
                 )
@@ -569,6 +636,7 @@ private fun ToneEditorRow(
                     overflow = TextOverflow.Ellipsis, color = valueColor, modifier = Modifier.weight(1f))
                 Text("›", fontSize = dpText(16f), color = labelColor, modifier = Modifier.padding(horizontal = 6.dp))
             }
+            is ToneRow.Header -> Unit
         }
     }
 }
@@ -755,8 +823,15 @@ private fun ToneCurveGraph(
     maxPoints: Int,
     ink: Color,
     grid: Float,
+    /** X14U (Dec 22): the live picture's histogram for this curve, [LookHistogram.BINS] shares over the span. */
+    histogram: FloatArray? = null,
+    /** Where clipping starts, in the curve's units (a thin accent bar). */
+    clipAt: Float? = null,
+    /** Mid-grey (0 stops) as a dashed line, and the dragged point's in → out readout in stops. */
+    stops: Boolean = false,
     onChange: (List<CurvePoint>) -> Unit
 ) {
+    var dragged by remember { mutableStateOf<CurvePoint?>(null) }
     val classic = isClassicStyle()
     val haptics = LocalCaptureHaptics.current
     val accent = CaptureColors.Accent
@@ -793,7 +868,8 @@ private fun ToneCurveGraph(
                                 (q - p).getDistance()
                             } ?: -1
                         },
-                        onDragEnd = { index = -1 }
+                        onDragEnd = { index = -1; dragged = null },
+                        onDragCancel = { index = -1; dragged = null }
                     ) { ch, _ ->
                         ch.consume()
                         val pts = latest
@@ -805,6 +881,7 @@ private fun ToneCurveGraph(
                             haptics.selection()
                             change(pts.filterIndexed { k, _ -> k != index })
                             index = -1
+                            dragged = null
                             return@detectDragGestures
                         }
                         val x = (lo + p.x / size.width * w).coerceIn(lo, hi)
@@ -812,12 +889,32 @@ private fun ToneCurveGraph(
                         // Between its neighbours, so the order holds while dragging.
                         val minX = pts.getOrNull(index - 1)?.x?.plus(w * .01f) ?: lo
                         val maxX = pts.getOrNull(index + 1)?.x?.minus(w * .01f) ?: hi
-                        change(pts.mapIndexed { k, q -> if (k == index) CurvePoint(x.coerceIn(minX, maxX), y) else q })
+                        val moved = CurvePoint(x.coerceIn(minX, maxX), y)
+                        dragged = moved
+                        change(pts.mapIndexed { k, q -> if (k == index) moved else q })
                     }
                 }
                 .testTag("x14u_tone_curve")
         ) {
             fun pos(p: CurvePoint) = Offset((p.x - lo) / w * size.width, (1f - (p.y - lo) / w) * size.height)
+            // The live histogram first, under everything (the tallest bin at 42% of the square's height).
+            if (histogram != null && histogram.isNotEmpty()) {
+                val peak = histogram.max().takeIf { it > 0f }
+                if (peak != null) {
+                    val bw = size.width / histogram.size
+                    val hist = Path().apply {
+                        moveTo(0f, size.height)
+                        histogram.forEachIndexed { k, v ->
+                            val y = size.height - (v / peak).coerceIn(0f, 1f) * size.height * .42f
+                            lineTo(k * bw, y)
+                            lineTo((k + 1) * bw, y)
+                        }
+                        lineTo(size.width, size.height)
+                        close()
+                    }
+                    drawPath(hist, ink, alpha = if (ink == line) .16f else .24f)
+                }
+            }
             var g = lo + grid
             while (g < hi - 1e-4f) {
                 val f = (g - lo) / w
@@ -826,6 +923,16 @@ private fun ToneCurveGraph(
                 g += grid
             }
             drawLine(line.copy(alpha = .25f), Offset(0f, size.height), Offset(size.width, 0f), 1.dp.toPx())
+            if (stops && 0f in span) {
+                val gx = (0f - lo) / w * size.width
+                drawLine(accent.copy(alpha = .45f), Offset(gx, 0f), Offset(gx, size.height), 1.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+            }
+            clipAt?.takeIf { it < hi }?.let { c ->
+                val cx = ((c - lo) / w * size.width).coerceIn(0f, size.width)
+                drawRect(accent.copy(alpha = .3f), Offset(cx, 0f), Size(size.width - cx, size.height))
+                drawRect(accent.copy(alpha = .6f), Offset(cx, 0f), Size(2.dp.toPx(), size.height))
+            }
             val pts = points.sortedBy { it.x }
             if (pts.size >= 2) {
                 val path = Path()
@@ -838,7 +945,16 @@ private fun ToneCurveGraph(
             }
         }
     }
+    if (stops) {
+        // The dragged point, exactly (user's mockup, Dec 22).
+        val shown = dragged?.let { "in ${signedStops(it.x)} st → out ${signedStops(it.y)} st" } ?: ""
+        Text(shown, fontFamily = CaptureMono, fontSize = dpText(11.5f), textAlign = TextAlign.Center, maxLines = 1,
+            color = if (classic) ClassicColors.Engraved else Color.White,
+            modifier = Modifier.fillMaxWidth().height(18.dp).testTag("x14u_tone_curve_readout"))
+    }
 }
+
+private fun signedStops(v: Float) = (if (v >= 0f) "+" else "−") + fmt(abs(v), 1)
 
 /**
  * Points along a monotone cubic through [pts] (Fritsch–Carlson; flat beyond the end points), for drawing only — the
@@ -880,3 +996,27 @@ private fun monotoneSamples(pts: List<CurvePoint>, lo: Float, hi: Float, n: Int)
         CurvePoint(x, y.coerceIn(lo, hi))
     }
 }
+
+/**
+ * X14U Rextone (Dec 22): the film look editor's SPATIAL section: Local tone and Dehaze of the look in use, the tone
+ * editor's own rows under two headings (they run before the film).
+ */
+@Composable
+internal fun ToneSpatialRows(look: LookSettings, onChange: (LookSettings) -> Unit) {
+    val latest by rememberUpdatedState(look)
+    val change by rememberUpdatedState(onChange)
+    val edit: ((LookSettings) -> LookSettings) -> Unit = { f -> change(f(latest)) }
+    listOf("Local tone", "Dehaze").forEach { part ->
+        val off = if (part == "Dehaze") !look.dehazeOn else !look.localToneOn
+        (listOf<ToneRow>(ToneRow.Header(part)) + toneRows(look, ToneSection.Spatial, part, emptyList(), 0, 0, 0)).forEach { r ->
+            ToneEditorRow(r, dim = off && r.key != "dehazeOn" && r.key != "localToneOn",
+                onSet = { v -> edit { (r as ToneRow.Slider).set(it, v) } },
+                onReset = { if (r is ToneRow.Slider) edit { r.set(it, r.default) } },
+                onToggle = { edit { (r as ToneRow.Switch).toggle(it) } },
+                onOpenList = {})
+        }
+    }
+}
+
+/** Whether the look's SPATIAL settings differ from a new look's (the film editor's section dot). */
+internal fun LookSettings.spatialChanged(): Boolean = isTabChanged(LookTab.Spatial)

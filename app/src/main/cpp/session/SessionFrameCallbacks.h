@@ -5,6 +5,7 @@
 #include <atomic>
 #include <mutex>
 #include <optional>
+#include <vector>
 #include "image_scopes/types.h"
 #include "pipeline/FrameCapturePort.h"
 #include "pipeline/FrameDiagnosticsPort.h"
@@ -27,6 +28,23 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
             std::lock_guard<std::mutex> lock(probeMutex_);
             probe_ = NightProbe{};
         }
+    }
+    // X14U Rextone (Dec 22): the tone editor's histograms. While on, the scene meter runs on every viewfinder frame
+    // and the latest frame's luminance and AP1 R / G / B histograms are kept, in stops from mid-grey after the render
+    // gain (the curves' own axis): kLookHistogramBins bins over [kLookHistogramMin, kLookHistogramMax) per channel
+    // (L, R, G, B), then each channel's clipped share, then the clip point in stops. Empty with no reading.
+    static constexpr int kLookHistogramBins = 72;
+    static constexpr float kLookHistogramMin = -10.0f, kLookHistogramMax = 8.0f;
+    void setLookHistogramActive(bool on) {
+        lookHistogramActive_.store(on, std::memory_order_relaxed);
+        if (!on) {
+            std::lock_guard<std::mutex> lock(lookHistogramMutex_);
+            lookHistogram_.clear();
+        }
+    }
+    std::vector<float> lookHistogram() const {
+        std::lock_guard<std::mutex> lock(lookHistogramMutex_);
+        return lookHistogram_;
     }
     void observePreviewBlackFloor(const metadata::FrameMetadataSnapshot& frame,
                                    const std::optional<std::array<float, 4>>& floor) override;
@@ -95,6 +113,12 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     mutable std::mutex probeMutex_;
     NightProbe probe_;
     std::atomic<bool> nightProbeActive_{false};
+    std::atomic<bool> lookHistogramActive_{false};
+    mutable std::mutex lookHistogramMutex_;
+    std::vector<float> lookHistogram_;
+    // The scene meter as rawr AE and AutoKey need it (without the tone editor's histograms).
+    bool autoKeyMeteringEnabled();
+    void publishLookHistogram(const image_scopes::SceneExposureStatsData& stats, float clipLuma, float gain);
     rawrcam::color::rawr_ae::Controller rawrAe_;
     std::uint64_t rawrAeCameraGeneration_ = 0;
     float lastLoggedHeadroomEv_ = -1.0f;  // Dec 16: CAMERA_RAWR_AE_HEADROOM log throttle

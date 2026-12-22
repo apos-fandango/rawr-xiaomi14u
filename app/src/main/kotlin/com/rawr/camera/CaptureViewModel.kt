@@ -682,6 +682,27 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         .distinctUntilChanged()
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.rawr.camera.ui.FilmRecipesUi())
 
+    /** X14U Rextone (Dec 22): the tone editor's histograms, read about 4 times a second while it is open. */
+    private val mutableLookHistogram = MutableStateFlow<com.rawr.camera.ui.LookHistogram?>(null)
+    val lookHistogram: StateFlow<com.rawr.camera.ui.LookHistogram?> = mutableLookHistogram.asStateFlow()
+    private var lookHistogramJob: kotlinx.coroutines.Job? = null
+
+    fun setLookHistogram(on: Boolean) {
+        lookHistogramJob?.cancel()
+        lookHistogramJob = null
+        previewCoordinator.setLookHistogramActive(on)
+        if (!on) {
+            mutableLookHistogram.value = null
+            return
+        }
+        lookHistogramJob = viewModelScope.launch(Dispatchers.Default) {
+            while (true) {
+                com.rawr.camera.ui.LookHistogram.fromNative(previewCoordinator.lookHistogram())?.let { mutableLookHistogram.value = it }
+                kotlinx.coroutines.delay(250L)
+            }
+        }
+    }
+
     /** The look strip's card actions: the look library, as the film strip's are the recipes'. */
     val lookCardActions: com.rawr.camera.ui.FilmRecipeActions = object : com.rawr.camera.ui.FilmRecipeActions {
         private fun select(selection: com.rawr.camera.model.RenderProfileSelection) {

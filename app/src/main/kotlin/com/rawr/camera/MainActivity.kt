@@ -218,6 +218,7 @@ class MainActivity : ComponentActivity() {
             val presets by captureViewModel.presets.collectAsStateWithLifecycle()
             val filmRecipes by captureViewModel.filmRecipes.collectAsStateWithLifecycle()
             val lookCards by captureViewModel.lookCards.collectAsStateWithLifecycle()
+            val lookHistogram by captureViewModel.lookHistogram.collectAsStateWithLifecycle()
             val stillsHint by captureViewModel.stillsHint.collectAsStateWithLifecycle()
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 captureViewModel.recording.errors.collect { message ->
@@ -311,6 +312,8 @@ class MainActivity : ComponentActivity() {
                     filmRecipeActions = captureViewModel.filmRecipeActions,
                     lookCards = lookCards,
                     lookCardActions = captureViewModel.lookCardActions,
+                    lookHistogram = lookHistogram,
+                    onLookHistogram = captureViewModel::setLookHistogram,
                     onToggleAudioMuted = captureViewModel::toggleAudioMuted,
                     onOpenVideoSettings = {
                         startActivity(

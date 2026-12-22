@@ -32,7 +32,7 @@ enum SetKind : std::uint32_t {
     FocusMeasure
 };
 constexpr VkDeviceSize kExposureScratchBytes = 16ull * 260ull * 4ull;
-constexpr VkDeviceSize kSceneScratchBytes = 16ull * (3ull * kSceneExposureBins + 8ull) * 4ull;
+constexpr VkDeviceSize kSceneScratchBytes = 16ull * (7ull * kSceneExposureBins + 8ull) * 4ull;
 constexpr VkDeviceSize kVecScratchBytes = static_cast<VkDeviceSize>(detail::kVectorScratchBytes);
 constexpr std::uint32_t kMaxDisplayWidth = (std::numeric_limits<std::uint32_t>::max() - 511u) / 512u;
 constexpr std::uint32_t kMaxDisplayHeight = std::numeric_limits<std::uint32_t>::max() / 64u;
@@ -205,8 +205,9 @@ struct SceneMeasurePush {
     std::uint32_t p0;
     float invCeilR, invCeilG, invCeilB;
     std::uint32_t focus;
+    float display[9];
 };
-static_assert(sizeof(SceneMeasurePush) == 48);
+static_assert(sizeof(SceneMeasurePush) == 84);
 // Measure/reduce pipeline layouts: the scene meter's push block is the largest.
 constexpr std::uint32_t kMeasurePushBytes = sizeof(SceneMeasurePush);
 struct WaveMeasurePush {
@@ -709,7 +710,11 @@ void ImageScopes::recordSceneExposureStats(const SceneExposureStatsRecordInfo& i
     // Block size in the low byte, weighting above it.
     SceneMeasurePush mp{i.input.width,    i.input.height,   i.sampleBlockSize | (weighting << 8), i.lumaWeights[0],
                         i.lumaWeights[1], i.lumaWeights[2], i.clipLuma,        spotPacked,
-                        invCeil[0],       invCeil[1],       invCeil[2],        focusPacked};
+                        invCeil[0],       invCeil[1],       invCeil[2],        focusPacked, {}};
+    for (int k = 0; k < 9; ++k) {
+        if (!std::isfinite(i.displayMatrix[k])) throw std::invalid_argument("image_scopes: scene display matrix must be finite");
+        mp.display[k] = i.displayMatrix[k];
+    }
     vkCmdBindPipeline(i.commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->sceneMeasure);
     vkCmdBindDescriptorSets(i.commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->measurePl, 0, 1, &ms, 0, nullptr);
     vkCmdPushConstants(i.commandBuffer, impl_->measurePl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(mp), &mp);

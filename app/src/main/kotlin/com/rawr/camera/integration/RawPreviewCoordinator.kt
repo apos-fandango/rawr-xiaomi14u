@@ -47,6 +47,10 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setBracketPreviewEv(ev: Float) = native.setBracketPreviewEv(ev)
     fun beginBracketBurst(setExposureNs: Long): Boolean = nativeHandle != 0L && native.beginBracketBurst(nativeHandle, setExposureNs)
     fun submitBracketBurst(): Int = if (nativeHandle != 0L) native.submitBracketBurst(nativeHandle) else 0
+    fun setLookHistogramActive(on: Boolean) {
+        if (nativeHandle != 0L) native.setLookHistogramActive(nativeHandle, on)
+    }
+    fun lookHistogram(): FloatArray = if (nativeHandle != 0L) native.lookHistogram(nativeHandle) else FloatArray(0)
     fun setNightProbeActive(on: Boolean) {
         if (nativeHandle != 0L) native.setNightProbeActive(nativeHandle, on)
     }

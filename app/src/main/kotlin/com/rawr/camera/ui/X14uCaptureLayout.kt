@@ -2848,6 +2848,12 @@ internal fun X14uCaptureLayout(
                 val toneLook = renderProfiles.look
                 // Hold to compare: the look as it was while held, then the edited one again.
                 var toneHeld by remember { mutableStateOf<com.rawr.camera.settings.model.LookSettings?>(null) }
+                // The live histograms behind the curves, measured while the editor is open.
+                val histogramSwitch = LocalCaptureExtras.current.onLookHistogram
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    histogramSwitch(true)
+                    onDispose { histogramSwitch(false) }
+                }
                 X14uToneEditorPanel(
                     look = toneHeld ?: toneLook,
                     luts = renderProfiles.lookLuts.map { ToneLut(it.first, it.second) },
@@ -2855,6 +2861,7 @@ internal fun X14uCaptureLayout(
                     title = activeLook?.name ?: "Look",
                     modified = renderProfiles.lookModified,
                     orientation = orientation,
+                    histogram = LocalCaptureExtras.current.lookHistogram,
                     onChange = { if (toneHeld == null) onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it)) },
                     onCancel = cancelToneEdit,
                     onSave = saveToneEdit,
@@ -2880,6 +2887,15 @@ internal fun X14uCaptureLayout(
                     onCancel = cancelFilmEdit,
                     onSave = saveFilmEdit,
                     onCompare = filmRecipeActions::peekBefore,
+                    // Rextone: a film look also has its Local tone and Dehaze (they run before the film).
+                    spatial = renderProfiles.look?.takeIf { filmEdit == FILM_LOOK && lookEngine }?.let { look ->
+                        @Composable {
+                            ToneSpatialRows(look) {
+                                onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it))
+                            }
+                        }
+                    },
+                    spatialChanged = renderProfiles.look?.spatialChanged() == true,
                     modifier = Modifier.zIndex(40f).align(Alignment.BottomCenter).fillMaxWidth().height(editPanelH)
                 )
             }

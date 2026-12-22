@@ -268,7 +268,8 @@ void ImageScopesProcessor::recordSceneExposure(VkCommandBuffer command, uint32_t
                                                const std::array<float, 3>& lumaWeights, float clipLuma,
                                                const std::array<float, 4>& spot, uint32_t weighting,
                                                const std::array<float, 3>& channelCeilings,
-                                               const std::array<float, 4>& focus) {
+                                               const std::array<float, 4>& focus,
+                                               const std::array<float, 9>& displayMatrix) {
     if (!backend_ || frameSlot >= rawrcam::imaging::kRealtimeFramesInFlight || linearView == VK_NULL_HANDLE) return;
     auto& rb = sceneStatsReadback_[frameSlot];
     rb.recorded = false;
@@ -293,6 +294,7 @@ void ImageScopesProcessor::recordSceneExposure(VkCommandBuffer command, uint32_t
     info.weighting = static_cast<image_scopes::SceneWeighting>(std::min<uint32_t>(weighting, 2u));
     for (size_t c = 0; c < 3; ++c)
         info.channelCeilings[c] = std::isfinite(channelCeilings[c]) ? std::max(0.0f, channelCeilings[c]) : 0.0f;
+    for (size_t k = 0; k < 9; ++k) info.displayMatrix[k] = std::isfinite(displayMatrix[k]) ? displayMatrix[k] : 0.0f;
     backend_->recordSceneExposureStats(info);
     backend_->recordCopySceneExposureStats(command, frameSlot, rb.buffer, 0);
     VkBufferMemoryBarrier host{};
