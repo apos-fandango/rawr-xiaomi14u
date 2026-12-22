@@ -2939,6 +2939,12 @@ internal fun X14uCaptureLayout(
                     .uprightLayoutInLandscape(orientation).width(minOf(fullHeight - top * 2, 560.dp))
                 else Modifier.zIndex(50f).align(Alignment.TopCenter).offset(y = top + 6.dp).padding(horizontal = 12.dp).fillMaxWidth()
                 X14uFilmRecipeSaveSheet(
+                    // A look is saved as a look, not a recipe (user, Dec 22).
+                    title = when {
+                        filmSheet == LOOK_SAVE -> if (renderProfiles.look?.filmOn == true) "SAVE FILM LOOK" else "SAVE LOOK"
+                        filmEdit == FILM_LOOK -> "SAVE FILM LOOK"
+                        else -> "SAVE FILM RECIPE"
+                    },
                     label = when {
                         filmSheet == LOOK_SAVE -> if (renderProfiles.look?.filmOn == true) "F${renderProfiles.looks.count { it.film } + 1}"
                             else "L${renderProfiles.looks.count { !it.film } + 1}"

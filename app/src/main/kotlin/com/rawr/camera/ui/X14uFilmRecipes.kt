@@ -425,17 +425,18 @@ internal fun X14uFilmRecipeStrip(
     }
 }
 
-/** Save the live film settings as a new recipe: just its name. */
+/** Save the live film settings as a new recipe, or (Rextone) the look in use as a new look: just its name. */
 @Composable
 internal fun X14uFilmRecipeSaveSheet(
     label: String,
+    title: String = "SAVE FILM RECIPE",
     onSave: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var name by remember { mutableStateOf("") }
     val save = { if (name.isNotBlank()) onSave(name) }
-    X14uSheet("SAVE FILM RECIPE", onClose, modifier.testTag("x14u_film_save_sheet")) {
+    X14uSheet(title, onClose, modifier.testTag("x14u_film_save_sheet")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, fontFamily = FilmMono, fontSize = dpText(14f), color = CaptureColors.Accent)
             Spacer(Modifier.width(10.dp))
