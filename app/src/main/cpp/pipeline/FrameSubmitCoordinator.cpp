@@ -855,7 +855,8 @@ FrameSubmitCoordinator::RecordedSubmit FrameSubmitCoordinator::recordSubmitComma
     trace.record(rawrcam::diagnostics::RuntimeTraceStage::PostGain, params.timestampNs, metadata.frameOrdinal,
                  static_cast<int32_t>(slotIndex), metadata.exposureTimeNs, metadata.sensitivity, 0,
                  static_cast<int64_t>(std::llround(frameTonemapParams.aePostGain * 1000000.0f)));
-    constexpr bool renderedExposureFeedbackEnabled = false;
+    // X14U (Dec 22): on while the tone editor wants the finished picture's histogram (off otherwise, as upstream).
+    const bool renderedExposureFeedbackEnabled = diagnosticsPort_.renderedHistogramWanted();
     trace.record(rawrcam::diagnostics::RuntimeTraceStage::RecordBegin, params.timestampNs, metadata.frameOrdinal,
                  static_cast<int32_t>(slotIndex), metadata.exposureTimeNs, metadata.sensitivity);
     rawrcam::pipeline::RawDevelopRecordInput recordInput{*slot,

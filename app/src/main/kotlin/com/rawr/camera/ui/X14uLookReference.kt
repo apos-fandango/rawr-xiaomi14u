@@ -160,15 +160,48 @@ internal fun lookRefHistogram(stage: LookRefStage): LookHistogram? {
     val values by produceState<IntArray?>(null, id, stage.available) {
         value = id?.let { referenceHistogram(context, it) }
     }
+    // The finished picture's histogram: counted on the rendered reference whenever a new frame of it is shown.
+    val preview = stage.preview
+    val frame = preview?.state?.collectAsState()?.value?.frame?.bitmap
+    val result by produceState<Pair<FloatArray, Float>?>(null, frame) {
+        value = frame?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { resultHistogram(it) } }
+    }
     val v = values ?: return null
     val n = LookHistogram.BINS
-    if (v.size != 4 * n + 4) return null
+    if (v.size != 4 * n + 5) return null
     val bins = (0 until 4).map { c ->
         val total = (0 until n).sumOf { v[c * n + it] }.toFloat().takeIf { it > 0f } ?: 1f
         FloatArray(n) { v[c * n + it] / total }
     }
-    // Clipping is not known for a reference: no clip strip.
-    return LookHistogram(bins, FloatArray(4) { v[4 * n + it] / 1e6f }, LookHistogram.MAX)
+    return LookHistogram(
+        bins, FloatArray(4) { v[4 * n + it] / 1e6f },
+        clipStops = v[4 * n + 4] / 1000f,
+        result = result?.first, resultClipped = result?.second ?: 0f
+    )
+}
+
+/** Display luma (Rec. 709 weights on the 8-bit values) in [LookHistogram.RESULT_BINS] bins, and the share with a channel at 255. */
+private fun resultHistogram(frame: Bitmap): Pair<FloatArray, Float>? {
+    if (frame.isRecycled) return null
+    val scale = 192f / maxOf(frame.width, frame.height)
+    val small = if (scale < 1f) runCatching {
+        Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), false)
+    }.getOrNull() ?: return null else frame
+    val px = IntArray(small.width * small.height)
+    small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
+    val bins = FloatArray(LookHistogram.RESULT_BINS)
+    var clipped = 0
+    for (c in px) {
+        val r = (c shr 16) and 255
+        val g = (c shr 8) and 255
+        val b = c and 255
+        val y = (0.2126f * r + 0.7152f * g + 0.0722f * b).toInt().coerceIn(0, 255)
+        bins[minOf(LookHistogram.RESULT_BINS - 1, y * LookHistogram.RESULT_BINS / 256)] += 1f
+        if (r == 255 || g == 255 || b == 255) clipped++
+    }
+    val total = px.size.toFloat().coerceAtLeast(1f)
+    for (i in bins.indices) bins[i] /= total
+    return bins to clipped / total
 }
 
 private suspend fun referenceHistogram(context: android.content.Context, id: String): IntArray? =
@@ -179,7 +212,7 @@ private suspend fun referenceHistogram(context: android.content.Context, id: Str
             val input = store.inputFile(job).takeIf { it.exists() } ?: return@runCatching null
             val cache = java.io.File(input.parentFile, "scene_hist_rgb.txt")
             runCatching { cache.readText().split(',').map { it.trim().toInt() }.toIntArray() }.getOrNull()
-                ?.takeIf { it.size == 4 * LookHistogram.BINS + 4 }?.let { return@runCatching it }
+                ?.takeIf { it.size == 4 * LookHistogram.BINS + 5 }?.let { return@runCatching it }
             val bins = com.rawr.camera.renderer.library.ConvertNative.sceneHistogramRgb(input.path, 256) ?: return@runCatching null
             runCatching { cache.writeText(bins.joinToString(",")) }
             bins

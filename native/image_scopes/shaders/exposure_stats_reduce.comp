@@ -11,6 +11,7 @@ layout(std430, binding = 1) buffer Out {
     float anyChannelClippedFraction;
     uint sampleCount;
     uint reserved;
+    uint bins[256];
 }
 outb;
 const uint PARTITIONS = 16u;
@@ -25,6 +26,7 @@ void main() {
     uint sum = 0u;
     for (uint p = 0u; p < PARTITIONS; ++p) sum += partial.data[p * STRIDE + i];
     hist[i] = sum;
+    outb.bins[i] = sum;
     if (i < COUNTERS) {
         uint c = 0u;
         for (uint p = 0u; p < PARTITIONS; ++p) c += partial.data[p * STRIDE + BIN_COUNT + i];

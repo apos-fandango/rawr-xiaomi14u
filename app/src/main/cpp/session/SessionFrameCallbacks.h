@@ -40,11 +40,18 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
         if (!on) {
             std::lock_guard<std::mutex> lock(lookHistogramMutex_);
             lookHistogram_.clear();
+            lookResult_.clear();
         }
     }
+    // Then the finished picture's (display luma) histogram in kLookResultBins bins and its clipped share (any channel
+    // at 255), when measured.
+    static constexpr int kLookResultBins = 50;
     std::vector<float> lookHistogram() const {
         std::lock_guard<std::mutex> lock(lookHistogramMutex_);
-        return lookHistogram_;
+        if (lookHistogram_.empty() || lookResult_.empty()) return lookHistogram_;
+        auto out = lookHistogram_;
+        out.insert(out.end(), lookResult_.begin(), lookResult_.end());
+        return out;
     }
     void observePreviewBlackFloor(const metadata::FrameMetadataSnapshot& frame,
                                    const std::optional<std::array<float, 4>>& floor) override;
@@ -69,6 +76,7 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     void retireScopesSlot(std::uint32_t slotIndex) override;
     std::optional<RenderedFeedback> consumeExposureFeedback(std::uint32_t slotIndex) override;
     bool sceneKeyMeteringEnabled() override;
+    bool renderedHistogramWanted() override { return lookHistogramActive_.load(std::memory_order_relaxed); }
     std::array<float, 4> sceneMeteringSpot() override;
     uint32_t sceneMeteringWeighting() override;
     std::array<float, 4> sceneMeteringFocus() override;
@@ -116,6 +124,7 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     std::atomic<bool> lookHistogramActive_{false};
     mutable std::mutex lookHistogramMutex_;
     std::vector<float> lookHistogram_;
+    std::vector<float> lookResult_;
     // The scene meter as rawr AE and AutoKey need it (without the tone editor's histograms).
     bool autoKeyMeteringEnabled();
     void publishLookHistogram(const image_scopes::SceneExposureStatsData& stats, float clipLuma, float gain);

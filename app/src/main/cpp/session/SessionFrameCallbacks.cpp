@@ -416,6 +416,15 @@ std::optional<rawrcam::pipeline::FrameDiagnosticsPort::RenderedFeedback> Session
     std::uint32_t slotIndex) {
     const auto feedback = engine_->monitoringCoordinator_.scopes().consumeExposureFeedback(slotIndex);
     if (!feedback) return std::nullopt;
+    if (lookHistogramActive_.load(std::memory_order_relaxed) && feedback->sampleCount > 0) {
+        std::vector<float> result(kLookResultBins + 1, 0.0f);
+        const float n = float(feedback->sampleCount);
+        for (int b = 0; b < 256; ++b)
+            result[size_t(std::min(kLookResultBins - 1, b * kLookResultBins / 256))] += float(feedback->bins[b]) / n;
+        result[kLookResultBins] = feedback->anyChannelClippedFraction;
+        std::lock_guard<std::mutex> lock(lookHistogramMutex_);
+        lookResult_ = std::move(result);
+    }
     RenderedFeedback out;
     out.lumaP50 = feedback->lumaP50;
     out.lumaP95 = feedback->lumaP95;

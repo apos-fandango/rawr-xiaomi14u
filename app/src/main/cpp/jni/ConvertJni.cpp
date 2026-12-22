@@ -98,15 +98,17 @@ Java_com_rawr_camera_renderer_library_ConvertNative_sceneHistogram(JNIEnv* e, jo
 }
 
 // X14U (Dec 22): luminance, then linear sRGB R, G and B, each 72 quarter-stop bins from -10 to +8 stops around
-// mid-grey (the same exposure as [sceneHistogram]); the last 4 values are each channel's share above +8 stops (x1e6).
+// mid-grey (the same exposure as [sceneHistogram]); then each channel's share above +8 stops (x1e6), then where the raw
+// clipped, in stops from mid-grey (x1000).
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_rawr_camera_renderer_library_ConvertNative_sceneHistogramRgb(JNIEnv* e, jobject, jstring path, jint maxSide) {
     uint32_t w = 0, h = 0;
     std::vector<float> luma, rgb3;
-    const auto rgb = rawrcam::convert::thumbnailDng(str(e, path), uint32_t(maxSide), &w, &h, &luma, &rgb3);
+    float whiteLuma = 0.0f;
+    const auto rgb = rawrcam::convert::thumbnailDng(str(e, path), uint32_t(maxSide), &w, &h, &luma, &rgb3, &whiteLuma);
     if (rgb.empty() || luma.empty() || rgb3.size() != luma.size() * 3) return nullptr;
     constexpr int kBins = 72;
-    std::vector<jint> bins(4 * kBins + 4, 0);
+    std::vector<jint> bins(4 * kBins + 5, 0);
     std::vector<double> above(4, 0.0), total(4, 0.0);
     const auto add = [&](int ch, float v) {
         if (!(v > 0.0f)) return;
@@ -121,6 +123,7 @@ Java_com_rawr_camera_renderer_library_ConvertNative_sceneHistogramRgb(JNIEnv* e,
     }
     for (int c = 0; c < 4; ++c)
         bins[size_t(4 * kBins + c)] = total[size_t(c)] > 0 ? jint(above[size_t(c)] / total[size_t(c)] * 1e6) : 0;
+    bins[size_t(4 * kBins + 4)] = whiteLuma > 0.0f ? jint(std::lround(std::log2(whiteLuma / 0.18f) * 1000.0f)) : 8000;
     jintArray result = e->NewIntArray(jsize(bins.size()));
     if (!result) return nullptr;
     e->SetIntArrayRegion(result, 0, jsize(bins.size()), bins.data());

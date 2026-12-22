@@ -25,8 +25,10 @@ DngInfo probeDng(const std::string& path);
 // [sceneLuma], when given, receives the linear luminance (Rec. 709 weights, auto-exposed to a mean of 0.18 like the
 // thumbnail) of every output pixel, for the scene histogram.
 // X14U (Dec 22): [sceneRgb], when given, receives the linear sRGB of every output pixel (same exposure), for the
-// tone editor's R / G / B histograms on a Rextone reference.
+// tone editor's R / G / B histograms on a Rextone reference; [whiteLuma] the luminance (same exposure) of a neutral
+// that reaches the raw white level, where the sensor clipped.
 std::vector<uint8_t> thumbnailDng(const std::string& path, uint32_t maxSide, uint32_t* width, uint32_t* height,
-                                  std::vector<float>* sceneLuma = nullptr, std::vector<float>* sceneRgb = nullptr);
+                                  std::vector<float>* sceneLuma = nullptr, std::vector<float>* sceneRgb = nullptr,
+                                  float* whiteLuma = nullptr);
 
 }  // namespace rawrcam::convert

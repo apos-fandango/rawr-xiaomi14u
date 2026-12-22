@@ -90,7 +90,8 @@ DngInfo probeDng(const std::string& path) {
 }
 
 std::vector<uint8_t> thumbnailDng(const std::string& path, uint32_t maxSide, uint32_t* outWidth,
-                                  uint32_t* outHeight, std::vector<float>* sceneLuma, std::vector<float>* sceneRgb) {
+                                  uint32_t* outHeight, std::vector<float>* sceneLuma, std::vector<float>* sceneRgb,
+                                  float* whiteLuma) {
     std::vector<uint8_t> empty;
     std::string error;
     Document d;
@@ -187,6 +188,12 @@ std::vector<uint8_t> thumbnailDng(const std::string& path, uint32_t maxSide, uin
     std::vector<uint8_t> out(size_t(ow) * oh * 3);
     if (sceneLuma) sceneLuma->assign(size_t(ow) * oh, 0.0f);
     if (sceneRgb) sceneRgb->assign(size_t(ow) * oh * 3, 0.0f);
+    if (whiteLuma) {
+        // White balanced, a neutral at the raw white level is (1, 1, 1) in camera space.
+        double w[3];
+        for (int r = 0; r < 3; ++r) w[r] = (toSrgb[r * 3] + toSrgb[r * 3 + 1] + toSrgb[r * 3 + 2]) * gain;
+        *whiteLuma = float(0.2126 * w[0] + 0.7152 * w[1] + 0.0722 * w[2]);
+    }
     for (size_t i = 0; i < size_t(ow) * oh; ++i) {
         const double* cam = &sum[i * 3];
         const double k = count[i] ? gain / count[i] : 0.0;

@@ -45,6 +45,8 @@ class FrameDiagnosticsPort {
     virtual std::optional<RenderedFeedback> consumeExposureFeedback(std::uint32_t slotIndex) = 0;
     // True when frames should record the scene key meter.
     virtual bool sceneKeyMeteringEnabled() = 0;
+    // X14U (Dec 22): measure the finished viewfinder picture's histogram (the tone editor's result strip).
+    virtual bool renderedHistogramWanted() { return false; }
     // Spot meter rectangle on the full source frame (normalized x0,y0,x1,y1;
     // all zero = whole-frame metering).
     virtual std::array<float, 4> sceneMeteringSpot() = 0;

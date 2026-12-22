@@ -48,6 +48,8 @@ struct DisplayExposureStatsData {
     float anyChannelClippedFraction = 0.0f;
     std::uint32_t sampleCount = 0;
     std::uint32_t reserved = 0;
+    // X14U (Dec 22, the tone editor's result strip): the 8-bit display luma histogram the percentiles come from.
+    std::uint32_t bins[256]{};
 };
 
 // Scene-linear key meter. Bins are log2(luma) over [kSceneExposureMinEv,

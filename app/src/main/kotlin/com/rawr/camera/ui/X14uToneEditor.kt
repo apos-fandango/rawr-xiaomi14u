@@ -85,19 +85,37 @@ internal data class ToneLut(val id: String, val name: String)
  * (luminance) and AP1 R, G, B, each [BINS] shares over [MIN]..[MAX] stops from mid-grey after the render gain (the
  * curves' own axis), each channel's clipped share, and where clipping starts in stops.
  */
-class LookHistogram(val bins: List<FloatArray>, val clipped: FloatArray, val clipStops: Float) {
+class LookHistogram(
+    val bins: List<FloatArray>,
+    val clipped: FloatArray,
+    val clipStops: Float,
+    /**
+     * X14U (Dec 22, user's mockup): the finished picture's histogram (display luma, black to white, [RESULT_BINS]
+     * shares) and its share with a channel at full white; null when not measured.
+     */
+    val result: FloatArray? = null,
+    val resultClipped: Float = 0f
+) {
     companion object {
         const val BINS = 72
         const val MIN = -10f
         const val MAX = 8f
+        const val RESULT_BINS = 50
 
-        /** From the native layout (4 x [BINS] bins, 4 clipped shares, the clip point); null when empty. */
+        /**
+         * From the native layout (4 x [BINS] bins, 4 clipped shares, the clip point, then optionally [RESULT_BINS]
+         * result shares and the result's clipped share); null when empty.
+         */
         fun fromNative(values: FloatArray): LookHistogram? {
-            if (values.size != 4 * BINS + 5) return null
+            val base = 4 * BINS + 5
+            if (values.size != base && values.size != base + RESULT_BINS + 1) return null
+            val result = if (values.size > base) values.copyOfRange(base, base + RESULT_BINS) else null
             return LookHistogram(
                 bins = (0 until 4).map { c -> values.copyOfRange(c * BINS, (c + 1) * BINS) },
                 clipped = values.copyOfRange(4 * BINS, 4 * BINS + 4),
-                clipStops = values[4 * BINS + 4]
+                clipStops = values[4 * BINS + 4],
+                result = result,
+                resultClipped = if (result != null) values[base + RESULT_BINS] else 0f
             )
         }
     }
@@ -353,7 +371,9 @@ private fun ToneEditorBody(
                     grid = 2f,
                     histogram = histogram?.bins?.getOrNull(curveChannel),
                     clipAt = histogram?.clipStops,
-                    stops = true
+                    stops = true,
+                    result = histogram?.result,
+                    resultClipped = histogram?.resultClipped ?: 0f
                 ) { pts -> edit { it.copy(curves = it.curves.with(curveChannel, pts)) } }
                 Text("Tap adds a point · drag moves it · drag it out removes it · double tap straightens",
                     fontFamily = X14uFont, fontSize = dpText(10.5f), color = dimText, textAlign = TextAlign.Center,
@@ -829,6 +849,9 @@ private fun ToneCurveGraph(
     clipAt: Float? = null,
     /** Mid-grey (0 stops) as a dashed line, and the dragged point's in → out readout in stops. */
     stops: Boolean = false,
+    /** The finished picture's histogram (black to white) and its clipped share: the RESULT strip above the square. */
+    result: FloatArray? = null,
+    resultClipped: Float = 0f,
     onChange: (List<CurvePoint>) -> Unit
 ) {
     var dragged by remember { mutableStateOf<CurvePoint?>(null) }
@@ -844,6 +867,8 @@ private fun ToneCurveGraph(
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         // An explicit square (user, Dec 22: width-led sizing let it grow over the L R G B buttons).
         val side = minOf(maxWidth * .8f, 240.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (stops && result != null) ToneResultStrip(result, resultClipped, ink, Modifier.width(side).padding(bottom = 6.dp))
         Canvas(
             Modifier.size(side)
                 .background(if (classic) ClassicColors.Glass else X14uPanelStyle.Track, RoundedCornerShape(6.dp))
@@ -913,6 +938,37 @@ private fun ToneCurveGraph(
                         close()
                     }
                     drawPath(hist, ink, alpha = if (ink == line) .16f else .24f)
+                    // X14U (Dec 22, user's mockup): the same tones after the curve, along the left edge (output axis),
+                    // so a dragged point shows where it sends them.
+                    val sorted = points.sortedBy { it.x }
+                    if (stops && sorted.size >= 2) {
+                        val samples = monotoneSamples(sorted, lo, hi, histogram.size * 4)
+                        val out = FloatArray(histogram.size)
+                        histogram.forEachIndexed { k, v ->
+                            val xIn = lo + (k + .5f) / histogram.size * w
+                            val t = ((xIn - lo) / w * (samples.size - 1)).coerceIn(0f, (samples.size - 1).toFloat())
+                            val i0 = t.toInt().coerceAtMost(samples.size - 2)
+                            val yOut = samples[i0].y + (samples[i0 + 1].y - samples[i0].y) * (t - i0)
+                            val o = ((yOut - lo) / w * out.size).toInt()
+                            if (o in out.indices) out[o] += v
+                        }
+                        val outPeak = out.max().takeIf { it > 0f }
+                        if (outPeak != null) {
+                            val bh = size.height / out.size
+                            val reach = size.width * .16f
+                            val sidePath = Path().apply {
+                                moveTo(0f, size.height)
+                                out.forEachIndexed { k, v ->
+                                    val x = (v / outPeak).coerceIn(0f, 1f) * reach
+                                    lineTo(x, size.height - k * bh)
+                                    lineTo(x, size.height - (k + 1) * bh)
+                                }
+                                lineTo(0f, 0f)
+                                close()
+                            }
+                            drawPath(sidePath, accent, alpha = .5f)
+                        }
+                    }
                 }
             }
             var g = lo + grid
@@ -943,6 +999,7 @@ private fun ToneCurveGraph(
                 drawCircle(Color.Black.copy(alpha = .5f), 6.dp.toPx(), pos(p))
                 drawCircle(accent, 5.dp.toPx(), pos(p), style = Stroke(2.dp.toPx()))
             }
+        }
         }
     }
     if (stops) {
@@ -1020,3 +1077,33 @@ internal fun ToneSpatialRows(look: LookSettings, onChange: (LookSettings) -> Uni
 
 /** Whether the look's SPATIAL settings differ from a new look's (the film editor's section dot). */
 internal fun LookSettings.spatialChanged(): Boolean = isTabChanged(LookTab.Spatial)
+
+/**
+ * X14U (Dec 22, user's mockup): the finished picture's histogram, black to white, over the curve: a spike in the
+ * last bar (accent) and the percentage show pure white in the output.
+ */
+@Composable
+private fun ToneResultStrip(result: FloatArray, clipped: Float, ink: Color, modifier: Modifier = Modifier) {
+    val classic = isClassicStyle()
+    val accent = CaptureColors.Accent
+    val dim = if (classic) ClassicColors.EngravedDim else Color.White.copy(alpha = .55f)
+    Row(modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("RESULT", fontFamily = CaptureMono, fontSize = dpText(10f), color = dim, modifier = Modifier.width(48.dp))
+        Canvas(
+            Modifier.weight(1f).fillMaxHeight()
+                .background(if (classic) ClassicColors.Glass else X14uPanelStyle.Track, RoundedCornerShape(4.dp))
+                .semantics { contentDescription = "Finished picture histogram, ${fmt(clipped * 100f, 1)} % at full white" }
+                .testTag("x14u_tone_result")
+        ) {
+            val peak = result.max().takeIf { it > 0f } ?: return@Canvas
+            val bw = size.width / result.size
+            result.forEachIndexed { k, v ->
+                val h = (v / peak).coerceIn(0f, 1f) * (size.height - 4.dp.toPx())
+                val last = k == result.size - 1
+                drawRect(if (last) accent else ink, Offset(k * bw, size.height - h), Size(bw, h), alpha = if (last) .9f else .35f)
+            }
+        }
+        Text(if (clipped >= .001f) "${fmt(clipped * 100f, 1)}%" else "", fontFamily = CaptureMono, fontSize = dpText(10f),
+            color = accent, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+    }
+}
