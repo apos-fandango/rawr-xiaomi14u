@@ -181,6 +181,10 @@ object HelpEntries {
             "Long-press the picture to focus there and lock it. The square turns green with an L and stays there, also through a trip to Settings. In A the same press meters from that spot; drag the AE circle to meter somewhere else while focus stays locked.",
             "A tap on the green square unlocks it (back to continuous AF). A tap elsewhere unlocks and focuses there. A on the focus ruler locks where the lens is now, without a new focus search, and in AF-L goes back to AF. A pulsing orange square means focus isn't locked yet."
         ), null, listOf("af-l", "af lock", "focus lock", "lock focus", "long press", "hold focus", "tripod")),
+        e("exposure-menu", HelpTopic.Controls, "Exposure menu: AE, low light, detail", listOf("EXPOSURE"), listOf(
+            "The ± button beside the lenses opens three tabs. AE: Rawr or the device's AE, FACES, METER, BALANCE and DR (dynamic range: Off, Low, Medium, Strong, Local; how far shadows are lifted once AE has kept the highlights). LOW LIGHT: how Rawr AE behaves in the dark (NIGHT, SLOWEST, GAIN). DETAIL: SHARPEN (Off to Sharpest), FINE (the fine detail method) and NOISE (photo denoise; in Video the video denoise).",
+            "These are the same settings as in Settings → Image, so both places always agree. Sharpening and denoise change the JPEG; the DNG stays as captured. With Rextone looks on there is no DR: the look's Local tone does that job (LOOK → TONE → LOCAL TONE). RESET on DETAIL puts sharpening and denoise back to their defaults; elsewhere it goes back to P0's AE options."
+        ), null, listOf("exposure menu", "ae", "low light", "detail", "dynamic range", "dr", "sharpen", "sharpening", "noise", "denoise", "fine")),
         e("spot-metering", HelpTopic.Controls, "Spot metering", listOf("EXPOSURE"), listOf(
             "METER → Spot (Tools → Exposure, with Rawr AE): in A, exposure is metered from a small spot where you tap to focus, shown by the AE circle. Drag the circle to meter somewhere else. Before the first tap it meters where the focus point is. In S, I and M there's no spot (the other values are yours)."
         ), "Tools → Exposure → METER; also Settings → Capture → Metering.",
@@ -199,7 +203,7 @@ object HelpEntries {
             "AgX renders straight into P3; NTRL and LUT looks are carried over; film, log and Rec.709 looks stay sRGB (the JPEG is tagged with what was rendered). Ultra HDR follows. From upstream Rawr (Ed)."
         ), null, listOf("color space", "colour space", "p3", "display p3", "srgb", "icc", "profile", "jpeg")),
         e("slowest-shutter", HelpTopic.Controls, "Slowest shutter per lens", listOf("EXPOSURE"), listOf(
-            "Rawr AE's slowest shutter in dim light (the SLOWEST tile in the RAWR AE panel, or Settings → Exposure) is kept per lens: changing it changes it only for the lens you are on. Past it, ISO and then digital gain make up the light.",
+            "Rawr AE's slowest shutter in dim light (SLOWEST under LOW LIGHT in the exposure menu, or Settings → Exposure) is kept per lens: changing it changes it only for the lens you are on. Past it, ISO and then digital gain make up the light.",
             "Auto follows the lens: 1/15 s on the ultra-wide, 1/30 s up to 4x (the 1x included: a smooth viewfinder, since photos are its frames), 1/60 s on longer lenses (hand shake grows with the focal length). A 50 MP or other run-as lens uses its lens's value. Video keeps the frame time. For moving subjects pick 1/60 or faster."
         ), null, listOf("slowest shutter", "shutter", "blur", "shake", "auto exposure", "lens")),
         e("digital-gain", HelpTopic.Controls, "ISO past the sensor (digital gain)", listOf("EXPOSURE"), listOf(

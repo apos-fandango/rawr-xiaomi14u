@@ -395,8 +395,12 @@ internal object RendererRecipe {
                 waveletScales = j.optInt("denoiseScales", 7)
             ))
         // The recipe stores film as plain fields; with the look engine on the editor reads it from the look.
-        return if (decoded.lookEngineEnabled) decoded.copy(look = decoded.look?.copy(
-            filmOn = decoded.filmSimEnabled, film = decoded.filmSimLook, filmPresetId = decoded.selectedFilmPresetId)) else decoded
+        // X14U (Dec 22): a RAWR NTRL look's own tone (highlights, shadows...) is in the recipe's tone fields.
+        return if (decoded.lookEngineEnabled) decoded.copy(look = decoded.look?.let { l ->
+            l.copy(filmOn = decoded.filmSimEnabled, film = decoded.filmSimLook, filmPresetId = decoded.selectedFilmPresetId,
+                ntrlTone = if (l.tonemap == com.rawr.camera.settings.model.LookTonemap.Ntrl)
+                    profileTone.copy(renderExposure = 0f).takeIf { it != ProfileTone.Neutral } else l.ntrlTone)
+        }) else decoded
     }
     fun neutral(library: SettingsValues): SettingsValues = SettingsCatalog.initialState().values.copy(
         userLutProfiles = library.userLutProfiles, filmPresets = library.filmPresets, agxLooks = library.agxLooks,

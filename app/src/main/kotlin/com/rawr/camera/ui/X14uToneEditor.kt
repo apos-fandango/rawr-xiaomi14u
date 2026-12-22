@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rawr.camera.model.FilmSimQuickParam
 import com.rawr.camera.model.Orientation
+import com.rawr.camera.model.valueFor
+import com.rawr.camera.model.withToneParameter
 import com.rawr.camera.settings.model.AgxLookData
 import com.rawr.camera.settings.model.AgxPreset
 import com.rawr.camera.settings.model.CurvePoint
@@ -238,6 +240,8 @@ internal fun X14uToneEditorPanel(
     onCompare: (Boolean) -> Unit = {},
     /** The live picture's histograms (CURVES). */
     histogram: LookHistogram? = null,
+    /** X14U (Dec 22): the section to open at ("CURVES"); null = SPATIAL. */
+    startSection: String? = null,
     modifier: Modifier = Modifier
 ) {
     val classic = isClassicStyle()
@@ -245,7 +249,7 @@ internal fun X14uToneEditorPanel(
     val accent = CaptureColors.Accent
     val engraved = if (classic) ClassicColors.Engraved else Color.White
     val dimText = if (classic) ClassicColors.EngravedDim else Color.White.copy(alpha = .55f)
-    var section by remember { mutableStateOf(ToneSection.Spatial) }
+    var section by remember { mutableStateOf(ToneSection.entries.firstOrNull { it.title == startSection } ?: ToneSection.Spatial) }
     var partIndex by remember { mutableIntStateOf(0) }
     var picking by remember { mutableStateOf<String?>(null) }
     var wheel by remember { mutableIntStateOf(0) }
@@ -570,7 +574,15 @@ private fun toneRows(
                 val at = luts.indexOfFirst { it.id == look.technicalLutId }
                 listOf(ToneRow.Choice("technicalLut", "LUT", luts.map { it.name }, at, -1) { l, i -> l.copy(technicalLutId = luts[i].id) })
             }
-            LookTonemap.Ntrl -> emptyList()
+            // X14U (Dec 22, user): RAWR NTRL's own settings now belong to the look, like every other mapper's.
+            LookTonemap.Ntrl -> NtrlControls.map { c ->
+                val tone = look.ntrlTone ?: com.rawr.camera.settings.model.ProfileTone.Neutral
+                val p = c.param!!
+                ToneRow.Slider("ntrl_${p.name}", c.longLabel, tone.valueFor(p), 0f, c.minimum, c.maximum, 1f, 0) { l, v ->
+                    val next = (l.ntrlTone ?: com.rawr.camera.settings.model.ProfileTone.Neutral).withToneParameter(p, v)
+                    l.copy(ntrlTone = next.takeIf { it != com.rawr.camera.settings.model.ProfileTone.Neutral })
+                }
+            }
         }
     }
     ToneSection.Lut -> listOf(
@@ -1105,5 +1117,58 @@ private fun ToneResultStrip(result: FloatArray, clipped: Float, ink: Color, modi
         }
         Text(if (clipped >= .001f) "${fmt(clipped * 100f, 1)}%" else "", fontFamily = CaptureMono, fontSize = dpText(10f),
             color = accent, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+    }
+}
+
+/** RAWR NTRL's controls, in the capture screen's order (HL, SHD, MID, CON, SAT, VIB, WHT, BLK). */
+private val NtrlControls: List<com.rawr.camera.model.TonemapParam> =
+    com.rawr.camera.model.TonemapCatalog.tone.filter { it.param != null }
+
+/**
+ * X14U (Dec 22, user's mockup): the capture screen's TONE row under Rextone for tone mappers other than RAWR NTRL and
+ * AgX (those keep their own rows): the main TONEMAP settings of the look, with short labels. A cell edits the look.
+ */
+internal data class ToneQuickCell(
+    val key: String,
+    val label: String,
+    val value: String,
+    val changed: Boolean,
+    /** A choice (or Off / On); null: a slider over [min]..[max]. */
+    val options: List<String>? = null,
+    val selected: Int = 0,
+    val raw: Float = 0f,
+    val default: Float = 0f,
+    val min: Float = 0f,
+    val max: Float = 1f,
+    val step: Float = 1f,
+    val decimals: Int = 0,
+    val unit: String = "",
+    val scale: Float = 1f,
+    val apply: (LookSettings, Float) -> LookSettings
+)
+
+private val QuickShort = mapOf(
+    "Contrast" to "CON", "Skew" to "SKEW", "Target white" to "WHITE", "Purity" to "PURITY",
+    "White" to "WHITE", "Black" to "BLACK", "Latitude" to "LAT", "Preserve colours" to "PRESERVE",
+    "Exposure" to "EXP", "Shadows" to "SHD", "LUT" to "LUT"
+)
+
+internal fun toneQuickCells(look: LookSettings, luts: List<ToneLut>): List<ToneQuickCell> {
+    val rows = toneRows(look, ToneSection.Tonemap, null, luts, 0, 0, 0)
+        .filter { it !is ToneRow.Header && it.key != "tonemap" && it.label in QuickShort }
+        // filmic: the four main sliders (the rest stay in the editor).
+        .let { r -> if (look.tonemap == LookTonemap.Filmic) r.filter { it is ToneRow.Slider && it.key.startsWith("filmic") }.take(4) else r }
+    return rows.mapNotNull { r ->
+        val short = QuickShort[r.label] ?: return@mapNotNull null
+        when (r) {
+            is ToneRow.Slider -> ToneQuickCell(r.key, short, fmt(r.value * r.scale, r.decimals) + r.unit.trim().let { if (it == "%" ) "%" else "" },
+                r.changed, raw = r.value, default = r.default, min = r.min, max = r.max, step = r.step, decimals = r.decimals,
+                unit = r.unit, scale = r.scale) { l, v -> r.set(l, v) }
+            is ToneRow.Choice -> ToneQuickCell(r.key, short, r.options.getOrElse(r.selected) { "–" }.take(8), r.changed,
+                options = r.options, selected = r.selected) { l, i -> r.pick(l, i.toInt()) }
+            is ToneRow.Switch -> ToneQuickCell(r.key, short, if (r.on) "On" else "Off", r.changed,
+                options = listOf("Off", "On"), selected = if (r.on) 1 else 0) { l, i -> if ((i >= .5f) != r.on) r.toggle(l) else l }
+            else -> null
+        }
     }
 }

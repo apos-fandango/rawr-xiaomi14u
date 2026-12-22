@@ -692,6 +692,31 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         settingsEditor.update { it.copy(rextoneReferences = com.rawr.camera.settings.model.LookReference.tidy(list)) }
     }
 
+    /**
+     * X14U (Dec 22): with Rextone a RAWR NTRL look holds its own tone settings. Once, a tweak that stayed with the mode
+     * (e.g. HL +1) moves into the look in use as an unsaved change (Update keeps it, Revert drops it).
+     */
+    private fun moveNtrlToneIntoLook(application: Application) {
+        val prefs = application.getSharedPreferences("x14u_migrations", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("ntrl_tone_in_look", false)) return
+        viewModelScope.launch {
+            val v = settingsEditor.values.first()
+            if (v.lookEngineEnabled) {
+                val look = v.effectiveLook()
+                val grade = v.rawrBaseTone.copy(renderExposure = 0f)
+                if (look.tonemap == com.rawr.camera.settings.model.LookTonemap.Ntrl && look.ntrlTone == null &&
+                    grade != com.rawr.camera.settings.model.ProfileTone.Neutral
+                ) settingsEditor.update { it.copy(look = it.effectiveLook().copy(ntrlTone = grade)) }
+            }
+            prefs.edit().putBoolean("ntrl_tone_in_look", true).apply()
+        }
+    }
+
+    /** X14U (Dec 22): a capture-screen edit of the settings (the right menu's DR and DETAIL). */
+    fun editSettings(edit: (SettingsValues) -> SettingsValues) {
+        settingsEditor.update(edit)
+    }
+
     /** X14U power readout (Dec 22): what is on, for the power log (each costs power while the viewfinder runs). */
     private fun powerState(): String {
         val s = latestSettings
@@ -1222,6 +1247,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         registerTrailsListener(application)
+        moveNtrlToneIntoLook(application)
         com.rawr.camera.burst.BurstSettings.init(application)
         com.rawr.camera.video.VideoLockSettings.init(application)
         com.rawr.camera.burst.TimedBurstSettings.init(application)

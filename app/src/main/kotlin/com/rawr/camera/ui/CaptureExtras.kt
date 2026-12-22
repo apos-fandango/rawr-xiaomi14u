@@ -84,7 +84,9 @@ data class CaptureExtras(
     /** True while REF shows (the live camera pauses meanwhile). */
     val onLookRefShown: (Boolean) -> Unit = {},
     /** X14U (Dec 22): the power readout's numbers (shown when Settings > Debug > Power Readout is on). */
-    val powerReading: kotlinx.coroutines.flow.StateFlow<com.rawr.camera.integration.PowerReading?>? = null
+    val powerReading: kotlinx.coroutines.flow.StateFlow<com.rawr.camera.integration.PowerReading?>? = null,
+    /** X14U (Dec 22): the right menu's DR and DETAIL cells edit the settings (the same values as Settings > Image). */
+    val onEditSettings: ((com.rawr.camera.settings.model.SettingsValues) -> com.rawr.camera.settings.model.SettingsValues) -> Unit = {}
 )
 
 val LocalCaptureExtras = staticCompositionLocalOf { CaptureExtras() }

@@ -227,6 +227,12 @@ data class LookSettings(
      * settings (a look read from an older recipe, which keeps them separately).
      */
     val agx: AgxLookData? = null,
+    /**
+     * X14U (Dec 22, user): RAWR NTRL's own settings (highlights, shadows, midtones, contrast, saturation, vibrance,
+     * whites, blacks) when the tonemap is RAWR NTRL; null = neutral. Before, they stayed with the mode and preset while
+     * every other tone mapper's settings were in the look. Render exposure is not part of it (it stays per shot).
+     */
+    val ntrlTone: ProfileTone? = null,
     /** Grading curves, applied before the tonemap. */
     val curves: GradingCurves = GradingCurves(),
     /**
@@ -323,7 +329,7 @@ data class LookSettings(
             LookTab.Tonemap -> copy(sigmoidContrast = d.sigmoidContrast, sigmoidSkew = d.sigmoidSkew,
                 filmicWhite = d.filmicWhite, filmicBlack = d.filmicBlack, filmicContrast = d.filmicContrast,
                 filmicLatitude = d.filmicLatitude, curvePreserve = d.curvePreserve, baseCurve = emptyList(),
-                agx = agx?.let { AgxLookData(it.preset, it.preset.defaults) },
+                agx = agx?.let { AgxLookData(it.preset, it.preset.defaults) }, ntrlTone = null,
                 params = keep(listOf("Sigmoid", "Filmic", "Profile")))
         }
     }
@@ -369,6 +375,7 @@ data class LookSettings(
             }
         })
         if (baseCurve.isNotEmpty()) put("baseCurve", JSONArray().apply { baseCurve.forEach { p -> put(JSONArray().put(p.x.toDouble()).put(p.y.toDouble())) } })
+        ntrlTone?.let { put("ntrlTone", com.rawr.camera.settings.preferences.LutProfileCodec.encodeTone(it)) }
         agx?.let { data ->
             put("agxPreset", data.preset.name)
             put("agxValues", JSONObject().apply {
@@ -441,6 +448,9 @@ data class LookSettings(
                 curves = curvesFromJson(j.optJSONObject("curves")),
                 baseCurve = tidyBaseCurve(j.optJSONArray("baseCurve")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { p -> CurvePoint(p.optDouble(0, Double.NaN).toFloat(), p.optDouble(1, Double.NaN).toFloat()) } } } ?: emptyList()),
                 agx = agxFromJson(j),
+                ntrlTone = j.optString("ntrlTone").takeIf { it.isNotBlank() }
+                    ?.let(com.rawr.camera.settings.preferences.LutProfileCodec::decodeTone)
+                    ?.copy(renderExposure = 0f)?.takeIf { it != ProfileTone.Neutral },
                 filmOn = j.optBoolean("filmOn", false),
                 film = com.rawr.camera.settings.preferences.FilmSimCodec.decodeLook(j.optString("film")) ?: d.film,
                 filmPresetId = id("filmPresetId")

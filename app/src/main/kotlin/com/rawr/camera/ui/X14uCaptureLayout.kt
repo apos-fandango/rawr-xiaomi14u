@@ -136,6 +136,9 @@ import com.rawr.camera.settings.model.RawrBalance
 import com.rawr.camera.settings.model.RawrDigitalGain
 import com.rawr.camera.settings.model.RawrMaxShutter
 import com.rawr.camera.settings.model.labelOn
+import com.rawr.camera.settings.model.photoDynamicRange
+import com.rawr.camera.model.AGX_STRIP_EXPOSURE_KEY
+import com.rawr.camera.settings.model.withMaster
 import com.rawr.camera.settings.model.RawrMetering
 import com.rawr.camera.settings.model.RawrNightLook
 import com.rawr.camera.ui.icons.Icons
@@ -448,6 +451,10 @@ internal fun X14uCaptureLayout(
     // (S and ISO through the exposure mode, focus through AF lock, WB at its current value), given back at the stop.
     val videoLockSettings by com.rawr.camera.video.VideoLockSettings.values.collectAsState()
     val faceSettings by com.rawr.camera.settings.model.FaceSettings.values.collectAsState()
+    // The right menu's DR and DETAIL cells read and set these settings (the same as Settings > Image).
+    val settingsFlow = LocalCaptureExtras.current.lookRefSettings
+    val settingsNow = settingsFlow?.collectAsState()?.value
+    val editSettings = LocalCaptureExtras.current.onEditSettings
     val videoLock = remember { X14uVideoLock() }
     val latestState by androidx.compose.runtime.rememberUpdatedState(state)
     LaunchedEffect(videoControls.recording) {
@@ -505,6 +512,10 @@ internal fun X14uCaptureLayout(
     // last picked in each tab / in Exposure. First time: Profile, and Rawr / Device AE.
     val panelMemory = rememberPanelMemory()
     var lookTab by remember { mutableStateOf(panelMemory.lookTab) }
+    var aeTab by remember { mutableStateOf(panelMemory.aeTab) }
+    // X14U (Dec 22): a TONE cell asks for the tone editor at a section (Custom curve's CURVES); the section it opens at.
+    var toneEditAt by remember { mutableStateOf<String?>(null) }
+    var toneStartSection by remember { mutableStateOf<String?>(null) }
     var panelKey by remember { mutableStateOf<String?>(null) }
     var showNumbers by remember { mutableStateOf(false) }
     // WB editor: Kelvin ruler, or tint after TINT.
@@ -1624,8 +1635,15 @@ internal fun X14uCaptureLayout(
             }
         }
         X14uPanel.Exposure -> {
-            cells = aeCells(quick, faceSettings.exposure)
-            editorFor = { key -> aeEditor(key, quick, onQuickEvent) }
+            // Dec 22 (user's mockup): AE · LOW LIGHT · DETAIL, so no row scrolls; DR beside BALANCE (not with
+            // Rextone, whose looks do it), sharpening and denoise under DETAIL.
+            val tab = aeTab.takeIf { it in AE_TABS } ?: AE_TABS.first()
+            cells = aeCells(quick, faceSettings.exposure, tab, settingsNow, isVideo)
+            editorFor = { key ->
+                if (settingsNow != null && (key == "ae.dr" || key.startsWith("detail.")))
+                    detailEditor(key, settingsNow, isVideo, !quick.locked, editSettings)
+                else aeEditor(key, quick, onQuickEvent)
+            }
         }
         X14uPanel.Look -> {
             val tabs = lookTabs(film, lookEngine)
@@ -1696,8 +1714,21 @@ internal fun X14uCaptureLayout(
                     val q = if (agx != null) agxStripState(agx, state.renderExposureTenths, profileLabel) else toneStripState(state)
                     // Rextone step 3: the look's Local tone and Dehaze switches follow the tone settings.
                     val look = renderProfiles.look.takeIf { lookEngine }
+                    // X14U (Dec 22, user): with Rextone, TONE is the look's tone mapper settings: RAWR NTRL's (now in
+                    // the look) and AgX's as before, the others' main TONEMAP settings; no EV (render exposure is per
+                    // shot, on the exposure row in full manual).
+                    val toneLuts = renderProfiles.lookLuts.map { ToneLut(it.first, it.second) }
+                    val quickTone = look?.takeIf { it.tonemap != com.rawr.camera.settings.model.LookTonemap.Ntrl &&
+                        it.tonemap != com.rawr.camera.settings.model.LookTonemap.AgX }?.let { toneQuickCells(it, toneLuts) }
+                    val mapperCells = when {
+                        quickTone != null -> quickTone.map { X14uCell(it.key, it.value, it.label, changed = it.changed) } +
+                            if (look.tonemap == com.rawr.camera.settings.model.LookTonemap.CustomCurve)
+                                listOf(X14uCell("look.curves", "Edit ›", "CURVES")) else emptyList()
+                        lookEngine -> configCells(q).filter { it.key != AGX_STRIP_EXPOSURE_KEY }
+                        else -> configCells(q)
+                    }
                     cells = if (renderProfiles.log) listOf(X14uCell("tone.log", "—", "NO TONE IN LOG", enabled = false))
-                    else configCells(q) + if (look != null) listOf(
+                    else mapperCells + if (look != null) listOf(
                         X14uCell("look.localtone", if (look.localToneOn) "On" else "Off", "LOCAL TONE",
                             changed = look.localToneOn != (renderProfiles.savedLook?.localToneOn ?: look.localToneOn), groupStart = true),
                         X14uCell("look.dehaze", if (look.dehazeOn) "On" else "Off", "DEHAZE",
@@ -1705,7 +1736,14 @@ internal fun X14uCaptureLayout(
                     ) else emptyList()
                     val actions = if (agx != null) agxActions(dispatch) else toneActions(state, dispatch)
                     editorFor = { key ->
-                        if (look != null && (key == "look.localtone" || key == "look.dehaze")) {
+                        val quick = quickTone?.firstOrNull { it.key == key }
+                        if (look != null && key == "look.curves") {
+                            X14uEditor.Chips(listOf("Open the curves"), 0, enabled = !renderProfiles.locked) { toneEditAt = "CURVES" }
+                        } else if (look != null && quick != null) {
+                            quickToneEditor(quick, !renderProfiles.locked) { v ->
+                                onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(quick.apply(look, v)))
+                            }
+                        } else if (look != null && (key == "look.localtone" || key == "look.dehaze")) {
                             val on = if (key == "look.localtone") look.localToneOn else look.dehazeOn
                             X14uEditor.Chips(listOf("Off", "On"), if (on) 1 else 0, enabled = !renderProfiles.locked) { i ->
                                 val next = if (key == "look.localtone") look.copy(localToneOn = i == 1) else look.copy(dehazeOn = i == 1)
@@ -1954,11 +1992,16 @@ internal fun X14uCaptureLayout(
                     lookTab = tabs[t]
                     panelMemory.lookTab = tabs[t]
                     panelKey = null
+                } else if (panel == X14uPanel.Exposure && n !in cells.indices) {
+                    val t = (AE_TABS.indexOf(aeTab).coerceAtLeast(0) + dir).mod(AE_TABS.size)
+                    aeTab = AE_TABS[t]
+                    panelMemory.aeTab = AE_TABS[t]
+                    panelKey = null
                 } else {
                     val k = cells[n.mod(cells.size)].key
                     if (panel != null) {
                         panelKey = k
-                        panelMemory.remember(if (panel == X14uPanel.Look) "look.$lookTab" else "exposure", k)
+                        panelMemory.remember(if (panel == X14uPanel.Look) "look.$lookTab" else "exposure.$aeTab", k)
                     } else selected = k
                 }
             }
@@ -1994,6 +2037,12 @@ internal fun X14uCaptureLayout(
                 lookTab = tabs[t]
                 panelMemory.lookTab = tabs[t]
                 panelKey = panelMemory.keyFor("look.${tabs[t]}")
+            }
+            panel == X14uPanel.Exposure -> {
+                val t = (AE_TABS.indexOf(aeTab).coerceAtLeast(0) + 1).mod(AE_TABS.size)
+                aeTab = AE_TABS[t]
+                panelMemory.aeTab = AE_TABS[t]
+                panelKey = panelMemory.keyFor("exposure.${AE_TABS[t]}")
             }
             else -> gripBack()
         }
@@ -2535,6 +2584,12 @@ internal fun X14uCaptureLayout(
                         panelMemory.lookTab = it
                         panelKey = panelMemory.keyFor("look.$it")
                     },
+                    aeTab = aeTab,
+                    onAeTab = {
+                        aeTab = it
+                        panelMemory.aeTab = it
+                        panelKey = panelMemory.keyFor("exposure.$it")
+                    },
                     enabled = !recordingLock && !panoLocked,
                     onTogglePanel = { target ->
                         selected = null
@@ -2545,7 +2600,7 @@ internal fun X14uCaptureLayout(
                         panel = if (panel == target) null else target
                         panelKey = when (panel) {
                             X14uPanel.Look -> panelMemory.keyFor("look.$lookTab")
-                            X14uPanel.Exposure -> panelMemory.keyFor("exposure")
+                            X14uPanel.Exposure -> panelMemory.keyFor("exposure.$aeTab")
                             null -> null
                         }
                     },
@@ -2566,7 +2621,14 @@ internal fun X14uCaptureLayout(
                             // Exposure: the Rawr AE options (metering, night look, balance, slowest shutter, gain,
                             // speed) back to their defaults; Rawr / Device AE stays as chosen.
                             // Presets (Nov 17): RESET goes back to P0, the baseline. Exposure: P0's Rawr AE options.
-                            X14uPanel.Exposure -> presetActions.resetToBaseline(
+                            // Dec 22: DETAIL resets sharpening and denoise to their defaults.
+                            X14uPanel.Exposure -> if (aeTab == "DETAIL") editSettings { v ->
+                                if (isVideo) v.copy(videoDenoiseEnabled = false)
+                                else v.copy(photoCaptureSharpeningEnabled = true,
+                                    photoCaptureSharpeningLevel = com.rawr.camera.settings.model.CaptureSharpeningLevel.Low,
+                                    photoCaptureSharpeningFineDetail = false,
+                                    photoDenoise = v.photoDenoise.withMaster(false))
+                            } else presetActions.resetToBaseline(
                                 setOf(com.rawr.camera.settings.model.PresetGroup.Exposure))
                             // Look: P0's profile, tone (or AgX), highlights and tone mapping; a film recipe's own values
                             // go back to the recipe (film on / off and the chosen recipe stay).
@@ -2784,6 +2846,20 @@ internal fun X14uCaptureLayout(
                     if (renderProfiles.look?.filmOn == true) beginLookFilmEdit() else beginToneEdit()
                 }
             }
+            // X14U (Dec 22, user): with Rextone, EV is not on TONE; render exposure lives on the exposure row in full
+            // manual only, so elsewhere it is held at 0 (no hidden offset).
+            val evIsRender = com.rawr.camera.architecture.CaptureTransitions.evAdjustsRenderExposure(state)
+            LaunchedEffect(lookEngine, evIsRender, state.renderExposureTenths) {
+                if (lookEngine && !evIsRender && state.renderExposureTenths != 0) dispatch(SetRenderExposureTenths(0))
+            }
+            LaunchedEffect(toneEditAt) {
+                toneEditAt?.let { at ->
+                    toneEditAt = null
+                    toneStartSection = at
+                    panel = null
+                    if (!renderProfiles.locked) beginToneEdit()
+                }
+            }
             LaunchedEffect(pendingLookEdit, renderProfiles.activeLookId) {
                 if (pendingLookEdit != null && pendingLookEdit == renderProfiles.activeLookId) {
                     pendingLookEdit = null
@@ -2791,6 +2867,7 @@ internal fun X14uCaptureLayout(
                 }
             }
             val endToneEdit: () -> Unit = {
+                toneStartSection = null
                 toneBefore = null
                 filmSheet = null
                 filmOpen = true
@@ -2896,6 +2973,7 @@ internal fun X14uCaptureLayout(
                     title = activeLook?.name ?: "Look",
                     modified = renderProfiles.lookModified,
                     orientation = orientation,
+                    startSection = toneStartSection,
                     histogram = if (lookRefOn && refAvailable) refHistogram else LocalCaptureExtras.current.lookHistogram,
                     onChange = { if (toneHeld == null) onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(it)) },
                     onCancel = cancelToneEdit,
@@ -2990,7 +3068,7 @@ internal fun X14uCaptureLayout(
                 else if (panel == null) selected = if (selected == key) null else key
                 else {
                     panelKey = key
-                    panelMemory.remember(if (panel == X14uPanel.Look) "look.$lookTab" else "exposure", key)
+                    panelMemory.remember(if (panel == X14uPanel.Look) "look.$lookTab" else "exposure.$aeTab", key)
                 }
             }
             // Classic video: the readouts dim while recording, so the picture stands out (the shutter row stays bright).
@@ -3532,6 +3610,8 @@ private fun X14uLensRow(
     lookTabs: List<String>,
     lookTab: String,
     onLookTab: (String) -> Unit,
+    aeTab: String = AE_TABS.first(),
+    onAeTab: (String) -> Unit = {},
     enabled: Boolean,
     onTogglePanel: (X14uPanel) -> Unit,
     modifier: Modifier,
@@ -3670,9 +3750,13 @@ private fun X14uLensRow(
                     }
                 }
                 X14uPanel.Exposure -> {
-                    PillItem(
-                        if (quick.rawrAe.enabled) "RAWR AE" else "DEVICE AE", true, orientation, width = null
-                    ) { onTogglePanel(X14uPanel.Exposure) }
+                    AE_TABS.forEach { tab ->
+                        val on = tab == aeTab || (tab == AE_TABS.first() && aeTab !in AE_TABS)
+                        PillItem(tab, on, orientation, width = null) {
+                            haptics.selection()
+                            onAeTab(tab)
+                        }
+                    }
                     PillItem("RESET", false, orientation, width = null) {
                         haptics.selection()
                         onResetPanel(X14uPanel.Exposure)
@@ -4704,22 +4788,113 @@ private fun highlightEditor(key: String, quick: ViewfinderQuickState, onQuickEve
     }
 }
 
-private fun aeCells(quick: ViewfinderQuickState, faceExposure: Boolean): List<X14uCell> {
+/** The right (exposure) menu's tabs (Dec 22, user's mockup). */
+private val AE_TABS = listOf("AE", "LOW LIGHT", "DETAIL")
+
+private fun aeCells(
+    quick: ViewfinderQuickState,
+    faceExposure: Boolean,
+    tab: String = AE_TABS.first(),
+    v: com.rawr.camera.settings.model.SettingsValues? = null,
+    video: Boolean = false
+): List<X14uCell> {
     val ae = quick.rawrAe
     val on = ae.enabled
-    return listOf(
-        X14uCell("ae", if (on) "Rawr" else "Device", "AE", changed = on),
-        // Expose for faces (Nov 17, also in Settings → Capture): either AE meters the main face when one is seen.
-        // X14U (Dec 21, user): linked to Settings → Face Detection (off there = Off here).
-        X14uCell("ae.faces", if (faceExposure && quick.faceDetection) "On" else "Off", "FACES"),
-        X14uCell("ae.metering", ae.metering.label, "METER", enabled = on),
-        X14uCell("ae.night", ae.nightLook.label, "NIGHT", enabled = on),
-        X14uCell("ae.balance", ae.balance.label.replace("Balanced", "Bal."), "BALANCE", enabled = on),
-        // Dec 15: per lens; Auto shows the lens's own value.
-        X14uCell("ae.slowest", ae.maxShutterFor(quick.lensId).labelOn(quick.lensId).removePrefix("Auto (").removeSuffix(")"),
-            "SLOWEST", enabled = on),
-        X14uCell("ae.gain", ae.digitalGain.label, "GAIN", enabled = on)
-    )
+    return when (tab) {
+        // How Rawr AE behaves in the dark.
+        "LOW LIGHT" -> listOf(
+            X14uCell("ae.night", ae.nightLook.label, "NIGHT", enabled = on),
+            // Dec 15: per lens; Auto shows the lens's own value.
+            X14uCell("ae.slowest", ae.maxShutterFor(quick.lensId).labelOn(quick.lensId).removePrefix("Auto (").removeSuffix(")"),
+                "SLOWEST", enabled = on),
+            X14uCell("ae.gain", ae.digitalGain.label, "GAIN", enabled = on)
+        )
+        // JPEG sharpening and denoise (photo); video has its own denoise only.
+        "DETAIL" -> if (v == null) emptyList() else if (video) listOf(
+            X14uCell("detail.noise", if (v.videoDenoiseEnabled) "On" else "Off", "NOISE", changed = v.videoDenoiseEnabled)
+        ) else {
+            // Defaults (SettingsValues): sharpening on at Low, fine detail off, denoise off.
+            val sharpen = if (v.photoCaptureSharpeningEnabled) v.photoCaptureSharpeningLevel.label else "Off"
+            val noise = v.photoDenoise is com.rawr.camera.settings.model.DenoiseConfig.Wavelet
+            listOf(
+                X14uCell("detail.sharpen", sharpen, "SHARPEN", changed = !v.photoCaptureSharpeningEnabled ||
+                    v.photoCaptureSharpeningLevel != com.rawr.camera.settings.model.CaptureSharpeningLevel.Low),
+                X14uCell("detail.fine", if (v.photoCaptureSharpeningFineDetail) "On" else "Off", "FINE",
+                    changed = v.photoCaptureSharpeningFineDetail, enabled = v.photoCaptureSharpeningEnabled),
+                X14uCell("detail.noise", if (noise) "On" else "Off", "NOISE", changed = noise, groupStart = true)
+            )
+        }
+        else -> listOfNotNull(
+            X14uCell("ae", if (on) "Rawr" else "Device", "AE", changed = on),
+            // Expose for faces (Nov 17, also in Settings → Capture): either AE meters the main face when one is seen.
+            // X14U (Dec 21, user): linked to Settings → Face Detection (off there = Off here).
+            X14uCell("ae.faces", if (faceExposure && quick.faceDetection) "On" else "Off", "FACES"),
+            X14uCell("ae.metering", ae.metering.label, "METER", enabled = on),
+            X14uCell("ae.balance", ae.balance.label.replace("Balanced", "Bal."), "BALANCE", enabled = on),
+            // Dynamic range (Settings > Image), the other half of protecting highlights; Rextone's looks do it instead.
+            v?.takeIf { !it.lookEngineEnabled }?.let { s ->
+                val label = drLabel(s, video)
+                X14uCell("ae.dr", label, "DR", changed = label != com.rawr.camera.settings.model.AutoKeyExposure.Medium.label)
+            }
+        )
+    }
+}
+
+/** DR as one choice: Off, the three global strengths, Local (photo only). */
+private fun drOptions(video: Boolean): List<String> =
+    listOf("Off") + com.rawr.camera.settings.model.globalDynamicRangeStrengths.map { it.label } + if (video) emptyList() else listOf("Local")
+
+private fun drLabel(v: com.rawr.camera.settings.model.SettingsValues, video: Boolean): String =
+    if (video) v.videoAutoKeyExposure.label
+    else when (v.photoDynamicRange()) {
+        com.rawr.camera.settings.model.DynamicRangeMethod.Off -> "Off"
+        com.rawr.camera.settings.model.DynamicRangeMethod.Local -> "Local"
+        com.rawr.camera.settings.model.DynamicRangeMethod.Global -> v.autoKeyExposure.label
+    }
+
+/** The right menu's DR and DETAIL editors: straight edits of the Settings values. */
+private fun detailEditor(
+    key: String,
+    v: com.rawr.camera.settings.model.SettingsValues,
+    video: Boolean,
+    enabled: Boolean,
+    edit: ((com.rawr.camera.settings.model.SettingsValues) -> com.rawr.camera.settings.model.SettingsValues) -> Unit
+): X14uEditor = when (key) {
+    "ae.dr" -> {
+        val options = drOptions(video)
+        X14uEditor.Chips(options, options.indexOf(drLabel(v, video)).coerceAtLeast(0), enabled) { i ->
+            val strengths = com.rawr.camera.settings.model.globalDynamicRangeStrengths
+            edit { s ->
+                when {
+                    video -> s.copy(videoAutoKeyExposure = if (i == 0) com.rawr.camera.settings.model.AutoKeyExposure.Off else strengths[i - 1])
+                    i == 0 -> s.copy(photoToneMapping = com.rawr.camera.settings.model.PhotoToneMapping.Adaptive,
+                        autoKeyExposure = com.rawr.camera.settings.model.AutoKeyExposure.Off)
+                    i <= strengths.size -> s.copy(photoToneMapping = com.rawr.camera.settings.model.PhotoToneMapping.Adaptive,
+                        autoKeyExposure = strengths[i - 1])
+                    else -> s.copy(photoToneMapping = com.rawr.camera.settings.model.PhotoToneMapping.Local)
+                }
+            }
+        }
+    }
+    "detail.sharpen" -> {
+        val levels = com.rawr.camera.settings.model.CaptureSharpeningLevel.entries
+        val at = if (v.photoCaptureSharpeningEnabled) levels.indexOf(v.photoCaptureSharpeningLevel) + 1 else 0
+        X14uEditor.Chips(listOf("Off") + levels.map { it.label }, at, enabled) { i ->
+            edit { s -> if (i == 0) s.copy(photoCaptureSharpeningEnabled = false)
+                else s.copy(photoCaptureSharpeningEnabled = true, photoCaptureSharpeningLevel = levels[i - 1]) }
+        }
+    }
+    "detail.fine" -> if (!v.photoCaptureSharpeningEnabled) X14uEditor.Message("Fine detail needs sharpening on")
+        else X14uEditor.Chips(listOf("Off", "On"), if (v.photoCaptureSharpeningFineDetail) 1 else 0, enabled) { i ->
+            edit { s -> s.copy(photoCaptureSharpeningFineDetail = i == 1) }
+        }
+    else -> {
+        val on = if (video) v.videoDenoiseEnabled else v.photoDenoise is com.rawr.camera.settings.model.DenoiseConfig.Wavelet
+        X14uEditor.Chips(listOf("Off", "On"), if (on) 1 else 0, enabled) { i ->
+            edit { s -> if (video) s.copy(videoDenoiseEnabled = i == 1)
+                else s.copy(photoDenoise = s.photoDenoise.withMaster(i == 1)) }
+        }
+    }
 }
 
 private fun aeEditor(key: String, quick: ViewfinderQuickState, onQuickEvent: (CaptureQuickEvent) -> Unit): X14uEditor {
@@ -5811,6 +5986,9 @@ private class PanelMemory(private val prefs: android.content.SharedPreferences) 
     var lookTab: String
         get() = prefs.getString("lookTab", "PROFILE") ?: "PROFILE"
         set(value) = prefs.edit().putString("lookTab", value).apply()
+    var aeTab: String
+        get() = prefs.getString("aeTab", AE_TABS.first()) ?: AE_TABS.first()
+        set(value) = prefs.edit().putString("aeTab", value).apply()
 
     fun keyFor(panel: String): String? = prefs.getString("key.$panel", null)
 
@@ -6041,4 +6219,25 @@ private fun pickerEditor(): X14uEditor? {
         }
         else -> null
     }
+}
+
+/** X14U (Dec 22): a TONE row cell of a look's tone mapper as its ruler or chips. */
+private fun quickToneEditor(c: ToneQuickCell, enabled: Boolean, set: (Float) -> Unit): X14uEditor {
+    c.options?.let { opts -> return X14uEditor.Chips(opts, c.selected, enabled) { i -> set(i.toFloat()) } }
+    val count = ((c.max - c.min) / c.step).roundToInt().coerceIn(1, 4000) + 1
+    val index = ((c.raw - c.min) / c.step).roundToInt().coerceIn(0, count - 1)
+    fun at(i: Int) = c.min + i * c.step
+    fun text(v: Float) = String.format(java.util.Locale.US, "%.${c.decimals}f", v * c.scale) + c.unit
+    val every = (count / 10).coerceAtLeast(1)
+    return X14uEditor.Ruler(
+        count = count,
+        index = index,
+        valueText = text(c.raw),
+        label = { i -> if (i == 0 || i == count - 1) text(at(i)).trim() else null },
+        major = { i -> i % every == 0 },
+        spacing = if (count > 200) 4.dp else 8.dp,
+        enabled = enabled,
+        onReset = { set(c.default) },
+        onIndex = { new, _ -> set(at(new)) }
+    )
 }

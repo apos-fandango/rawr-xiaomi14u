@@ -1020,6 +1020,14 @@ data class SettingsValues(
 
     fun activeProfileTone(): ProfileTone = when {
         isLogActive -> ProfileTone.Neutral
+        // X14U (Dec 22, user): with Rextone the look holds RAWR NTRL's settings; other tone mappers (but a Technical
+        // LUT, whose LUT profile keeps its own) render without them. Render exposure stays per shot (the profile's).
+        lookEngineEnabled && effectiveLook().tonemap != LookTonemap.TechnicalLut -> {
+            val ev = (if (regularRenderProfile() == ColorRenderProfile.AgX) agxTone else rawrBaseTone).renderExposure
+            val look = effectiveLook()
+            if (look.tonemap == LookTonemap.Ntrl) (look.ntrlTone ?: ProfileTone.Neutral).copy(renderExposure = ev)
+            else ProfileTone(renderExposure = ev)
+        }
         regularRenderProfile() == ColorRenderProfile.SRgb -> srgbTone
         regularRenderProfile() == ColorRenderProfile.Rec709 -> rec709Tone
         // AgX skips the display tone controls; only render exposure applies.
