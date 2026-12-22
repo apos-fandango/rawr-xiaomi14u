@@ -149,19 +149,42 @@ internal fun rememberLookRefStage(
 private var lastReferenceShown: String? = null
 
 /**
- * The reference histogram behind the curves: Ed's scene histogram (luminance, 72 quarter-stop bins over -10..+8 stops
- * around mid-grey, like ours); R, G and B have none for a reference.
+ * The reference histograms behind the curves (user, Dec 22: R, G and B too): luminance and linear R, G, B of the
+ * reference, 72 quarter-stop bins over -10..+8 stops around mid-grey (exposed like Ed's scene histogram), made once and
+ * kept next to the copy. A reference doesn't change while it is edited, so its histogram doesn't either.
  */
 @Composable
 internal fun lookRefHistogram(stage: LookRefStage): LookHistogram? {
+    val context = LocalContext.current
     val id = stage.selectedId
-    val bins by produceState<IntArray?>(null, id, stage.available) { value = id?.let { runCatching { stage.session.sceneHistogram(it) }.getOrNull() } }
-    return bins?.takeIf { it.size == LookHistogram.BINS }?.let { b ->
-        val total = b.sum().toFloat().takeIf { it > 0f } ?: return@let null
-        val l = FloatArray(LookHistogram.BINS) { b[it] / total }
-        LookHistogram(listOf(l, FloatArray(0), FloatArray(0), FloatArray(0)), FloatArray(4), LookHistogram.MAX)
+    val values by produceState<IntArray?>(null, id, stage.available) {
+        value = id?.let { referenceHistogram(context, it) }
     }
+    val v = values ?: return null
+    val n = LookHistogram.BINS
+    if (v.size != 4 * n + 4) return null
+    val bins = (0 until 4).map { c ->
+        val total = (0 until n).sumOf { v[c * n + it] }.toFloat().takeIf { it > 0f } ?: 1f
+        FloatArray(n) { v[c * n + it] / total }
+    }
+    // Clipping is not known for a reference: no clip strip.
+    return LookHistogram(bins, FloatArray(4) { v[4 * n + it] / 1e6f }, LookHistogram.MAX)
 }
+
+private suspend fun referenceHistogram(context: android.content.Context, id: String): IntArray? =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val store = com.rawr.camera.renderer.RendererStore.get(context.applicationContext)
+            val job = store.jobs.value.firstOrNull { it.id == id } ?: return@runCatching null
+            val input = store.inputFile(job).takeIf { it.exists() } ?: return@runCatching null
+            val cache = java.io.File(input.parentFile, "scene_hist_rgb.txt")
+            runCatching { cache.readText().split(',').map { it.trim().toInt() }.toIntArray() }.getOrNull()
+                ?.takeIf { it.size == 4 * LookHistogram.BINS + 4 }?.let { return@runCatching it }
+            val bins = com.rawr.camera.renderer.library.ConvertNative.sceneHistogramRgb(input.path, 256) ?: return@runCatching null
+            runCatching { cache.writeText(bins.joinToString(",")) }
+            bins
+        }.getOrNull()
+    }
 
 /** LIVE / REF over the picture's top left corner. */
 @Composable
@@ -212,14 +235,14 @@ internal fun X14uLookReferencePicture(
             if (!sheet) LookRefStrip(stage, track, accent, dim)
         }
         if (stage.references.isNotEmpty()) Box(
-            Modifier.align(Alignment.TopEnd).padding(10.dp).size(32.dp).clip(CircleShape)
+            Modifier.align(Alignment.TopEnd).padding(10.dp).size(40.dp).clip(CircleShape)
                 .background(if (sheet) accent else Color(0xFF0C0B0A).copy(alpha = .75f))
                 .clickable { onSheet(!sheet) }
                 .semantics { contentDescription = if (sheet) "Back to the picture" else "Every reference with the look" }
                 .testTag("x14u_look_ref_sheet"),
             contentAlignment = Alignment.Center
         ) {
-            Text("▦", fontSize = dpText(15f), color = if (sheet) Color(0xFF111111) else if (classic) ClassicColors.Engraved else Color.White)
+            Text("▦", fontSize = dpText(19f), color = if (sheet) Color(0xFF111111) else if (classic) ClassicColors.Engraved else Color.White)
         }
     }
 }
@@ -334,7 +357,7 @@ private fun LookRefSheet(
         }
     }
     LazyVerticalGrid(
-        GridCells.Fixed(3), modifier.background(track).padding(top = 48.dp).testTag("x14u_look_ref_sheet_grid"),
+        GridCells.Fixed(3), modifier.background(track).padding(top = 60.dp).testTag("x14u_look_ref_sheet_grid"),
         contentPadding = PaddingValues(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         items(stage.references.size) { i ->

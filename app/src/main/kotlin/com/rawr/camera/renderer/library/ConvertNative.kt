@@ -13,6 +13,9 @@ internal object ConvertNative {
     /** 72 counts of scene luminance in quarter-stop bins from -10 to +8 stops around mid-grey, or null. */
     external fun sceneHistogram(path: String, maxSide: Int): IntArray?
 
+    /** X14U (Dec 22): L, R, G, B × 72 bins as [sceneHistogram], then 4 shares above +8 stops (×1e6), or null. */
+    external fun sceneHistogramRgb(path: String, maxSide: Int): IntArray?
+
     /** The tone curve ((x, y) pairs in [0, 1]) of the camera profile embedded in the DNG, or null when it has none. */
     external fun dcpToneCurve(path: String): FloatArray?
 
