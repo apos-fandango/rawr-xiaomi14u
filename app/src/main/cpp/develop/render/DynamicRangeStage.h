@@ -116,6 +116,10 @@ class DynamicRangeStage final {
     std::vector<std::vector<const char*>> phaseNames_;
     std::vector<std::pair<const char*, double>> phaseMs_;
     std::uint32_t timedFrames_ = 0;
-};
+    // X14U (Dec 22, user's bench: with nothing to compress, the live analysis alone cost ~4 ms a frame): while the
+    // last plan was the identity (and no Dehaze), only slot 0 analyses, so the statistics stay current at a third of
+    // the cost; any other plan brings every frame back. debug.rawr.llf_idle 0 analyses every frame as before.
+    bool idleSkip_ = true;
+    bool lastIdentity_ = false;
 
 }  // namespace rawrcam::develop::rendered

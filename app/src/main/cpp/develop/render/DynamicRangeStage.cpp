@@ -72,6 +72,8 @@ DynamicRangeStage::DynamicRangeStage(const rawr::vk::GpuContext& gpu, std::uint3
         char value[PROP_VALUE_MAX] = {};
         if (__system_property_get("debug.rawr.llf_base", value) > 0 && value[0] >= '1' && value[0] <= '3')
             baseLevel_ = std::uint32_t(value[0] - '0');
+        char idle[PROP_VALUE_MAX] = {};
+        if (__system_property_get("debug.rawr.llf_idle", idle) > 0 && idle[0] == '0') idleSkip_ = false;
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(gpu_.physicalDevice, &props);
         timestampNs_ = props.limits.timestampPeriod;
@@ -83,8 +85,8 @@ DynamicRangeStage::DynamicRangeStage(const rawr::vk::GpuContext& gpu, std::uint3
             if (vkCreateQueryPool(gpu_.device, &qi, nullptr, &timing_) != VK_SUCCESS) timing_ = VK_NULL_HANDLE;
         }
         phaseNames_.assign(slotCount_, {});
-        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", "LLF_LIVE_CONFIG base=%u llf_vf=%d slots=%u timing=%d",
-                            baseLevel_, liveMode_, slotCount_, timing_ != VK_NULL_HANDLE ? 1 : 0);
+        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", "LLF_LIVE_CONFIG base=%u llf_vf=%d slots=%u timing=%d idle=%d",
+                            baseLevel_, liveMode_, slotCount_, timing_ != VK_NULL_HANDLE ? 1 : 0, idleSkip_ ? 1 : 0);
     }
 #else
     liveMode_ = 1;
@@ -114,12 +116,15 @@ VkCommandBuffer DynamicRangeStage::timePhase(VkCommandBuffer cmd, std::uint32_t 
 // The slot's previous frame finished (its fence was waited before this record): its timestamps are readable.
 void DynamicRangeStage::timeCollect(std::uint32_t slot) {
     auto& names = phaseNames_[slot];
-    if (names.size() < 2) return;
+    if (names.empty()) return;
+    // A frame with no phases (idle) counts too, so the averages are per viewfinder frame.
     std::uint64_t stamps[kPhaseQueries] = {};
     const auto n = std::uint32_t(names.size());
-    if (vkGetQueryPoolResults(gpu_.device, timing_, slot * kPhaseQueries, n, sizeof(stamps), stamps, sizeof(std::uint64_t),
-                              VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+    if (n > 1 && vkGetQueryPoolResults(gpu_.device, timing_, slot * kPhaseQueries, n, sizeof(stamps), stamps,
+                                       sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) {
+        names.clear();
         return;
+    }
     for (std::uint32_t i = 1; i < n; ++i) {
         const double ms = double(stamps[i] - stamps[i - 1]) * timestampNs_ / 1e6;
         auto it = std::find_if(phaseMs_.begin(), phaseMs_.end(), [&](const auto& p) { return std::strcmp(p.first, names[i]) == 0; });
@@ -128,7 +133,8 @@ void DynamicRangeStage::timeCollect(std::uint32_t slot) {
     }
     names.clear();
     if (++timedFrames_ < 120) return;
-    std::string line = "LLF_GPU_PHASES base=" + std::to_string(baseLevel_) + " frames=" + std::to_string(timedFrames_);
+    std::string line = "LLF_GPU_PHASES base=" + std::to_string(baseLevel_) + " idle=" + (idleSkip_ ? "1" : "0") +
+                       " frames=" + std::to_string(timedFrames_);
     double total = 0;
     for (const auto& [name, ms] : phaseMs_) {
         char part[48];
@@ -208,6 +214,7 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
             out.stats = filter_.update(raw, std::clamp(dt, 1.0f / 240.0f, 0.25f));
             out.plan = lt::llfPlan(out.stats, params);
             havePlan = true;
+            lastIdentity_ = lt::llfPlanIsIdentity(out.plan);
         } else {
             filter_.reset();
             out.stats = raw;
@@ -224,7 +231,10 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
     }
     if (state.width != targets.width || state.height != targets.height) filter_.reset();
     state = {targets.width, targets.height, false};
-    if (filter) {
+    // Idle: nothing to compress last time and no Dehaze, so only slot 0 measures (its next frame reads the result).
+    const bool idle = live_ && idleSkip_ && lastIdentity_ && slot != 0 && !out.dehaze;
+    if (filter && idle) out.identity = true;
+    if (filter && !idle) {
         lt::LlfAnalyseInfo analyse{};
         analyse.commandBuffer = cmd;
         analyse.width = targets.width;
