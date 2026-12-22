@@ -2870,7 +2870,7 @@ internal fun X14uCaptureLayout(
                     },
                     modifier = Modifier.zIndex(40f).align(Alignment.BottomCenter).fillMaxWidth().height(editPanelH)
                 )
-            } else if (filmFull) {
+            } else if (filmEditing && filmQuick != null) {
                 X14uFilmEditorPanel(
                     q = filmQuick,
                     actions = filmActions(onFilmEvent),
