@@ -2854,7 +2854,7 @@ internal fun X14uCaptureLayout(
             val onLookReferences = LocalCaptureExtras.current.onLookReferences
             var refHistogram by remember { mutableStateOf<LookHistogram?>(null) }
             val refAvailable = filmFull && lookEngine && refSettings != null
-            if (refAvailable && lookRefOn && refSettings != null) {
+            if (refAvailable && lookRefOn) {
                 val stage = rememberLookRefStage(refSettings, onLookReferences)
                 val h = lookRefHistogram(stage)
                 LaunchedEffect(h) { refHistogram = h }
