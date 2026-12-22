@@ -121,5 +121,6 @@ class DynamicRangeStage final {
     // the cost; any other plan brings every frame back. debug.rawr.llf_idle 0 analyses every frame as before.
     bool idleSkip_ = true;
     bool lastIdentity_ = false;
+};
 
 }  // namespace rawrcam::develop::rendered
