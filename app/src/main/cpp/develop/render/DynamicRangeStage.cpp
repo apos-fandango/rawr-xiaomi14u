@@ -5,7 +5,12 @@
 #include <cstdlib>
 #include <exception>
 
+#include <cstdio>
+#include <cstring>
+#include <string>
+
 #ifdef __ANDROID__
+#include <android/log.h>
 #include <sys/system_properties.h>
 #endif
 
@@ -62,18 +67,91 @@ DynamicRangeStage::DynamicRangeStage(const rawr::vk::GpuContext& gpu, std::uint3
         if (diagnostic_)
             diagnostic_("DYNAMIC_RANGE_LIVE_MODE llf_vf=" + std::to_string(liveMode_) + " slots=" + std::to_string(slotCount_));
     }
+    live_ = slotCount_ > 1;
+    if (live_) {
+        char value[PROP_VALUE_MAX] = {};
+        if (__system_property_get("debug.rawr.llf_base", value) > 0 && value[0] >= '1' && value[0] <= '3')
+            baseLevel_ = std::uint32_t(value[0] - '0');
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(gpu_.physicalDevice, &props);
+        timestampNs_ = props.limits.timestampPeriod;
+        if (props.limits.timestampComputeAndGraphics) {
+            VkQueryPoolCreateInfo qi{};
+            qi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+            qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            qi.queryCount = kPhaseQueries * slotCount_;
+            if (vkCreateQueryPool(gpu_.device, &qi, nullptr, &timing_) != VK_SUCCESS) timing_ = VK_NULL_HANDLE;
+        }
+        phaseNames_.assign(slotCount_, {});
+        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", "LLF_LIVE_CONFIG base=%u llf_vf=%d slots=%u timing=%d",
+                            baseLevel_, liveMode_, slotCount_, timing_ != VK_NULL_HANDLE ? 1 : 0);
+    }
 #else
     liveMode_ = 1;
 #endif
 }
 
-DynamicRangeStage::~DynamicRangeStage() = default;
+DynamicRangeStage::~DynamicRangeStage() {
+    if (timing_) vkDestroyQueryPool(gpu_.device, timing_, nullptr);
+}
+
+void DynamicRangeStage::timeBegin(VkCommandBuffer cmd, std::uint32_t slot) {
+    if (!timing_ || slot >= slotCount_) return;
+    timeCollect(slot);
+    vkCmdResetQueryPool(cmd, timing_, slot * kPhaseQueries, kPhaseQueries);
+    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timing_, slot * kPhaseQueries);
+    phaseNames_[slot].assign(1, "start");
+}
+
+VkCommandBuffer DynamicRangeStage::timePhase(VkCommandBuffer cmd, std::uint32_t slot, const char* phase) {
+    if (!timing_ || slot >= slotCount_ || phaseNames_[slot].empty() || phaseNames_[slot].size() >= kPhaseQueries) return cmd;
+    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, timing_,
+                        slot * kPhaseQueries + std::uint32_t(phaseNames_[slot].size()));
+    phaseNames_[slot].push_back(phase);
+    return cmd;
+}
+
+// The slot's previous frame finished (its fence was waited before this record): its timestamps are readable.
+void DynamicRangeStage::timeCollect(std::uint32_t slot) {
+    auto& names = phaseNames_[slot];
+    if (names.size() < 2) return;
+    std::uint64_t stamps[kPhaseQueries] = {};
+    const auto n = std::uint32_t(names.size());
+    if (vkGetQueryPoolResults(gpu_.device, timing_, slot * kPhaseQueries, n, sizeof(stamps), stamps, sizeof(std::uint64_t),
+                              VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+        return;
+    for (std::uint32_t i = 1; i < n; ++i) {
+        const double ms = double(stamps[i] - stamps[i - 1]) * timestampNs_ / 1e6;
+        auto it = std::find_if(phaseMs_.begin(), phaseMs_.end(), [&](const auto& p) { return std::strcmp(p.first, names[i]) == 0; });
+        if (it == phaseMs_.end()) phaseMs_.emplace_back(names[i], ms);
+        else it->second += ms;
+    }
+    names.clear();
+    if (++timedFrames_ < 120) return;
+    std::string line = "LLF_GPU_PHASES base=" + std::to_string(baseLevel_) + " frames=" + std::to_string(timedFrames_);
+    double total = 0;
+    for (const auto& [name, ms] : phaseMs_) {
+        char part[48];
+        std::snprintf(part, sizeof(part), " %s=%.3fms", name, ms / timedFrames_);
+        line += part;
+        total += ms;
+    }
+    char end[32];
+    std::snprintf(end, sizeof(end), " total=%.3fms", total / timedFrames_);
+    line += end;
+#ifdef __ANDROID__
+    __android_log_print(ANDROID_LOG_INFO, "RawrCamNative", "%s", line.c_str());
+#endif
+    phaseMs_.clear();
+    timedFrames_ = 0;
+}
 
 bool DynamicRangeStage::ensure() {
     if (llf_ && dehaze_) return true;
     if (unavailable_) return false;
     try {
         auto config = dynamicRangeConfig();
+        if (live_) config.baseLevel = baseLevel_;
         config.halfPyramid = !(liveMode_ == 2 || liveMode_ == 4);
         config.fullBarriers = liveMode_ == 3 || liveMode_ == 4;
         llf_ = std::make_unique<lt::LocalLaplacianProcessor>(gpu_, config, slotCount_);
@@ -136,6 +214,8 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
         }
     }
     barrier(cmd);
+    timeBegin(cmd, slot);
+    const lt::LlfPhaseHook hook = [this, slot](VkCommandBuffer c, const char* phase) { return timePhase(c, slot, phase); };
     lt::DehazeView view{};
     if (dr.dehaze() &&
         dehaze_->recordEstimate(cmd, targets.width, targets.height, targets.first, dehazeParams(dr), slot)) {
@@ -153,6 +233,7 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
         analyse.luma = luma;
         analyse.dehaze = out.dehaze ? &view : nullptr;
         analyse.slot = slot;
+        if (timing_) analyse.hook = hook;
         out.analysed = state.analysed = llf_->recordAnalyse(analyse);
         out.identity = out.analysed && havePlan && lt::llfPlanIsIdentity(out.plan);
         if (out.analysed && havePlan && !out.identity) {
@@ -165,6 +246,7 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
             apply.plan = out.plan;
             apply.dehaze = analyse.dehaze;
             apply.slot = slot;
+            if (timing_) apply.hook = hook;
             out.applied = llf_->recordApply(apply);
         }
     }

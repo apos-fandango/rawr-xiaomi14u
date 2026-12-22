@@ -102,6 +102,19 @@ class DynamicRangeStage final {
     std::vector<SlotState> slots_;
     rawr::local_tone::LlfStatsFilter filter_;  // realtime plan statistics, shared by the slots (frame order)
     std::chrono::steady_clock::time_point lastPlan_{};
-};
+    // X14U (Dec 22, power pass): live instances (more than one slot: viewfinder, video). debug.rawr.llf_base sets the
+    // pyramid's base level there (2 = a quarter per axis, the default; 3 = an eighth; read at creation); each phase's
+    // GPU time is written per slot and logged every 120 frames (LLF_GPU_PHASES, tag RawrCamNative).
+    void timeBegin(VkCommandBuffer cmd, std::uint32_t slot);
+    VkCommandBuffer timePhase(VkCommandBuffer cmd, std::uint32_t slot, const char* phase);
+    void timeCollect(std::uint32_t slot);
+    static constexpr std::uint32_t kPhaseQueries = 16;
+    bool live_ = false;
+    std::uint32_t baseLevel_ = 2;
+    VkQueryPool timing_ = VK_NULL_HANDLE;
+    float timestampNs_ = 1.0f;
+    std::vector<std::vector<const char*>> phaseNames_;
+    std::vector<std::pair<const char*, double>> phaseMs_;
+    std::uint32_t timedFrames_ = 0, liveRecords_ = 0;
 
 }  // namespace rawrcam::develop::rendered
