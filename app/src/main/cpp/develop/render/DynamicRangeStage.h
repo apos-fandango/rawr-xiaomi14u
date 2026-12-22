@@ -115,6 +115,7 @@ class DynamicRangeStage final {
     float timestampNs_ = 1.0f;
     std::vector<std::vector<const char*>> phaseNames_;
     std::vector<std::pair<const char*, double>> phaseMs_;
-    std::uint32_t timedFrames_ = 0, liveRecords_ = 0;
+    std::uint32_t timedFrames_ = 0;
+};
 
 }  // namespace rawrcam::develop::rendered
