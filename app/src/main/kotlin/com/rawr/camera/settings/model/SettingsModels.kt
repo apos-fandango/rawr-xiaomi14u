@@ -771,6 +771,8 @@ data class SettingsValues(
     val videoLogEnabled: Boolean = false,
     val videoLogProfile: VideoLogProfile = VideoLogProfile.LogC3,
     val pipelineDiagnosticsEnabled: Boolean = false,
+    /** X14U (Dec 22, user): watts, heat, CPU and memory on the viewfinder (Debug > Developer). */
+    val powerReadoutEnabled: Boolean = false,
     val experimentalZeroCopyEnabled: Boolean = true,
     val experimentalMultiframeEnabled: Boolean = false,
     val saveBaseDng: Boolean = true,

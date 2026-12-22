@@ -26,6 +26,7 @@
 #include "pipeline/FrameSlotPool.h"
 #include "pipeline/RawCpuUploadPool.h"
 #include "pipeline/RawDevelopRecorder.h"
+#include "pipeline/ViewfinderFrameCounter.h"
 #include "presentation/SwapchainRenderer.h"
 #include "raw_preview/RawPreview.hpp"
 #include "tonemap/TonemapMath.h"
@@ -1343,6 +1344,7 @@ void FrameSubmitCoordinator::retireSlot(uint32_t slotIndex, pipeline::FrameSlot&
     const auto sensitivity = slot.metadataSnapshot ? slot.metadataSnapshot->sensitivity : 0;
     trace.record(rawrcam::diagnostics::RuntimeTraceStage::FenceComplete, slot.timestampNs, frameOrdinal,
                  static_cast<int32_t>(slotIndex), exposureTimeNs, sensitivity);
+    gViewfinderFramesCompleted.fetch_add(1, std::memory_order_relaxed);
     performanceTracker_.consumeCompleted(slotIndex, resources_.importer() ? resources_.importer()->size() : 0,
                                          resources_.preview() ? resources_.preview()->cachedDescriptorSetCount() : 0,
                                          diagnosticsPort_.overlayNeedsRawState());

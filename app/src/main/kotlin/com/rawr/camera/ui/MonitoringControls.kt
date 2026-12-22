@@ -2,13 +2,17 @@ package com.rawr.camera.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -40,7 +44,9 @@ internal fun ScopeLayer(
      * side where the status lines run (the screen's right with the phone turned that way) moves in by this much, so it
      * sits below the plan line as held.
      */
-    statusSpace: androidx.compose.ui.unit.Dp = 0.dp
+    statusSpace: androidx.compose.ui.unit.Dp = 0.dp,
+    /** X14U (Dec 22): the power readout, mirroring the histogram on the left (below the left scope when there is one). */
+    readout: ScopeReadout? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -93,6 +99,31 @@ internal fun ScopeLayer(
         val onPresentation = androidx.compose.runtime.rememberUpdatedState(preview.onScopePresentation)
         androidx.compose.runtime.LaunchedEffect(presentation) {
             onPresentation.value(presentation)
+        }
+        if (x14u && readout != null) {
+            var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            val turn = if (!landscape) 0f else if (clockwise) 90f else 270f
+            if (open) {
+                Box(
+                    Modifier.align(Alignment.Center).zIndex(3f).graphicsLayer { rotationZ = turn }
+                        .clickable { haptics.selection(); open = false }
+                        .testTag("x14u_power_readout_card")
+                ) { readout.card() }
+            } else {
+                // The left slot of a pair of scopes (portrait: the first, landscape: the second); with a scope already
+                // there, the next place along, as the right side's third scope does.
+                val g0 = geometry(if (landscape) 1 else 0, false, 2)
+                val g = if (state.activeScopes.size >= 2) g0.copy(y = g0.y + g0.physicalHeight + 16.dp) else g0
+                val cx = g.x + g.physicalWidth / 2
+                val cy = g.y + g.physicalHeight / 2
+                Box(
+                    Modifier.offset(x = cx - 40.dp, y = cy - 14.5.dp).size(80.dp, 29.dp)
+                        .graphicsLayer { rotationZ = turn }
+                        .clickable { haptics.selection(); open = true }
+                        .semantics { contentDescription = "Power readout" }
+                        .testTag("x14u_power_readout")
+                ) { readout.compact() }
+            }
         }
         state.activeScopes.forEachIndexed { index, scope ->
             val expanded = state.expandedScope == scope
@@ -242,3 +273,6 @@ private fun Vectorscope(expanded: Boolean, modifier: Modifier) {
         )
     }
 }
+
+/** X14U (Dec 22): a small instrument that sits with the scopes ([ScopeLayer] places and turns it; a tap opens [card]). */
+internal class ScopeReadout(val compact: @Composable () -> Unit, val card: @Composable () -> Unit)

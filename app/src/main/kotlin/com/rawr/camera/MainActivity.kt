@@ -317,6 +317,7 @@ class MainActivity : ComponentActivity() {
                     lookRefSettings = captureViewModel.lookRefSettings,
                     onLookReferences = captureViewModel::setLookReferences,
                     onLookRefShown = captureViewModel::setLookRefShown,
+                    powerReading = captureViewModel.powerReading,
                     onToggleAudioMuted = captureViewModel::toggleAudioMuted,
                     onOpenVideoSettings = {
                         startActivity(

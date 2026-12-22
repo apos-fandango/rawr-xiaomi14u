@@ -286,6 +286,12 @@ object HelpEntries {
             "Older DNGs have no preview; new ones do. Lightroom and Aves open both."
         ), null, listOf("grey", "gray", "placeholder", "google photos", "gallery")),
 
+        e("power-readout", HelpTopic.Troubleshooting, "Power readout", listOf("DEBUG"), listOf(
+            "Shows what the app costs while you use it, without root: the power drawn from the battery (watts, a 10 second average), the phone's heat state, the battery temperature, Rawr's share of the CPU, its memory and the viewfinder's frame rate. The dot is the heat state: dim none, accent light, orange moderate, red severe. Tap the box for the full card; tap again to close it.",
+            "The power is measured at the battery, so it only works unplugged; while charging the box shows USB. The same numbers go into Export Diagnostic Bundle every 10 seconds with what was on at the time (looks, Local tone, Dehaze, the tone editor, REF, scopes, recording), whether the readout is shown or not."
+        ), "Settings > Debug > Power Readout.",
+            listOf("power", "battery", "watts", "heat", "temperature", "thermal", "cpu", "memory", "fps", "drain", "hot"), SettingsSection.Debug),
+
         // Credits
         e("credits", HelpTopic.Credits, "Credits", emptyList(), listOf(
             "Rawr by Fidocia Wima Adityawarman; the Xiaomi 17 Ultra fork by Paulo Gonçalves (utalpt); spektrafilm by Andrea Volpato; other credits as in X14U_FEATURES.md and THIRD_PARTY_NOTICES.md."

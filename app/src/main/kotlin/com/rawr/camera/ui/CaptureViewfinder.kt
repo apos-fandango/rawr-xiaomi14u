@@ -77,6 +77,8 @@ internal fun CaptureViewfinder(
     scopeStatusSpace: androidx.compose.ui.unit.Dp = 0.dp,
     /** X14U video: the sound meter, kept on the histogram's top edge as the phone is held. */
     scopeHeader: (@Composable () -> Unit)? = null,
+    /** X14U (Dec 22): the power readout beside the scopes; null = none. */
+    scopeReadout: ScopeReadout? = null,
     /** X14U Night (Dec 18): false = no "Long exposure · …" pill before the press. */
     longExposureHint: Boolean = true,
     /** X14U (Dec 19): a short notice in the status pill (e.g. "AF-L · AE" after a long press). */
@@ -200,7 +202,7 @@ internal fun CaptureViewfinder(
 
         ScopeLayer(
             state, dispatch, preview, x14u = x14uClean, topInset = scopeTopInset + scopeStatusSpace,
-            header = scopeHeader, statusSpace = scopeStatusSpace
+            header = scopeHeader, statusSpace = scopeStatusSpace, readout = scopeReadout
         )
         Box(Modifier.matchParentSize().then(if (popupOpen) Modifier else Modifier.zIndex(2f))) {
             if (preview.nativeContent) preview.faceOverlay() else FaceBoxes(state.faceDetections)

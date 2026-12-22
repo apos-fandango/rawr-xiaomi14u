@@ -589,7 +589,9 @@ class ArtifactDiagnosticExporter(private val context: Context) {
                 "rawrcam_dcg_session_audit.jsonl",
                 "rawrcam_post_session_pipeline_audit.jsonl",
                 "rawrcam_frame_audit.jsonl",
-                "rawrcam_internal_runtime_trace.txt"
+                "rawrcam_internal_runtime_trace.txt",
+                // X14U (Dec 22): the power readout's log (com.rawr.camera.integration.PowerMonitor).
+                com.rawr.camera.integration.PowerMonitor.LOG_FILE
             )
     }
 }

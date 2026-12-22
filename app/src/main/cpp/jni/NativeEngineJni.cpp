@@ -1,3 +1,4 @@
+#include "pipeline/ViewfinderFrameCounter.h"
 #include "pipeline/BracketPreview.h"
 #include "geometry/HorizonLock.h"
 #include "geometry/Stabilizer.h"
@@ -402,6 +403,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
                                                                                                           jobject, jlong h,
                                                                                                           jboolean on) {
     rawrcam::session::setNightProbeActive(handle(h), on == JNI_TRUE);
+}
+// X14U power readout (Dec 22): viewfinder frames finished so far (the whole process; the app takes differences).
+extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_viewfinderFrames(JNIEnv*, jobject) {
+    return static_cast<jlong>(rawrcam::pipeline::gViewfinderFramesCompleted.load(std::memory_order_relaxed));
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLookHistogramActive(
     JNIEnv*, jobject, jlong h, jboolean on) {

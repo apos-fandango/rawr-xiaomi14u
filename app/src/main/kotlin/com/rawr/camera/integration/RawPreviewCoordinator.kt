@@ -50,6 +50,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setLookHistogramActive(on: Boolean) {
         if (nativeHandle != 0L) native.setLookHistogramActive(nativeHandle, on)
     }
+    fun viewfinderFrames(): Long = native.viewfinderFrames()
     fun lookHistogram(): FloatArray = if (nativeHandle != 0L) native.lookHistogram(nativeHandle) else FloatArray(0)
     fun setNightProbeActive(on: Boolean) {
         if (nativeHandle != 0L) native.setNightProbeActive(nativeHandle, on)

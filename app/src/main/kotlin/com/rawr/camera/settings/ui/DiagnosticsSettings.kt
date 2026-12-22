@@ -118,6 +118,12 @@ internal fun DebugSettings(
                 checked = state.values.pipelineDiagnosticsEnabled
             ) { dispatch.invoke(SetPipelineDiagnosticsEnabled(it)) }
             SettingsSwitchRow(
+                title = "Power Readout",
+                checked = state.values.powerReadoutEnabled,
+                supportingText = "Watts, heat, CPU and memory on the viewfinder",
+                testTag = SettingsTestTags.row("Debug", "power_readout")
+            ) { dispatch.invoke(SetPowerReadoutEnabled(it)) }
+            SettingsSwitchRow(
                 title = "Dump RZSL on Shutter",
                 checked = state.values.persistZslRingOnShutterEnabled,
                 enabled = state.values.experimentalMultiframeEnabled

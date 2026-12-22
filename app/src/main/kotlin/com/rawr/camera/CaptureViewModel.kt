@@ -118,11 +118,14 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         settingsEditor.update { it.editThroughLens(perLens, DeviceLensDefaults.lenses, edit) }
     val cameraLocation = com.rawr.camera.location.CameraLocation.get(application)
     private val levelSensor = com.rawr.camera.integration.CaptureLevelSensor(application)
-    private val thermalLog = com.rawr.camera.integration.ThermalLog(application)
+    // X14U (Dec 22): ThermalLog grew into the power readout's monitor (watts, heat, CPU, memory, viewfinder fps).
+    private val powerMonitor = com.rawr.camera.integration.PowerMonitor(application, { previewCoordinator.viewfinderFrames() }) { powerState() }
+    /** The power readout's numbers while the capture screen is in the foreground (Settings > Debug > Power Readout). */
+    val powerReading: StateFlow<com.rawr.camera.integration.PowerReading?> get() = powerMonitor.reading
     val foreground = com.rawr.camera.integration.CaptureForeground { active ->
         cameraLocation.setForeground(active)
         levelSensor.setActive(active)
-        thermalLog.setActive(active)
+        powerMonitor.setActive(active)
     }
     fun videoImageSettings(): com.rawr.camera.video.VideoImageSettings = latestSettings.toVideoImageSettings()
     fun videoEncoderConfig(): com.rawr.camera.settings.model.VideoEncoderConfig = latestSettings.videoEncoder.sanitized()
@@ -687,6 +690,25 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     fun setLookReferences(list: List<com.rawr.camera.settings.model.LookReference>) {
         settingsEditor.update { it.copy(rextoneReferences = com.rawr.camera.settings.model.LookReference.tidy(list)) }
+    }
+
+    /** X14U power readout (Dec 22): what is on, for the power log (each costs power while the viewfinder runs). */
+    private fun powerState(): String {
+        val s = latestSettings
+        val ui = controller.state.value
+        val on = mutableListOf(ui.captureMode.name.lowercase(java.util.Locale.ROOT), s.regularRenderProfile().name)
+        if (s.lookEngineEnabled) {
+            on += "looks"
+            val look = s.effectiveLookForMode()
+            if (look.localToneOn) on += "localtone"
+            if (look.dehazeOn) on += "dehaze"
+            if (look.filmOn) on += "film"
+        } else if (s.filmSimEnabled) on += "film"
+        if (lookHistogramJob != null) on += "toneeditor"
+        if (lookRefPaused) on += "ref"
+        if (ui.activeScopes.isNotEmpty()) on += "scopes" + ui.activeScopes.size
+        recording.state.value.let { if (it.recording) on += "rec" }
+        return on.joinToString(" ")
     }
 
     /** X14U Rextone (Dec 22): the tone editor's histograms, read about 4 times a second while it is open. */
@@ -1606,7 +1628,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         horizonSensor.close()
         stabilizerSensor.close()
         levelSensor.setActive(false)
-        thermalLog.setActive(false)
+        powerMonitor.close()
         recording.closeWhenIdle {
             stillCaptureCoordinator.closeWhenIdle {
                 controller.close()

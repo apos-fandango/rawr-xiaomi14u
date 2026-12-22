@@ -2224,6 +2224,8 @@ internal fun X14uCaptureLayout(
                 scopeHeader = if (!audioMeterOn) null else ({
                     AudioMeter(videoControls.audio, recording = videoControls.recording, compact = true)
                 }),
+                // Settings > Debug > Power Readout (Dec 22, user): watts, heat, CPU, memory; not in the recipe editor.
+                scopeReadout = if (filmFull) null else rememberPowerReadout(),
                 forceCompact = isVideo,
                 forceTonemapStrip = isVideo,
                 filmQuick = filmQuick,

@@ -1,0 +1,205 @@
+package com.rawr.camera.integration
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Debug
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.util.Locale
+
+/**
+ * X14U power readout (Dec 22, user): what the app costs while it runs, without root.
+ *
+ * [watts] is a 10 s average of the battery's current times its voltage; null while the phone is plugged in (the
+ * battery then measures the charger, not the app). [heat] is Android's thermal status (0 none, 1 light, 2 moderate,
+ * 3 severe, 4 critical, 5 emergency, 6 shutdown) and [headroom] its forecast for 10 s ahead (1.0 = where it starts
+ * slowing the phone; NaN unknown). [cpu] is this process's share of all CPU cores over the last 2 s, in percent.
+ * Memory is in MB (PSS: total, native heap, graphics), read every 10 s. [fps] is viewfinder frames the GPU finished
+ * per second (0 while the camera rests, e.g. in REF). [on] lists what was on: see the VM's powerState.
+ */
+data class PowerReading(
+    val watts: Float?,
+    val milliamps: Int?,
+    val volts: Float?,
+    val plugged: Boolean,
+    val heat: Int,
+    val headroom: Float,
+    val batteryC: Float?,
+    val cpu: Float,
+    val cores: Int,
+    val memoryMb: Int?,
+    val nativeMb: Int?,
+    val graphicsMb: Int?,
+    val fps: Float,
+    val on: String
+)
+
+/**
+ * Replaces ThermalLog (Nov 20): while the capture screen is in the foreground it samples every 2 s for the readout
+ * ([reading]) and writes a line every 10 s, and on every thermal status change, to the log (tag RawrThermal, the
+ * THERMAL lines as before plus the new fields) and to rawr_power_log.csv in the app's files, which Export Diagnostic
+ * Bundle includes. The log runs whether the readout is shown or not. Its own cost: a few system reads every 2 s and
+ * the memory read every 10 s, all on its own thread.
+ */
+class PowerMonitor(
+    private val context: Context,
+    /** Viewfinder frames finished so far (NativePreviewEngine.viewfinderFrames). */
+    private val frames: () -> Long,
+    /** What is on now, comma-separated (looks, local tone, editor, REF, scopes, recording...). */
+    private val state: () -> String
+) {
+    private val thread = HandlerThread("RawrPower").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val power = context.getSystemService(PowerManager::class.java)
+    private val battery = context.getSystemService(BatteryManager::class.java)
+    private val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+    private val logFile = File(context.filesDir, LOG_FILE)
+    private val mutableReading = MutableStateFlow<PowerReading?>(null)
+    val reading: StateFlow<PowerReading?> = mutableReading.asStateFlow()
+
+    private var active = false
+    private var ticks = 0
+    private var lastWall = 0L
+    private var lastCpu = 0L
+    private var lastFrames = 0L
+    private val wattSamples = ArrayDeque<Float>()
+    private var memory: Triple<Int, Int, Int>? = null
+
+    private val tick = object : Runnable {
+        override fun run() {
+            sample(log = ticks % LOG_EVERY == 0, why = "tick")
+            ticks++
+            handler.postDelayed(this, PERIOD_MS)
+        }
+    }
+    private val statusListener = PowerManager.OnThermalStatusChangedListener { handler.post { sample(log = true, why = "change") } }
+
+    fun setActive(value: Boolean) {
+        handler.post {
+            if (value == active) return@post
+            active = value
+            if (value) {
+                ticks = 0
+                wattSamples.clear()
+                memory = null
+                lastWall = SystemClock.elapsedRealtime()
+                lastCpu = Process.getElapsedCpuTime()
+                lastFrames = runCatching(frames).getOrDefault(0L)
+                runCatching { power?.addThermalStatusListener(statusListener) }
+                handler.postDelayed(tick, PERIOD_MS)
+            } else {
+                handler.removeCallbacks(tick)
+                runCatching { power?.removeThermalStatusListener(statusListener) }
+                sample(log = true, why = "pause")
+                mutableReading.value = null
+            }
+        }
+    }
+
+    fun close() {
+        setActive(false)
+        thread.quitSafely()
+    }
+
+    private fun sample(log: Boolean, why: String) {
+        val now = SystemClock.elapsedRealtime()
+        val cpuNow = Process.getElapsedCpuTime()
+        val framesNow = runCatching(frames).getOrDefault(lastFrames)
+        val wall = (now - lastWall).coerceAtLeast(1L)
+        val cpu = (cpuNow - lastCpu).coerceAtLeast(0L) * 100f / wall / cores
+        val fps = (framesNow - lastFrames).coerceAtLeast(0L) * 1000f / wall
+        lastWall = now
+        lastCpu = cpuNow
+        lastFrames = framesNow
+
+        val sticky = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+        }.getOrNull()
+        val plugged = (sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        val batteryC = sticky?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            ?.takeIf { it != Int.MIN_VALUE }?.let { it / 10f }
+        val volts = sticky?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 }?.let { it / 1000f }
+        val raw = runCatching { battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }.getOrNull()
+            ?.takeIf { it != Int.MIN_VALUE && it != 0 }
+        // Microamps by the spec; some phones report milliamps (a camera never draws under 20 mA).
+        val milliamps = raw?.let { kotlin.math.abs(it) }?.let { if (it < 20_000) it else it / 1000 }
+        if (plugged) wattSamples.clear()
+        else if (milliamps != null && volts != null) {
+            wattSamples.addLast(milliamps / 1000f * volts)
+            while (wattSamples.size > AVERAGE_SAMPLES) wattSamples.removeFirst()
+        }
+        val watts = if (plugged || wattSamples.isEmpty()) null else wattSamples.average().toFloat()
+
+        if (memory == null || log) {
+            memory = runCatching {
+                val info = Debug.MemoryInfo()
+                Debug.getMemoryInfo(info)
+                fun stat(name: String) = (info.getMemoryStat(name)?.toIntOrNull() ?: 0) / 1024
+                Triple(info.totalPss / 1024, stat("summary.native-heap"), stat("summary.graphics"))
+            }.getOrNull()
+        }
+        val heat = runCatching { power?.currentThermalStatus ?: -1 }.getOrDefault(-1)
+        val headroom = runCatching { power?.getThermalHeadroom(10) ?: Float.NaN }.getOrDefault(Float.NaN)
+        val on = runCatching(state).getOrDefault("")
+        val reading = PowerReading(
+            watts, milliamps, volts, plugged, heat, headroom, batteryC, cpu, cores,
+            memory?.first, memory?.second, memory?.third, fps, on
+        )
+        if (active) mutableReading.value = reading
+        if (log) write(why, reading)
+    }
+
+    private fun write(why: String, r: PowerReading) {
+        val appMin = (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()) / 60_000f
+        fun f(v: Float?, digits: Int = 1) = v?.let { "%.${digits}f".format(Locale.ROOT, it) } ?: ""
+        Log.i(
+            TAG,
+            ("THERMAL %s status=%d headroom=%.2f battery=%sC appMin=%.1f power=%sW current=%smA volt=%sV plugged=%d " +
+                "cpu=%.1f%% pssMB=%s nativeMB=%s gfxMB=%s fps=%.1f on=%s").format(
+                Locale.ROOT, why, r.heat, r.headroom, f(r.batteryC).ifEmpty { "?" }, appMin, f(r.watts, 2).ifEmpty { "?" },
+                r.milliamps?.toString() ?: "?", f(r.volts, 2).ifEmpty { "?" }, if (r.plugged) 1 else 0, r.cpu,
+                r.memoryMb?.toString() ?: "?", r.nativeMb?.toString() ?: "?", r.graphicsMb?.toString() ?: "?", r.fps, r.on
+            )
+        )
+        runCatching {
+            if (logFile.length() > MAX_LOG_BYTES) {
+                val old = File(logFile.path + ".1")
+                old.delete()
+                logFile.renameTo(old)
+            }
+            val header = !logFile.exists() || logFile.length() == 0L
+            logFile.appendText(buildString {
+                if (header) append("time,why,watts,mA,volts,plugged,heat,headroom,batteryC,cpuPct,cores,pssMB,nativeMB,gfxMB,fps,appMin,on\n")
+                val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(java.util.Date())
+                append(listOf(
+                    time, why, f(r.watts, 2), r.milliamps?.toString() ?: "", f(r.volts, 2), if (r.plugged) "1" else "0",
+                    r.heat.toString(), f(r.headroom, 2), f(r.batteryC), f(r.cpu), r.cores.toString(),
+                    r.memoryMb?.toString() ?: "", r.nativeMb?.toString() ?: "", r.graphicsMb?.toString() ?: "",
+                    f(r.fps), f(appMin), "\"${r.on}\""
+                ).joinToString(","))
+                append('\n')
+            })
+        }
+    }
+
+    companion object {
+        const val LOG_FILE = "rawr_power_log.csv"
+        private const val TAG = "RawrThermal"
+        private const val PERIOD_MS = 2_000L
+        /** A log line every 5 samples (10 s). */
+        private const val LOG_EVERY = 5
+        /** The watts shown: the last 5 samples (10 s). */
+        private const val AVERAGE_SAMPLES = 5
+        private const val MAX_LOG_BYTES = 1_000_000L
+    }
+}
