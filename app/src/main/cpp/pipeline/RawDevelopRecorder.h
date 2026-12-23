@@ -96,7 +96,7 @@ struct RawDevelopRecordInput {
     std::function<void()> recordPrimaryVideo;
     // X14U (Dec 23): set when the multiframe ring is fed straight from the camera buffer (no bridge copy): the
     // recorder hands it a function that records the copy into the ring image it is given.
-    std::function<bool(VkCommandBuffer, const std::function<void(VkCommandBuffer, VkImage)>&)> pushToRing;
+    std::function<bool(VkCommandBuffer, const std::function<void(VkCommandBuffer, VkImage)>&)> pushToRing{};
     // Highlight method and tuning shared with still/video capture.
     uint32_t highlightMethod = 0;
     float highlightThreshold = 1.0f;
