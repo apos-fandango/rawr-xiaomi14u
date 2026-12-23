@@ -39,7 +39,7 @@ object BurstExports {
             "BURST" -> "Video"
             // Dec 18 (user: the Star trails stack said saved, but no View exports): the night stacks and the build-up.
             "TRAILS" -> if (dng) "Star trails DNG" else "Star trails"
-            "ASTRO" -> if (dng) "Astro DNG" else "Astro"
+            "ASTRO" -> if (dng) "Stars DNG" else "Stars"
             "BUILDUP" -> "Build-up"
             else -> null
         }

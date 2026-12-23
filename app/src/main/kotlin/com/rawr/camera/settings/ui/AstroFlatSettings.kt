@@ -26,7 +26,7 @@ internal fun AstroFlatSettings() {
     val date = remember { SimpleDateFormat("MMM d", Locale.getDefault()) }
     SettingsGroup(
         title = "Astro flat calibration",
-        description = "Evens out the lens's light falloff in Night Astro shots (JPEG and the DNG's shading map). " +
+        description = "Evens out the lens's light falloff in Astro's Stars shots (JPEG and the DNG's shading map). " +
             "One flat per lens and aperture: cover the lens with a white T-shirt or paper and point it at an even " +
             "light (dusk sky or a white screen). Without a flat, Astro uses the camera's own shading, which leaves " +
             "the corners of a dark sky darker."

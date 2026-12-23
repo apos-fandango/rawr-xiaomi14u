@@ -89,6 +89,7 @@ object NightSettings {
         prefs = p
         trailsVideo = p.getBoolean("trails_video", false)
         focusViewMs = p.getInt("focus_view_ms", FOCUS_VIEW_DEFAULT_MS).takeIf { it in FOCUS_VIEW_MS } ?: FOCUS_VIEW_DEFAULT_MS
+        starView = p.getString("star_view", null)?.let { n -> StarView.entries.firstOrNull { it.name == n } } ?: StarView.Auto
         // Dec 11: Motion hidden in releases (X14uModeOrder.motionEnabled): a saved Motion opens Night instead.
         val family = p.getString("family", null)?.let { n -> NightFamily.entries.firstOrNull { it.name == n } }
             ?.takeIf { it != NightFamily.Motion || com.rawr.camera.ui.X14uModeOrder.motionEnabled } ?: NightFamily.Sky
@@ -122,6 +123,19 @@ object NightSettings {
     fun skyLens(): String? = prefs?.getString("sky_lens", null)
     fun setSkyLens(lensId: String) {
         if (prefs?.getString("sky_lens", null) != lensId) prefs?.edit()?.putString("sky_lens", lensId)?.apply()
+    }
+
+    /**
+     * Astro's viewfinder (Dec 23, user; as Google Camera's Astro toggle): AUTO shows the star view (the plan's
+     * exposure) only while the scene is dark enough for the night sky, a normal view otherwise; ON always the star
+     * view; OFF always the normal view. It decides the view only: the shot is the plan's either way.
+     */
+    enum class StarView(val label: String) { Auto("AUTO"), On("ON"), Off("OFF") }
+    var starView by androidx.compose.runtime.mutableStateOf(StarView.Auto)
+        private set
+    fun chooseStarView(v: StarView) {
+        starView = v
+        prefs?.edit()?.putString("star_view", v.name)?.apply()
     }
 
     fun focusViewLabel(ms: Int): String = if (ms >= 1000) "${ms / 1000} s" else "1/${1000 / ms}"

@@ -48,7 +48,7 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
             // Dec 12 (user): Long exp.'s length is always in force, so it shows in the accent colour like EFFECT.
             active = motion || time > 0,
             testTag = "capture_x14u_night_time",
-            contentDescription = "${if (motion) "Length" else "Night time"} ${timeLabel.lowercase()}. Tap to choose.",
+            contentDescription = "${if (motion) "Length" else "Astro time"} ${timeLabel.lowercase()}. Tap to choose.",
             onClick = { if (enabled) X14uPickerState.toggle(X14uPickerState.NIGHT_TIME) },
             minWidth = SidePillWidth,
             modifier = pillModifier.wrapContentWidth(unbounded = true)
@@ -63,7 +63,7 @@ internal fun X14uNightToggles(enabled: Boolean, pillModifier: Modifier, @Suppres
             // Dec 12 (user): the chosen effect / plan is always in force, so its button shows in the accent colour.
             active = true,
             testTag = "capture_x14u_night_plan",
-            contentDescription = "${if (motion) "Effect" else "Night plan"} ${plan.label.lowercase()}. Tap to choose.",
+            contentDescription = "${if (motion) "Effect" else "Astro plan"} ${plan.label.lowercase()}. Tap to choose.",
             // Dec 12 (user): the knob opens the plan / effect cards (X14uEffectStrip) instead of cycling.
             onClick = {
                 if (enabled) {

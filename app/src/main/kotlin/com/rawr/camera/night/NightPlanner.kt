@@ -16,7 +16,8 @@ enum class NightFamily { Sky, Motion }
  * matched it with more control), Motion's SMOOTH and LIGHT TRAILS added). Tripod only.
  */
 enum class NightPlan(val label: String, val family: NightFamily, /** On the button by the shutter. */ val short: String = label) {
-    Astro("ASTRO", NightFamily.Sky),
+    /** Dec 23 (user): the mode is Astro now, so its point-stars plan is STARS. */
+    Astro("STARS", NightFamily.Sky),
     /**
      * Night STAR TRAILS (Dec 17): 10 s frames one after another for as long as the TIME (or until stopped), each added
      * to a running combine as it comes in (stars draw their arcs, sky and ground averaged); the build-up shows live.

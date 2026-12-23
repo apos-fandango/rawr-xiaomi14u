@@ -168,6 +168,8 @@ private const val ASTRO_LENS = "1x"
 /** Night line icons (Dec 19, user: the text got cut off): tripod (steady / needed), until stopped, build-up video. */
 private const val NIGHT_TRIPOD_STEADY = "icon:tripod-steady"
 private const val NIGHT_TRIPOD_NEEDED = "icon:tripod-needed"
+/** Astro (Dec 23): how long a press waits for a steady phone before it gives up. */
+private const val NIGHT_STEADY_WAIT_S = 10
 private const val NIGHT_UNTIL_STOP = "icon:until-stop"
 private const val NIGHT_VIDEO_ON = "icon:video-on"
 private const val NIGHT_VIDEO_OFF = "icon:video-off"
@@ -284,7 +286,7 @@ internal const val HOT_PIXEL_TEACH_LINE = "HOT PIXELS · COVER LENS · 1/2 s ISO
  * Motion (long exposure: SMOOTH, LIGHT TRAILS) runs on Night's machinery (night = true, NightSettings.family Motion).
  */
 internal enum class X14uMode(val label: String) {
-    Night("Night"), Motion("Long exp."), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
+    Night("Astro"), Motion("Long exp."), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
 }
 
 internal fun currentX14uMode(
@@ -864,17 +866,49 @@ internal fun X14uCaptureLayout(
     val nightSteady by rememberNightSteady(night && !nightRunning)
     val nightPressScope = androidx.compose.runtime.rememberCoroutineScope()
     val nightSteadyNow = androidx.compose.runtime.rememberUpdatedState(nightSteady)
-    // The press: stop while a run goes; else wait (up to 2 s) for the phone to be still, then plan and take it.
+    // Astro's steadiness gate (Dec 23, user; as Google Camera's Astro): a sky plan starts only on a steady phone. Not
+    // steady at the press: it waits up to NIGHT_STEADY_WAIT_S for the phone to be still (the seconds left show under
+    // the plan line), then gives up with no photo; Photo is the handheld night shot. A press while it waits cancels.
+    var nightWaitLeft by remember { mutableStateOf<Int?>(null) }
+    var nightGaveUpAt by remember { mutableStateOf(0L) }
+    var nightWaitJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    LaunchedEffect(nightGaveUpAt) {
+        if (nightGaveUpAt != 0L) {
+            kotlinx.coroutines.delay(5_000L)
+            nightGaveUpAt = 0L
+        }
+    }
+    LaunchedEffect(night) { if (!night) { nightWaitJob?.cancel(); nightWaitLeft = null; nightGaveUpAt = 0L } }
+    // The press: stop while a run goes; else wait for the phone to be still, then plan and take it.
     val onNightPress: () -> Unit = {
         val run = com.rawr.camera.night.NightRun.run.value
         if (run != null) dispatch(com.rawr.camera.architecture.StopNight)
+        else if (nightWaitJob?.isActive == true) {
+            nightWaitJob?.cancel()
+            nightWaitLeft = null
+        }
         // A self-timer counting: the press cancels it at once (no wait for steady).
         else if (state.selfTimerRemainingMs != null) dispatch(com.rawr.camera.architecture.StartNight(
             com.rawr.camera.night.NightSettings.plan.value, com.rawr.camera.night.NightSettings.timeS.value))
-        else nightPressScope.launch {
-            val tripod = true
-            val until = android.os.SystemClock.uptimeMillis() + 2_000L
-            while (tripod && !nightSteadyNow.value && android.os.SystemClock.uptimeMillis() < until) kotlinx.coroutines.delay(50L)
+        else nightWaitJob = nightPressScope.launch {
+            val sky = com.rawr.camera.night.NightSettings.familyNow == com.rawr.camera.night.NightFamily.Sky
+            nightGaveUpAt = 0L
+            // Long exp. keeps its short wait (daylight Smooth motion is taken in the hand).
+            val waitMs = if (sky) NIGHT_STEADY_WAIT_S * 1_000L else 2_000L
+            val until = android.os.SystemClock.uptimeMillis() + waitMs
+            try {
+                while (!nightSteadyNow.value && android.os.SystemClock.uptimeMillis() < until) {
+                    if (sky) nightWaitLeft = (((until - android.os.SystemClock.uptimeMillis()) + 999L) / 1000L).toInt()
+                    kotlinx.coroutines.delay(50L)
+                }
+            } finally {
+                nightWaitLeft = null
+            }
+            if (sky && !nightSteadyNow.value) {
+                nightGaveUpAt = android.os.SystemClock.uptimeMillis()
+                android.util.Log.i("RawrNight", "NIGHT_STEADY_GAVE_UP after ${NIGHT_STEADY_WAIT_S}s: no run")
+                return@launch
+            }
             if (com.rawr.camera.night.NightRun.run.value == null) dispatch(com.rawr.camera.architecture.StartNight(
                 com.rawr.camera.night.NightSettings.plan.value, com.rawr.camera.night.NightSettings.timeS.value))
         }
@@ -1030,22 +1064,29 @@ internal fun X14uCaptureLayout(
     // Night sky plans (Dec 17, user): the viewfinder at the plan's frame exposure before the run, so stars show for
     // focusing (Auto stays dark under the stars). Asked again after a run, a camera restart (DCG) or an exposure change.
     LaunchedEffect(astroLock, nightRunning, nightPlanAsked, state.exposureControl.mode, state.selectedLensId,
-        lensOptions?.picks, isVideo, com.rawr.camera.night.NightSettings.focusViewMs) {
+        lensOptions?.picks, isVideo, com.rawr.camera.night.NightSettings.focusViewMs, com.rawr.camera.night.NightSettings.starView) {
         if (astroLock && !nightRunning && !isVideo) {
             kotlinx.coroutines.delay(300L)  // after a restart / the mode's own exposure lands
             dispatch(com.rawr.camera.architecture.NightFocusView(nightPlanAsked))
         } else if (!nightRunning) dispatch(com.rawr.camera.architecture.NightFocusView(null))
     }
-    // Astro (mockup v4): the focus loupe opens for star focus (drag its box onto a star), and closes for the run and
-    // when Astro goes (if Astro opened it).
+    // Astro (Dec 23, user: "the ruler should not be open by default"): the loupe and the F ruler start closed; F (★)
+    // in the exposure row opens both, tapping it again (or the loupe's ✕) closes both. They close for a run and when
+    // the sky plans go.
     val astroLoupe = remember { booleanArrayOf(false) }
     LaunchedEffect(astroLock, nightRunning) {
-        if (astroLock && !nightRunning && !isVideo) {
-            if (!loupeOpen) { loupeOpen = true; astroLoupe[0] = true }
-        } else if (astroLoupe[0]) {
+        if ((!astroLock || nightRunning) && astroLoupe[0]) {
             astroLoupe[0] = false
             loupeOpen = false
         }
+    }
+    val astroFocusTapped = remember { arrayOf<String?>(null) }
+    LaunchedEffect(selected, astroLock) {
+        val was = astroFocusTapped[0]
+        astroFocusTapped[0] = selected
+        if (!astroLock || nightRunning || isVideo) return@LaunchedEffect
+        if (selected == "af" && !loupeOpen) { loupeOpen = true; astroLoupe[0] = true }
+        else if (was == "af" && selected == null && loupeOpen) { loupeOpen = false; astroLoupe[0] = false }
     }
     val memoryKey = if (isVideo) "video" else "photo"
     val pillStops = if (pano || chainLens == null) emptyList() else lensSet.digital.filter { it.on }
@@ -1613,14 +1654,20 @@ internal fun X14uCaptureLayout(
             } else if (night && !motionFamily) {
                 // Night sky (Dec 18, user's mockup): EV · SS (the plan's frame, locked) · focus in the middle · WB · VF
                 // (the focusing viewfinder's speed, sky plans). The aperture is always wide open (f/1.63), so no F.
+                // Dec 23 (user, Astro rethink): F shows the star focus asked with a ★ and opens the loupe and ruler;
+                // VF became VIEW: STAR VIEW AUTO / ON / OFF, with the star view's speed beside its name.
                 val byKey = all.associateBy { it.key }
+                val view = com.rawr.camera.night.NightSettings.starView
                 listOfNotNull(
                     byKey["ev"],
                     nightShot?.let { X14uCell(NIGHT_SS_KEY, nightShutterLabel(it.frameShutterS), "S", locked = true) },
-                    byKey["af"],
+                    if (astroLock) byKey["af"]?.copy(value = nightFocusLabel(nightAskedD), label = "★ F", auto = false)
+                    else byKey["af"],
                     byKey["wb"],
-                    if (astroLock) X14uCell(NIGHT_VF_KEY,
-                        com.rawr.camera.night.NightSettings.focusViewLabel(com.rawr.camera.night.NightSettings.focusViewMs), "VF")
+                    if (astroLock) X14uCell(NIGHT_VF_KEY, view.label, "VIEW",
+                        changed = view != com.rawr.camera.night.NightSettings.StarView.Auto,
+                        labelSuffix = if (view == com.rawr.camera.night.NightSettings.StarView.Off) null
+                            else com.rawr.camera.night.NightSettings.focusViewLabel(com.rawr.camera.night.NightSettings.focusViewMs))
                     else null
                 )
             } else if (night) {
@@ -1638,13 +1685,21 @@ internal fun X14uCaptureLayout(
                 else if (key == "wb" && night && !motionFamily) nightWbEditor(state, dispatch, wbTint, { wbTint = !wbTint })
                 else if (key == "af" && astroLock) nightFocusRuler(state, nightAskedD, setNightFocus)
                 else if (key == NIGHT_SS_KEY) X14uEditor.Message(
-                    "${nightShot?.plan?.label ?: "Night"} sets its frames: ${nightShot?.let { nightShutterLabel(it.frameShutterS) } ?: "–"} at ISO ${nightShot?.iso ?: "–"}, ${if (com.rawr.camera.night.NightPlanner.isSkyTele(state.selectedLensId)) "f/1.8" else "f/1.63"}")
+                    "${nightShot?.plan?.label ?: "Astro"} sets its frames: ${nightShot?.let { nightShutterLabel(it.frameShutterS) } ?: "–"} at ISO ${nightShot?.iso ?: "–"}, ${if (com.rawr.camera.night.NightPlanner.isSkyTele(state.selectedLensId)) "f/1.8" else "f/1.63"}")
                 else if (key == NIGHT_VF_KEY) {
+                    // STAR VIEW (Dec 23): AUTO / ON / OFF, then the star view's frame time (not for OFF).
+                    val views = com.rawr.camera.night.NightSettings.StarView.entries
+                    val view = com.rawr.camera.night.NightSettings.starView
+                    val viewChips = X14uEditor.Chips(views.map { "STAR VIEW " + it.label }, views.indexOf(view)) { i ->
+                        com.rawr.camera.night.NightSettings.chooseStarView(views[i])
+                    }
                     val opts = com.rawr.camera.night.NightSettings.FOCUS_VIEW_MS
-                    X14uEditor.Chips(
+                    val speed = X14uEditor.Chips(
                         opts.map { com.rawr.camera.night.NightSettings.focusViewLabel(it) },
-                        opts.indexOf(com.rawr.camera.night.NightSettings.focusViewMs)
+                        opts.indexOf(com.rawr.camera.night.NightSettings.focusViewMs),
+                        enabled = view != com.rawr.camera.night.NightSettings.StarView.Off
                     ) { i -> com.rawr.camera.night.NightSettings.chooseFocusViewMs(opts[i]) }
+                    X14uEditor.Stacked(viewChips, speed)
                 }
                 else exposureEditor(key, state, dispatch, lensOptions, recordingLock, onQuickEvent, wbTint, { wbTint = !wbTint }, onMfTouch, apertureLive = apertureLive, f2OwnCamera = f2OwnCamera)
             }
@@ -2444,6 +2499,17 @@ internal fun X14uCaptureLayout(
                             (if (com.rawr.camera.night.NightSettings.trailsVideo) NIGHT_VIDEO_ON else NIGHT_VIDEO_OFF) else null
                     )
                     val nightSkyDaylight = nightDaylight && nightShot?.plan?.family == com.rawr.camera.night.NightFamily.Sky
+                    // The advice row under the line: the steady wait first, then a give-up, then too bright.
+                    val nightHint = when {
+                        !night || nightRunning -> null
+                        nightWaitLeft != null -> "Waiting for a steady phone · ${nightWaitLeft} s"
+                        nightGaveUpAt != 0L -> "Not steady · put the phone on a tripod or a steady surface"
+                        nightSkyDaylight -> if (com.rawr.camera.night.NightSettings.starView ==
+                            com.rawr.camera.night.NightSettings.StarView.Auto) "Too bright for the night sky · normal view"
+                            else "Too bright for the night sky"
+                        nightShot?.tooBright == true -> "Wait for dusk or use an ND filter"
+                        else -> null
+                    }
                     val chips = when {
                         isVideo && videoControls.recording && videoLock.active -> videoLock.chips
                         timedRun.running -> timedRun.locks
@@ -2452,7 +2518,7 @@ internal fun X14uCaptureLayout(
                     // 3x 50 MP: the viewfinder is the camera's own processing; the look applies to the photo.
                     val cameraPreview = state.companionViewfinder && !isVideo
                     val rowsNow = (if (cameraPreview) 1 else 0) + (if (nightLine.isNotEmpty()) 1 else 0) +
-                        (if ((nightShot?.tooBright == true || nightSkyDaylight) && !nightRunning) 1 else 0) +
+                        (if (nightHint != null) 1 else 0) +
                         maxOf(lines.size, if (chips.isNotEmpty()) 1 else 0)
                     androidx.compose.runtime.SideEffect { if (statusRows != rowsNow) statusRows = rowsNow }
                     if (lines.isNotEmpty() || chips.isNotEmpty() || cameraPreview || nightLine.isNotEmpty()) {
@@ -2495,9 +2561,8 @@ internal fun X14uCaptureLayout(
                                     )
                                 }
                             }
-                            if ((nightShot?.tooBright == true || nightSkyDaylight) && !nightRunning) Text(
-                                if (nightSkyDaylight) "Too bright for the night sky · viewfinder on auto"
-                                else "Wait for dusk or use an ND filter", fontFamily = CaptureMono, fontSize = dpText(10.5f),
+                            if (nightHint != null) Text(
+                                nightHint, fontFamily = CaptureMono, fontSize = dpText(10.5f),
                                 color = CaptureColors.Accent, maxLines = 1, softWrap = false,
                                 modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 6.dp, vertical = 3.dp)
@@ -3168,7 +3233,7 @@ internal fun X14uCaptureLayout(
                     val family = com.rawr.camera.night.NightSettings.familyNow
                     val plans = com.rawr.camera.night.NightPlan.of(family)
                     X14uEffectStrip(
-                        title = if (family == com.rawr.camera.night.NightFamily.Motion) "Long exposure effects" else "Night plans",
+                        title = if (family == com.rawr.camera.night.NightFamily.Motion) "Long exposure effects" else "Astro plans",
                         effects = plans.map { it.effect() },
                         selected = planNow.effect(),
                         enabled = true,

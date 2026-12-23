@@ -56,15 +56,17 @@ object HelpEntries {
             "Full manual control (the manual mode; Photo has only S, A and I). Tap a value in the exposure row to set it on its ruler: shutter (S), ISO (I), aperture (F), white balance and focus. A on the shutter or ISO ruler locks the running value; tap again for auto. On the white balance ruler, WB and TINT on the right pick what it sets: A on WB is auto white balance (Kelvin and tint), A on TINT puts back the tint the camera measured and keeps your Kelvin. Under the value, what you set by hand is in red: the Kelvin, and a tint as −7G (green) or +7M (magenta)."
         ), "Exposure row cells; A toggles; MF ruler with the focus loupe and peaking.",
             listOf("manual", "shutter", "iso", "aperture", "white balance", "tint", "m mode")),
-        e("night", HelpTopic.Shooting, "Night", listOf("MODE"), listOf(
-            "For dark scenes and the night sky. It plans a set of long frames for the light and the phone's steadiness, then aligns and merges them. Astro (Auto) runs about 4 minutes; shorter times are on the time row above the shutter. Use a tripod.",
+        e("night", HelpTopic.Shooting, "Astro", listOf("MODE"), listOf(
+            "For the night sky, on a tripod (it was called Night until Dec 23). Stars plans a set of long frames for the light, then aligns and merges them; Auto runs about 4 minutes, shorter times are on the time row above the shutter. For a night photo in the hand, use Photo: it merges up to 30 frames.",
+            "The shot starts only on a steady phone. Pressed in the hand, it waits up to 10 s for the phone to be still (the seconds left show under the plan line) and then gives up without a photo. Press again to cancel the wait.",
             "Star trails: the stars' arcs drawn over a long run, the sky and ground kept clean. Keep some ground in view: if the phone sags or is touched, each frame is put back onto the first by it, and a frame shaken while it was exposing is left out and rebuilt from the frames on either side. The burst viewer's Star trails stack does the same from a run's DNGs.",
-            "Astro and Star trails run on the 1x or the 3x (pick it on the lens pill; Night remembers it). The 1x sees the wide sky and is the cleanest. The 3x (75 mm f/1.8) takes in more of each star and draws them as smaller points, for constellations up close, the Milky Way's core or tighter circles around Polaris, but is noisier per pixel and has no DCG, so Star trails runs it at ISO 1600. Each lens keeps its own Night focus.",
-            "Before the run the viewfinder shows the plan's exposure so stars show for framing and focus. In daylight that would be white, so while the scene is too bright for the night sky the viewfinder runs on auto and the plan says TOO BRIGHT; it goes back by itself at dusk. The shot is unchanged."
+            "Stars and Star trails run on the 1x or the 3x (pick it on the lens pill; Astro remembers it). The 1x sees the wide sky and is the cleanest. The 3x (75 mm f/1.8) takes in more of each star and draws them as smaller points, for constellations up close, the Milky Way's core or tighter circles around Polaris, but is noisier per pixel and has no DCG, so Star trails runs it at ISO 1600. Each lens keeps its own Night focus.",
+            "VIEW in the exposure row is the star view: the viewfinder at the plan's exposure, so stars show for framing and focus. AUTO (default) uses it only while the scene is dark enough for the night sky and shows a normal view otherwise (daylight, a lit room), going back by itself at dusk; ON always uses it; OFF always shows the normal view. The plan line says TOO BRIGHT while the scene is too bright for the night sky. VIEW changes only the viewfinder, never the shot.",
+            "Runs and their exports are kept in DCIM/Rawr Astro (DCIM/Rawr Night before Dec 23)."
         ), "Time: Auto, 30 s … 4 min. Stop merges the frames already taken.",
-            listOf("astro", "stars", "dark", "tripod", "sky", "milky way", "star trails", "trails", "3x", "telephoto", "lens")),
+            listOf("astro", "night", "star view", "stars", "dark", "tripod", "sky", "milky way", "star trails", "trails", "3x", "telephoto", "lens")),
         e("long-exposure", HelpTopic.Shooting, "Long exposure", listOf("MODE"), listOf(
-            "Its own mode on the mode strip (not part of Night). It blends many frames into one long exposure. Smooth averages them, so water, clouds and crowds turn silky. Light trails keep each spot's brightest moment, so car lights and fireworks draw lines. Still things stay sharp; a tripod helps for longer ones."
+            "Its own mode on the mode strip (not part of Astro). It blends many frames into one long exposure. Smooth averages them, so water, clouds and crowds turn silky. Light trails keep each spot's brightest moment, so car lights and fireworks draw lines. Still things stay sharp; a tripod helps for longer ones."
         ), "Plan: Smooth / Light trails. Length: on the time row above the shutter.",
             listOf("long exp", "motion blur", "light trails", "car lights", "water", "waterfall", "clouds", "smooth", "nd")),
         e("burst", HelpTopic.Shooting, "Burst", listOf("MODE"), listOf(
@@ -247,18 +249,18 @@ object HelpEntries {
             "The meter's bar fills from red through yellow to green as the spot gets sharper: full and green is the sharpest it has been since the loupe opened. Turn past it and the bar drops back, so turn back to where it was full."
         ), "Settings → Display & Control → Monitoring → Focus loupe.",
             listOf("loupe", "magnify", "zoom in focus", "double tap"), SettingsSection.Monitoring),
-        e("star-focus", HelpTopic.Viewfinder, "Star focus (Night)", listOf("NIGHT", "FOCUS"), listOf(
-            "In Night's Astro and Star trails the loupe opens for focusing on stars, with the F ruler under the exposure row. Drag the dashed box onto a few stars; moving it only zooms, it never focuses. ✕ closes the loupe and the ruler; double-tap the picture to bring them back.",
+        e("star-focus", HelpTopic.Viewfinder, "Star focus (Astro)", listOf("ASTRO", "FOCUS"), listOf(
+            "In Astro, F in the exposure row shows the focus with a ★. Tap it to open the loupe for focusing on stars, with the F ruler under the exposure row; tap it again, or ✕ on the loupe, to close both. Double-tap the picture also opens and closes the loupe. Drag the dashed box onto a few stars; moving it only zooms, it never focuses.",
             "Turn the F ruler (1x: about 1 m … 5 m, the scale reads true infinity at about 1.6 m; 3x: 2 m … ∞). Each star bright enough to measure gets a ring: red is soft, yellow closer, green sharpest, and the bar along the loupe's foot fills the same way for all of them: full and green is the sharpest found. The loupe shows rings on its 4 brightest stars. The rings are measured on the RAW at full resolution over the last second or two, so wait a moment after each move. Faint stars get no ring rather than a guess.",
             "At first green means the sharpest that star has been so far. Once you have turned past the sharpest point on both sides, Rawr finds that point from all the rings, and green then means close to it: turn back until they go green.",
-            "Night starts at the focus you last set there on that lens. After a move towards near, the lens goes a little past and comes back, so every value is reached the same way (the focus motor has a little play). While the loupe is open the viewfinder runs longer frames (VF in the exposure row), so the stars show and can be measured."
-        ), "Night → Astro or Star trails: the loupe, and F in the exposure row.",
+            "Astro starts at the focus you last set there on that lens. After a move towards near, the lens goes a little past and comes back, so every value is reached the same way (the focus motor has a little play). While the loupe is open the viewfinder runs longer frames (VF in the exposure row), so the stars show and can be measured."
+        ), "Astro: ★ F in the exposure row.",
             listOf("star focus", "star peaking", "infinity", "focus on stars", "astro focus", "loupe", "rings", "split")),
-        e("night-vf", HelpTopic.Viewfinder, "Viewfinder speed while focusing (Night)", listOf("NIGHT", "FOCUS"), listOf(
-            "VF in Night's exposure row sets how long each viewfinder frame is while you focus on stars: 1/10, 1/5 (default), 1/2 or 1 s.",
+        e("night-vf", HelpTopic.Viewfinder, "Star view and its speed (Astro)", listOf("ASTRO", "FOCUS"), listOf(
+            "VIEW in Astro's exposure row: STAR VIEW AUTO, ON or OFF (see Astro), and below it how long each star view frame is: 1/10, 1/5 (default), 1/2 or 1 s. The speed shows beside VIEW.",
             "Faster frames make framing and turning the focus smooth but show fewer faint stars; slower frames show more stars but the picture lags. Star peaking adds up the frames since the lens last moved, so the rings work at any speed. The photo itself is not affected.",
-            "S next to it shows the frame the plan takes (Star trails: 10 s), with a lock: Night sets it, and Night always shoots wide open (f/1.63 on the 1x; the 3x is f/1.8)."
-        ), "Night → Astro or Star trails: VF in the exposure row.",
+            "S next to it shows the frame the plan takes (Star trails: 10 s), with a lock: Astro sets it, and Astro always shoots wide open (f/1.63 on the 1x; the 3x is f/1.8)."
+        ), "Astro: VIEW in the exposure row.",
             listOf("viewfinder speed", "fps", "frame rate", "laggy", "slow viewfinder", "vf", "refresh", "aperture")),
         e("level", HelpTopic.Viewfinder, "Level", listOf("TOOLS"), listOf(
             "A horizon line that turns into a bubble when you point up or down; it locks green when level."

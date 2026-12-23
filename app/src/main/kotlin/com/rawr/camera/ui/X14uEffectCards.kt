@@ -52,7 +52,8 @@ internal enum class FrameEffect(val title: String, val line: String, val ribbon:
     /** The viewer's name for the same lighten stack: a night-sky run gives star trails. */
     LightAndStarTrails("Light and star trails", "Moving lights and stars draw lines", Color(0xFFD1513B)),
     RemoveMovers("Remove movers", "People and cars disappear", Color(0xFF5A9A6A)),
-    Astro("Astro", "Sharp stars and a clean sky, up to 4 min", Color(0xFF6B5FC4)),
+    /** Dec 23 (user): Night became Astro, so its point-stars plan is Stars. */
+    Astro("Stars", "Sharp stars and a clean sky, up to 4 min", Color(0xFF6B5FC4)),
     /** Dec 17: Night's STAR TRAILS (live build-up, any length). */
     StarTrails("Star trails", "Stars draw arcs; stop when it looks right", Color(0xFF3F6FB0));
 }

@@ -52,7 +52,7 @@ data class BurstInfo(
     val frameS: Double = 0.0
 ) {
     val isTimed: Boolean get() = intervalS > 0
-    /** Night's own runs (STAR TRAILS, ASTRO): their exports go to DCIM/Rawr Night. */
+    /** Astro's own runs (STAR TRAILS, STARS): their exports go to DCIM/Rawr Astro (DCIM/Rawr Night before Dec 23). */
     val isNight: Boolean get() = kind == RunKind.StarTrails || kind == RunKind.Astro
     val isBracket: Boolean get() = bracketEvs != null
     val coverFrame: BurstFrame? get() = frames.firstOrNull { it.number == cover } ?: frames.firstOrNull()
@@ -135,10 +135,10 @@ object BurstStore {
         }
     }
 
-    /** Where a run's exports go: DCIM/Rawr Bursts, DCIM/Rawr Timed or (Dec 18, Night's runs) DCIM/Rawr Night. */
+    /** Where a run's exports go: DCIM/Rawr Bursts, DCIM/Rawr Timed or (Dec 18, Astro's runs) DCIM/Rawr Astro. */
     fun exportDir(info: BurstInfo): String = when {
         // The run's build-up video (…_BUILDUP) goes next to its other exports.
-        info.isNight -> "DCIM/Rawr Night/${info.folder.removeSuffix("_BUILDUP")}/"
+        info.isNight -> "DCIM/Rawr Astro/${info.folder.removeSuffix("_BUILDUP")}/"
         info.isTimed -> "DCIM/Rawr Timed/${info.folder}/"
         else -> "DCIM/Rawr Bursts/${info.folder}/"
     }

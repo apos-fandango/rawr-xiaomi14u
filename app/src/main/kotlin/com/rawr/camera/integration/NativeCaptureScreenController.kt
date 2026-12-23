@@ -678,18 +678,21 @@ class NativeCaptureScreenController(
                     if (over >= 4) {
                         over = 0
                         com.rawr.camera.night.NightRun.setDaylightView(true)
-                        // nightFocusViewOn stays: leaving Night still puts the mode's own exposure back.
-                        coordinator.setViewfinderManualMaxNs(0L)
-                        coordinator.setExposureMode(ExposureMode.Auto.ordinal)
-                        android.util.Log.i("RawrNight", "NIGHT_DAYLIGHT on plan=$plan shown=${"%.2f".format(java.util.Locale.ROOT, shown)}EV: viewfinder on auto")
+                        // STAR VIEW (Dec 23): only AUTO follows the light; ON keeps the star view, OFF is on auto already.
+                        if (com.rawr.camera.night.NightSettings.starView == com.rawr.camera.night.NightSettings.StarView.Auto)
+                            autoNightView()
+                        android.util.Log.i("RawrNight", "NIGHT_DAYLIGHT on plan=$plan shown=${"%.2f".format(java.util.Locale.ROOT, shown)}EV " +
+                            "starView=${com.rawr.camera.night.NightSettings.starView}")
                     }
                 } else {
                     under = if (shown < -2.0) under + 1 else 0
                     if (under >= 4) {
                         under = 0
                         com.rawr.camera.night.NightRun.setDaylightView(false)
-                        android.util.Log.i("RawrNight", "NIGHT_DAYLIGHT off plan=$plan shown=${"%.2f".format(java.util.Locale.ROOT, shown)}EV: plan view back")
-                        applyNightFocusView(plan)
+                        android.util.Log.i("RawrNight", "NIGHT_DAYLIGHT off plan=$plan shown=${"%.2f".format(java.util.Locale.ROOT, shown)}EV " +
+                            "starView=${com.rawr.camera.night.NightSettings.starView}")
+                        if (com.rawr.camera.night.NightSettings.starView == com.rawr.camera.night.NightSettings.StarView.Auto)
+                            applyNightFocusView(plan)
                     }
                 }
             }
@@ -699,13 +702,24 @@ class NativeCaptureScreenController(
     private fun nightFocusView(plan: com.rawr.camera.night.NightPlan?) {
         if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
         nightGuard(plan)
-        if (plan != null && com.rawr.camera.night.NightRun.daylightView.value) {
-            // Too bright for the night sky: the viewfinder stays on auto until the guard sees dusk.
-            coordinator.setViewfinderManualMaxNs(0L)
-            coordinator.setExposureMode(ExposureMode.Auto.ordinal)
+        if (plan == null) { clearNightFocusView(); return }
+        val view = com.rawr.camera.night.NightSettings.starView
+        // STAR VIEW (Dec 23, user): OFF, or AUTO while too bright for the night sky: a normal (auto) viewfinder. The
+        // guard keeps reading the light either way (the plan line's TOO BRIGHT), and AUTO goes back by itself at dusk.
+        if (view == com.rawr.camera.night.NightSettings.StarView.Off ||
+            (view == com.rawr.camera.night.NightSettings.StarView.Auto && com.rawr.camera.night.NightRun.daylightView.value)) {
+            autoNightView()
             return
         }
-        if (plan != null) applyNightFocusView(plan) else clearNightFocusView()
+        applyNightFocusView(plan)
+    }
+
+    /** Astro's normal viewfinder (STAR VIEW off, or AUTO in daylight); leaving the mode still puts its exposure back. */
+    private fun autoNightView() {
+        coordinator.setViewfinderManualMaxNs(0L)
+        coordinator.setExposureMode(ExposureMode.Auto.ordinal)
+        nightFocusViewOn = true
+        android.util.Log.i("RawrNight", "NIGHT_FOCUS_VIEW auto starView=${com.rawr.camera.night.NightSettings.starView}")
     }
 
     private fun applyNightFocusView(plan: com.rawr.camera.night.NightPlan) {
