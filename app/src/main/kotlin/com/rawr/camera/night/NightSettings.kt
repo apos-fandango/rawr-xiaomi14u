@@ -185,6 +185,14 @@ object NightSettings {
  * when the frames are in, and the controller then puts the exposure back.
  */
 object NightRun {
+    /**
+     * Daylight guard (Dec 23, user: a sky plan's viewfinder in daylight is white and blinding): true while the scene is
+     * too bright for the night sky and the viewfinder runs on auto instead of the plan's exposure.
+     */
+    private val daylightFlow = MutableStateFlow(false)
+    val daylightView: StateFlow<Boolean> = daylightFlow.asStateFlow()
+    fun setDaylightView(on: Boolean) { daylightFlow.value = on }
+
     data class Run(val shot: NightShot, val startedAtMs: Long, val acquired: Boolean = false,
                    /** Stop pressed: the frames in are merged. */
                    val stopping: Boolean = false,

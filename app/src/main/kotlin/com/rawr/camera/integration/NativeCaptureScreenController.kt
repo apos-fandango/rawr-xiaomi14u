@@ -634,10 +634,84 @@ class NativeCaptureScreenController(
     // as gain, SessionFrameCallbacks::postGainFor); the controls keep showing the mode's own exposure. A run sets its
     // own exposure and puts the mode's back; the screen asks again after it.
     private var nightFocusViewOn = false
+    // Daylight guard (Dec 23, user: in daylight a sky plan's viewfinder is white and blinding): while the plan drives
+    // the viewfinder, the scene's middle brightness is read from the frames (the Astro probe's meter) and turned into
+    // what the plan's exposure shows (median vs clip, plus the plan's exposure over the frame's). Over -0.5 EV of clip
+    // for ~1 s: the viewfinder goes to auto ("too bright for the night sky"); under -2 EV for ~1 s (dusk, the stars):
+    // back to the plan. The shot itself is unchanged.
+    private var nightGuardJob: Job? = null
+    private var nightGuardPlan: com.rawr.camera.night.NightPlan? = null
+
+    private fun nightGuard(plan: com.rawr.camera.night.NightPlan?) {
+        if (plan == nightGuardPlan && nightGuardJob?.isActive == true) return
+        nightGuardJob?.cancel()
+        nightGuardPlan = plan
+        if (plan == null) {
+            com.rawr.camera.night.NightRun.setDaylightView(false)
+            if (nightJob?.isActive != true) coordinator.setNightProbeActive(false)
+            return
+        }
+        nightGuardJob = scope.launch {
+            var over = 0
+            var under = 0
+            var lastKey = Double.NaN
+            while (true) {
+                delay(250L)
+                if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) {
+                    over = 0; under = 0
+                    continue
+                }
+                coordinator.setNightProbeActive(true)
+                val j = runCatching { org.json.JSONObject(coordinator.nightProbe()) }.getOrNull() ?: continue
+                if (!j.optBoolean("valid") || j.optDouble("ageMs") > 1_500.0) continue
+                val key = j.optDouble("keyEv")
+                if (key == lastKey) continue  // the same frame again
+                lastKey = key
+                val frameExposure = j.optDouble("shutterNs") / 1e9 * j.optDouble("iso")
+                if (!(frameExposure > 0.0)) continue
+                val shot = com.rawr.camera.night.NightPlanner.plan(plan, com.rawr.camera.night.NightSettings.timeS.value,
+                    NIGHT_F_NUMBER, 0.1, 100, state.value.selectedLensId)
+                val planExposure = shot.frameShutterS * shot.iso
+                // The median's place under the clip as the plan would show it.
+                val shown = key - j.optDouble("clipEv") + kotlin.math.ln(planExposure / frameExposure) / kotlin.math.ln(2.0)
+                val daylight = com.rawr.camera.night.NightRun.daylightView.value
+                if (!daylight) {
+                    over = if (shown > -0.5) over + 1 else 0
+                    if (over >= 4) {
+                        over = 0
+                        com.rawr.camera.night.NightRun.setDaylightView(true)
+                        // nightFocusViewOn stays: leaving Night still puts the mode's own exposure back.
+                        coordinator.setViewfinderManualMaxNs(0L)
+                        coordinator.setExposureMode(ExposureMode.Auto.ordinal)
+                        android.util.Log.i("RawrNight", "NIGHT_DAYLIGHT on plan=$plan shown=${"%.2f".format(java.util.Locale.ROOT, shown)}EV: viewfinder on auto")
+                    }
+                } else {
+                    under = if (shown < -2.0) under + 1 else 0
+                    if (under >= 4) {
+                        under = 0
+                        com.rawr.camera.night.NightRun.setDaylightView(false)
+                        android.util.Log.i("RawrNight", "NIGHT_DAYLIGHT off plan=$plan shown=${"%.2f".format(java.util.Locale.ROOT, shown)}EV: plan view back")
+                        applyNightFocusView(plan)
+                    }
+                }
+            }
+        }
+    }
 
     private fun nightFocusView(plan: com.rawr.camera.night.NightPlan?) {
         if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) return
-        if (plan != null) {
+        nightGuard(plan)
+        if (plan != null && com.rawr.camera.night.NightRun.daylightView.value) {
+            // Too bright for the night sky: the viewfinder stays on auto until the guard sees dusk.
+            coordinator.setViewfinderManualMaxNs(0L)
+            coordinator.setExposureMode(ExposureMode.Auto.ordinal)
+            return
+        }
+        if (plan != null) applyNightFocusView(plan) else clearNightFocusView()
+    }
+
+    private fun applyNightFocusView(plan: com.rawr.camera.night.NightPlan) {
+        run {
             val shot = com.rawr.camera.night.NightPlanner.plan(plan, com.rawr.camera.night.NightSettings.timeS.value,
                 NIGHT_F_NUMBER, 0.1, 100, state.value.selectedLensId)
             // Star focus (Dec 18): the viewfinder's frame time while focusing, picked in the exposure row (VF: 1/10,
@@ -651,7 +725,11 @@ class NativeCaptureScreenController(
             coordinator.setManualSensitivity(shot.iso)
             nightFocusViewOn = true
             android.util.Log.i("RawrNight", "NIGHT_FOCUS_VIEW on plan=$plan ${shot.frameShutterS}s iso${shot.iso} view=${viewMs}ms")
-        } else {
+        }
+    }
+
+    private fun clearNightFocusView() {
+        run {
             // Always cleared (Dec 18, user: the 1 s viewfinder followed into other modes): the cap is one value for the
             // whole app, and a controller made again (back from the viewer) starts with nightFocusViewOn false.
             coordinator.setViewfinderManualMaxNs(0L)

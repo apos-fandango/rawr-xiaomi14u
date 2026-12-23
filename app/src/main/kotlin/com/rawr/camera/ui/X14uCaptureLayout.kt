@@ -749,6 +749,8 @@ internal fun X14uCaptureLayout(
     val nightPlanAsked by com.rawr.camera.night.NightSettings.plan.collectAsState()
     val nightTimeAsked by com.rawr.camera.night.NightSettings.timeS.collectAsState()
     // What the press will take, from the viewfinder's exposure now (shown in the viewfinder; Dec 4 user: info only).
+    // Daylight guard (Dec 23, user): a sky plan's viewfinder runs on auto while the scene is too bright for it.
+    val nightDaylight by com.rawr.camera.night.NightRun.daylightView.collectAsState()
     val nightShot = if (!night) null else {
         val meterS = com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel)
         val meterIso = state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() }?.toIntOrNull()
@@ -2419,6 +2421,9 @@ internal fun X14uCaptureLayout(
                             // Dec 12 (user: cut off at the screen's edge): the advice goes on a row of its own below.
                             if (shot.tooBright) "${shot.plan.label} · TOO BRIGHT"
                             // Night sky (Dec 19, user's mockup v9): the plan and its ISO; the frame is S in the row.
+                            // Dec 23: in daylight the viewfinder is on auto (the advice row below says so).
+                            else if (shot.plan.family == com.rawr.camera.night.NightFamily.Sky && nightDaylight)
+                                "${shot.plan.short} · TOO BRIGHT"
                             else if (shot.plan.family == com.rawr.camera.night.NightFamily.Sky) "${shot.plan.short} · ISO ${shot.iso}"
                             // Dec 12 (user: the time cut off beside TRIPOD NEEDED): the short name (SMOOTH, TRAILS, ASTRO);
                             // the cards carry the full one.
@@ -2438,6 +2443,7 @@ internal fun X14uCaptureLayout(
                         if (night && !nightRunning && nightPlanAsked == com.rawr.camera.night.NightPlan.StarTrails)
                             (if (com.rawr.camera.night.NightSettings.trailsVideo) NIGHT_VIDEO_ON else NIGHT_VIDEO_OFF) else null
                     )
+                    val nightSkyDaylight = nightDaylight && nightShot?.plan?.family == com.rawr.camera.night.NightFamily.Sky
                     val chips = when {
                         isVideo && videoControls.recording && videoLock.active -> videoLock.chips
                         timedRun.running -> timedRun.locks
@@ -2446,7 +2452,7 @@ internal fun X14uCaptureLayout(
                     // 3x 50 MP: the viewfinder is the camera's own processing; the look applies to the photo.
                     val cameraPreview = state.companionViewfinder && !isVideo
                     val rowsNow = (if (cameraPreview) 1 else 0) + (if (nightLine.isNotEmpty()) 1 else 0) +
-                        (if (nightShot?.tooBright == true && !nightRunning) 1 else 0) +
+                        (if ((nightShot?.tooBright == true || nightSkyDaylight) && !nightRunning) 1 else 0) +
                         maxOf(lines.size, if (chips.isNotEmpty()) 1 else 0)
                     androidx.compose.runtime.SideEffect { if (statusRows != rowsNow) statusRows = rowsNow }
                     if (lines.isNotEmpty() || chips.isNotEmpty() || cameraPreview || nightLine.isNotEmpty()) {
@@ -2489,8 +2495,9 @@ internal fun X14uCaptureLayout(
                                     )
                                 }
                             }
-                            if (nightShot?.tooBright == true && !nightRunning) Text(
-                                "Wait for dusk or use an ND filter", fontFamily = CaptureMono, fontSize = dpText(10.5f),
+                            if ((nightShot?.tooBright == true || nightSkyDaylight) && !nightRunning) Text(
+                                if (nightSkyDaylight) "Too bright for the night sky · viewfinder on auto"
+                                else "Wait for dusk or use an ND filter", fontFamily = CaptureMono, fontSize = dpText(10.5f),
                                 color = CaptureColors.Accent, maxLines = 1, softWrap = false,
                                 modifier = Modifier.background(Color.Black.copy(alpha = .5f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 6.dp, vertical = 3.dp)
