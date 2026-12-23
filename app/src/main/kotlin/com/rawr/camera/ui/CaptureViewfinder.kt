@@ -67,6 +67,8 @@ internal fun CaptureViewfinder(
     onViewfinderFocusTap: ((NormalizedPoint) -> Unit)? = null,
     /** X14U (Dec 19): a long press at a viewfinder point; null = the AE circle (in A). */
     onViewfinderLongPress: ((NormalizedPoint) -> Unit)? = null,
+    /** X14U (Dec 23): no taps, presses, swipes or pinches on the picture (an editor of the look is open). */
+    gesturesOff: Boolean = false,
     /** X14U digital zoom: two-finger pinch, as a scale factor per move; null = no pinch. */
     onViewfinderPinch: ((Float) -> Unit)? = null,
     /** X14U video: the picture starts behind the top bar, so the control frame sits this far down. */
@@ -128,7 +130,7 @@ internal fun CaptureViewfinder(
                 .matchParentSize()
                 .onSizeChanged { viewfinderSize = it }
                 .then(
-                    if (!popupOpen) {
+                    if (!popupOpen && !gesturesOff) {
                         Modifier.pointerInput(state.orientation, state.exposureControl.mode, doubleTapOn) {
                             detectTapGestures(
                                 onDoubleTap = if (!doubleTapOn) null else { offset ->

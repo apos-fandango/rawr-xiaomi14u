@@ -668,6 +668,8 @@ internal fun X14uCaptureLayout(
     var lookRefSheet by remember { mutableStateOf(false) }
     // A look tapped Edit on the strip that is not the one in use: the editor opens once it is.
     var pendingLookEdit by remember { mutableStateOf<String?>(null) }
+    // Dec 23: an editor of the look (tone, film, NEW LOOK) is open: the picture takes no gestures.
+    val lookEditing = toneBefore != null || filmEdit != null || newLookOpen
     val closeAll: () -> Boolean = {
         // Dec 13 (the friend's idea): a tap on the picture closes the bracket panel too.
         val bracketPanel = X14uPickerState.key == X14uPickerState.BURST_BRACKET
@@ -2295,19 +2297,22 @@ internal fun X14uCaptureLayout(
                 onQuickEvent = onQuickEvent,
                 x14uClean = true,
                 onViewfinderTap = closeAll,
-                onViewfinderPinch = if (!zoomOn) null else { factor -> setZoom(zoom * factor) },
+                gesturesOff = lookEditing,
+                // Dec 23 (user): in the look / film editor (or NEW LOOK) the picture takes no gestures: a pinch
+                // changed lens (slowly) and a double tap toggled the loupe unseen, open after leaving the editor.
+                onViewfinderPinch = if (!zoomOn || lookEditing) null else { factor -> setZoom(zoom * factor) },
                 // Night sky (Dec 18, user): double-tap always brings the loupe back (it opens there on its own).
                 longExposureHint = !night,
                 // Dec 19 (user): a tap in AF-L unlocks (focuses as in AF); METER on Spot meters where a tap focuses.
                 // A long press focuses and locks there, and meters there in A. Night keeps the old gestures (its sky
                 // focus is manual).
-                onViewfinderFocusTap = if (night) null else { p ->
+                onViewfinderFocusTap = if (night || lookEditing) null else { p ->
                     dispatch(com.rawr.camera.architecture.TapFocusAt(p))
                     if (quick.rawrAe.enabled && quick.rawrAe.metering == RawrMetering.Spot &&
                         state.exposureControl.mode == ExposureMode.Auto)
                         dispatch(com.rawr.camera.architecture.ActivateSpotAe(p))
                 },
-                onViewfinderLongPress = if (night || !state.capabilities.tapAfSupported) null else { p ->
+                onViewfinderLongPress = if (night || lookEditing || !state.capabilities.tapAfSupported) null else { p ->
                     dispatch(com.rawr.camera.architecture.LockFocusAt(p))
                     val meter = state.exposureControl.mode == ExposureMode.Auto
                     if (meter) dispatch(com.rawr.camera.architecture.ActivateSpotAe(p))
@@ -2315,7 +2320,7 @@ internal fun X14uCaptureLayout(
                     lockNoticeAt = System.nanoTime()
                 },
                 notice = lockNotice,
-                onViewfinderDoubleTap = if ((!loupeSettings.doubleTap && !astroLock) || isVideo) null else { fx, fy ->
+                onViewfinderDoubleTap = if ((!loupeSettings.doubleTap && !astroLock) || isVideo || lookEditing) null else { fx, fy ->
                     if (loupeOpen) {
                         loupeOpen = false
                     } else {
@@ -2325,7 +2330,7 @@ internal fun X14uCaptureLayout(
                 },
                 onViewfinderSwipe = { direction ->
                     when {
-                        filmFull -> Unit
+                        filmFull || lookEditing -> Unit
                         direction > 0 -> if (modesOpen) modesOpen = false else openTools(true)
                         toolsOpen -> openTools(false)
                         // X14U (Dec 13): swipe up = the Modes panel.
