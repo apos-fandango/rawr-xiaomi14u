@@ -22,9 +22,11 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     // {"valid","ageMs","shutterNs","iso","keyEv","p90Ev","clipEv"} (log2 luma, relative to the frame's clip luma).
     std::string nightProbe() const;
     // While on, the scene meter runs on every viewfinder frame even with rawr AE off (Night's manual exposure).
+    // X14U (Dec 23): the probe is cleared only when it turns on. Astro's daylight guard asks for it every 250 ms, and
+    // clearing it on every ask left it invalid at each read (no frame in between), so the guard never fired.
     void setNightProbeActive(bool on) {
-        nightProbeActive_.store(on, std::memory_order_relaxed);
-        if (on) {
+        const bool was = nightProbeActive_.exchange(on, std::memory_order_relaxed);
+        if (on && !was) {
             std::lock_guard<std::mutex> lock(probeMutex_);
             probe_ = NightProbe{};
         }
