@@ -1733,7 +1733,7 @@ internal fun X14uCaptureLayout(
                     // Dec 22, later (user, after Ed): CON first (tonal contrast, every tone look), then the mapper's
                     // main settings (CURVE = the mapper's own contrast); RAWR NTRL has none; a film look only the switches.
                     val toneLuts = renderProfiles.lookLuts.map { ToneLut(it.first, it.second) }
-                    val quickTone = look?.takeIf { !it.filmOn }?.let { toneQuickCells(it, toneLuts, colour = tab == "COLOUR") }
+                    val quickTone = look?.takeIf { !it.filmOn }?.let { toneQuickCells(it, toneLuts, colour = tab == "COLOUR", saved = renderProfiles.savedLook) }
                     val mapperCells = when {
                         quickTone != null -> quickTone.map { X14uCell(it.key, it.value, it.label, changed = it.changed) } +
                             if (tab != "COLOUR" && look.tonemap == com.rawr.camera.settings.model.LookTonemap.CustomCurve)

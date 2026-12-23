@@ -1208,20 +1208,30 @@ private val QuickColour = listOf("saturation" to "SAT", "vibrance" to "VIB", "br
  * X14U (Dec 22, user): the capture screen's TONE ([colour] false) or COLOUR row of a tone look under Rextone, at most
  * six cells with LOCAL TONE / DEHAZE (the rest stay in the editor). A cell edits the look.
  */
-internal fun toneQuickCells(look: LookSettings, luts: List<ToneLut>, colour: Boolean): List<ToneQuickCell> {
+internal fun toneQuickCells(
+    look: LookSettings, luts: List<ToneLut>, colour: Boolean, saved: LookSettings? = null
+): List<ToneQuickCell> {
     val balance = toneRows(look, ToneSection.Colour, "Balance", luts, 0, 0, 0)
     val mapper = toneRows(look, ToneSection.Tonemap, null, luts, 0, 0, 0)
+    // X14U (Dec 23, user): a lit cell means an unsaved change: compared with the look as saved (the "•" after its
+    // name), not with the tone mapper's defaults. No saved look: against the defaults as before.
+    val savedRows = saved?.let {
+        toneRows(it, ToneSection.Colour, "Balance", luts, 0, 0, 0) + toneRows(it, ToneSection.Tonemap, null, luts, 0, 0, 0)
+    }
+    fun ToneRow.unsaved(): Boolean = savedRows?.let { rows ->
+        rows.firstOrNull { it.key == key && it::class == this::class }?.let { it.valueText() != valueText() } ?: true
+    } ?: changed
     val picked: List<Pair<ToneRow, String>> = if (colour) QuickColour.mapNotNull { (k, short) -> balance.firstOrNull { it.key == k }?.let { it to short } }
         else listOfNotNull(balance.firstOrNull { it.key == LookControl.CbContrast.key }?.let { it to "CON" }) +
             QuickTone[look.tonemap].orEmpty().mapNotNull { (k, short) -> mapper.firstOrNull { it.key == k }?.let { it to short } }
     return picked.mapNotNull { (r, short) ->
         when (r) {
             is ToneRow.Slider -> ToneQuickCell(r.key, short, fmt(r.value * r.scale, r.decimals) + if (r.unit.trim() == "%") "%" else "",
-                r.changed, raw = r.value, default = r.default, min = r.min, max = r.max, step = r.step, decimals = r.decimals,
+                r.unsaved(), raw = r.value, default = r.default, min = r.min, max = r.max, step = r.step, decimals = r.decimals,
                 unit = r.unit, scale = r.scale) { l, v -> r.set(l, v) }
-            is ToneRow.Choice -> ToneQuickCell(r.key, short, r.options.getOrElse(r.selected) { "–" }.take(8), r.changed,
+            is ToneRow.Choice -> ToneQuickCell(r.key, short, r.options.getOrElse(r.selected) { "–" }.take(8), r.unsaved(),
                 options = r.options, selected = r.selected) { l, i -> r.pick(l, i.toInt()) }
-            is ToneRow.Switch -> ToneQuickCell(r.key, short, if (r.on) "On" else "Off", r.changed,
+            is ToneRow.Switch -> ToneQuickCell(r.key, short, if (r.on) "On" else "Off", r.unsaved(),
                 options = listOf("Off", "On"), selected = if (r.on) 1 else 0) { l, i -> if ((i >= .5f) != r.on) r.toggle(l) else l }
             else -> null
         }
