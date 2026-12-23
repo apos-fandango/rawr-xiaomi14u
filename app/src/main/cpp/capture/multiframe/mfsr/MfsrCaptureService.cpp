@@ -203,12 +203,17 @@ void MfsrCaptureService::releaseIdleArena() noexcept {
             // Held across the release so start() cannot begin a merge meanwhile.
             std::lock_guard<std::mutex> lock(queueMutex_);
             int result = -1;
-            if (!workerActive_ && spooling_.load(std::memory_order_acquire) == 0)
+            if (!workerActive_ && spooling_.load(std::memory_order_acquire) == 0) {
                 result = burstCoordinator_.releaseArenaIfIdle();
+                // X14U (Dec 23, GPU_ALLOC after a shot): the persistent still engines kept ~310 MB of full-size
+                // images (96 MB x2, 24 MB x4) until the next shot. Dropped with the arena; the next merge rebuilds
+                // them (their pipelines come from the pipeline cache).
+                if (result >= 0) renderedStill_.reset();
+            }
             if (result < 0) arenaMayBeHeld_ = true;  // busy: try again later
             arenaReleaseRunning_ = false;
-            if (result > 0) {
-                LOGI("MULTIFRAME_ARENA_RELEASED idleS=%.0f tookMs=%.1f", idleS,
+            if (result >= 0) {
+                LOGI("MULTIFRAME_ARENA_RELEASED arena=%d idleS=%.0f tookMs=%.1f", result, idleS,
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
                 LOGI("GPU_ALLOC after release, since the shot: %s",
                      ::rawrcam::vulkan::dispatch::memorySummary(memoryMark_.load()).c_str());
