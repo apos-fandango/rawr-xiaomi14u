@@ -2504,7 +2504,7 @@ internal fun X14uCaptureLayout(
                     val nightHint = when {
                         !night || nightRunning -> null
                         nightWaitLeft != null -> "Waiting for a steady phone · ${nightWaitLeft} s"
-                        nightGaveUpAt != 0L -> "Not steady · put the phone on a tripod or a steady surface"
+                        nightGaveUpAt != 0L -> "Not steady · use a tripod or a steady surface"
                         nightSkyDaylight -> if (com.rawr.camera.night.NightSettings.starView ==
                             com.rawr.camera.night.NightSettings.StarView.Auto) "Too bright for the night sky · normal view"
                             else "Too bright for the night sky"
@@ -2638,7 +2638,8 @@ internal fun X14uCaptureLayout(
                             DeviceLandscapeSide.turnDegrees > 0f -> 0
                             else -> 3
                         },
-                        startTopInset = if (astroLock && orientation != Orientation.Landscape) 28.dp else 0.dp,
+                        // Dec 23 (user: it covered the advice row): under every status row there is (about 34 dp each).
+                        startTopInset = if (astroLock && orientation != Orientation.Landscape) 8.dp + 34.dp * maxOf(1, statusRows) else 0.dp,
                         // Night sky (Dec 18): star peaking on the RAW under the box while no run goes.
                         starFocusD = if (astroLock && !nightRunning) nightAskedD else null,
                         // Let go: focus there (AF / AF-L; MF keeps its distance, peaking shows in the loupe). Not
