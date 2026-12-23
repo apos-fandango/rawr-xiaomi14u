@@ -38,6 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -256,7 +259,31 @@ internal fun X14uToneEditorPanel(
     var curveChannel by remember { mutableIntStateOf(0) }
     val latest by rememberUpdatedState(look)
     val change by rememberUpdatedState(onChange)
-    val edit: ((LookSettings) -> LookSettings) -> Unit = { f -> change(f(latest)) }
+    // X14U (Dec 23, user): undo / redo while the editor is open. A burst of edits (a slider drag, a curve point moved)
+    // is one step: a pause of over half a second starts the next. Up to 50 steps; ✕ still drops them all.
+    val undo = remember { androidx.compose.runtime.mutableStateListOf<LookSettings>() }
+    val redo = remember { androidx.compose.runtime.mutableStateListOf<LookSettings>() }
+    var lastEditAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val edit: ((LookSettings) -> LookSettings) -> Unit = { f ->
+        val before = latest
+        val after = f(before)
+        if (after != before) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastEditAt > 500L || undo.isEmpty()) {
+                undo.add(before)
+                if (undo.size > 50) undo.removeAt(0)
+            }
+            lastEditAt = now
+            redo.clear()
+        }
+        change(after)
+    }
+    val stepBack: () -> Unit = {
+        undo.removeLastOrNull()?.let { prev -> redo.add(latest); lastEditAt = 0L; change(prev) }
+    }
+    val stepForward: () -> Unit = {
+        redo.removeLastOrNull()?.let { next -> undo.add(latest); lastEditAt = 0L; change(next) }
+    }
     val part = section.parts.getOrNull(partIndex.coerceIn(0, (section.parts.size - 1).coerceAtLeast(0)))
 
     Column(
@@ -280,6 +307,10 @@ internal fun X14uToneEditorPanel(
                     Box(Modifier.size(6.dp).background(accent, CircleShape))
                 }
             }
+            ToneHistoryButton(redo = false, enabled = undo.isNotEmpty(), onClick = stepBack)
+            Spacer(Modifier.width(8.dp))
+            ToneHistoryButton(redo = true, enabled = redo.isNotEmpty(), onClick = stepForward)
+            Spacer(Modifier.width(8.dp))
             FilmCompareKnob(onCompare)
             Spacer(Modifier.width(8.dp))
             X14uTextRoundButton("✓", true, orientation, onSave)
@@ -1167,4 +1198,39 @@ internal fun toneQuickCells(look: LookSettings, luts: List<ToneLut>, colour: Boo
             else -> null
         }
     }
+}
+
+/** Material's rounded "undo" arrow (24-unit box); mirrored for redo. */
+private const val UNDO_ARROW_PATH =
+    "M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L3.71,8.71C3.08,8.08 2,8.52 2,9.41V15c0,0.55 0.45,1 1,1h5.59c0.89,0 " +
+        "1.34,-1.08 0.71,-1.71l-1.91,-1.91c1.39,-1.16 3.16,-1.88 5.12,-1.88c3.16,0 5.89,1.84 7.19,4.5c0.27,0.56 " +
+        "0.91,0.84 1.5,0.64c0.71,-0.23 1.07,-1.04 0.75,-1.72C20.23,10.42 16.65,8 12.5,8z"
+
+/** Undo / redo in the editor's header: a round button like ✕ and ✓, dimmed while there is no step to take. */
+@Composable
+private fun ToneHistoryButton(redo: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val haptics = LocalCaptureHaptics.current
+    val classic = isClassicStyle()
+    val arrow = remember { androidx.compose.ui.graphics.vector.PathParser().parsePathString(UNDO_ARROW_PATH).toPath() }
+    val ink = (if (classic) ClassicColors.KnobText.copy(alpha = .9f) else Color.White.copy(alpha = .85f))
+        .let { if (enabled) it else it.copy(alpha = it.alpha * .35f) }
+    Box(
+        Modifier
+            .size(if (classic) 44.dp else 36.dp)
+            .then(
+                if (classic) Modifier.drawBehind { drawMetalKnob(center, this.size.minDimension / 2f) }
+                else Modifier.background(Color.White.copy(alpha = .12f), CircleShape)
+            )
+            .then(if (enabled) Modifier.captureClickable(shape = CircleShape) { haptics.selection(); onClick() } else Modifier)
+            .semantics { contentDescription = if (redo) "Redo" else "Undo" }
+            .drawWithContent {
+                drawContent()
+                val box = 17.dp.toPx()
+                translate(center.x - box / 2f, center.y - box / 2f) {
+                    scale(if (redo) -1f else 1f, 1f, Offset(box / 2f, box / 2f)) {
+                        scale(box / 24f, box / 24f, Offset.Zero) { drawPath(arrow, ink) }
+                    }
+                }
+            }
+    )
 }

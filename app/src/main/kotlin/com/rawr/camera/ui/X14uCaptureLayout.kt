@@ -686,7 +686,9 @@ internal fun X14uCaptureLayout(
         presetsOpen = false
         presetSheet = null
         timedOpen = false
-        open
+        // Dec 23 (user): with the look or film editor (or NEW LOOK) open, a tap on the picture does nothing: no
+        // focus square, the editor stays.
+        open || toneBefore != null || filmEdit != null || newLookOpen
     }
     val openTools: (Boolean) -> Unit = { open ->
         if (open) {
