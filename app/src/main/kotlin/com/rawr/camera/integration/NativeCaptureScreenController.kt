@@ -654,7 +654,6 @@ class NativeCaptureScreenController(
         nightGuardJob = scope.launch {
             var over = 0
             var under = 0
-            var lastKey = Double.NaN
             while (true) {
                 delay(250L)
                 if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) {
@@ -664,9 +663,8 @@ class NativeCaptureScreenController(
                 coordinator.setNightProbeActive(true)
                 val j = runCatching { org.json.JSONObject(coordinator.nightProbe()) }.getOrNull() ?: continue
                 if (!j.optBoolean("valid") || j.optDouble("ageMs") > 1_500.0) continue
+                // No same-frame check by value: a white (clipped) view reads the same every frame (user, Dec 23).
                 val key = j.optDouble("keyEv")
-                if (key == lastKey) continue  // the same frame again
-                lastKey = key
                 val frameExposure = j.optDouble("shutterNs") / 1e9 * j.optDouble("iso")
                 if (!(frameExposure > 0.0)) continue
                 val shot = com.rawr.camera.night.NightPlanner.plan(plan, com.rawr.camera.night.NightSettings.timeS.value,
