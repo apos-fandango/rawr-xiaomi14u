@@ -124,9 +124,10 @@ internal class CaptureSettingsSync(
         }
         syncSetting({ it.effectiveVideoBitDepth() }) { prewarmVideo() }
         syncSetting({ it.experimentalZeroCopyEnabled }) { previewCoordinator.setExperimentalZeroCopy(it) }
-        // X14U (Nov 20): `adb shell setprop debug.rawr.video_mf_off 1` stops the HDR+ frame ring in Video (it copies
-        // every RAW frame for a burst video never takes); read on each settings change, so switch modes after setting it.
-        syncSetting({ it.experimentalMultiframeEnabled && !(it.isVideo && DebugProps.int("debug.rawr.video_mf_off") == 1) }) {
+        // X14U: the multiframe frame ring is off in Video: it held 33 RAW frames (0.6 GB, 0.8 GB with DCG, user's 4K30
+        // take, Dec 23) and copied every frame for a burst video never takes. `adb shell setprop debug.rawr.video_mf_off
+        // 0` keeps it (the old behaviour); read on each settings change, so switch modes after setting it.
+        syncSetting({ it.experimentalMultiframeEnabled && !(it.isVideo && DebugProps.int("debug.rawr.video_mf_off", 1) != 0) }) {
             previewCoordinator.setExperimentalMultiframeEnabled(it)
         }
         syncSetting({ it.persistentEngineEnabled }) { previewCoordinator.setPersistentEngineEnabled(it) }

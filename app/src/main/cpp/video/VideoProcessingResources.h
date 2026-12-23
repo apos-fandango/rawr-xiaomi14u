@@ -71,6 +71,9 @@ class VideoProcessingResources final {
         rawrcam::vulkan::OwnedImage dummyMonitor{};
         std::array<VkQueryPool, rawrcam::imaging::kRealtimeFramesInFlight> stagePools{};
         std::array<VkQueryPool, rawrcam::imaging::kRealtimeFramesInFlight> monitorPools{};
+        // X14U (Dec 23): built here (prewarm) rather than on the first recorded frame.
+        std::array<std::unique_ptr<develop::rendered::DcpRenderStage>, rawrcam::imaging::kRealtimeFramesInFlight> dcp{};
+        std::unique_ptr<develop::rendered::DynamicRangeStage> dynamicRange;
         Prepared() = default;
         Prepared(Prepared&&) = default;
         Prepared& operator=(Prepared&&) = delete;

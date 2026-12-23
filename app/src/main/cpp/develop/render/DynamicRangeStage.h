@@ -79,6 +79,9 @@ class DynamicRangeStage final {
     std::uint64_t deviceBytes() const;
     // Frees the scratch (pipelines stay). No work may be in flight.
     void releaseScratch() noexcept;
+    // X14U (Dec 23): builds the Local tone and Dehaze pipelines now (video prepares it before the first take: built
+    // on the first recorded frame it held the render thread ~1.1 s, 31 frames dropped). False when unavailable.
+    bool prewarm() { return ensure(); }
     VkDevice device() const noexcept { return gpu_.device; }
 
    private:

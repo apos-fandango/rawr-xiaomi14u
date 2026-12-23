@@ -207,6 +207,24 @@ VideoProcessingResources::Prepared VideoProcessingResources::prepare(rawrcam::vu
         }
     }
     out.lookSync = makeLookSync(*out.tonemap, renderLut);
+    // X14U (Dec 23, user's 4K30 take): the DCP stages and the look's Local tone / Dehaze stage were built on the first
+    // recorded frame, holding the render thread ~1.1 s (31 frames dropped at the start). Built here instead, before
+    // the take; a failure leaves them to be built on demand as before.
+    try {
+        for (auto& stage : out.dcp)
+            stage = std::make_unique<develop::rendered::DcpRenderStage>(context.physicalDevice(), context.device(), true);
+        if (renderLut && renderLut->lookStage) {
+            out.dynamicRange = std::make_unique<develop::rendered::DynamicRangeStage>(
+                context.gpuContext(), rawrcam::imaging::kRealtimeFramesInFlight, [](const std::string& line) {
+                    __android_log_print(ANDROID_LOG_WARN, "RawrNativeVideo", "%s", line.c_str());
+                });
+            out.dynamicRange->prewarm();
+        }
+    } catch (const std::exception& error) {
+        __android_log_print(ANDROID_LOG_WARN, "RawrNativeVideo", "VIDEO_STAGE_PREWARM_FAIL %s", error.what());
+        for (auto& stage : out.dcp) stage.reset();
+        out.dynamicRange.reset();
+    }
     return out;
 }
 void VideoProcessingResources::install(Prepared&& prepared) {
@@ -220,6 +238,8 @@ void VideoProcessingResources::install(Prepared&& prepared) {
     fast_ = std::move(prepared.fast);
     fastForced_ = prepared.fastForced;
     post_ = std::move(prepared.post);
+    for (uint32_t i = 0; i < dcp_.size(); ++i) dcp_[i] = std::move(prepared.dcp[i]);
+    dynamicRange_ = std::move(prepared.dynamicRange);
     for (uint32_t i = 0; i < monitor_.size(); ++i) {
         monitor_[i] = prepared.monitor[i];
         prepared.monitor[i] = {};
