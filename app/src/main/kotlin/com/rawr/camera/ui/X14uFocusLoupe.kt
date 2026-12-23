@@ -66,6 +66,8 @@ internal fun X14uFocusLoupe(
     startCorner: Int = 0,
     /** Extra room above it when it opens in a top corner (Dec 9: Astro in portrait opens under the status line). */
     startTopInset: Dp = 0.dp,
+    /** Dec 23: kept clear at the bottom when the loupe starts in a bottom corner. */
+    startBottomInset: Dp = 0.dp,
     /**
      * X14U Night star peaking (Dec 18): the lens position asked (dioptres) while it measures the stars under the box on
      * the RAW; null: off. Each star measured well enough gets a ring, red (soft) → yellow → green (sharpest).
@@ -96,7 +98,7 @@ internal fun X14uFocusLoupe(
         val window = floatArrayOf(cx - ww / 2f, cy - wh / 2f, cx + ww / 2f, cy + wh / 2f)
         // The chosen corner, unless the spot being magnified sits under it: then the other side.
         fun cornerOrigin(c: Int): Pair<Dp, Dp> =
-            (if (c % 2 == 0) margin else fw - w - margin) to (if (c < 2) margin + startTopInset else fh - h - margin)
+            (if (c % 2 == 0) margin else fw - w - margin) to (if (c < 2) margin + startTopInset else fh - h - margin - startBottomInset)
         val chosen = run {
             val (x, y) = cornerOrigin(corner)
             val overlaps = window[2] * fw.value > x.value && window[0] * fw.value < (x + w).value &&

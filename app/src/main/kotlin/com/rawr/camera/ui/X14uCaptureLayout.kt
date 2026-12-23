@@ -360,7 +360,9 @@ private data class X14uCell(
     /** Dec 18: set by the mode (Night's frame shutter): a small lock next to the label. */
     val locked: Boolean = false,
     /** Dec 21: after the label in the soft accent (WB: a tint set by hand, "−7G"). */
-    val labelSuffix: String? = null
+    val labelSuffix: String? = null,
+    /** Dec 23 (Astro ★ F): drawn as unavailable but still tappable (the tap says why). */
+    val muted: Boolean = false
 )
 
 /** What the control area shows for the selected cell. */
@@ -866,6 +868,15 @@ internal fun X14uCaptureLayout(
     val nightSteady by rememberNightSteady(night && !nightRunning)
     val nightPressScope = androidx.compose.runtime.rememberCoroutineScope()
     val nightSteadyNow = androidx.compose.runtime.rememberUpdatedState(nightSteady)
+    // Astro star focus (Dec 23, user: no loupe without a dark sky or a steady phone). The tap itself shakes the phone,
+    // so "steady" counts until 1.5 s after it last was; an open loupe stays while the ruler is touched.
+    val nightSteadyEndMs = remember { longArrayOf(0L) }
+    LaunchedEffect(nightSteady) { if (!nightSteady) nightSteadyEndMs[0] = android.os.SystemClock.uptimeMillis() }
+    val astroFocusSteady: () -> Boolean = {
+        nightSteadyNow.value || android.os.SystemClock.uptimeMillis() - nightSteadyEndMs[0] < 1_500L
+    }
+    val astroFocusOk: () -> Boolean = { !nightDaylight && astroFocusSteady() }
+    val astroFocusBlocked: () -> String = { if (nightDaylight) "Too bright for star focus" else "Set the phone down first" }
     // Astro's steadiness gate (Dec 23, user; as Google Camera's Astro): a sky plan starts only on a steady phone. Not
     // steady at the press: it waits up to NIGHT_STEADY_WAIT_S for the phone to be still (the seconds left show under
     // the plan line), then gives up with no photo; Photo is the handheld night shot. A press while it waits cancels.
@@ -1081,6 +1092,9 @@ internal fun X14uCaptureLayout(
         }
     }
     LaunchedEffect(astroLock, loupeOpen) { com.rawr.camera.night.NightRun.hidePeaking = astroLock && !loupeOpen }
+    LaunchedEffect(astroLock, nightDaylight) {
+        if (astroLock && nightDaylight && loupeOpen) { loupeOpen = false; astroLoupe[0] = false }
+    }
     val astroFocusTapped = remember { arrayOf<String?>(null) }
     LaunchedEffect(selected, astroLock) {
         val was = astroFocusTapped[0]
@@ -1662,7 +1676,8 @@ internal fun X14uCaptureLayout(
                 listOfNotNull(
                     byKey["ev"],
                     nightShot?.let { X14uCell(NIGHT_SS_KEY, nightShutterLabel(it.frameShutterS), "S", locked = true) },
-                    if (astroLock) byKey["af"]?.copy(value = nightFocusLabel(nightAskedD), label = "★ F", auto = false)
+                    if (astroLock) byKey["af"]?.copy(value = nightFocusLabel(nightAskedD), label = "★ F", auto = false,
+                        muted = !astroFocusOk() && !loupeOpen)
                     else byKey["af"],
                     byKey["wb"],
                     if (astroLock) X14uCell(NIGHT_VF_KEY, view.label, "VIEW",
@@ -2381,6 +2396,9 @@ internal fun X14uCaptureLayout(
                 onViewfinderDoubleTap = if ((!loupeSettings.doubleTap && !astroLock) || isVideo || lookEditing) null else { fx, fy ->
                     if (loupeOpen) {
                         loupeOpen = false
+                    } else if (astroLock && !astroFocusOk()) {
+                        lockNotice = astroFocusBlocked()
+                        lockNoticeAt = System.nanoTime()
                     } else {
                         loupeAt = androidx.compose.ui.geometry.Offset(fx, fy)
                         loupeOpen = true
@@ -2478,9 +2496,14 @@ internal fun X14uCaptureLayout(
                             if (shot.tooBright) "${shot.plan.label} · TOO BRIGHT"
                             // Night sky (Dec 19, user's mockup v9): the plan and its ISO; the frame is S in the row.
                             // Dec 23: in daylight the viewfinder is on auto (the advice row below says so).
-                            else if (shot.plan.family == com.rawr.camera.night.NightFamily.Sky && nightDaylight)
-                                "${shot.plan.short} · TOO BRIGHT"
-                            else if (shot.plan.family == com.rawr.camera.night.NightFamily.Sky) "${shot.plan.short} · ISO ${shot.iso}"
+                            // Dec 23 (user): one short state, no plan name (the plan button says it): the steady
+                            // wait, a press that gave up, too bright, else the ISO.
+                            else if (shot.plan.family == com.rawr.camera.night.NightFamily.Sky) when {
+                                nightWaitLeft != null -> "WAIT ${nightWaitLeft} s"
+                                nightGaveUpAt != 0L -> "NOT STEADY"
+                                nightDaylight -> "TOO BRIGHT"
+                                else -> "ISO ${shot.iso}"
+                            }
                             // Dec 12 (user: the time cut off beside TRIPOD NEEDED): the short name (SMOOTH, TRAILS, ASTRO);
                             // the cards carry the full one.
                             else "${shot.plan.short} · ${com.rawr.camera.night.NightPlanner.shotLabel(shot)} · ISO ${shot.iso} · " +
@@ -2499,15 +2522,12 @@ internal fun X14uCaptureLayout(
                         if (night && !nightRunning && nightPlanAsked == com.rawr.camera.night.NightPlan.StarTrails)
                             (if (com.rawr.camera.night.NightSettings.trailsVideo) NIGHT_VIDEO_ON else NIGHT_VIDEO_OFF) else null
                     )
-                    val nightSkyDaylight = nightDaylight && nightShot?.plan?.family == com.rawr.camera.night.NightFamily.Sky
                     // The advice row under the line: the steady wait first, then a give-up, then too bright.
+                    // Dec 23 (user: one line, nothing cut off): Astro says its state in the chip alone; the row
+                    // below is Long exp.'s too-bright advice.
                     val nightHint = when {
                         !night || nightRunning -> null
-                        nightWaitLeft != null -> "Waiting for a steady phone · ${nightWaitLeft} s"
-                        nightGaveUpAt != 0L -> "Not steady · use a tripod or a steady surface"
-                        nightSkyDaylight -> if (com.rawr.camera.night.NightSettings.starView ==
-                            com.rawr.camera.night.NightSettings.StarView.Auto) "Too bright for the night sky · normal view"
-                            else "Too bright for the night sky"
+                        nightShot?.plan?.family == com.rawr.camera.night.NightFamily.Sky -> null
                         nightShot?.tooBright == true -> "Wait for dusk or use an ND filter"
                         else -> null
                     }
@@ -2640,6 +2660,8 @@ internal fun X14uCaptureLayout(
                         },
                         // Dec 23 (user: it covered the advice row): under every status row there is (about 34 dp each).
                         startTopInset = if (astroLock && orientation != Orientation.Landscape) 8.dp + 34.dp * maxOf(1, statusRows) else 0.dp,
+                        // Landscape's bottom-right start corner: clear of the round button there (as the status line).
+                        startBottomInset = if (astroLock && orientation == Orientation.Landscape) 64.dp else 0.dp,
                         // Night sky (Dec 18): star peaking on the RAW under the box while no run goes.
                         starFocusD = if (astroLock && !nightRunning) nightAskedD else null,
                         // Let go: focus there (AF / AF-L; MF keeps its distance, peaking shows in the loupe). Not
@@ -3221,6 +3243,11 @@ internal fun X14uCaptureLayout(
                 filmOpen = false
                 filmSheet = null
                 if (panoLocked) Unit
+                // Astro (Dec 23, user): star focus only in the dark on a steady phone; the tap says why not.
+                else if (panel == null && key == "af" && astroLock && selected != "af" && !loupeOpen && !astroFocusOk()) {
+                    lockNotice = astroFocusBlocked()
+                    lockNoticeAt = System.nanoTime()
+                }
                 else if (panel == null) selected = if (selected == key) null else key
                 else {
                     panelKey = key
@@ -4189,13 +4216,13 @@ private fun X14uCellView(
                 overflow = TextOverflow.Clip,
                 color = when {
                     isOpen -> CaptureColors.Accent
-                    !cell.enabled -> Color.White.copy(alpha = .35f)
+                    !cell.enabled || cell.muted -> Color.White.copy(alpha = .35f)
                     cell.accent -> CaptureColors.Accent
                     cell.changed -> CaptureColors.AccentSoft
                     else -> Color.White
                 }
             )
-            val labelColor = if (isOpen) CaptureColors.Accent else Color.White.copy(alpha = if (cell.enabled) .55f else .25f)
+            val labelColor = if (isOpen) CaptureColors.Accent else Color.White.copy(alpha = if (cell.enabled && !cell.muted) .55f else .25f)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     cell.label,
