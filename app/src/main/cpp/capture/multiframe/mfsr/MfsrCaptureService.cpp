@@ -82,6 +82,7 @@ MfsrCaptureService::MfsrCaptureService(rawrcam::vulkan::VulkanContext& vulkan, s
 }
 
 MfsrCaptureService::~MfsrCaptureService() {
+    if (arenaReleaseThread_.joinable()) arenaReleaseThread_.join();
     stopWorker();
     stopWarm();
     {
@@ -176,23 +177,43 @@ void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
 void MfsrCaptureService::releaseIdleArena() noexcept {
     constexpr auto kArenaIdleRelease = std::chrono::seconds(60);
     const auto now = std::chrono::steady_clock::now();
-    // Held across the release so start() cannot begin a merge meanwhile.
-    std::lock_guard<std::mutex> lock(queueMutex_);
-    if (workerActive_ || spooling_.load(std::memory_order_acquire) > 0) {
-        lastMergeBusy_ = now;
-        return;
+    double idleS = 0.0;
+    {
+        std::lock_guard<std::mutex> lock(queueMutex_);
+        if (workerActive_ || spooling_.load(std::memory_order_acquire) > 0) {
+            lastMergeBusy_ = now;
+            return;
+        }
+        if (!arenaMayBeHeld_ || arenaReleaseRunning_ || now - lastMergeBusy_ < kArenaIdleRelease) return;
+        arenaReleaseRunning_ = true;
+        arenaMayBeHeld_ = false;
+        idleS = std::chrono::duration<double>(now - lastMergeBusy_).count();
     }
-    if (!arenaMayBeHeld_ || now - lastMergeBusy_ < kArenaIdleRelease) return;
-    const auto begin = now;
-    const int result = burstCoordinator_.releaseArenaIfIdle();
-    if (result >= 0) arenaMayBeHeld_ = false;
-    if (result > 0)
-        LOGI("MULTIFRAME_ARENA_RELEASED idleS=%.0f tookMs=%.1f",
-             std::chrono::duration<double>(now - lastMergeBusy_).count(),
-             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+    // Freeing ~0.75 GB took ~90 ms on the viewfinder thread (user's bench, Dec 23): a stutter. Its own thread instead.
+    if (arenaReleaseThread_.joinable()) arenaReleaseThread_.join();  // the previous one has finished
+    try {
+        arenaReleaseThread_ = std::thread([this, idleS] {
+            const auto begin = std::chrono::steady_clock::now();
+            // Held across the release so start() cannot begin a merge meanwhile.
+            std::lock_guard<std::mutex> lock(queueMutex_);
+            int result = -1;
+            if (!workerActive_ && spooling_.load(std::memory_order_acquire) == 0)
+                result = burstCoordinator_.releaseArenaIfIdle();
+            if (result < 0) arenaMayBeHeld_ = true;  // busy: try again later
+            arenaReleaseRunning_ = false;
+            if (result > 0)
+                LOGI("MULTIFRAME_ARENA_RELEASED idleS=%.0f tookMs=%.1f", idleS,
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        });
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(queueMutex_);
+        arenaReleaseRunning_ = false;
+        arenaMayBeHeld_ = true;
+    }
 }
 
 void MfsrCaptureService::reset() noexcept {
+    if (arenaReleaseThread_.joinable()) arenaReleaseThread_.join();
     stopWorker();
     stopWarm();
     burstCoordinator_.reset();

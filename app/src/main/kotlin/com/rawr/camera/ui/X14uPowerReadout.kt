@@ -178,6 +178,10 @@ private fun PowerCard(r: PowerReading?, skipOn: Boolean? = null, onSkip: (Boolea
         }
         // Dec 23: the kernel's count of this app's GPU memory (most Vulkan memory is missing from the line above).
         r.gpuMemMb?.let { mb -> row("GPU mem") { value(if (mb >= 1024) fmt(mb / 1024f, 2) + " GB" else "$mb MB") } }
+        // Dec 23: the phone's available memory; it shows what Rawr's GPU memory takes from other apps.
+        r.freeRamMb?.let { mb ->
+            row("Free RAM") { value(fmt(mb / 1024f, 1) + " GB" + (r.totalRamMb?.let { " of " + fmt(it / 1024f, 1) } ?: "")) }
+        }
         row("View") { value(if (r.fps < 0.5f) "resting" else fmt(r.fps, 0) + " fps") }
         // Dec 22: did a saving idle the GPU or only clock it down? Null where the kernel files aren't readable.
         row("GPU") {

@@ -31,7 +31,9 @@ import java.util.Locale
  * busy percent from the kernel's kgsl files, averaged over the last 10 s; null where Android doesn't let an app read
  * them (the log says which, once: GPU_SYSFS). [gpuMemMb] (Dec 23) is this app's GPU memory from the kernel's kgsl
  * per-process files where readable: Android's "graphics" figure leaves most Vulkan memory out (the multiframe ring
- * alone is 0.84 GB).
+ * alone is 0.84 GB). On the user's phone those files aren't readable (Dec 23), so [freeRamMb] (the system's available
+ * memory, ActivityManager) shows what Rawr's GPU memory takes from everything else: it rises when the merge arena is
+ * freed.
  */
 data class PowerReading(
     val watts: Float?,
@@ -50,7 +52,9 @@ data class PowerReading(
     val on: String,
     val gpuMhz: Int? = null,
     val gpuBusy: Int? = null,
-    val gpuMemMb: Int? = null
+    val gpuMemMb: Int? = null,
+    val freeRamMb: Int? = null,
+    val totalRamMb: Int? = null
 )
 
 /**
@@ -90,6 +94,8 @@ class PowerMonitor(
     private var gpuProbed = false
     private var gpuMemFiles: List<File> = emptyList()
     private var gpuMemMb: Int? = null
+    private var freeRam: Pair<Int, Int>? = null
+    private val activities = context.getSystemService(android.app.ActivityManager::class.java)
 
     /** Finds which GPU files this app may read (SELinux decides; varies by ROM). Once per process. */
     private fun probeGpu() {
@@ -201,6 +207,11 @@ class PowerMonitor(
 
         if (memory == null || log) {
             gpuMemMb = readGpuMemMb()
+            freeRam = runCatching {
+                val info = android.app.ActivityManager.MemoryInfo()
+                activities?.getMemoryInfo(info)
+                Pair((info.availMem / (1024 * 1024)).toInt(), (info.totalMem / (1024 * 1024)).toInt())
+            }.getOrNull()?.takeIf { it.second > 0 }
             memory = runCatching {
                 val info = Debug.MemoryInfo()
                 Debug.getMemoryInfo(info)
@@ -217,7 +228,8 @@ class PowerMonitor(
         val on = runCatching(state).getOrDefault("")
         val reading = PowerReading(
             watts, milliamps, volts, plugged, heat, headroom, batteryC, cpu, cores,
-            memory?.first, memory?.second, memory?.third, fps, on, gpuMhz, gpuBusy, gpuMemMb
+            memory?.first, memory?.second, memory?.third, fps, on, gpuMhz, gpuBusy, gpuMemMb,
+            freeRam?.first, freeRam?.second
         )
         if (active) mutableReading.value = reading
         if (log) write(why, reading)
@@ -229,11 +241,12 @@ class PowerMonitor(
         Log.i(
             TAG,
             ("THERMAL %s status=%d headroom=%.2f battery=%sC appMin=%.1f power=%sW current=%smA volt=%sV plugged=%d " +
-                "cpu=%.1f%% pssMB=%s nativeMB=%s gfxMB=%s fps=%.1f gpuMHz=%s gpuBusy=%s gpuMemMB=%s on=%s").format(
+                "cpu=%.1f%% pssMB=%s nativeMB=%s gfxMB=%s fps=%.1f gpuMHz=%s gpuBusy=%s gpuMemMB=%s freeMB=%s on=%s").format(
                 Locale.ROOT, why, r.heat, r.headroom, f(r.batteryC).ifEmpty { "?" }, appMin, f(r.watts, 2).ifEmpty { "?" },
                 r.milliamps?.toString() ?: "?", f(r.volts, 2).ifEmpty { "?" }, if (r.plugged) 1 else 0, r.cpu,
                 r.memoryMb?.toString() ?: "?", r.nativeMb?.toString() ?: "?", r.graphicsMb?.toString() ?: "?", r.fps,
-                r.gpuMhz?.toString() ?: "?", r.gpuBusy?.toString() ?: "?", r.gpuMemMb?.toString() ?: "?", r.on
+                r.gpuMhz?.toString() ?: "?", r.gpuBusy?.toString() ?: "?", r.gpuMemMb?.toString() ?: "?",
+                r.freeRamMb?.toString() ?: "?", r.on
             )
         )
         runCatching {
@@ -254,7 +267,7 @@ class PowerMonitor(
                     r.heat.toString(), f(r.headroom, 2), f(r.batteryC), f(r.cpu), r.cores.toString(),
                     r.memoryMb?.toString() ?: "", r.nativeMb?.toString() ?: "", r.graphicsMb?.toString() ?: "",
                     f(r.fps), f(appMin), r.gpuMhz?.toString() ?: "", r.gpuBusy?.toString() ?: "",
-                    r.gpuMemMb?.toString() ?: "", "\"${r.on}\""
+                    r.gpuMemMb?.toString() ?: "", r.freeRamMb?.toString() ?: "", "\"${r.on}\""
                 ).joinToString(","))
                 append('\n')
             })
@@ -264,7 +277,7 @@ class PowerMonitor(
     companion object {
         const val LOG_FILE = "rawr_power_log.csv"
         private const val CSV_HEADER =
-            "time,why,watts,mA,volts,plugged,heat,headroom,batteryC,cpuPct,cores,pssMB,nativeMB,gfxMB,fps,appMin,gpuMHz,gpuBusy,gpuMemMB,on"
+            "time,why,watts,mA,volts,plugged,heat,headroom,batteryC,cpuPct,cores,pssMB,nativeMB,gfxMB,fps,appMin,gpuMHz,gpuBusy,gpuMemMB,freeMB,on"
         private const val TAG = "RawrThermal"
         private const val PERIOD_MS = 2_000L
         /** A log line every 5 samples (10 s). */
