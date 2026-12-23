@@ -285,7 +285,8 @@ internal fun X14uToneEditorPanel(
         val before = latest
         val after = f(before)
         if (after != before) {
-            val (name, value) = stepLabel(before, after, section, part, luts, wheel, eqMode, eqColour, curveChannel)
+            val openPart = section.parts.getOrNull(partIndex.coerceIn(0, (section.parts.size - 1).coerceAtLeast(0)))
+            val (name, value) = stepLabel(before, after, section, openPart, luts, wheel, eqMode, eqColour, curveChannel)
             record(before, after, name, value)
         }
         change(after)
