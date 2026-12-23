@@ -124,16 +124,22 @@ RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& i
     // be filled even when experimentalZeroCopy would otherwise skip the
     // transfer path entirely. Preview keeps reading the import buffer
     // (useBufferDirect) while the bridge feeds the ring.
-    const bool multiframeBridgeFill = in.diagnosticMode == 0u && in.multiframeEnabled && in.experimentalZeroCopy;
+    // X14U (Dec 23): with pushToRing the ring copies straight from the camera buffer below and nothing reads a bridge.
+    const bool ringDirect = in.diagnosticMode == 0u && in.multiframeEnabled && in.experimentalZeroCopy &&
+                            static_cast<bool>(in.pushToRing);
+    const bool multiframeBridgeFill =
+        in.diagnosticMode == 0u && in.multiframeEnabled && in.experimentalZeroCopy && !ringDirect;
     const bool rawTransferCopy = (in.diagnosticMode == 0u && !in.experimentalZeroCopy) || in.diagnosticMode == 9u ||
                                  zeroCopySweep || bufferImportParity || multiframeBridgeFill;
     const VkPipelineStageFlags rawReadStage =
-        separateTransferReference
-            ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
-            : (rawTransferCopy ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        (separateTransferReference
+             ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+             : (rawTransferCopy ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT)) |
+        (ringDirect ? VK_PIPELINE_STAGE_TRANSFER_BIT : 0u);
     const VkAccessFlags rawReadAccess =
-        separateTransferReference ? VK_ACCESS_SHADER_READ_BIT
-                                  : (rawTransferCopy ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_SHADER_READ_BIT);
+        (separateTransferReference ? VK_ACCESS_SHADER_READ_BIT
+                                   : (rawTransferCopy ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_SHADER_READ_BIT)) |
+        (ringDirect ? VK_ACCESS_TRANSFER_READ_BIT : 0u);
 
     acquireRawInputImage(slot.command, in.raw, in.queueFamily, rawReadStage, rawReadAccess);
     if (separateTransferReference) {
@@ -214,6 +220,31 @@ RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& i
         vkCmdPipelineBarrier(slot.command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1,
                              &importBarrier, 0, nullptr);
+    }
+    if (ringDirect) {
+        // The ring's copy of this frame, straight from the camera buffer (by its row stride when imported as a
+        // buffer, as the bridge did). Read-after-read with the stages below; the ring orders its own image.
+        const bool fromBuffer = useBufferDirect;
+        in.pushToRing(slot.command, [&in, fromBuffer](VkCommandBuffer cmd, VkImage dst) {
+            if (fromBuffer) {
+                VkBufferImageCopy region{};
+                region.bufferRowLength = in.raw.importBufferStridePixels;
+                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                region.imageExtent = {in.rawWidth, in.rawHeight, 1};
+                vkCmdCopyBufferToImage(cmd, in.raw.importBuffer, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                                       &region);
+            } else {
+                VkImageCopy cp{};
+                cp.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                cp.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                cp.extent = {in.rawWidth, in.rawHeight, 1};
+                vkCmdCopyImage(cmd, in.raw.image, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               1, &cp);
+            }
+        });
+        if (auditSubmitCount < 3u && audit_)
+            audit_("MULTIFRAME_RING_DIRECT generation=" + std::to_string(in.generation) +
+                   " source=" + (fromBuffer ? "import_buffer" : "import_image"));
     }
     if (in.diagnosticMode == 6u) {
         if (slot.rawCopy.image == VK_NULL_HANDLE)

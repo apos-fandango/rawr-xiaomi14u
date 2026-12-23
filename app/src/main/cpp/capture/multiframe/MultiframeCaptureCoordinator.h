@@ -25,6 +25,10 @@ class MultiframeCaptureCoordinator final {
     void shutdown() noexcept;
     void recordFrame(VkCommandBuffer command, VkImage rawCopy, uint64_t timestampNs,
                      const metadata::FrameMetadataSnapshot& metadata, const color::FrameColorTransform& color);
+    // X14U (Dec 23): the caller records the copy into the ring image (straight from the camera buffer).
+    bool recordFrameWith(VkCommandBuffer command, const rawr::zsl_ring::RawImageRing::CopyInto& copy,
+                         uint64_t timestampNs, const metadata::FrameMetadataSnapshot& metadata,
+                         const color::FrameColorTransform& color);
     void commitFrame(uint64_t timestampNs) noexcept;
     void discardFrame(uint64_t timestampNs) noexcept;
     void retireFrame(uint64_t timestampNs) noexcept;

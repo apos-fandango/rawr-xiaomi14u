@@ -1,5 +1,6 @@
 #include <sys/system_properties.h>
 #include "pipeline/RealtimePipeline.h"
+#include "pipeline/RingDirect.h"
 
 #include <android/hardware_buffer.h>
 #include <android/log.h>
@@ -147,6 +148,10 @@ void RealtimePipeline::emit(const std::string& line) const {
 }
 void RealtimePipeline::ensureMultiframeBridge() {
     if (!configured_ || !vulkanContext_.device()) return;
+    // X14U (Dec 23): the ring copies straight from the camera buffer; no bridge to allocate (zero-copy + buffer import).
+    if (ringDirectEnabled() && realtime_.experimentalZeroCopy() && realtime_.diagnosticMode() == 0u &&
+        (vulkanContext_.ahbExternalBufferFeatures() & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) != 0)
+        return;
     bool allocated = false;
     {
         // In-flight slots may still reference the old (null) bridge; idle the
@@ -314,7 +319,8 @@ bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, ui
             (vulkanContext_.ahbExternalBufferFeatures() & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) != 0;
         const uint32_t diagMode = realtime_.diagnosticMode();
         const bool bridgeNeeded = !realtime_.experimentalZeroCopy() || !bufferImportCapable ||
-                                  capturePort_.multiframeEnabled() || diagMode == 6u ||
+                                  (capturePort_.multiframeEnabled() && (!ringDirectEnabled() || diagMode != 0u)) ||
+                                  diagMode == 6u ||
                                   diagMode == 9u || (diagMode >= 11u && diagMode <= 16u);
         if (audit_) {
             audit_(std::string("FRAME_SLOTS_BRIDGE_COPY ") + (bridgeNeeded ? "retained" : "released") +

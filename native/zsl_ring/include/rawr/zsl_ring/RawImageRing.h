@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -35,6 +36,13 @@ class RawImageRing final : public std::enable_shared_from_this<RawImageRing> {
     RawImageRing& operator=(const RawImageRing&) = delete;
     std::optional<RawImageRef> recordPush(VkCommandBuffer command, RawFrameId frameId, std::uint64_t timestampNs,
                                           VkImage source, VkImageLayout sourceLayout);
+    // X14U (Dec 23): the same, with the caller recording the copy into the chosen ring image (in
+    // TRANSFER_DST_OPTIMAL), e.g. straight from the camera buffer instead of an owned copy of it.
+    using CopyInto = std::function<void(VkCommandBuffer, VkImage)>;
+    std::uint32_t width() const noexcept { return width_; }
+    std::uint32_t height() const noexcept { return height_; }
+    std::optional<RawImageRef> recordPushWith(VkCommandBuffer command, RawFrameId frameId, std::uint64_t timestampNs,
+                                              const CopyInto& copy);
     void discardUnsubmitted(RawFrameId frameId) noexcept;
     void markReady(RawFrameId frameId) noexcept;
     std::size_t frameCount() const;

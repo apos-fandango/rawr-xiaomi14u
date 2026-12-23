@@ -70,8 +70,21 @@ void RawImageRing::destroyEntry(Entry& e) noexcept {
 }
 std::optional<RawImageRef> RawImageRing::recordPush(VkCommandBuffer c, RawFrameId id, std::uint64_t ts, VkImage src,
                                                     VkImageLayout srcLayout) {
+    if (!src) return std::nullopt;
+    return recordPushWith(c, id, ts, [this, src, srcLayout](VkCommandBuffer cmd, VkImage dst) {
+        VkImageCopy cp{};
+        cp.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        cp.srcSubresource.layerCount = 1;
+        cp.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        cp.dstSubresource.layerCount = 1;
+        cp.extent = {width_, height_, 1};
+        vkCmdCopyImage(cmd, src, srcLayout, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+    });
+}
+std::optional<RawImageRef> RawImageRing::recordPushWith(VkCommandBuffer c, RawFrameId id, std::uint64_t ts,
+                                                        const CopyInto& copy) {
     std::lock_guard<std::mutex> l(mutex_);
-    if (!c || !src) return std::nullopt;
+    if (!c || !copy) return std::nullopt;
     const std::size_t active =
         std::count_if(entries_.begin(), entries_.end(), [](const Entry& e) { return e.occupied; });
     std::size_t chosen = entries_.size();
@@ -113,13 +126,7 @@ std::optional<RawImageRef> RawImageRing::recordPush(VkCommandBuffer c, RawFrameI
     b.subresourceRange.layerCount = 1;
     vkCmdPipelineBarrier(c, e.occupied ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
-    VkImageCopy cp{};
-    cp.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    cp.srcSubresource.layerCount = 1;
-    cp.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    cp.dstSubresource.layerCount = 1;
-    cp.extent = {width_, height_, 1};
-    vkCmdCopyImage(c, src, srcLayout, e.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+    copy(c, e.image);
     b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;

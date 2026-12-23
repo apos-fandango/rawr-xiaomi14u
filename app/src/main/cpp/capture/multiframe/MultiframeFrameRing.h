@@ -28,6 +28,10 @@ class MultiframeFrameRing {
     bool observeSubmit(VkCommandBuffer command, VkImage rawCopyImage, std::uint64_t timestampNs,
                        const rawrcam::metadata::FrameMetadataSnapshot& metadata,
                        const rawrcam::color::FrameColorTransform& color);
+    // X14U (Dec 23): the caller records the copy into the ring image (straight from the camera buffer).
+    bool observeSubmitWith(VkCommandBuffer command, const rawr::zsl_ring::RawImageRing::CopyInto& copy,
+                           std::uint64_t timestampNs, const rawrcam::metadata::FrameMetadataSnapshot& metadata,
+                           const rawrcam::color::FrameColorTransform& color);
 
     void commitTimestamp(uint64_t timestampNs) noexcept;
     void discardTimestamp(uint64_t timestampNs) noexcept;

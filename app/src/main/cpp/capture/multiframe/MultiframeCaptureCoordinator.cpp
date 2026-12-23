@@ -48,6 +48,12 @@ void MultiframeCaptureCoordinator::recordFrame(VkCommandBuffer command, VkImage 
                                                const color::FrameColorTransform& color) {
     if (multiframeFrameRing_) multiframeFrameRing_->observeSubmit(command, rawCopy, timestampNs, metadata, color);
 }
+bool MultiframeCaptureCoordinator::recordFrameWith(VkCommandBuffer command,
+                                                   const rawr::zsl_ring::RawImageRing::CopyInto& copy,
+                                                   uint64_t timestampNs, const metadata::FrameMetadataSnapshot& metadata,
+                                                   const color::FrameColorTransform& color) {
+    return multiframeFrameRing_ && multiframeFrameRing_->observeSubmitWith(command, copy, timestampNs, metadata, color);
+}
 void MultiframeCaptureCoordinator::configureFullSize(uint32_t width, uint32_t height, uint32_t cfa) {
     config_ = {width, height, cfa};
     configured_ = true;

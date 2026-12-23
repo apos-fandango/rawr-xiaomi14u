@@ -15,10 +15,32 @@ MultiframeFrameRing::MultiframeFrameRing(VkPhysicalDevice physical, VkDevice dev
 bool MultiframeFrameRing::observeSubmit(VkCommandBuffer command, VkImage rawCopyImage, std::uint64_t timestampNs,
                                         const rawrcam::metadata::FrameMetadataSnapshot& metadata,
                                         const rawrcam::color::FrameColorTransform& color) {
+    if (!ring_ || !rawCopyImage) {
+        latestInputTimestampNs_ = timestampNs;
+        return false;
+    }
+    const VkImage source = rawCopyImage;
+    const std::uint32_t width = ring_->width(), height = ring_->height();
+    return observeSubmitWith(
+        command,
+        [source, width, height](VkCommandBuffer cmd, VkImage dst) {
+            VkImageCopy cp{};
+            cp.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            cp.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            cp.extent = {width, height, 1};
+            vkCmdCopyImage(cmd, source, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+        },
+        timestampNs, metadata, color);
+}
+
+bool MultiframeFrameRing::observeSubmitWith(VkCommandBuffer command, const rawr::zsl_ring::RawImageRing::CopyInto& copy,
+                                            std::uint64_t timestampNs,
+                                            const rawrcam::metadata::FrameMetadataSnapshot& metadata,
+                                            const rawrcam::color::FrameColorTransform& color) {
     latestInputTimestampNs_ = timestampNs;
     if (!ring_) return false;
     const std::uint64_t frameId = nextFrameId_++;
-    const auto ref = ring_->recordPush(command, frameId, timestampNs, rawCopyImage, VK_IMAGE_LAYOUT_GENERAL);
+    const auto ref = ring_->recordPushWith(command, frameId, timestampNs, copy);
     if (!ref) return false;
     byTimestamp_[timestampNs] = frameId;
     committed_[timestampNs] = false;

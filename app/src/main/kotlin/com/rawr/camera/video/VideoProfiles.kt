@@ -8,7 +8,8 @@ package com.rawr.camera.video
  * Defaults, from takes on the phone (frame time per budget):
  * - 1080p30 (~15 of 33 ms base): everything but denoise
  * - 1080p60 (~11 of 16.7 ms base, ~13 with highlight): highlight reconstruction, DCP, lens correction, stabilisation
- * - 4K30 (~28 of 33 ms base): lens correction and stabilisation only
+ * - 4K30 (~28 of 33 ms base): lens correction, stabilisation and DCP (Dec 23: the texture DCP and no multiframe ring in
+ *   video put a DCG + DCP take at 26.8-27.3 ms, peak 27-29)
  * - Open Gate 30 (4096x2304, ~34 of 33.3 ms base: the full path misses even with every feature off) and 4K60:
  *   nothing; they record through the one-pass fast path, which can't do any of them
  * - denoise: nowhere (~110 ms a frame even at 1080p)
@@ -71,7 +72,9 @@ data class VideoProfiles(val enabled: Map<VideoProfileMode, Set<VideoProfileFeat
                     VideoProfileFeature.Highlight, VideoProfileFeature.Dcp, VideoProfileFeature.LensCorrection,
                     VideoProfileFeature.Stabilise
                 ),
-                VideoProfileMode.Uhd30 to setOf(VideoProfileFeature.LensCorrection, VideoProfileFeature.Stabilise),
+                VideoProfileMode.Uhd30 to setOf(
+                    VideoProfileFeature.Dcp, VideoProfileFeature.LensCorrection, VideoProfileFeature.Stabilise
+                ),
                 VideoProfileMode.Uhd60 to emptySet(),
                 VideoProfileMode.OpenGate30 to emptySet()
             )

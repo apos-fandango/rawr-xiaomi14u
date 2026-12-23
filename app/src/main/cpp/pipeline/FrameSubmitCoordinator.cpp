@@ -1,5 +1,6 @@
 #include "pipeline/BracketPreview.h"
 #include "pipeline/FrameSubmitCoordinator.h"
+#include "pipeline/RingDirect.h"
 
 #include <android/log.h>
 #include <sys/system_properties.h>
@@ -946,8 +947,17 @@ FrameSubmitCoordinator::RecordedSubmit FrameSubmitCoordinator::recordSubmitComma
                                  videoFrame, cameraToAp1, frameTonemapParams, performanceTracker_);
         };
     }
+    // X14U (Dec 23): the ring copies straight from the camera buffer inside the recorder (no bridge copy).
+    bool ringPushHandled = false;
+    if (capturePort_.multiframeEnabled() && ringDirectEnabled() && config_.diagnosticMode == 0u &&
+        config_.experimentalZeroCopy) {
+        recordInput.pushToRing = [&](VkCommandBuffer command, const std::function<void(VkCommandBuffer, VkImage)>& copy) {
+            ringPushHandled = true;
+            return capturePort_.recordMultiframeFrameWith(command, copy, params.timestampNs, metadata, colorState);
+        };
+    }
     const auto recordResult = resources_.recorder()->record(recordInput, pipelineAuditSubmitCount_);
-    if (capturePort_.multiframeEnabled()) {
+    if (capturePort_.multiframeEnabled() && !ringPushHandled) {
         if (!slot->rawCopy.image && multiframeStarveLoggedGeneration_ != config_.generation) {
             multiframeStarveLoggedGeneration_ = config_.generation;
             lifecyclePort_.postDiagnostic(

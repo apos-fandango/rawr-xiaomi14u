@@ -6,6 +6,7 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -31,6 +32,11 @@ class FrameCapturePort {
     virtual void recordMultiframeFrame(VkCommandBuffer command, VkImage rawCopy, uint64_t timestampNs,
                                        const metadata::FrameMetadataSnapshot& metadata,
                                        const color::FrameColorTransform& color) = 0;
+    // X14U (Dec 23): [copy] records the copy into the ring image (TRANSFER_DST_OPTIMAL); false = no ring slot.
+    virtual bool recordMultiframeFrameWith(VkCommandBuffer command,
+                                           const std::function<void(VkCommandBuffer, VkImage)>& copy,
+                                           uint64_t timestampNs, const metadata::FrameMetadataSnapshot& metadata,
+                                           const color::FrameColorTransform& color) = 0;
     virtual void commitMultiframeFrame(uint64_t timestampNs) noexcept = 0;
     virtual void discardMultiframeFrame(uint64_t timestampNs) noexcept = 0;
     virtual void retireMultiframeFrame(uint64_t timestampNs) noexcept = 0;

@@ -483,6 +483,13 @@ void SessionFrameCallbacks::recordMultiframeFrame(VkCommandBuffer command, VkIma
                                                   const color::FrameColorTransform& color) {
     engine_->capture_.multiframe().recordFrame(command, rawCopy, timestampNs, metadata, color);
 }
+bool SessionFrameCallbacks::recordMultiframeFrameWith(VkCommandBuffer command,
+                                                      const std::function<void(VkCommandBuffer, VkImage)>& copy,
+                                                      uint64_t timestampNs,
+                                                      const metadata::FrameMetadataSnapshot& metadata,
+                                                      const color::FrameColorTransform& color) {
+    return engine_->capture_.multiframe().recordFrameWith(command, copy, timestampNs, metadata, color);
+}
 void SessionFrameCallbacks::retireMultiframeFrame(uint64_t timestampNs) noexcept {
     engine_->capture_.multiframe().retireFrame(timestampNs);
 }
