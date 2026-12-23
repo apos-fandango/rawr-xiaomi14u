@@ -180,6 +180,12 @@ void MfsrCaptureService::releaseIdleArena() noexcept {
     double idleS = 0.0;
     {
         std::lock_guard<std::mutex> lock(queueMutex_);
+        // X14U (Dec 23): the app's GPU memory every ~20 s of viewfinder (whole picture by size), to find what a shot
+        // leaves behind (user's bench: ~1.3 GB less free RAM after the arena went).
+        if (++memoryLogFrames_ >= 600u) {
+            memoryLogFrames_ = 0;
+            LOGI("GPU_ALLOC periodic %s", ::rawrcam::vulkan::dispatch::memorySummary(0).c_str());
+        }
         if (workerActive_ || spooling_.load(std::memory_order_acquire) > 0) {
             lastMergeBusy_ = now;
             return;
@@ -201,9 +207,12 @@ void MfsrCaptureService::releaseIdleArena() noexcept {
                 result = burstCoordinator_.releaseArenaIfIdle();
             if (result < 0) arenaMayBeHeld_ = true;  // busy: try again later
             arenaReleaseRunning_ = false;
-            if (result > 0)
+            if (result > 0) {
                 LOGI("MULTIFRAME_ARENA_RELEASED idleS=%.0f tookMs=%.1f", idleS,
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+                LOGI("GPU_ALLOC after release, since the shot: %s",
+                     ::rawrcam::vulkan::dispatch::memorySummary(memoryMark_.load()).c_str());
+            }
         });
     } catch (...) {
         std::lock_guard<std::mutex> lock(queueMutex_);
@@ -252,6 +261,10 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
         std::lock_guard<std::mutex> lock(queueMutex_);
         arenaMayBeHeld_ = true;  // this burst lays the arena out (releaseIdleArena frees it later)
         lastMergeBusy_ = std::chrono::steady_clock::now();
+    }
+    if (!workerActive_) {
+        memoryMark_ = ::rawrcam::vulkan::dispatch::memoryUse().seq;
+        LOGI("GPU_ALLOC before the shot %s", ::rawrcam::vulkan::dispatch::memorySummary(0).c_str());
     }
     auto work = std::make_unique<MultiframeWorkItem>();
     work->requestId = requestId;
@@ -350,6 +363,8 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                         LOGI("BURST_FINISHED requestId=%llu acceptedToFinishedMs=%.1f live=1",
                              static_cast<unsigned long long>(liveRequestId),
                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - acceptedAt).count());
+                        LOGI("GPU_ALLOC after the merge, since the shot: %s",
+                             ::rawrcam::vulkan::dispatch::memorySummary(memoryMark_.load()).c_str());
                     } else {
                     if (!current->error.empty()) throw std::runtime_error(current->error);
                     std::lock_guard<std::mutex> processing(vulkan_.stillProcessingMutex());

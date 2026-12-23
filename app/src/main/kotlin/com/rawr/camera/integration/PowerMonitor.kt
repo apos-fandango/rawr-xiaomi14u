@@ -69,7 +69,9 @@ class PowerMonitor(
     /** Viewfinder frames finished so far (NativePreviewEngine.viewfinderFrames). */
     private val frames: () -> Long,
     /** What is on now, comma-separated (looks, local tone, editor, REF, scopes, recording...). */
-    private val state: () -> String
+    private val state: () -> String,
+    /** The app's own GPU memory in MB as the native side counts it (Dec 23); null = unknown. */
+    private val gpuMemory: () -> Int? = { null }
 ) {
     private val thread = HandlerThread("RawrPower").apply { start() }
     private val handler = Handler(thread.looper)
@@ -206,7 +208,7 @@ class PowerMonitor(
         val watts = if (plugged || wattSamples.isEmpty()) null else wattSamples.average().toFloat()
 
         if (memory == null || log) {
-            gpuMemMb = readGpuMemMb()
+            gpuMemMb = runCatching { gpuMemory() }.getOrNull()?.takeIf { it > 0 } ?: readGpuMemMb()
             freeRam = runCatching {
                 val info = android.app.ActivityManager.MemoryInfo()
                 activities?.getMemoryInfo(info)

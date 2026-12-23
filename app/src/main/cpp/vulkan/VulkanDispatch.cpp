@@ -5,6 +5,10 @@
 #include <dlfcn.h>
 
 #include <cstdio>
+#include <unordered_map>
+#include <map>
+#include <cstdint>
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <cstring>
@@ -654,6 +658,101 @@ void loadInstance(VkInstance instance) {
     gGdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(gGipa(instance, "vkGetDeviceProcAddr"));
     if (gGdpa) vkGetDeviceProcAddr = gGdpa;
 }
+namespace {
+// X14U (Dec 23, user: the phone slows while Rawr is open): every vkAllocateMemory / vkFreeMemory goes through here,
+// so the app knows its own GPU memory: the kernel's per-process files are not readable on the user's phone and
+// Android's "graphics" figure misses most Vulkan memory. Imported memory (camera AHardwareBuffers) counts apart.
+struct TrackedMemory {
+    std::uint64_t bytes = 0;
+    std::uint64_t seq = 0;
+    bool imported = false;
+};
+std::mutex gMemMu;
+std::unordered_map<std::uint64_t, TrackedMemory> gLiveMemory;
+std::uint64_t gMemSeq = 0;
+std::uint64_t gOwnBytes = 0;
+std::uint64_t gImportedBytes = 0;
+PFN_vkAllocateMemory gRealAllocate = nullptr;
+PFN_vkFreeMemory gRealFree = nullptr;
+
+std::uint64_t memoryKey(VkDeviceMemory memory) {
+    std::uint64_t key = 0;
+    std::memcpy(&key, &memory, sizeof(memory) < sizeof(key) ? sizeof(memory) : sizeof(key));
+    return key;
+}
+
+bool importsMemory(const void* next) {
+    for (auto* s = static_cast<const VkBaseInStructure*>(next); s; s = s->pNext) {
+        if (s->sType == VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID ||
+            s->sType == VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR ||
+            s->sType == VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT)
+            return true;
+    }
+    return false;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL trackedAllocate(VkDevice device, const VkMemoryAllocateInfo* info,
+                                               const VkAllocationCallbacks* callbacks, VkDeviceMemory* memory) {
+    const VkResult result = gRealAllocate(device, info, callbacks, memory);
+    if (result == VK_SUCCESS && info && memory && *memory != VK_NULL_HANDLE) {
+        try {
+            std::lock_guard<std::mutex> lock(gMemMu);
+            TrackedMemory t{info->allocationSize, ++gMemSeq, importsMemory(info->pNext)};
+            (t.imported ? gImportedBytes : gOwnBytes) += t.bytes;
+            gLiveMemory[memoryKey(*memory)] = t;
+        } catch (...) {
+        }
+    }
+    return result;
+}
+
+VKAPI_ATTR void VKAPI_CALL trackedFree(VkDevice device, VkDeviceMemory memory, const VkAllocationCallbacks* callbacks) {
+    if (memory != VK_NULL_HANDLE) {
+        std::lock_guard<std::mutex> lock(gMemMu);
+        const auto it = gLiveMemory.find(memoryKey(memory));
+        if (it != gLiveMemory.end()) {
+            (it->second.imported ? gImportedBytes : gOwnBytes) -= it->second.bytes;
+            gLiveMemory.erase(it);
+        }
+    }
+    gRealFree(device, memory, callbacks);
+}
+}  // namespace
+
+MemoryUse memoryUse() noexcept {
+    std::lock_guard<std::mutex> lock(gMemMu);
+    return {gOwnBytes, gImportedBytes, static_cast<std::uint32_t>(gLiveMemory.size()), gMemSeq};
+}
+
+std::string memorySummary(std::uint64_t sinceSeq) {
+    std::map<std::uint64_t, std::uint32_t> bySize;  // own allocations made after sinceSeq, by size
+    MemoryUse use{};
+    {
+        std::lock_guard<std::mutex> lock(gMemMu);
+        use = {gOwnBytes, gImportedBytes, static_cast<std::uint32_t>(gLiveMemory.size()), gMemSeq};
+        for (const auto& entry : gLiveMemory)
+            if (!entry.second.imported && entry.second.seq > sinceSeq) ++bySize[entry.second.bytes];
+    }
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> groups(bySize.begin(), bySize.end());
+    std::sort(groups.begin(), groups.end(),
+              [](const auto& a, const auto& b) { return a.first * a.second > b.first * b.second; });
+    char line[160];
+    std::snprintf(line, sizeof(line), "ownMB=%.0f importedMB=%.0f allocations=%u sinceMB=", use.ownBytes / 1048576.0,
+                  use.importedBytes / 1048576.0, use.count);
+    std::string out = line;
+    std::uint64_t since = 0;
+    for (const auto& g : groups) since += g.first * g.second;
+    std::snprintf(line, sizeof(line), "%.0f", since / 1048576.0);
+    out += line;
+    std::size_t shown = 0;
+    for (const auto& g : groups) {
+        if (++shown > 12) break;
+        std::snprintf(line, sizeof(line), " %.1fMBx%u", g.first / 1048576.0, g.second);
+        out += line;
+    }
+    return out;
+}
+
 void loadDevice(VkDevice device) {
     std::lock_guard<std::mutex> lock(gMu);
     if (!gGdpa) throw std::runtime_error("Vulkan device dispatch unavailable");
@@ -780,6 +879,15 @@ void loadDevice(VkDevice device) {
     if (vkCreateComputePipelines && vkCreateComputePipelines != cachedCreateComputePipelines) {
         gDriverCreateComputePipelines = vkCreateComputePipelines;
         vkCreateComputePipelines = cachedCreateComputePipelines;
+    }
+    // X14U (Dec 23): count our GPU memory (Android's own figures leave most of it out).
+    if (vkAllocateMemory && vkAllocateMemory != &trackedAllocate) {
+        gRealAllocate = vkAllocateMemory;
+        vkAllocateMemory = &trackedAllocate;
+    }
+    if (vkFreeMemory && vkFreeMemory != &trackedFree) {
+        gRealFree = vkFreeMemory;
+        vkFreeMemory = &trackedFree;
     }
 }
 const std::string& backendDescription() { return gDesc; }

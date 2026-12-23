@@ -408,6 +408,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
 extern "C" JNIEXPORT jlong JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_viewfinderFrames(JNIEnv*, jobject) {
     return static_cast<jlong>(rawrcam::pipeline::gViewfinderFramesCompleted.load(std::memory_order_relaxed));
 }
+// X14U (Dec 23): the app's own GPU memory (counted at vkAllocateMemory / vkFreeMemory), MB.
+extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_gpuMemoryMb(JNIEnv*, jobject) {
+    return static_cast<jint>(rawrcam::vulkan::dispatch::memoryUse().ownBytes / (1024u * 1024u));
+}
 // X14U (Dec 22): the power card's Local tone idle skip switch (-1 = debug.rawr.llf_idle, 0 off, 1 on).
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLlfIdleSkip(JNIEnv*, jobject,
                                                                                                      jint mode) {

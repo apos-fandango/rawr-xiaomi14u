@@ -119,7 +119,9 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     val cameraLocation = com.rawr.camera.location.CameraLocation.get(application)
     private val levelSensor = com.rawr.camera.integration.CaptureLevelSensor(application)
     // X14U (Dec 22): ThermalLog grew into the power readout's monitor (watts, heat, CPU, memory, viewfinder fps).
-    private val powerMonitor = com.rawr.camera.integration.PowerMonitor(application, { previewCoordinator.viewfinderFrames() }) { powerState() }
+    private val powerMonitor = com.rawr.camera.integration.PowerMonitor(
+        application, { previewCoordinator.viewfinderFrames() }, { powerState() }, { previewCoordinator.gpuMemoryMb() }
+    )
     /** The power readout's numbers while the capture screen is in the foreground (Settings > Debug > Power Readout). */
     val powerReading: StateFlow<com.rawr.camera.integration.PowerReading?> get() = powerMonitor.reading
     /** X14U (Dec 22): the power card's Local tone idle skip switch, to compare in one session without a PC. */

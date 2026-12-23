@@ -134,6 +134,8 @@ class MfsrCaptureService {
     std::chrono::steady_clock::time_point lastMergeBusy_ = std::chrono::steady_clock::now();
     bool arenaMayBeHeld_ = false;
     bool arenaReleaseRunning_ = false;  // queueMutex_
+    std::atomic<std::uint64_t> memoryMark_{0};  // GPU allocations before the last shot (GPU_ALLOC lines)
+    std::uint32_t memoryLogFrames_ = 0;          // queueMutex_
     std::thread arenaReleaseThread_;    // frees the arena off the viewfinder thread (~90 ms)
     std::uint64_t nextRequestId_ = (std::uint64_t{1} << 62u);
 };

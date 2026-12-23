@@ -148,5 +148,17 @@ void setPipelineCacheFile(const std::string& path);
 void savePipelineCache(VkDevice device) noexcept;
 // Saves, then destroys the cache; call before vkDestroyDevice.
 void releasePipelineCache(VkDevice device);
+// X14U (Dec 23): the app's live GPU memory, counted at vkAllocateMemory / vkFreeMemory after loadDevice. Imported
+// memory (camera buffers) apart; seq numbers the allocations, for memorySummary(since).
+struct MemoryUse {
+    std::uint64_t ownBytes = 0;
+    std::uint64_t importedBytes = 0;
+    std::uint32_t count = 0;
+    std::uint64_t seq = 0;
+};
+MemoryUse memoryUse() noexcept;
+// "ownMB=… importedMB=… allocations=… sinceMB=… 25.2MBx16 …": own allocations still live from after sinceSeq,
+// grouped by size, largest totals first (at most 12 groups).
+std::string memorySummary(std::uint64_t sinceSeq);
 }  // namespace rawrcam::vulkan::dispatch
 #endif
