@@ -162,6 +162,15 @@ git cherry-pick <first> <next> ...
 - **Brightness:** the IMX858 (0.5x, 3x, 5x) at 50 MP is ~0.55 EV darker than at 12 MP with the same settings; the 1x isn't.
 - **0.5x:** real 50 MP RAW works, with a measured ISO gain (×1.43, 7bdb218).
 
+### Memory and GPU load (Dec 22–23)
+
+The phone felt slow while Rawr was open. Measured with a power card (watts, heat, CPU, frame rate, Free RAM, Rawr's own GPU memory counted at every Vulkan allocation) and per-stage GPU timings:
+- **Multiframe reserved ~2 GB of GPU memory while framing,** most of it invisible to Android's memory figures: the 33-frame RAW ring, a ~0.75 GB merge workspace prepared at start, three owned copies of each RAW frame, and the still engines' full-size images kept after a shot. The workspace is now laid out at the shutter (~0.1 s, the shot isn't slowed) and freed with the still engines a minute after the last merge; the ring is filled straight from the camera buffer; the ring is off in Video. Framing now holds ~1.15 GB (Photo) and ~0.9–1.2 GB (Video).
+- **DCP** read its tables from host memory; as GPU textures it costs ~75 % less (6.6 → ~1.6 ms a frame), so it's on by default in the 4K30 profile (27 ms a frame with DCG, no drops).
+- **Local tone** measured every frame even with nothing to compress; it now measures one frame in three until there is (~2 ms less, ~0.2 W).
+- **Video** builds its DCP and Local tone stages before the take (built on the first recorded frame they dropped ~1 s of frames).
+- Most of the ~5.5 W while framing is the camera streaming 50 MP RAW at 30 fps, the raw stage and the screen; look stages add little.
+
 ## Known issues and open ends
 
 - **One camera frame at record start:** with YUV, 5 of 7 takes lost one camera frame in the first quarter second (`INGRESS_QUEUE_PRESSURE rawDropped=1`). It's not the YUV setup time (moved outside the lock in 46015fb, and it still happened). Next step: per-frame GPU and import timing for the first 2 s of a take.
