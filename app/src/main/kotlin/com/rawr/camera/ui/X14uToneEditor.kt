@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -259,30 +260,50 @@ internal fun X14uToneEditorPanel(
     var curveChannel by remember { mutableIntStateOf(0) }
     val latest by rememberUpdatedState(look)
     val change by rememberUpdatedState(onChange)
-    // X14U (Dec 23, user): undo / redo while the editor is open. A burst of edits (a slider drag, a curve point moved)
-    // is one step: a pause of over half a second starts the next. Up to 50 steps; ✕ still drops them all.
-    val undo = remember { androidx.compose.runtime.mutableStateListOf<LookSettings>() }
-    val redo = remember { androidx.compose.runtime.mutableStateListOf<LookSettings>() }
+    // X14U (Dec 23, user, Lightroom's undo menu): the session's steps, step 0 the look as the editor opened. A burst
+    // of edits to one setting (a slider drag, a curve point moved) is one step: a pause of over half a second or
+    // another setting starts the next. Undo / redo / History move along them; a new edit drops the steps ahead.
+    // Up to 50 steps; ✕ still puts the look back as it was.
+    val history = remember { androidx.compose.runtime.mutableStateListOf(ToneStep(look, "Opened", "")) }
+    var at by remember { mutableIntStateOf(0) }
     var lastEditAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var historyOpen by remember { mutableStateOf(false) }
+    val record: (LookSettings, LookSettings, String, String) -> Unit = { before, after, name, value ->
+        val now = android.os.SystemClock.uptimeMillis()
+        if (at == history.lastIndex && at > 0 && history[at].name == name && now - lastEditAt <= 500L) {
+            history[at] = ToneStep(after, name, value)
+        } else {
+            while (history.lastIndex > at) history.removeAt(history.lastIndex)
+            if (history.isEmpty()) history.add(ToneStep(before, "Opened", ""))
+            history.add(ToneStep(after, name, value))
+            if (history.size > 51) history.removeAt(1)
+            at = history.lastIndex
+        }
+        lastEditAt = now
+    }
     val edit: ((LookSettings) -> LookSettings) -> Unit = { f ->
         val before = latest
         val after = f(before)
         if (after != before) {
-            val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastEditAt > 500L || undo.isEmpty()) {
-                undo.add(before)
-                if (undo.size > 50) undo.removeAt(0)
-            }
-            lastEditAt = now
-            redo.clear()
+            val (name, value) = stepLabel(before, after, section, part, luts, wheel, eqMode, eqColour, curveChannel)
+            record(before, after, name, value)
         }
         change(after)
     }
-    val stepBack: () -> Unit = {
-        undo.removeLastOrNull()?.let { prev -> redo.add(latest); lastEditAt = 0L; change(prev) }
+    val jump: (Int) -> Unit = { i ->
+        if (i in history.indices && i != at) {
+            at = i
+            lastEditAt = 0L
+            change(history[i].look)
+        }
     }
-    val stepForward: () -> Unit = {
-        redo.removeLastOrNull()?.let { next -> undo.add(latest); lastEditAt = 0L; change(next) }
+    val reset: () -> Unit = {
+        val opened = history.first().look
+        if (latest != opened) {
+            record(latest, opened, "Reset", "")
+            lastEditAt = 0L
+            change(opened)
+        }
     }
     val part = section.parts.getOrNull(partIndex.coerceIn(0, (section.parts.size - 1).coerceAtLeast(0)))
 
@@ -307,9 +328,12 @@ internal fun X14uToneEditorPanel(
                     Box(Modifier.size(6.dp).background(accent, CircleShape))
                 }
             }
-            ToneHistoryButton(redo = false, enabled = undo.isNotEmpty(), onClick = stepBack)
-            Spacer(Modifier.width(8.dp))
-            ToneHistoryButton(redo = true, enabled = redo.isNotEmpty(), onClick = stepForward)
+            ToneUndoButton(
+                canUndo = at > 0, canRedo = at < history.lastIndex, canReset = look != history.first().look,
+                steps = history.size - 1,
+                onUndo = { jump(at - 1) }, onRedo = { jump(at + 1) }, onReset = reset,
+                onHistory = { historyOpen = true; picking = null }
+            )
             Spacer(Modifier.width(8.dp))
             FilmCompareKnob(onCompare)
             Spacer(Modifier.width(8.dp))
@@ -322,7 +346,7 @@ internal fun X14uToneEditorPanel(
                 val open = s == section
                 Row(
                     Modifier
-                        .clickable { haptics.selection(); section = s; partIndex = 0; picking = null }
+                        .clickable { haptics.selection(); section = s; partIndex = 0; picking = null; historyOpen = false }
                         .drawBehind { if (open) drawRect(accent, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
                         .padding(horizontal = 9.dp, vertical = 9.dp)
                         .testTag("x14u_tone_editor_section_${s.name.lowercase()}"),
@@ -348,7 +372,10 @@ internal fun X14uToneEditorPanel(
             }
         }
         Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(1.dp).background(Color.White.copy(alpha = .1f)))
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
+        if (historyOpen) {
+            ToneHistoryList(history, at, engraved, dimText, Modifier.fillMaxWidth().weight(1f),
+                onClose = { historyOpen = false }) { i -> jump(i) }
+        } else Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
             val rows = toneRows(look, section, part, luts, wheel, eqMode, eqColour)
             val pickRow = rows.firstOrNull { it.key == picking } as? ToneRow.Choice
             if (pickRow != null) {
@@ -1206,31 +1233,190 @@ private const val UNDO_ARROW_PATH =
         "1.34,-1.08 0.71,-1.71l-1.91,-1.91c1.39,-1.16 3.16,-1.88 5.12,-1.88c3.16,0 5.89,1.84 7.19,4.5c0.27,0.56 " +
         "0.91,0.84 1.5,0.64c0.71,-0.23 1.07,-1.04 0.75,-1.72C20.23,10.42 16.65,8 12.5,8z"
 
-/** Undo / redo in the editor's header: a round button like ✕ and ✓, dimmed while there is no step to take. */
+/** One step of the editor's history: the look after it, the setting changed and its new value. */
+private data class ToneStep(val look: LookSettings, val name: String, val value: String)
+
+private fun ToneRow.valueText(): String = when (this) {
+    is ToneRow.Slider -> {
+        val v = value * scale
+        (if (min < 0f && v > 0f) "+" else "") + fmt(v, decimals).replace("-", "−") + unit
+    }
+    is ToneRow.Switch -> if (on) "On" else "Off"
+    is ToneRow.Choice -> options.getOrNull(selected) ?: ""
+    is ToneRow.Header -> ""
+}
+
+/** What an edit changed, for the History list: the first row whose value differs, else the drawn control. */
+private fun stepLabel(
+    before: LookSettings, after: LookSettings, section: ToneSection, part: String?, luts: List<ToneLut>,
+    wheel: Int, eqMode: Int, eqColour: Int, curveChannel: Int
+): Pair<String, String> {
+    val rowsBefore = toneRows(before, section, part, luts, wheel, eqMode, eqColour)
+    val rowsAfter = toneRows(after, section, part, luts, wheel, eqMode, eqColour)
+    rowsAfter.zip(rowsBefore).firstOrNull { (a, b) -> a.key == b.key && a.valueText() != b.valueText() }
+        ?.let { (a, _) -> return a.label to a.valueText() }
+    return when {
+        section == ToneSection.Curves -> "Curves · " + listOf("L", "R", "G", "B").getOrElse(curveChannel) { "L" } to "points"
+        section == ToneSection.Tonemap && after.baseCurve != before.baseCurve -> "Custom curve" to "points"
+        section == ToneSection.Colour && part == "Wheels" -> "Wheel · " + WheelNames.getOrElse(wheel) { "" } to ""
+        section == ToneSection.Colour && part == "Equalizer" ->
+            listOf("Hue", "Saturation", "Brightness").getOrElse(eqMode) { "" } + " · " + EqColours.getOrElse(eqColour) { "" } to ""
+        else -> section.title.lowercase().replaceFirstChar { it.uppercase() } to ""
+    }
+}
+
+/**
+ * Undo in the editor's header (Lightroom's undo button): a tap takes one step back; a hold, or a tap on its small
+ * triangle, opens the menu with undo, redo, Reset (back to the look as the editor opened, itself a step) and History.
+ */
 @Composable
-private fun ToneHistoryButton(redo: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ToneUndoButton(
+    canUndo: Boolean, canRedo: Boolean, canReset: Boolean, steps: Int,
+    onUndo: () -> Unit, onRedo: () -> Unit, onReset: () -> Unit, onHistory: () -> Unit
+) {
     val haptics = LocalCaptureHaptics.current
     val classic = isClassicStyle()
-    val arrow = remember { androidx.compose.ui.graphics.vector.PathParser().parsePathString(UNDO_ARROW_PATH).toPath() }
-    val ink = (if (classic) ClassicColors.KnobText.copy(alpha = .9f) else Color.White.copy(alpha = .85f))
-        .let { if (enabled) it else it.copy(alpha = it.alpha * .35f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var menu by remember { mutableStateOf(false) }
+    val ink = if (classic) ClassicColors.KnobText.copy(alpha = .9f) else Color.White.copy(alpha = .85f)
+    val size = if (classic) 44.dp else 36.dp
     Box(
         Modifier
-            .size(if (classic) 44.dp else 36.dp)
+            .size(size)
             .then(
                 if (classic) Modifier.drawBehind { drawMetalKnob(center, this.size.minDimension / 2f) }
-                else Modifier.background(Color.White.copy(alpha = .12f), CircleShape)
+                else Modifier.background(Color.White.copy(alpha = if (menu) .22f else .12f), CircleShape)
             )
-            .then(if (enabled) Modifier.captureClickable(shape = CircleShape) { haptics.selection(); onClick() } else Modifier)
-            .semantics { contentDescription = if (redo) "Redo" else "Undo" }
+            .clip(CircleShape)
+            .pointerInput(canUndo) {
+                detectTapGestures(
+                    onTap = { p ->
+                        // The triangle's corner (bottom right quarter) opens the menu; the rest undoes.
+                        if (p.x > this.size.width * .62f && p.y > this.size.height * .62f || !canUndo) {
+                            haptics.selection(); menu = true
+                        } else { haptics.selection(); onUndo() }
+                    },
+                    onLongPress = { haptics.longPress(); menu = true }
+                )
+            }
+            .semantics { contentDescription = "Undo" }
             .drawWithContent {
                 drawContent()
-                val box = 17.dp.toPx()
-                translate(center.x - box / 2f, center.y - box / 2f) {
-                    scale(if (redo) -1f else 1f, 1f, Offset(box / 2f, box / 2f)) {
-                        scale(box / 24f, box / 24f, Offset.Zero) { drawPath(arrow, ink) }
-                    }
+                drawUndoArrow(17.dp.toPx(), redo = false, if (canUndo) ink else ink.copy(alpha = ink.alpha * .35f))
+                // The menu triangle, bottom right.
+                val t = 4.5.dp.toPx()
+                val c = Offset(this.size.width * .78f, this.size.height * .78f)
+                drawPath(Path().apply {
+                    moveTo(c.x + t / 2f, c.y - t / 2f); lineTo(c.x + t / 2f, c.y + t / 2f); lineTo(c.x - t / 2f, c.y + t / 2f); close()
+                }, ink)
+            }
+    ) {
+        if (menu) {
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.TopEnd,
+                offset = with(density) { androidx.compose.ui.unit.IntOffset(0, (size + 6.dp).roundToPx()) },
+                onDismissRequest = { menu = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true)
+            ) {
+                ToneUndoMenu(canUndo, canRedo, canReset, steps, classic,
+                    onUndo = onUndo, onRedo = onRedo,
+                    onReset = { menu = false; onReset() },
+                    onHistory = { menu = false; onHistory() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToneUndoMenu(
+    canUndo: Boolean, canRedo: Boolean, canReset: Boolean, steps: Int, classic: Boolean,
+    onUndo: () -> Unit, onRedo: () -> Unit, onReset: () -> Unit, onHistory: () -> Unit
+) {
+    val haptics = LocalCaptureHaptics.current
+    val ink = if (classic) ClassicColors.Engraved else Color.White
+    val dim = if (classic) ClassicColors.EngravedDim else Color.White.copy(alpha = .3f)
+    val line = Color.White.copy(alpha = .1f)
+    Column(
+        Modifier
+            .width(176.dp)
+            .then(if (classic) Modifier.classicPanel(corner = 10.dp, opaque = true)
+                else Modifier.background(Color(0xFF1C1A19), RoundedCornerShape(10.dp)).border(1.dp, line, RoundedCornerShape(10.dp)))
+            .padding(vertical = 6.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(false to canUndo, true to canRedo).forEach { (redo, can) ->
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .then(if (can) Modifier.clickable { haptics.selection(); if (redo) onRedo() else onUndo() } else Modifier)
+                        .semantics { contentDescription = if (redo) "Redo" else "Undo" }
+                        .drawBehind { drawUndoArrow(20.dp.toPx(), redo, if (can) ink else dim) }
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+        @Composable
+        fun item(label: String, enabled: Boolean, trailing: String, onClick: () -> Unit) {
+            Row(
+                Modifier.fillMaxWidth().height(44.dp)
+                    .then(if (enabled) Modifier.clickable { haptics.selection(); onClick() } else Modifier)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(label, fontFamily = X14uFont, fontSize = dpText(14f), color = if (enabled) ink else dim, modifier = Modifier.weight(1f))
+                if (trailing.isNotEmpty()) Text(trailing, fontFamily = CaptureMono, fontSize = dpText(11f), color = dim)
+            }
+        }
+        item("Reset", canReset, "", onReset)
+        item("History", steps > 0, if (steps > 0) "$steps" else "", onHistory)
+    }
+}
+
+/** The session's steps, newest first; the current one marked, the undone ones dim. Tap one to go back (or on) to it. */
+@Composable
+private fun ToneHistoryList(
+    steps: List<ToneStep>, at: Int, ink: Color, dim: Color, modifier: Modifier, onClose: () -> Unit, onPick: (Int) -> Unit
+) {
+    val haptics = LocalCaptureHaptics.current
+    val accent = CaptureColors.Accent
+    Column(modifier.padding(top = 4.dp)) {
+        Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("History", fontFamily = X14uFont, fontSize = dpText(14f), color = ink, modifier = Modifier.weight(1f))
+            Text("Done", fontFamily = X14uFont, fontSize = dpText(13f), color = accent,
+                modifier = Modifier.clickable { haptics.selection(); onClose() }.padding(horizontal = 8.dp, vertical = 8.dp))
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            for (i in steps.indices.reversed()) {
+                val step = steps[i]
+                val current = i == at
+                val ahead = i > at
+                Row(
+                    Modifier.fillMaxWidth().height(40.dp)
+                        .background(if (current) accent.copy(alpha = .16f) else Color.Transparent, RoundedCornerShape(6.dp))
+                        .clickable { haptics.selection(); onPick(i) }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("$i", fontFamily = CaptureMono, fontSize = dpText(11f), color = if (current) accent else dim,
+                        modifier = Modifier.width(28.dp))
+                    Text(step.name, fontFamily = X14uFont, fontSize = dpText(13f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (ahead) dim else ink, modifier = Modifier.weight(1f))
+                    if (step.value.isNotEmpty())
+                        Text(step.value, fontFamily = CaptureMono, fontSize = dpText(12f), maxLines = 1,
+                            color = if (current) accent else if (ahead) dim else ink)
                 }
             }
-    )
+        }
+    }
 }
+
+/** Material's rounded undo arrow in a [box]-wide square at the centre; mirrored for redo. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawUndoArrow(box: Float, redo: Boolean, color: Color) {
+    val arrow = UndoArrow
+    translate(center.x - box / 2f, center.y - box / 2f) {
+        scale(if (redo) -1f else 1f, 1f, Offset(box / 2f, box / 2f)) {
+            scale(box / 24f, box / 24f, Offset.Zero) { drawPath(arrow, color) }
+        }
+    }
+}
+
+private val UndoArrow: Path by lazy { androidx.compose.ui.graphics.vector.PathParser().parsePathString(UNDO_ARROW_PATH).toPath() }
