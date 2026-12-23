@@ -206,6 +206,8 @@ object NightRun {
     private val daylightFlow = MutableStateFlow(false)
     val daylightView: StateFlow<Boolean> = daylightFlow.asStateFlow()
     fun setDaylightView(on: Boolean) { daylightFlow.value = on }
+    /** Astro (Dec 23, user): peaking stays off on its manual focus until ★ F opens the loupe. */
+    @Volatile var hidePeaking = false
 
     data class Run(val shot: NightShot, val startedAtMs: Long, val acquired: Boolean = false,
                    /** Stop pressed: the frames in are merged. */

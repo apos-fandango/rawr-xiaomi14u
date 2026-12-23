@@ -96,7 +96,8 @@ class NativeCaptureScreenController(
                     applyNativeSnapshot(snapshot)
                     val focus = state.value.focus
                     overlayTriggers.autofocusStatus(focus.status, focus.mode == FocusMode.Mf)
-                    overlayTriggers.setManualFocus(focus.mode == FocusMode.Mf)
+                    // Astro (Dec 23, user): its manual focus shows peaking only while ★ F (the loupe) is open.
+                    overlayTriggers.setManualFocus(focus.mode == FocusMode.Mf && !com.rawr.camera.night.NightRun.hidePeaking)
                 }
                 updateFaces(NativeCameraUiSnapshot.parseFaces(coordinator.faceDetectionsSnapshot()))
 
@@ -641,11 +642,15 @@ class NativeCaptureScreenController(
     // back to the plan. The shot itself is unchanged.
     private var nightGuardJob: Job? = null
     private var nightGuardPlan: com.rawr.camera.night.NightPlan? = null
+    // STAR VIEW AUTO (Dec 23, user: white for 2 s on entering in daylight, then a slow auto exposure): AUTO starts on the
+    // normal view and goes to the star view only once the guard has seen the scene dark (under -2 EV for ~1 s).
+    @Volatile private var skyDark = false
 
     private fun nightGuard(plan: com.rawr.camera.night.NightPlan?) {
         if (plan == nightGuardPlan && nightGuardJob?.isActive == true) return
         nightGuardJob?.cancel()
         nightGuardPlan = plan
+        skyDark = false
         if (plan == null) {
             com.rawr.camera.night.NightRun.setDaylightView(false)
             if (nightJob?.isActive != true) coordinator.setNightProbeActive(false)
@@ -673,10 +678,24 @@ class NativeCaptureScreenController(
                 // The median's place under the clip as the plan would show it.
                 val shown = key - j.optDouble("clipEv") + kotlin.math.ln(planExposure / frameExposure) / kotlin.math.ln(2.0)
                 val daylight = com.rawr.camera.night.NightRun.daylightView.value
+                // Dark enough: AUTO's star view (once; it stays until the scene goes too bright, then the daylight
+                // branch below brings it back at dusk).
+                if (!skyDark && !daylight) {
+                    under = if (shown < -2.0) under + 1 else 0
+                    if (under >= 4) {
+                        under = 0
+                        skyDark = true
+                        android.util.Log.i("RawrNight", "NIGHT_SKY_DARK plan=$plan shown=${"%.2f".format(java.util.Locale.ROOT, shown)}EV " +
+                            "starView=${com.rawr.camera.night.NightSettings.starView}")
+                        if (com.rawr.camera.night.NightSettings.starView == com.rawr.camera.night.NightSettings.StarView.Auto)
+                            applyNightFocusView(plan)
+                    }
+                }
                 if (!daylight) {
                     over = if (shown > -0.5) over + 1 else 0
                     if (over >= 4) {
                         over = 0
+                        skyDark = false
                         com.rawr.camera.night.NightRun.setDaylightView(true)
                         // STAR VIEW (Dec 23): only AUTO follows the light; ON keeps the star view, OFF is on auto already.
                         if (com.rawr.camera.night.NightSettings.starView == com.rawr.camera.night.NightSettings.StarView.Auto)
@@ -688,6 +707,7 @@ class NativeCaptureScreenController(
                     under = if (shown < -2.0) under + 1 else 0
                     if (under >= 4) {
                         under = 0
+                        skyDark = true
                         com.rawr.camera.night.NightRun.setDaylightView(false)
                         android.util.Log.i("RawrNight", "NIGHT_DAYLIGHT off plan=$plan shown=${"%.2f".format(java.util.Locale.ROOT, shown)}EV " +
                             "starView=${com.rawr.camera.night.NightSettings.starView}")
@@ -707,7 +727,7 @@ class NativeCaptureScreenController(
         // STAR VIEW (Dec 23, user): OFF, or AUTO while too bright for the night sky: a normal (auto) viewfinder. The
         // guard keeps reading the light either way (the plan line's TOO BRIGHT), and AUTO goes back by itself at dusk.
         if (view == com.rawr.camera.night.NightSettings.StarView.Off ||
-            (view == com.rawr.camera.night.NightSettings.StarView.Auto && com.rawr.camera.night.NightRun.daylightView.value)) {
+            (view == com.rawr.camera.night.NightSettings.StarView.Auto && (!skyDark || com.rawr.camera.night.NightRun.daylightView.value))) {
             autoNightView()
             return
         }

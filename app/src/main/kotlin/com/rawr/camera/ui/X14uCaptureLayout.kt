@@ -1080,6 +1080,7 @@ internal fun X14uCaptureLayout(
             loupeOpen = false
         }
     }
+    LaunchedEffect(astroLock, loupeOpen) { com.rawr.camera.night.NightRun.hidePeaking = astroLock && !loupeOpen }
     val astroFocusTapped = remember { arrayOf<String?>(null) }
     LaunchedEffect(selected, astroLock) {
         val was = astroFocusTapped[0]
