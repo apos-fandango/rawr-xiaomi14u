@@ -2212,7 +2212,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
     int32_t extendedSensitivityMaxLocked() const {
         const int32_t sensorMax = control.capabilities.sensitivityMax;
         if (sensorMax <= 0 || !rawrAeConfig.enabled) return sensorMax;
-        const float ev = std::clamp(rawrAeConfig.maxDigitalGainEv, 0.0f, 4.0f);
+        // DCG (Dec 24): 2 EV more, so DCG reaches the ISO the normal mode does (800 + 4 EV = 3200 + 2 EV).
+        const float ev = std::clamp(rawrAeConfig.maxDigitalGainEv, 0.0f, 4.0f) + (control.capabilities.dcg ? 2.0f : 0.0f);
         return int32_t(std::lround(double(sensorMax) * std::exp2(double(ev))));
     }
     void setManualIso(int32_t value) {
@@ -2506,6 +2507,9 @@ struct NativeCameraController::Impl final : CameraEventSink {
         NativeCameraController::RawrAeContext c;
         c.engaged = engaged;
         c.config = rawrAeConfig;
+        // DCG (Dec 24, user: option 1): the digital gain limit is 2 EV higher, so DCG photos reach today's brightness
+        // (800 + 4 EV at the default +2) now that rawr AE knows the real 800 instead of the camera quietly capping it.
+        if (control.capabilities.dcg) c.config.maxDigitalGainEv = std::min(16.0f, c.config.maxDigitalGainEv + 2.0f);
         c.mode = control.exposureMode == ExposureControlMode::ShutterPriority ? 1
                  : control.exposureMode == ExposureControlMode::IsoPriority   ? 2
                                                                               : 0;

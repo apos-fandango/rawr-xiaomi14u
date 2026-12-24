@@ -102,6 +102,8 @@ struct CameraControlCapabilities {
     int32_t advertisedSensitivityMax = 0;
     int64_t advertisedExposureTimeMaxNs = 0;
     bool extendedExposure = false;
+    // X14U (Dec 24): DCG route: sensitivityMax is DCG's real 800; the digital gain limit gets 2 EV more (isDcgRoute).
+    bool dcg = false;
     int32_t priorityAeTargetFpsMin = 0;
     int32_t priorityAeTargetFpsMax = 0;
     std::vector<std::array<int32_t, 2>> aeTargetFpsRanges;

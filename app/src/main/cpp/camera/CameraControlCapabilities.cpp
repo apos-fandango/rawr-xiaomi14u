@@ -78,6 +78,13 @@ CameraControlState readInitialCameraControlState(const ACameraMetadata* characte
     auto& caps = state.capabilities;
     caps.advertisedSensitivityMax = caps.sensitivityMax;
     caps.advertisedExposureTimeMaxNs = caps.exposureTimeMaxNs;
+    // X14U (Dec 24, user): DCG's real ISO stops at 800 (the camera takes more as 800): the range ends there, so rawr AE
+    // and the ruler put the rest in digital gain they know about (shown in the accent, in EXIF and the note).
+    if (isDcgRoute(route) && caps.sensitivityMax > kDcgAnalogIsoMax) {
+        caps.dcg = true;
+        caps.sensitivityMax = std::max(caps.sensitivityMin, kDcgAnalogIsoMax);
+        caps.advertisedSensitivityMax = caps.sensitivityMax;
+    }
     // Lens profile opt-in: request past the advertised bounds.
     if (route.exposure.extended && caps.sensitivityMax > 0 && caps.exposureTimeMaxNs > 0) {
         caps.extendedExposure = true;

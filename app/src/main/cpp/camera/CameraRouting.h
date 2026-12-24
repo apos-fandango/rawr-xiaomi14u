@@ -229,6 +229,19 @@ struct LensRoute {
     std::string dcpError;
 };
 
+// X14U (Dec 24): the route reads the sensor in DCG (Xiaomi sensor mode 7, the X14U lens list's DCG option). The camera
+// takes any ISO above 800 as 800 there, reporting 800 (user's bundle, Dec 24: every DCG frame 800, requests to 3200).
+inline constexpr int32_t kDcgAnalogIsoMax = 800;
+inline bool isDcgRoute(const LensRoute& route) {
+    static constexpr char kTag[] = "sensor_meta_data.current_mode";
+    constexpr std::size_t n = sizeof kTag - 1;
+    for (const auto& key : route.vendorKeys)
+        if (key.enabled && key.tag.size() >= n && key.tag.compare(key.tag.size() - n, n, kTag) == 0 &&
+            key.values.size() == 1 && key.values[0] == 7.0)
+            return true;
+    return false;
+}
+
 // Operating mode and stream use case exist only on the Java API.
 [[nodiscard]] inline bool needsJavaCameraApi(const LensRoute& lens) noexcept {
     return lens.opMode != 0 || lens.rawStreamUseCase != 0 || lens.photoStreamUseCase != 0 ||
