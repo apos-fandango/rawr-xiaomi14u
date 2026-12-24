@@ -44,6 +44,7 @@ void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, co
                                                                                : std::string(encoding::kCapturedWith);
     if (jpeg_) {
         if (captured.metadata.cameraContext) applySingleFrameCaptureMetadata(jpeg_->output, captured);
+        encoding::jpeg::applyRawrAeIso(jpeg_->output, gain);
         auto frozen = tone;
         frozen.aePostGain = gain;
         float a = 0, b = 0;

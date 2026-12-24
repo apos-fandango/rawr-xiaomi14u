@@ -33,11 +33,12 @@ inline std::string appendProcessingTimes(const JpegCaptureContext& c, double jpe
     std::ostringstream out;
     // X14U digital zoom: a line under the header with the zoomed focal length (EXIF keeps the lens's own).
     LensMetadata generatedLens;
-    const std::string description = withDescriptionNote(
+    // Dec 24 (user: Google Photos shows the description, not UserComment): the ISO note goes under the header too.
+    const std::string description = withDescriptionNote(withDescriptionNote(
         withDescriptionNote(c.imageDescription, digitalZoomNote(c.cropZoom,
                                                                 lensMetadataForJpeg(c, generatedLens).focalLength35mm,
                                                                 c.upscaleZoom)),
-        halfAreaNote(c.halfAreaFromWidth > 0, c.halfAreaFromWidth, c.halfAreaFromHeight));
+        halfAreaNote(c.halfAreaFromWidth > 0, c.halfAreaFromWidth, c.halfAreaFromHeight)), c.isoGainNote);
     out << description;
     // One blank line before TIMINGS whether or not the settings block ends its last line.
     if (!description.empty() && description.back() != '\n') out << '\n';

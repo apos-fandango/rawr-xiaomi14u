@@ -42,25 +42,34 @@ void markChosenIso(const rawrcam::camera::NativeCameraController* camera, rawrca
     using Mode = rawrcam::camera::ExposureControlMode;
     int32_t iso = 0;
     int32_t sensorIso = 0;
+    double gainEv = 0.0;
     if (state.exposureMode == Mode::IsoPriority || state.exposureMode == Mode::Manual) {
         iso = state.requestedExtendedSensitivity > 0 ? state.requestedExtendedSensitivity : state.requestedSensitivity;
-        if (state.requestedExtendedSensitivity > state.requestedSensitivity) sensorIso = state.requestedSensitivity;
-    } else if (state.rawrAeRequestIso > 0 && state.digitalGainEv > 0.05f) {
-        sensorIso = state.rawrAeRequestIso;
-        // Dec 16 (user: S at 1/320 with the ISO cell at ~11k wrote ISO 3200): in A / S rawr AE's ISO past the sensor
-        // (its request ISO x its digital gain, the value the ISO cell shows). Without gain the sensor's report stays.
-        iso = int32_t(std::lround(double(state.rawrAeRequestIso) * std::exp2(double(state.digitalGainEv))));
+        if (state.requestedExtendedSensitivity > state.requestedSensitivity && state.requestedSensitivity > 0) {
+            sensorIso = state.requestedSensitivity;
+            gainEv = std::log2(double(state.requestedExtendedSensitivity) / double(state.requestedSensitivity));
+        }
+        // Dec 24: the ruler counts in the request scale, which in DCG is 4x the sensor's (request 3200 = sensor 800):
+        // EXIF and the note use the sensor's scale.
+        const double perRequest = camera->rawrAeContext().reportedPerRequest;
+        if (perRequest > 0.0 && std::abs(perRequest - 1.0) > 0.02) {
+            iso = int32_t(std::lround(double(iso) * perRequest));
+            sensorIso = int32_t(std::lround(double(sensorIso) * perRequest));
+        }
+    } else if (state.rawrAeRequestIso > 0) {
+        // Dec 16 (user: S at 1/320 with the ISO cell at ~11k wrote ISO 3200) / Dec 24: rawr AE's photo ISO is set
+        // where the render's AE gain is known: the frame's sensor ISO x that gain (applyRawrAeIso). Not from the
+        // request ISO: in DCG the request scale is 4x the sensor's (request 3200 = sensor 800).
+        jpeg.output.isoFromRawrAe = true;
+        jpeg.output.isoDcg = camera->dcgActive();
     }
     if (iso > 0) jpeg.output.sensitivity = -std::min(iso, 65535);
     // Dec 24 (user): ISO is the photo's (sensor x gain); the UserComment says how it was made.
-    if (iso > 0 && sensorIso > 0 && iso > sensorIso) {
-        const double gainEv = std::log2(double(iso) / double(sensorIso));
-        if (gainEv >= 0.05) {
-            char ev[16];
-            std::snprintf(ev, sizeof ev, "%.1f", gainEv);
-            jpeg.output.isoGainNote = "Sensor ISO " + std::to_string(sensorIso) + (camera->dcgActive() ? " (DCG)" : "") +
-                                      " + " + ev + " EV digital gain";
-        }
+    if (sensorIso > 0 && gainEv >= 0.05) {
+        char ev[16];
+        std::snprintf(ev, sizeof ev, "%.1f", gainEv);
+        jpeg.output.isoGainNote = "Sensor ISO " + std::to_string(sensorIso) + (camera->dcgActive() ? " (DCG)" : "") +
+                                  " + " + ev + " EV digital gain";
     }
 }
 }  // namespace

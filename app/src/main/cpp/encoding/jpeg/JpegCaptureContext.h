@@ -2,7 +2,9 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <string>
 
@@ -77,6 +79,10 @@ struct JpegCaptureContext {
     // X14U (Dec 24, user): with digital gain in that ISO, the sensor's part as plain text for EXIF UserComment, e.g.
     // "Sensor ISO 800 (DCG) + 2.0 EV digital gain". Not journaled (a recovered job just goes without it).
     std::string isoGainNote;
+    // X14U (Dec 24): rawr AE (A / S / Auto) took the press: EXIF ISO = the frame's sensor ISO x the photo's AE gain,
+    // set where the gain is known (applyRawrAeIso). isoDcg: the route read the sensor in DCG. Not journaled.
+    bool isoFromRawrAe = false;
+    bool isoDcg = false;
     // X14U flash (Dec 5): EXIF Flash (0x9209): 1 fired, 0 not; unset when the camera didn't report it.
     std::optional<std::uint16_t> exifFlash;
     std::optional<float> aperture;
@@ -157,5 +163,19 @@ struct JpegCaptureContext {
     // Multiframe: when the capture was accepted (burst save and queue wait happen between this and the stages above).
     std::chrono::steady_clock::time_point acceptedAt{};
 };
+
+// X14U (Dec 24, user's DCG DNG: sensor ISO 800, BaselineExposure +2.82 EV; the JPEG said 10868 from rawr AE's
+// request-scale ISO 3200): with rawr AE, the JPEG's ISO is the photo's, the frame's reported sensor ISO times the
+// AE gain the render applied (digital gain past the sensor and AE's residual), and the UserComment says how.
+// Call after c.sensitivity holds the frame's report. Gains under ~0.14 EV leave the sensor's ISO alone.
+inline void applyRawrAeIso(JpegCaptureContext& c, float aePostGain) {
+    if (!c.isoFromRawrAe || c.sensitivity <= 0 || !(aePostGain > 1.1f) || !std::isfinite(aePostGain)) return;
+    const std::int32_t sensor = c.sensitivity;
+    c.sensitivity = static_cast<std::int32_t>(std::min(65535.0, std::round(double(sensor) * double(aePostGain))));
+    char ev[16];
+    std::snprintf(ev, sizeof ev, "%.1f", std::log2(double(aePostGain)));
+    c.isoGainNote = "Sensor ISO " + std::to_string(sensor) + (c.isoDcg ? " (DCG)" : "") + " + " + ev +
+                    " EV digital gain";
+}
 
 }  // namespace rawrcam::encoding::jpeg

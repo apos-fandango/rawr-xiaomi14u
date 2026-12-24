@@ -1142,6 +1142,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                 mergedJpeg.output.exposureTimeNs = job->referenceMetadata.exposureTimeNs;
                 mergedJpeg.output.sensitivity = rawrcam::encoding::jpeg::exifIsoFor(
                     mergedJpeg.output.sensitivity, job->referenceMetadata.sensitivity);
+                rawrcam::encoding::jpeg::applyRawrAeIso(mergedJpeg.output, frozenTonemap.aePostGain);
                 mergedJpeg.output.aperture = job->referenceMetadata.aperture;
                 mergedJpeg.output.focalLengthMm = job->referenceMetadata.focalLengthMm;
                 mergedJpeg.output.digitalZoomRatio = rawrcam::encoding::jpeg::captureDigitalZoomRatio(
