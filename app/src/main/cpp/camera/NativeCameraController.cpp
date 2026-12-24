@@ -1345,10 +1345,14 @@ struct NativeCameraController::Impl final : CameraEventSink {
             control.requestedSensitivity =
                 std::clamp(previousControl.requestedSensitivity, control.capabilities.sensitivityMin,
                            control.capabilities.sensitivityMax);
-            // An ISO past the sensor's stays past the new camera's too (within its extended range).
+            // An ISO past the sensor's stays past the new camera's too (within its extended range). Dec 24: also an
+            // ISO the new range no longer holds (DCG ends at 800: M at 3200 turning DCG on keeps 3200, as 800 + gain).
+            const int32_t previousWanted = previousControl.requestedExtendedSensitivity > 0
+                                               ? previousControl.requestedExtendedSensitivity
+                                               : previousControl.requestedSensitivity;
             control.requestedExtendedSensitivity =
-                previousControl.requestedExtendedSensitivity > control.capabilities.sensitivityMax
-                    ? std::min(previousControl.requestedExtendedSensitivity, extendedSensitivityMaxLocked())
+                previousWanted > control.capabilities.sensitivityMax
+                    ? std::min(previousWanted, extendedSensitivityMaxLocked())
                     : 0;
             control.requestedEvSteps = std::clamp(previousControl.requestedEvSteps, control.capabilities.evMinSteps,
                                                   control.capabilities.evMaxSteps);
