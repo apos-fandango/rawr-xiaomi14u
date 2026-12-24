@@ -420,42 +420,88 @@ private fun Offset.toNormalized(size: androidx.compose.ui.unit.IntSize) = Normal
 )
 
 /**
- * X14U (Dec 24, user, after the stock app's Pro mode): a lens switch shows the last picture of the old lens blurred
- * until the new lens has settled, then fades into it, hiding the restart and the first frames' exposure, white balance
- * and focus settling. Settled: the frames stopped (the camera restarting), then 8 new ones arrived; never longer than
- * 1.2 s. Lens taps, the zoom lever and pinches across lenses (the lens id changes); not DCG / 50 MP / aperture options.
- * `adb shell setprop debug.rawr.lens_blur 0` = off.
+ * X14U (Dec 24, user, after the stock app): the viewfinder blurs over a camera restart and fades into the settled
+ * picture, hiding the restart and the first frames' exposure, white balance and focus settling.
+ * - Lens switch (tap, zoom lever, pinch across lenses; the lens id changes, so not DCG / 50 MP / aperture): the old
+ *   lens's last picture, blurred, until the frames have stopped (the camera restarting) and 8 new ones arrived.
+ * - App start and wake: the picture from when the app last went to the background (kept on disk for a cold start),
+ *   blurred, until 8 frames have arrived since.
+ * Never longer than 1.2 s (1.5 s at start); then a 220 ms fade. `adb shell setprop debug.rawr.lens_blur 0` = off.
  */
+private object ViewfinderBlurMemory {
+    @Volatile var last: android.graphics.Bitmap? = null
+    fun file(context: android.content.Context) = java.io.File(context.cacheDir, "viewfinder_blur.jpg")
+}
+
 @Composable
 private fun LensSwitchBlur(lensId: String?, preview: CapturePreview, modifier: Modifier) {
     var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
     val first = remember { booleanArrayOf(true) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val on = remember { com.rawr.camera.integration.DebugProps.int("debug.rawr.lens_blur", 1) != 0 }
+    // Settled: (after a stall when asked) 8 new frames, or the cap.
+    suspend fun settleAndFade(waitForStall: Boolean, capMs: Long) {
+        val start = android.os.SystemClock.uptimeMillis()
+        var last = preview.framesShown()
+        var lastChange = start
+        var counting = !waitForStall
+        var from = last
+        while (true) {
+            kotlinx.coroutines.delay(16L)
+            val now = android.os.SystemClock.uptimeMillis()
+            val frames = preview.framesShown()
+            if (frames != last) { last = frames; lastChange = now }
+            if (!counting && (now - lastChange >= 120L || now - start >= 700L)) { counting = true; from = frames }
+            if (counting && frames - from >= 8L) break
+            if (now - start >= capMs) break
+        }
+        alpha.animateTo(0f, androidx.compose.animation.core.tween(220))
+        shot = null
+    }
+    // App start / wake: show the kept picture, blurred, until the camera has settled.
+    var wakes by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> if (on) preview.snapshot { bitmap ->
+                    if (bitmap != null) {
+                        ViewfinderBlurMemory.last = bitmap
+                        val file = ViewfinderBlurMemory.file(context)
+                        Thread {
+                            runCatching {
+                                file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+                            }
+                        }.start()
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> wakes++
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(wakes) {
+        if (!on || wakes == 0) return@LaunchedEffect
+        val bitmap = ViewfinderBlurMemory.last ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(ViewfinderBlurMemory.file(context).path) }.getOrNull()
+        } ?: return@LaunchedEffect
+        shot = bitmap.asImageBitmap()
+        alpha.snapTo(1f)
+        settleAndFade(waitForStall = false, capMs = 1_500L)
+    }
     LaunchedEffect(lensId) {
         if (first[0]) { first[0] = false; return@LaunchedEffect }
-        if (com.rawr.camera.integration.DebugProps.int("debug.rawr.lens_blur", 1) == 0) return@LaunchedEffect
+        if (!on) return@LaunchedEffect
         val got = kotlinx.coroutines.CompletableDeferred<android.graphics.Bitmap?>()
         preview.snapshot { got.complete(it) }
         val bitmap = kotlinx.coroutines.withTimeoutOrNull(150L) { got.await() }
         if (bitmap == null) { shot = null; return@LaunchedEffect }
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
-        val start = android.os.SystemClock.uptimeMillis()
-        var last = preview.framesShown()
-        var lastChange = start
-        var stalled = false
-        var fromStall = 0L
-        while (true) {
-            kotlinx.coroutines.delay(16L)
-            val now = android.os.SystemClock.uptimeMillis()
-            val frames = preview.framesShown()
-            if (frames != last) { last = frames; lastChange = now }
-            if (!stalled && (now - lastChange >= 120L || now - start >= 700L)) { stalled = true; fromStall = frames }
-            if (stalled && frames - fromStall >= 8L) break
-            if (now - start >= 1_200L) break
-        }
-        alpha.animateTo(0f, androidx.compose.animation.core.tween(220))
-        shot = null
+        settleAndFade(waitForStall = true, capMs = 1_200L)
     }
     shot?.let {
         androidx.compose.foundation.Image(
