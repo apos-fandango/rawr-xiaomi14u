@@ -74,6 +74,9 @@ struct JpegCaptureContext {
     // Dec 15: below 0 before capture = the ISO the user set (I / M, the ruler's value, digital gain included),
     // written to EXIF in place of the sensor's report (kept this way so the capture journal's layout stays).
     std::int32_t sensitivity = 0;
+    // X14U (Dec 24, user): with digital gain in that ISO, the sensor's part as plain text for EXIF UserComment, e.g.
+    // "Sensor ISO 800 (DCG) + 2.0 EV digital gain". Not journaled (a recovered job just goes without it).
+    std::string isoGainNote;
     // X14U flash (Dec 5): EXIF Flash (0x9209): 1 fired, 0 not; unset when the camera didn't report it.
     std::optional<std::uint16_t> exifFlash;
     std::optional<float> aperture;

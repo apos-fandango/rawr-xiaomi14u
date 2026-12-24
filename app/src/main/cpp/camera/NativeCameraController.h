@@ -154,6 +154,8 @@ class NativeCameraController {
     };
     void setRawrAeConfig(const RawrAeConfig& config);
     [[nodiscard]] RawrAeContext rawrAeContext() const;
+    // X14U (Dec 24): the lens route in use reads the sensor in DCG (Xiaomi sensor mode 7).
+    [[nodiscard]] bool dcgActive() const;
     void setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv = 0.0f);
     // White balance. setWhiteBalanceMode returns false when the requested
     // preset/manual mode is not advertised (caller keeps previous UI state;

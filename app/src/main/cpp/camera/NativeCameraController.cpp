@@ -2898,6 +2898,17 @@ void NativeCameraController::observePreviewBlackFloor(const metadata::FrameMetad
         "floor=" + (floor ? four(*floor) : std::string("none")) + " black=" + four(frame.blackLevelPhysicalRggb) +
             " white=" + white);
 }
+bool NativeCameraController::dcgActive() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    const auto route = impl_->selectedRouteLocked();
+    if (!route) return false;
+    for (const auto& key : route->vendorKeys)
+        if (key.enabled && key.tag.size() >= 29 && key.tag.compare(key.tag.size() - 29, 29, "sensor_meta_data.current_mode") == 0 && key.values.size() == 1 &&
+            key.values[0] == 7.0)
+            return true;
+    return false;
+}
+
 void NativeCameraController::setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv) {
     if (exposureTimeNs <= 0 || exposureTimeNs >= (int64_t(1) << 40) || sensitivity <= 0 || sensitivity > 0xFFFFFF)
         return;

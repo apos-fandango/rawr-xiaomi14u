@@ -157,6 +157,12 @@ std::vector<unsigned char> buildExif(const JpegCaptureContext& c, std::uint32_t 
     if (c.sensitivity > 0 && c.sensitivity <= 65535)
         exif.push_back({0x8827, 3, 1, shortData(static_cast<std::uint16_t>(c.sensitivity))});
     if (c.exifFlash) exif.push_back({0x9209, 3, 1, shortData(*c.exifFlash)});
+    // X14U (Dec 24): UserComment, ASCII-coded (8-byte character code, then the text, no terminator).
+    if (!c.isoGainNote.empty()) {
+        std::vector<unsigned char> comment{'A', 'S', 'C', 'I', 'I', 0, 0, 0};
+        comment.insert(comment.end(), c.isoGainNote.begin(), c.isoGainNote.end());
+        exif.push_back({0x9286, 7, static_cast<std::uint32_t>(comment.size()), comment});
+    }
     const auto version = std::max(c.sourceExifVersion.value_or(
         (c.gps || c.level) ? std::array<uint8_t, 4>{'0', '3', '0', '0'} : std::array<uint8_t, 4>{'0', '2', '3', '2'}),
         std::array<uint8_t, 4>{'0', '2', '3', '1'});

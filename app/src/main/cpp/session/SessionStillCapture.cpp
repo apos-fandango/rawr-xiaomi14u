@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <thread>
 
 #include "capture/CaptureRequest.h"
@@ -40,14 +41,27 @@ void markChosenIso(const rawrcam::camera::NativeCameraController* camera, rawrca
     const auto state = camera->controlState();
     using Mode = rawrcam::camera::ExposureControlMode;
     int32_t iso = 0;
+    int32_t sensorIso = 0;
     if (state.exposureMode == Mode::IsoPriority || state.exposureMode == Mode::Manual) {
         iso = state.requestedExtendedSensitivity > 0 ? state.requestedExtendedSensitivity : state.requestedSensitivity;
+        if (state.requestedExtendedSensitivity > state.requestedSensitivity) sensorIso = state.requestedSensitivity;
     } else if (state.rawrAeRequestIso > 0 && state.digitalGainEv > 0.05f) {
+        sensorIso = state.rawrAeRequestIso;
         // Dec 16 (user: S at 1/320 with the ISO cell at ~11k wrote ISO 3200): in A / S rawr AE's ISO past the sensor
         // (its request ISO x its digital gain, the value the ISO cell shows). Without gain the sensor's report stays.
         iso = int32_t(std::lround(double(state.rawrAeRequestIso) * std::exp2(double(state.digitalGainEv))));
     }
     if (iso > 0) jpeg.output.sensitivity = -std::min(iso, 65535);
+    // Dec 24 (user): ISO is the photo's (sensor x gain); the UserComment says how it was made.
+    if (iso > 0 && sensorIso > 0 && iso > sensorIso) {
+        const double gainEv = std::log2(double(iso) / double(sensorIso));
+        if (gainEv >= 0.05) {
+            char ev[16];
+            std::snprintf(ev, sizeof ev, "%.1f", gainEv);
+            jpeg.output.isoGainNote = "Sensor ISO " + std::to_string(sensorIso) + (camera->dcgActive() ? " (DCG)" : "") +
+                                      " + " + ev + " EV digital gain";
+        }
+    }
 }
 }  // namespace
 

@@ -211,6 +211,7 @@ object HelpEntries {
         ), null, listOf("slowest shutter", "shutter", "blur", "shake", "auto exposure", "lens")),
         e("digital-gain", HelpTopic.Controls, "ISO past the sensor (digital gain)", listOf("EXPOSURE"), listOf(
             "Past the sensor's highest real ISO the picture is brightened after the RAW, by up to Settings → Exposure → Digital Gain (Maximum lets auto go on; the ruler stops at +4 EV). DNGs keep the RAW as captured and carry the brightening as BaselineExposure.",
+            "The JPEG's ISO is the photo's, sensor ISO × gain (as cameras report their extended ISOs), and its EXIF comment says how it was made, e.g. \"Sensor ISO 800 (DCG) + 2.0 EV digital gain\". The DNG's ISO is the sensor's.",
             "The ISO ruler goes on past the real maximum by that much; that part and the ISO shown while gain is in use are in the accent colour. A locked ISO there keeps the sensor at its maximum and adds the rest as gain, also with shutter and ISO both locked. DCG (real maximum 800) gains most from it."
         ), null, listOf("digital gain", "iso", "extended iso", "high iso", "dcg", "gain")),
         e("grip", HelpTopic.Controls, "Photography Kit grip", listOf("ACCESSORY"), listOf(
