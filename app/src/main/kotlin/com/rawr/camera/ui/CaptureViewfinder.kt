@@ -12,6 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -102,6 +105,7 @@ internal fun CaptureViewfinder(
         contentAlignment = Alignment.Center
     ) {
         preview.content(Modifier.matchParentSize())
+        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, preview, Modifier.matchParentSize())
         if (!preview.nativeContent) {
             MonitoringOverlay(state.armedOverlays, state.falseColorManual, Modifier.matchParentSize())
         }
@@ -414,3 +418,52 @@ private fun Offset.toNormalized(size: androidx.compose.ui.unit.IntSize) = Normal
     x = x / size.width,
     y = y / size.height
 )
+
+/**
+ * X14U (Dec 24, user, after the stock app's Pro mode): a lens switch shows the last picture of the old lens blurred
+ * until the new lens has settled, then fades into it, hiding the restart and the first frames' exposure, white balance
+ * and focus settling. Settled: the frames stopped (the camera restarting), then 8 new ones arrived; never longer than
+ * 1.2 s. Lens taps, the zoom lever and pinches across lenses (the lens id changes); not DCG / 50 MP / aperture options.
+ * `adb shell setprop debug.rawr.lens_blur 0` = off.
+ */
+@Composable
+private fun LensSwitchBlur(lensId: String?, preview: CapturePreview, modifier: Modifier) {
+    var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val first = remember { booleanArrayOf(true) }
+    LaunchedEffect(lensId) {
+        if (first[0]) { first[0] = false; return@LaunchedEffect }
+        if (com.rawr.camera.integration.DebugProps.int("debug.rawr.lens_blur", 1) == 0) return@LaunchedEffect
+        val got = kotlinx.coroutines.CompletableDeferred<android.graphics.Bitmap?>()
+        preview.snapshot { got.complete(it) }
+        val bitmap = kotlinx.coroutines.withTimeoutOrNull(150L) { got.await() }
+        if (bitmap == null) { shot = null; return@LaunchedEffect }
+        shot = bitmap.asImageBitmap()
+        alpha.snapTo(1f)
+        val start = android.os.SystemClock.uptimeMillis()
+        var last = preview.framesShown()
+        var lastChange = start
+        var stalled = false
+        var fromStall = 0L
+        while (true) {
+            kotlinx.coroutines.delay(16L)
+            val now = android.os.SystemClock.uptimeMillis()
+            val frames = preview.framesShown()
+            if (frames != last) { last = frames; lastChange = now }
+            if (!stalled && (now - lastChange >= 120L || now - start >= 700L)) { stalled = true; fromStall = frames }
+            if (stalled && frames - fromStall >= 8L) break
+            if (now - start >= 1_200L) break
+        }
+        alpha.animateTo(0f, androidx.compose.animation.core.tween(220))
+        shot = null
+    }
+    shot?.let {
+        androidx.compose.foundation.Image(
+            it, contentDescription = null,
+            modifier = modifier
+                .graphicsLayer { this.alpha = alpha.value }
+                .blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle),
+            contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
+        )
+    }
+}

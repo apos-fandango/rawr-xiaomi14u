@@ -23,5 +23,7 @@ data class CapturePreview(
     val snapshot: ((android.graphics.Bitmap?) -> Unit) -> Unit = { it(null) },
     /** Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture; status JSON. */
     val astroFlatCommand: (Int) -> Unit = {},
-    val astroFlatStatus: () -> String = { "{}" }
+    val astroFlatStatus: () -> String = { "{}" },
+    /** X14U (Dec 24): viewfinder frames shown so far (the lens switch blur waits for the new lens's frames). */
+    val framesShown: () -> Long = { 0L }
 )

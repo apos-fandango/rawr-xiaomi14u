@@ -100,7 +100,8 @@ fun CaptureRoute(
             starPeak = { previewCoordinator.starPeakSnapshot() },
             snapshot = { deliver -> copyPreview(surfaceView[0], deliver) },
             astroFlatCommand = { previewCoordinator.astroFlatCommand(it) },
-            astroFlatStatus = { previewCoordinator.astroFlatStatus() }
+            astroFlatStatus = { previewCoordinator.astroFlatStatus() },
+            framesShown = { previewCoordinator.viewfinderFrames() }
         )
     }
     DeviceOrientationEffect(
