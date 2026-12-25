@@ -30,6 +30,7 @@
 #include "capture/multiframe/MultiframeQueueHelpers.h"
 #include "capture/multiframe/RzslCaptureWriter.h"
 #include "capture/multiframe/StripMerge.h"
+#include "capture/multiframe/mfsr/MergeMemory.h"
 #include "capture/multiframe/mfsr/MergeProcessor.h"
 #include "capture/persistence/CaptureJob.h"
 #include "tonemap/ColorRenderProfile.h"
@@ -85,16 +86,6 @@ void vkCheck(VkResult r, const char* what) {
     if (r != VK_SUCCESS) {
         throw std::runtime_error(std::string(what) + " VkResult=" + std::to_string(r));
     }
-}
-
-// /proc MemAvailable; 0 when unreadable (callers log it, never gate on 0).
-std::uint64_t readMemAvailableBytes() {
-    std::ifstream in("/proc/meminfo");
-    std::string key, unit;
-    std::uint64_t kb = 0;
-    while (in >> key >> kb >> unit)
-        if (key == "MemAvailable:") return kb * 1024u;
-    return 0;
 }
 
 }  // namespace
@@ -160,6 +151,11 @@ void MfsrCaptureJob::runStages(Published& published) {
         const unsigned noiseNeighbour = job->referenceIndex >= companions ? 1u : 0u;
         return std::min<std::size_t>(job->frames.size(), 1u + companions + noiseNeighbour);
     };
+    // X14U (Dec 25): the kept 12 MP arena and still engines (~1 GB) are no use to a full-size merge: free them before its
+    // memory plan reads what is available.
+    if (std::uint64_t(ctx.rawWidth) * ctx.rawHeight > kKeptMergePixels) {
+        if (ctx.burstCoordinator.releaseArenaIfIdle() == 1) ctx.renderedStill.reset();
+    }
     std::uint64_t memAvailable = readMemAvailableBytes();
     std::uint64_t stripPixels = kStripMergePixels;
     const char* stripReason = "whole";
@@ -1108,12 +1104,13 @@ void MfsrCaptureJob::runStages(Published& published) {
             // reclaimable cache and would keep a multi-GiB 50 MP arena next to
             // the JPEG render. Arena bytes are the merge run's own report.
             constexpr std::uint64_t kMaxRetainedArenaBytes = 1536ull * 1024u * 1024u;
-            constexpr std::uint64_t kRetainHeadroomBytes = 4ull * 1024u * 1024u * 1024u;
             const std::uint64_t arenaBytes = mergeResult->physicalImageBytes + mergeResult->physicalBufferBytes;
             const std::uint64_t availRam = readMemAvailableBytes();
             const bool retainArena = totalRam >= 12ull * 1024ull * 1024ull * 1024ull &&
                                      arenaBytes <= kMaxRetainedArenaBytes &&
-                                     availRam >= arenaBytes + kRetainHeadroomBytes;
+                                     // X14U (Dec 25): the arena is already out of what is available, so keeping it takes
+                                     // nothing more (it was counted twice: thrown away with 4.4 GB free).
+                                     availRam >= kMergeMemoryKeepFreeBytes;
             LOGI("MULTIFRAME_ARENA retain=%d totalRamGB=%.1f availMB=%.0f arenaMB=%.0f", retainArena ? 1 : 0,
                  double(totalRam) / (1024.0 * 1024.0 * 1024.0), double(availRam) / (1024.0 * 1024.0),
                  double(arenaBytes) / (1024.0 * 1024.0));

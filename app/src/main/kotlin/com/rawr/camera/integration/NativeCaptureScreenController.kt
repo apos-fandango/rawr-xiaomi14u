@@ -272,6 +272,8 @@ class NativeCaptureScreenController(
                 setFocusMode(action.mode)
             }
 
+            is com.rawr.camera.architecture.HoldExposure -> coordinator.setExposureHeld(action.held)
+
             LockFocusInPlace -> {
                 lockFocusInPlace()
             }

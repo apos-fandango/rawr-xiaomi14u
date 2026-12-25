@@ -53,8 +53,8 @@ class MfsrCaptureService {
     void reset() noexcept;
 
     bool isWorkerActive() const noexcept { return workerActive_; }
-    // X14U (Dec 23): called on every viewfinder frame; frees the merge arena (~0.75-1.3 GB) once no merge has run for
-    // kArenaIdleRelease. The next burst lays it out again (~0.1 s, measured on the user's phone).
+    // X14U (Dec 23, 25): called on every viewfinder frame; frees the merge arena and the still engines (~1.05 GB) when
+    // the phone runs short of memory a minute after the last merge, or after ten minutes without one.
     void releaseIdleArena() noexcept;
     // Bursts not yet saved: they may still pin camera images (full-size bursts) or wait for
     // post-shutter bracket frames. Once saved, merging needs no camera.
@@ -133,6 +133,7 @@ class MfsrCaptureService {
     std::atomic<bool> workerActive_{false};
     std::chrono::steady_clock::time_point lastMergeBusy_ = std::chrono::steady_clock::now();
     bool arenaMayBeHeld_ = false;
+    std::uint32_t idleFrames_ = 0;  // viewfinder frames since the last look at the free memory
     bool arenaReleaseRunning_ = false;  // queueMutex_
     std::atomic<std::uint64_t> memoryMark_{0};  // GPU allocations before the last shot (GPU_ALLOC lines)
     std::uint32_t memoryLogFrames_ = 0;          // queueMutex_

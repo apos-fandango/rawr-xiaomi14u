@@ -143,6 +143,7 @@ class SessionEngine {
         return swapchainRenderer_.livePresentation();
     }
     void setSpotAeDisplay(bool active, float x, float y);
+    void setExposureHeld(bool held);
     void setColorMode(const std::string& mode);
     void setCpuRawCopyProbeFrames(uint32_t frames);
     uint64_t requestRawStillCapture(rawrcam::encoding::dng::DngCaptureContext dngContext,

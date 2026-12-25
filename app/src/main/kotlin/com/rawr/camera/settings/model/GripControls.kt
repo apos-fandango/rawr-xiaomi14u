@@ -86,7 +86,7 @@ enum class GripButton(val label: String, val help: String? = null) {
     Record("Record", "Starts / stops a recording. Outside Video: switches to Video"),
     RecordLocked("Record locked", "Records with exposure, focus and WB locked (Video lock settings). Outside Video: switches to Video"),
     PhotoVideo("Photo / Video", "Switches between Photo and Video"),
-    Focus("Focus", "Focuses (and meters) at the focus point"),
+    Focus("Focus", "Focuses at the focus point. Held as the half press in Photo, Pro and Burst, it keeps focus and exposure until you let go"),
     AfLock("AF lock on / off"),
     FiftyMp("50 MP on / off", "The lens's 50 MP option (Photo and Pro)"),
     Hdr("HDR+ on / off"),

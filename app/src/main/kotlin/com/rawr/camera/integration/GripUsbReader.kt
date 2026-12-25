@@ -174,6 +174,9 @@ object GripUsbReader {
                     212 -> GripEvents.actions.tryEmit(GripEvents.Action.Shutter)
                 }
                 if (act && 212 in heldKeys && 212 !in keys) GripEvents.actions.tryEmit(GripEvents.Action.ShutterRelease)
+                // The half press is let go once neither stage is held (the full press may report on its own).
+                val wasDown = 528 in heldKeys || 212 in heldKeys
+                if (act && wasDown && 528 !in keys && 212 !in keys) GripEvents.actions.tryEmit(GripEvents.Action.FocusRelease)
                 heldKeys = keys
             }
         }
@@ -190,6 +193,7 @@ object GripUsbReader {
         // Released interfaces go back to the system's driver (keys reach apps again).
         claimed.forEach { runCatching { conn?.releaseInterface(it) } }
         claimed = emptyList()
+        if (heldKeys.isNotEmpty()) GripEvents.actions.tryEmit(GripEvents.Action.FocusRelease)
         heldKeys = emptySet()
         heldKeys2 = emptySet()
         GripEvents.zoomHeld.value = 0

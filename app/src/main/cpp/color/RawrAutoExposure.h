@@ -542,27 +542,35 @@ class Controller {
         const auto reachable = solve(requestFor(m->desiredLogExposure - headroom, s)).logExposure() + headroom;
         const double target = filter_.update(reachable, f.timestampNs, fp);
         Step step{solve(requestFor(target - headroom, s)), target, *m, headroom};
-        // Requests only change by a visible-to-the-sensor amount; the
-        // residual gain covers the rest exactly (no stream of tiny
-        // re-submissions while the filter's tail settles).
-        // X14U (Dec 2): only while the user's axis is unchanged: in S a new shutter (or in I a new ISO) at the same total
-        // exposure fell inside the deadband, so the old pair kept being sent (video: the shutter changed once, then
-        // stopped responding while recording; camera 2 caught up only when the scene drifted).
-        const bool sameUserAxis = !last_ ||
-                                  (s.mode == Mode::ShutterPriority ? step.request.shutterNs == last_->request.shutterNs
-                                   // Dec 15: past analog the ISO stays at its maximum and the user's ISO is the
-                                   // gain, so a new ISO there changes only the shutter / gain split (user's log:
-                                   // the shutter stuck until the session restarted).
-                                   : s.mode == Mode::IsoPriority
-                                       ? step.request.iso == last_->request.iso &&
-                                             std::abs(step.request.digitalGainEv - last_->request.digitalGainEv) < 1.0f / 48.0f
-                                                                   : true);
-        if (last_ && sameUserAxis && std::abs(step.request.logExposure() - last_->request.logExposure()) < kRequestDeadbandEv &&
-            step.request.underexposed == last_->request.underexposed)
-            step.request = last_->request;
+        steady(step, s);
         last_ = step;
         return step;
     }
+    // X14U (Dec 25, user): exposure held (the grip's half press, as AE-L on a camera). The shown exposure stays at the
+    // target reached when the hold began; the user's EV still moves it and a new S / I value still trades within it.
+    // nullopt: not yet (never metered, or still adapting: a clipped frame meters too dark, so its goal is no use), for up to
+    // kHoldWaitFrames: go on with update().
+    std::optional<Step> hold(const Settings& s, float userEv) noexcept {
+        if (!filter_.primed() || !last_) return std::nullopt;
+        if (!held_) {
+            if (!filter_.settled() && ++holdWait_ < kHoldWaitFrames) return std::nullopt;
+            held_ = Held{filter_.value(), userEv};
+        }
+        const double headroom = double(last_->headroomEv);
+        const double wanted = held_->target + double(userEv - held_->userEv);
+        const double target = solve(requestFor(wanted - headroom, s)).logExposure() + headroom;
+        // The held target itself when it can still be reached: solving rounds it by a hair each time.
+        filter_.snap(std::abs(target - wanted) < kRequestDeadbandEv ? wanted : target);
+        Step step{solve(requestFor(filter_.value() - headroom, s)), filter_.value(), last_->metered, last_->headroomEv};
+        steady(step, s);
+        last_ = step;
+        return step;
+    }
+    void releaseHold() noexcept {
+        held_.reset();
+        holdWait_ = 0;
+    }
+    [[nodiscard]] bool holding() const noexcept { return held_.has_value(); }
     // Viewfinder/still gain (EV) bringing a frame of realized logExposure
     // to the current target. nullopt before the first metered frame.
     std::optional<float> residualEvFor(std::uint64_t timestampNs, double logExposure) noexcept {
@@ -587,8 +595,29 @@ class Controller {
 
     static constexpr float kMinResidualEv = -2.0f, kMaxResidualEv = 4.0f;
     static constexpr double kRequestDeadbandEv = 1.0 / 48.0;
+    static constexpr int kHoldWaitFrames = 45;
 
    private:
+    void steady(Step& step, const Settings& s) const noexcept {
+        // Requests only change by a visible-to-the-sensor amount; the
+        // residual gain covers the rest exactly (no stream of tiny
+        // re-submissions while the filter's tail settles).
+        // X14U (Dec 2): only while the user's axis is unchanged: in S a new shutter (or in I a new ISO) at the same total
+        // exposure fell inside the deadband, so the old pair kept being sent (video: the shutter changed once, then
+        // stopped responding while recording; camera 2 caught up only when the scene drifted).
+        const bool sameUserAxis = !last_ ||
+                                  (s.mode == Mode::ShutterPriority ? step.request.shutterNs == last_->request.shutterNs
+                                   // Dec 15: past analog the ISO stays at its maximum and the user's ISO is the
+                                   // gain, so a new ISO there changes only the shutter / gain split (user's log:
+                                   // the shutter stuck until the session restarted).
+                                   : s.mode == Mode::IsoPriority
+                                       ? step.request.iso == last_->request.iso &&
+                                             std::abs(step.request.digitalGainEv - last_->request.digitalGainEv) < 1.0f / 48.0f
+                                                                   : true);
+        if (last_ && sameUserAxis && std::abs(step.request.logExposure() - last_->request.logExposure()) < kRequestDeadbandEv &&
+            step.request.underexposed == last_->request.underexposed)
+            step.request = last_->request;
+    }
     static SolveRequest requestFor(double logExposure, const Settings& s) noexcept {
         SolveRequest r;
         r.exposure = std::exp2(logExposure);
@@ -610,6 +639,12 @@ class Controller {
     std::optional<Step> last_;
     double headroom_ = 0.0;
     std::uint64_t headroomNs_ = 0;
+    struct Held {
+        double target = 0.0;
+        float userEv = 0.0f;
+    };
+    std::optional<Held> held_;
+    int holdWait_ = 0;
 };
 
 }  // namespace rawrcam::color::rawr_ae

@@ -154,6 +154,9 @@ class NativeCameraController {
     };
     void setRawrAeConfig(const RawrAeConfig& config);
     [[nodiscard]] RawrAeContext rawrAeContext() const;
+    // X14U (Dec 25): holds the exposure as it is until let go (the grip's half press).
+    void setExposureHeld(bool held);
+    [[nodiscard]] bool exposureHeld() const noexcept;
     // X14U (Dec 24): the lens route in use reads the sensor in DCG (Xiaomi sensor mode 7).
     [[nodiscard]] bool dcgActive() const;
     void setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv = 0.0f);

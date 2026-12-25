@@ -215,8 +215,9 @@ object HelpEntries {
             "The ISO ruler goes on past the real maximum by that much; that part and the ISO shown while gain is in use are in the accent colour. A locked ISO there keeps the sensor at its maximum and adds the rest as gain, also with shutter and ISO both locked. DCG's real maximum is ISO 800 (the camera takes any higher ISO as 800), so with DCG the ruler's real part ends at 800 and the Digital Gain limit is 2 EV higher than set (+2 EV set = up to +4 EV, ISO 12800), reaching the same ISO as without DCG."
         ), null, listOf("digital gain", "iso", "extended iso", "high iso", "dcg", "gain")),
         e("grip", HelpTopic.Controls, "Photography Kit grip", listOf("ACCESSORY"), listOf(
-            "With the Xiaomi Photography Kit grip on USB, its dial sets EV, shutter, ISO, WB, aperture, focus or zoom, the lever zooms, and its buttons shoot and record."
-        ), null, listOf("grip", "usb", "dial", "zoom lever", "xiaomi photography kit")),
+            "With the Xiaomi Photography Kit grip on USB, its dial sets EV, shutter, ISO, WB, aperture, focus or zoom, the lever zooms, and its buttons shoot and record.",
+            "Half press works as on a camera: in Photo, Pro and Burst it focuses, then keeps focus and exposure while you hold it (AE-L and AF-L show on the picture), so you can reframe and press fully. Let go and both go back to auto. The EV dial still works while you hold. In Video it only focuses."
+        ), null, listOf("grip", "usb", "dial", "zoom lever", "xiaomi photography kit", "half press", "ae-l", "ae lock", "exposure lock", "recompose")),
         e("styles", HelpTopic.Controls, "Styles: Minimal, Classic, Bronze", listOf("DISPLAY"), listOf(
             "Classic and Bronze draw a camera-body look (leather, metal, drum rulers); Minimal is flat. The accent colour follows your choice."
         ), "Settings → Display & Control → Control Style.", listOf("theme", "look", "skin", "leather", "metal"), SettingsSection.ControlStyle),

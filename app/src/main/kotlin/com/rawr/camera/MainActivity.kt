@@ -560,7 +560,10 @@ class MainActivity : ComponentActivity() {
             com.rawr.camera.integration.GripEvents.lever(0)
             true
         }
-        KeyEvent.KEYCODE_FOCUS -> true
+        KeyEvent.KEYCODE_FOCUS -> {
+            onGripAction(com.rawr.camera.integration.GripEvents.Action.FocusRelease)
+            true
+        }
         else -> super.onKeyUp(keyCode, event)
     }
 
@@ -582,7 +585,8 @@ class MainActivity : ComponentActivity() {
                 } else {
                     toggleVideoRecording()
                 }
-            com.rawr.camera.integration.GripEvents.Action.RecordRelease -> Unit
+            com.rawr.camera.integration.GripEvents.Action.RecordRelease,
+            com.rawr.camera.integration.GripEvents.Action.FocusRelease -> Unit
         }
     }
 

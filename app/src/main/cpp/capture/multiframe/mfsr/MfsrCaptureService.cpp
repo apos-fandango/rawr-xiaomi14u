@@ -15,6 +15,7 @@
 #include "capture/CaptureRequest.h"
 #include "capture/multiframe/BracketCollector.h"
 #include "capture/multiframe/MergeExposure.h"
+#include "capture/multiframe/mfsr/MergeMemory.h"
 #include "capture/multiframe/MergeArenaEstimate.h"
 #include "capture/multiframe/CpuAlignPolicy.h"
 #include "capture/multiframe/CpuFlowAligner.h"
@@ -131,7 +132,7 @@ void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
         const std::uint64_t generation = warmGeneration_.load() + 1u;
         warmGeneration_.store(generation);
         const std::uint32_t rawW = geometry_.rawWidth, rawH = geometry_.rawHeight;
-        warmThread_ = std::thread([this, generation, rawW, rawH] {
+        warmThread_ = std::thread([this, generation, rawW, rawH, arenaBytes] {
             for (int i = 0; i < 25; ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 if (generation != warmGeneration_.load()) return;
@@ -144,11 +145,14 @@ void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
                 // X14U (Dec 23, user: the phone slows while Rawr is open): pipelines only. The arena (~0.75 GB here,
                 // next to the 0.84 GB ZSL ring) is laid out by the first burst (~0.1 s on the user's phone) and freed
                 // a minute after the last merge (releaseIdleArena). debug.rawr.mf_warm_arena 1 = the old warm-up.
-                bool arena = false;
-#ifdef __ANDROID__
-                char prop[PROP_VALUE_MAX] = {};
-                arena = __system_property_get("debug.rawr.mf_warm_arena", prop) > 0 && prop[0] == '1';
-#endif
+                // Dec 25 (user: merges feel slow to save; first ones 3.1-3.9 s, later ones 2.4 s): laid out here again
+                // when the phone has the room, and kept (releaseIdleArena). debug.rawr.mf_warm_arena 0 = as on Dec 23,
+                // 1 = always here.
+                const int choice = mergeMemoryChoice();
+                const std::uint64_t available = readMemAvailableBytes();
+                const bool arena = choice == 1 || (choice < 0 && available >= arenaBytes + kMergeMemoryKeepFreeBytes);
+                LOGI("MULTIFRAME_WARM_MEMORY availMB=%.0f arenaMB=%.0f arenaNow=%d", double(available) / 1048576.0,
+                     double(arenaBytes) / 1048576.0, arena ? 1 : 0);
                 if (arena) {
                     burstCoordinator_.warmAll(vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily(), rawW,
                                               rawH);
@@ -176,6 +180,9 @@ void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
 
 void MfsrCaptureService::releaseIdleArena() noexcept {
     constexpr auto kArenaIdleRelease = std::chrono::seconds(60);
+    constexpr auto kArenaKeep = std::chrono::minutes(10);
+    // Kept while this much stays free without it (a little under what keeping it asks for, so it doesn't flip).
+    constexpr std::uint64_t kLowFreeBytes = kMergeMemoryKeepFreeBytes - 512ull * 1024u * 1024u;
     const auto now = std::chrono::steady_clock::now();
     double idleS = 0.0;
     {
@@ -191,6 +198,14 @@ void MfsrCaptureService::releaseIdleArena() noexcept {
             return;
         }
         if (!arenaMayBeHeld_ || arenaReleaseRunning_ || now - lastMergeBusy_ < kArenaIdleRelease) return;
+        // X14U (Dec 25): past the minute, only when memory is short (looked at every ~5 s) or nothing was shot for long.
+        if (mergeMemoryChoice() != 0 && now - lastMergeBusy_ < kArenaKeep) {
+            if (++idleFrames_ < 150u) return;
+            idleFrames_ = 0;
+            const std::uint64_t available = readMemAvailableBytes();
+            if (available == 0 || available >= kLowFreeBytes) return;
+            LOGI("MULTIFRAME_ARENA_LOW_MEMORY availMB=%.0f", double(available) / 1048576.0);
+        }
         arenaReleaseRunning_ = true;
         arenaMayBeHeld_ = false;
         idleS = std::chrono::duration<double>(now - lastMergeBusy_).count();

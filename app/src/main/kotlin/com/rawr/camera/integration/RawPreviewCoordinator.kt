@@ -832,6 +832,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setWhiteBalanceLocked(temperatureK: Int, tint: Int, requestId: Long) =
         postNative { native.setWhiteBalanceLocked(nativeHandle, temperatureK, tint, requestId) }
 
+    /** X14U (Dec 25): exposure held as it is until let go (the grip's half press). */
+    fun setExposureHeld(held: Boolean) = postNative { native.setExposureHeld(nativeHandle, held) }
     fun setSpotAeTarget(active: Boolean, x: Float, y: Float) =
         postNative { native.setSpotAeTarget(nativeHandle, active, x, y) }
 

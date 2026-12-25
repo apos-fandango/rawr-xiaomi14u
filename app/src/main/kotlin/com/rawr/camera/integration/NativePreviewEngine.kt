@@ -407,6 +407,7 @@ class NativePreviewEngine {
     external fun setWhiteBalanceLocked(handle: Long, temperatureK: Int, tint: Int, requestId: Long)
 
     external fun setSpotAeTarget(handle: Long, active: Boolean, x: Float, y: Float)
+    external fun setExposureHeld(handle: Long, held: Boolean)
 
     external fun setFocusMode(handle: Long, mode: Int, x: Float, y: Float, requestId: Long)
 

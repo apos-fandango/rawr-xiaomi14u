@@ -39,7 +39,7 @@ internal class StillCapturePresentation(
     @Synchronized
     fun pressed() {
         if (closed) return
-        update { CaptureTransitions.setCaptureFlash(it, true) }
+        update { CaptureTransitions.setCaptureFlash(it, true).let { s -> s.copy(capturePresses = s.capturePresses + 1) } }
         pulseFlash()
     }
 

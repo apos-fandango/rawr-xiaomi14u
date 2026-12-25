@@ -203,6 +203,8 @@ class InMemoryCaptureScreenController(
                 setFocusMode(action.mode)
             }
 
+            is com.rawr.camera.architecture.HoldExposure -> Unit
+
             com.rawr.camera.architecture.LockFocusInPlace -> {
                 setFocusMode(com.rawr.camera.model.FocusMode.AfLock)
             }

@@ -50,9 +50,12 @@ object GripEvents {
     }
     /** Dial: clicks (+ / -) for the control chosen in Settings. */
     val dialSteps = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 16)
-    /** ShutterRelease: the full press let go (ends a burst). RecordRelease: the red button let go (hold-to-lock). */
-    enum class Action { Focus, Shutter, ShutterRelease, Record, RecordRelease }
-    val actions = kotlinx.coroutines.flow.MutableSharedFlow<Action>(extraBufferCapacity = 4)
+    /**
+     * ShutterRelease: the full press let go (ends a burst). RecordRelease: the red button let go (hold-to-lock).
+     * FocusRelease (Dec 25): the half press let go (its focus and exposure hold ends).
+     */
+    enum class Action { Focus, FocusRelease, Shutter, ShutterRelease, Record, RecordRelease }
+    val actions = kotlinx.coroutines.flow.MutableSharedFlow<Action>(extraBufferCapacity = 16)
     /** Set by the capture screen while the shutter does something else (a Pano set, a timed burst): the grip's full press does that too. */
     @Volatile var shutterOverride: (() -> Boolean)? = null
 }

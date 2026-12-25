@@ -245,6 +245,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // Frame lane -> camera lane: latest solved pair packed as
     // exposureNs << 24 | ISO, so a tick never reads a torn pair (0 = none).
     std::atomic<uint64_t> rawrAePending{0};
+    std::atomic<bool> exposureHeld{false};  // X14U (Dec 25): lock-free for the frame lane
     std::atomic<float> rawrAeDigitalGainEv{0.0f};
     std::atomic<int32_t> rawrAeRequestIso{0};  // Dec 16: the latest rawr AE request ISO  // the latest rawr AE solution's gain past the analog maximum
     int64_t rawrAeHoldUntilMs = 0;  // X14U: live aperture change (guarded by mutex)
@@ -2884,6 +2885,20 @@ void NativeCameraController::setSensitivityCalibrationStore(const std::string& p
 }
 void NativeCameraController::setExposureCompensationSteps(int32_t value) { impl_->setEvSteps(value); }
 void NativeCameraController::setRawrAeConfig(const RawrAeConfig& config) { impl_->setRawrAeConfigValue(config); }
+void NativeCameraController::setExposureHeld(bool held) {
+    if (impl_->exposureHeld.exchange(held, std::memory_order_relaxed) == held) return;
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->control.exposureHeld = held;
+    impl_->diag(std::string("CAMERA_EXPOSURE_HELD held=") + (held ? "true" : "false") +
+                " rawrAe=" + (impl_->control.rawrAeActive ? "1" : "0"));
+    // Rawr AE's pair is on the request already; the camera's own AE needs its lock sent.
+    if (!impl_->control.rawrAeActive && impl_->control.exposureMode != ExposureControlMode::Manual &&
+        !impl_->fullSizeSequence.busy() && impl_->deviceSession.request() && impl_->deviceSession.session())
+        impl_->submitRepeatingLocked();
+}
+bool NativeCameraController::exposureHeld() const noexcept {
+    return impl_->exposureHeld.load(std::memory_order_relaxed);
+}
 NativeCameraController::RawrAeContext NativeCameraController::rawrAeContext() const {
     std::lock_guard<std::mutex> lock(impl_->rawrAeContextMutex);
     return impl_->rawrAePublished;

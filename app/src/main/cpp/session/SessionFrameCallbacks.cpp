@@ -174,7 +174,13 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     }
     // A tapped spot meters with the default highlight handling.
     const auto meterPolicy = context.spotActive ? ae::MeterPolicy{} : ae::meterPolicyFor(context.config.metering);
-    if (const auto step = rawrAe_.update(f, settings, context.userEv, meterPolicy, ae::filterPolicyForSpeed(context.video ? 0 : context.config.speed))) {
+    std::optional<ae::Step> step;
+    if (controller->exposureHeld()) step = rawrAe_.hold(settings, context.userEv);
+    else rawrAe_.releaseHold();
+    if (!step)
+        step = rawrAe_.update(f, settings, context.userEv, meterPolicy,
+                              ae::filterPolicyForSpeed(context.video ? 0 : context.config.speed));
+    if (step) {
         controller->setRawrAeRequest(step->request.shutterNs, step->request.iso, step->request.digitalGainEv);
         // Dec 16: what the highlights asked for and what the sensor got, when it moves by a quarter stop.
         if (std::abs(step->headroomEv - lastLoggedHeadroomEv_) >= 0.25f) {

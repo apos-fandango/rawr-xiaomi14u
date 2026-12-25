@@ -219,6 +219,8 @@ data class CaptureUiState(
     val pendingCaptures: List<PendingCapture> = emptyList(),
     val thumbnailRevision: Int = 0,
     val captureFlash: Boolean = false,
+    /** X14U (Dec 25): photos pressed since the screen started; each one puts the viewfinder's picture on the thumbnail. */
+    val capturePresses: Int = 0,
     val controlSurfaceStyle: ControlSurfaceStyle = ControlSurfaceStyle.Basic,
     /** V1 rails vs V2 compact buttons. Presentation-only; persisted via settings. */
     val captureLayout: CaptureControlLayout = CaptureControlLayout.Compact,

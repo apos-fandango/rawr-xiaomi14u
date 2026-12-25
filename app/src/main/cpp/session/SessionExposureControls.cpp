@@ -162,6 +162,9 @@ std::string SessionEngine::faceDetectionsDisplaySnapshot() {
     s << ']';
     return s.str();
 }
+void SessionEngine::setExposureHeld(bool held) {
+    if (auto* camera = cameraControls_.controller()) camera->setExposureHeld(held);
+}
 void SessionEngine::setSpotAeDisplay(bool active, float x, float y) {
     if (!active) {
         if (cameraControls_.controller()) {

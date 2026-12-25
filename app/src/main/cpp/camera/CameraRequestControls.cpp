@@ -251,7 +251,7 @@ CameraControlApplyResult applyCameraControlState(CameraRequest* request, const C
     }
 
     if (!manual && !pinExposure) {
-        const uint8_t aeLock = ACAMERA_CONTROL_AE_LOCK_OFF;
+        const uint8_t aeLock = state.exposureHeld ? ACAMERA_CONTROL_AE_LOCK_ON : ACAMERA_CONTROL_AE_LOCK_OFF;
         (void)request->setU8(ACAMERA_CONTROL_AE_LOCK, 1, &aeLock);
 
         const int32_t ev = std::clamp(state.requestedEvSteps,

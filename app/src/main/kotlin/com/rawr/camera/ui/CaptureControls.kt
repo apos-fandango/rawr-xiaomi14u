@@ -555,8 +555,17 @@ internal fun Shutter(
 }
 
 @Composable
-internal fun Thumbnail(state: CaptureUiState, imageUri: Uri?, onClick: () -> Unit, modifier: Modifier, onLongClick: () -> Unit = {}) {
+internal fun Thumbnail(
+    state: CaptureUiState,
+    imageUri: Uri?,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    onLongClick: () -> Unit = {},
+    /** X14U (Dec 25): copies the viewfinder at each press, shown until the photo is saved; null = as before. */
+    pressSnapshot: (((android.graphics.Bitmap?) -> Unit) -> Unit)? = null
+) {
     val context = LocalContext.current
+    val press = rememberPressThumb(state, pressSnapshot)
     var thumbnail by remember(imageUri) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(imageUri) {
         thumbnail =
@@ -574,6 +583,8 @@ internal fun Thumbnail(state: CaptureUiState, imageUri: Uri?, onClick: () -> Uni
                     }
                 }
             }
+        // A tap on the picture of a photo still being made opens the photo once it is there.
+        if (imageUri != null && press.photoShown()) onClick()
     }
     val shape = RoundedCornerShape(12.dp)
     // Layout-stable loader: the outer Box is always exactly Thumbnail size.
@@ -587,6 +598,13 @@ internal fun Thumbnail(state: CaptureUiState, imageUri: Uri?, onClick: () -> Uni
             state.pendingCaptures.any {
                 it.phase == CaptureSavePhase.DngProcessing || it.phase == CaptureSavePhase.JpegProcessing
             }
+    // Nothing is being made any more and no new photo came (it failed): back to the last one.
+    LaunchedEffect(press.waiting > 0, isProcessing) {
+        if (press.waiting > 0 && !isProcessing) {
+            kotlinx.coroutines.delay(3_000L)
+            press.clear()
+        }
+    }
     val hasFailed =
         !isProcessing &&
             state.pendingCaptures.any {
@@ -641,7 +659,9 @@ internal fun Thumbnail(state: CaptureUiState, imageUri: Uri?, onClick: () -> Uni
                 .clip(shape)
                 .background(Color(0xFF65717A), shape)
                 .border(width = borderWidth, color = borderColor, shape = shape)
-                .captureCombinedClickable(shape = shape, onClick = { if (imageUri != null) onClick() }, onLongClickLabel = "Open Renderer", onLongClick = onLongClick)
+                .captureCombinedClickable(shape = shape, onClick = {
+                    if (press.picture != null) press.openWhenReady() else if (imageUri != null) onClick()
+                }, onLongClickLabel = "Open Renderer", onLongClick = onLongClick)
                 .semantics {
                     role = Role.Button
                     contentDescription =
@@ -654,7 +674,7 @@ internal fun Thumbnail(state: CaptureUiState, imageUri: Uri?, onClick: () -> Uni
                         }
                 }
         ) {
-            thumbnail?.let { bitmap ->
+            (press.picture ?: thumbnail)?.let { bitmap ->
                 Image(
                     bitmap = bitmap.asImageBitmap(),
                     contentDescription = null,

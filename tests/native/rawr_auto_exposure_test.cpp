@@ -73,6 +73,7 @@ struct Sim {
     int latencyFrames = 4;    // request -> sensor
     int tickFrames = 3;       // camera lane pushes the repeating request at ~100 ms
     double noiseEv = 0.0;
+    bool held = false;
     std::mt19937 rng{7};
     std::deque<Solution> inFlight;
     Solution sensor{};
@@ -111,7 +112,11 @@ struct Sim {
             const auto bins = frameBins(observed, logE);
             FrameObservation f{bins.luma.data(), kClipEv, logE, double(sensor.shutterNs), double(sensor.iso), 1.8f, ts};
             if (channel) f.channelBins = bins.channel.data();
-            if (const auto step = ae.update(f, settings, userEv, policy)) pending = step->request;
+            std::optional<Step> step;
+            if (held) step = ae.hold(settings, userEv);
+            else ae.releaseHold();
+            if (!step) step = ae.update(f, settings, userEv, policy);
+            if (step) pending = step->request;
             applied.push_back(sensor);
         }
     }
@@ -304,6 +309,44 @@ int main() {
         sim.run({kDayKey - 2.0, kDayKey + 1.0}, 3.0);
         assert(near(sim.preview.back(), before, 0.05));
         for (std::size_t i = at + 2; i < sim.preview.size(); ++i) assert(sim.preview[i] >= sim.preview[i - 1] - 0.01);
+    }
+    // Held (half press): recomposing onto a scene 3 EV brighter changes nothing sent to the sensor nor the gain; EV still
+    // moves it; S trades a new shutter for ISO within it; let go, it adapts again.
+    {
+        Sim sim;
+        const Scene first{kDayKey, kDayKey + 3.0}, second{kDayKey + 3.0, kDayKey + 6.0};
+        sim.run(first, 2.0);
+        const double shown = sim.preview.back();
+        const auto request = sim.applied.back();
+        sim.held = true;
+        sim.run(second, 2.0);
+        assert(sim.ae.holding());
+        assert(sim.applied.back().shutterNs == request.shutterNs && sim.applied.back().iso == request.iso);
+        assert(near(sim.preview.back(), shown + 3.0, 0.01));  // the brighter scene shows brighter by just that
+        sim.run(second, 1.0, 1.0f);
+        assert(near(sim.preview.back(), shown + 4.0, 0.05));
+        sim.run(second, 1.0, 0.0f);
+        assert(near(sim.preview.back(), shown + 3.0, 0.05));
+        sim.settings.mode = Mode::ShutterPriority;
+        sim.settings.lockedShutterNs = request.shutterNs / 2;
+        sim.run(second, 1.0);
+        assert(sim.applied.back().shutterNs == request.shutterNs / 2 && sim.applied.back().iso > request.iso);
+        assert(near(sim.preview.back(), shown + 3.0, 0.05));
+        sim.settings.mode = Mode::Auto;
+        sim.held = false;
+        sim.run(second, 3.0);
+        assert(!sim.ae.holding());
+        assert(near(sim.preview.back(), shown, 0.1));
+    }
+    // Pressed while still adapting: it settles first, then holds.
+    {
+        Sim sim;
+        sim.run({kDayKey, kDayKey + 3.0}, 2.0);
+        const double shown = sim.preview.back();
+        sim.run({kDayKey + 3.0, kDayKey + 6.0}, 0.2);
+        sim.held = true;
+        sim.run({kDayKey + 3.0, kDayKey + 6.0}, 2.0);
+        assert(sim.ae.holding() && near(sim.preview.back(), shown, 0.1));
     }
     // Slow light change (clouds, sunset): continuous, no stepping.
     {

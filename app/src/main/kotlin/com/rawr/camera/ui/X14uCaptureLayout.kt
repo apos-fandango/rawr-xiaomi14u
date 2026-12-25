@@ -1923,6 +1923,8 @@ internal fun X14uCaptureLayout(
     // (one the grip itself showed doesn't count): lever next / previous item, dial its value, Rec Enter, half press
     // Back, Rec held closes all; the shutter closes them and shoots.
     val gripTools = LocalCaptureExtras.current.tools
+    val halfHold = remember { X14uHalfHold() }
+    val focusModeNow by rememberUpdatedState(state.focus.mode)
     val toolsNav = remember { X14uToolsNav() }
     LaunchedEffect(toolsOpen) { toolsNav.focus = 0 }
     var gripShown by remember { mutableStateOf<Triple<String?, X14uPanel?, String?>?>(null) }
@@ -2230,15 +2232,43 @@ internal fun X14uCaptureLayout(
             hold()
         }
     }
+    // The hold ends here however it was let go: its key, a mode change, the app leaving the front.
+    LaunchedEffect(halfHold.on, halfHold.releasedAt, isVideo, pano, night) {
+        if (!halfHold.on) return@LaunchedEffect
+        if (halfHold.releasedAt != 0L) {
+            // After a shot, focus and exposure stay while its last frames come in.
+            if (halfHold.shot) kotlinx.coroutines.delay(HALF_HOLD_AFTER_SHOT_MS)
+            halfHold.end(focusModeNow, dispatch)
+        } else if (isVideo || pano || night) halfHold.end(focusModeNow, dispatch)
+    }
+    val halfHoldOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(halfHoldOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) halfHold.end(focusModeNow, dispatch)
+        }
+        halfHoldOwner.lifecycle.addObserver(observer)
+        onDispose { halfHoldOwner.lifecycle.removeObserver(observer) }
+    }
     val gripRouter: (com.rawr.camera.integration.GripEvents.Action) -> Boolean = { action ->
         when (action) {
             com.rawr.camera.integration.GripEvents.Action.Shutter -> {
+                halfHold.shot = halfHold.on
                 if (gripNavOn && gripAnyMenu && presetSheet == null && filmSheet == null) closeAll()
                 false
             }
             com.rawr.camera.integration.GripEvents.Action.ShutterRelease -> false
             com.rawr.camera.integration.GripEvents.Action.Focus -> {
-                if (gripNavActive) gripBack() else gripRun(gripConfig.halfPress)
+                when {
+                    gripNavActive -> gripBack()
+                    // Dec 25 (user): in Photo, Pro and Burst the half press holds what it set until it is let go.
+                    gripConfig.halfPress == com.rawr.camera.settings.model.GripButton.Focus && !isVideo && !pano &&
+                        !night -> halfHold.press(state.focus.mode, state.focus.target, dispatch)
+                    else -> gripRun(gripConfig.halfPress)
+                }
+                true
+            }
+            com.rawr.camera.integration.GripEvents.Action.FocusRelease -> {
+                halfHold.release()
                 true
             }
             com.rawr.camera.integration.GripEvents.Action.Record -> {
@@ -2564,6 +2594,7 @@ internal fun X14uCaptureLayout(
                     val chips = when {
                         isVideo && videoControls.recording && videoLock.active -> videoLock.chips
                         timedRun.running -> timedRun.locks
+                        halfHold.on -> halfHold.badges(state.exposureControl.mode)
                         else -> emptyList()
                     }
                     // 3x 50 MP: the viewfinder is the camera's own processing; the look applies to the photo.
@@ -3490,6 +3521,7 @@ internal fun X14uCaptureLayout(
                 night = night,
                 onNightPress = onNightPress,
                 nightRunning = nightLongRun,
+                pressSnapshot = if (isVideo || burst || pano || night || timedRun.running) null else preview.snapshot,
                 timed = if (!night && (timedReady || timedRun.running)) TimedShutter(timedPress, timedRun.running) else null,
                 videoHold = if (videoLockSettings.enabled) VideoHold(videoLockSettings.holdMs, onVideoHoldLock) {} else null,
                 sideAlpha = recordingDim,
@@ -6088,7 +6120,9 @@ private fun X14uShutterRow(
     night: Boolean = false,
     /** Night: the press (start, or stop and merge while a run goes). */
     onNightPress: () -> Unit = {},
-    nightRunning: Boolean = false
+    nightRunning: Boolean = false,
+    /** Photo and Pro (Dec 25): the viewfinder's picture, on the thumbnail from the press until the photo is saved. */
+    pressSnapshot: (((android.graphics.Bitmap?) -> Unit) -> Unit)? = null
 ) {
     // Dec 14: a long-exposure merge taking its frames: the shutter is a stop button (LongBurstRun).
     val longBurstRunning by com.rawr.camera.integration.LongBurstRun.active.collectAsState()
@@ -6113,7 +6147,7 @@ private fun X14uShutterRow(
                         .background(Color(0xFF3A3530), RoundedCornerShape(12.dp)))
                 }
                 Thumbnail(state = state, imageUri = latestImageUri, onClick = onOpenLatestImage, onLongClick = onOpenRenderer,
-                    modifier = turn)
+                    modifier = turn, pressSnapshot = pressSnapshot)
                 if (burst && state.burst.lastCount > 1 && !state.burst.running) {
                     Text(
                         "${state.burst.lastCount}",
