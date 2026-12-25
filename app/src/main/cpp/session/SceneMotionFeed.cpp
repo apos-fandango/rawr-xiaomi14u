@@ -32,7 +32,7 @@ struct SceneMotionFeed::Shared {
     ALooper* looper = nullptr;
     monitoring::MotionPicture picture;
     std::int64_t pictureNs = 0, offeredNs = 0;
-    float pixelsPerRadian = 0.0f, zoom = 1.0f;
+    float pixelsPerRadian = 0.0f, zoom = 1.0f, boostEv = 0.0f;
     MotionReading reading;
     std::string logPath;
     // Its own lock: sending may wait for the camera, and the frame thread must never wait for that.
@@ -100,13 +100,13 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
     SceneMotion motion;
     monitoring::MotionPicture picture;
     std::int64_t pictureNs = 0;
-    float pixelsPerRadian = 0.0f, zoom = 1.0f;
+    float pixelsPerRadian = 0.0f, zoom = 1.0f, boostEv = 0.0f;
     bool pending = false;
     std::string logPath;
     // One line per reading, the last ~2 minutes.
     struct Line {
         MotionReading r;
-        float zoom, pixelsPerRadian;
+        float zoom, pixelsPerRadian, boostEv;
         std::int64_t doneNs;
     };
     std::vector<Line> lines;
@@ -141,6 +141,7 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
                 pictureNs = shared->pictureNs;
                 pixelsPerRadian = shared->pixelsPerRadian;
                 zoom = shared->zoom;
+                boostEv = shared->boostEv;
                 pending = true;
             }
         }
@@ -153,11 +154,11 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
         const PhoneTurn turn = track.at(pictureNs, pixelsPerRadian);
         if (sensing && !turn.known && now - pictureNs < 120'000'000) continue;
         pending = false;
-        if (!motion.offer(picture.luma.data(), picture.width, picture.height, picture.width, pictureNs, zoom, turn)) continue;
+        if (!motion.offer(picture.luma.data(), picture.width, picture.height, picture.width, pictureNs, zoom, turn, boostEv)) continue;
         MotionReading reading = motion.last();
         reading.seq = ++seq;
-        if (lines.size() < kLines) lines.push_back({reading, zoom, pixelsPerRadian, bootNs()});
-        else lines[nextLine++ % kLines] = {reading, zoom, pixelsPerRadian, bootNs()};
+        if (lines.size() < kLines) lines.push_back({reading, zoom, pixelsPerRadian, boostEv, bootNs()});
+        else lines[nextLine++ % kLines] = {reading, zoom, pixelsPerRadian, boostEv, bootNs()};
         ++readings;
         if (reading.speed > 0.0f) ++moving;
         if (!turn.known) ++blind;
@@ -182,14 +183,14 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
     if (!logPath.empty() && lines.size() >= 60) {
         (void)std::rename(logPath.c_str(), (logPath + ".1").c_str());
         if (FILE* f = std::fopen(logPath.c_str(), "w")) {
-            std::fputs("pictureMs,doneMs,valid,framing,speed,tiles,textured,shakePx,turnPx,barPx,under,underPx,noise,zoom,pxPerRad\n", f);
+            std::fputs("pictureMs,doneMs,valid,framing,speed,tiles,textured,shakePx,turnPx,barPx,under,underPx,noise,zoom,pxPerRad,boostEv\n", f);
             const std::size_t first = lines.size() < kLines ? 0 : nextLine % kLines;
             for (std::size_t i = 0; i < lines.size(); ++i) {
                 const Line& l = lines[(first + i) % lines.size()];
-                std::fprintf(f, "%.1f,%.1f,%d,%d,%.3f,%d,%d,%.2f,%.2f,%.2f,%d,%.2f,%.2f,%.2f,%.0f\n", double(l.r.timestampNs) / 1e6,
+                std::fprintf(f, "%.1f,%.1f,%d,%d,%.3f,%d,%d,%.2f,%.2f,%.2f,%d,%.2f,%.2f,%.2f,%.0f,%.2f\n", double(l.r.timestampNs) / 1e6,
                              double(l.doneNs) / 1e6, l.r.valid ? 1 : 0, l.r.framing ? 1 : 0, double(l.r.speed), l.r.tiles, l.r.textured,
                              double(l.r.shakePx), double(l.r.turnPx), double(l.r.barPx), l.r.under, double(l.r.underPx),
-                             double(l.r.noise), double(l.zoom), double(l.pixelsPerRadian));
+                             double(l.r.noise), double(l.zoom), double(l.pixelsPerRadian), double(l.boostEv));
             }
             std::fclose(f);
         }
@@ -244,14 +245,17 @@ void SceneMotionFeed::setWanted(bool wanted) noexcept {
     if (!wanted && shared_->looper) ALooper_wake(shared_->looper);
 }
 
-void SceneMotionFeed::offer(monitoring::MotionPicture&& picture, std::int64_t bootTimeNs, float pixelsPerRadian, float zoom) {
+void SceneMotionFeed::offer(monitoring::MotionPicture&& picture, std::int64_t bootTimeNs, float pixelsPerRadian, float zoom,
+                            double logExposure) {
     if (!wanted()) return;
+    const double shown = shownLogExposure_.load(std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(shared_->mutex);
     std::swap(shared_->picture, picture);
     shared_->pictureNs = bootTimeNs;
     shared_->offeredNs = bootNs();
     shared_->pixelsPerRadian = pixelsPerRadian;
     shared_->zoom = zoom;
+    shared_->boostEv = shown > 0.0 && logExposure > 0.0 ? float(std::clamp(shown - logExposure, 0.0, 4.0)) : 0.0f;
     shared_->fresh = true;
     if (shared_->running) {
         if (shared_->looper) ALooper_wake(shared_->looper);
@@ -269,6 +273,7 @@ void SceneMotionFeed::offer(monitoring::MotionPicture&& picture, std::int64_t bo
 
 float SceneMotionFeed::balanceEv(const std::optional<color::rawr_ae::Step>& last, const color::rawr_ae::Settings& settings,
                                  bool held, float zoom) {
+    if (last) shownLogExposure_.store(last->targetLogExposure, std::memory_order_relaxed);
     if (!last || held) return heldEv_;
     MotionReading reading;
     {
@@ -310,6 +315,7 @@ float SceneMotionFeed::balanceEv(const std::optional<color::rawr_ae::Step>& last
 }
 
 void SceneMotionFeed::restart() noexcept {
+    shownLogExposure_.store(0.0, std::memory_order_relaxed);
     shutter_.reset();
     heldEv_ = 0.0f;
     loggedEv_ = -1.0f;

@@ -48,10 +48,16 @@ struct Case {
     bool plain = false;  // a flat wall behind it
     bool gyro = true;
     float baseIso = 400.0f, isoTop = 6400.0f;
+    float contrast = 1.0f;
+    // While the shutter is up, the sensor gets this much less light (past the highest analog ISO, 8 frames later).
+    float darkEv = 0.0f;
+    bool told = true;  // the detector knows
 };
 struct Result {
     float ev = 0, peakEv = 0, speed = 0, movingShare = 0;
     float firstAt = 0, settledAt = 0, framingEv = 0;  // seconds; the EV as framing ends
+    float upShare = 0;  // from half a second after the first raise
+    int changes = 0;
 };
 
 Result run(const Case& c, unsigned seed) {
@@ -61,10 +67,12 @@ Result run(const Case& c, unsigned seed) {
     SceneMotion motion;
     MotionShutter shutter;
     float sx = 0, sy = 0, r = 0, vx = 0, vy = 0, vr = 0;
-    int moving = 0, readings = 0;
+    int moving = 0, readings = 0, held = 0, heldUp = 0, changes = 0;
+    float before = 0;
     float speeds = 0;
     Result out;
     std::vector<std::uint8_t> luma(std::size_t(W) * H);
+    unsigned raisedBits = 0;  // the last frames' shutter, newest first
     for (int f = 0; f < 90; ++f) {
         const float t = float(f) / 30.0f;
         vx = 0.84f * vx + n(g) * c.shake * 0.19f;
@@ -80,6 +88,7 @@ Result run(const Case& c, unsigned seed) {
         const float framed = path(t);
         const float px = c.pan * t + framed, ox = 40.0f + std::fmod(c.speed * t, 220.0f), oy = 96.0f;
         const float gain = 1.0f + c.light * std::clamp((t - 1.2f) / 0.3f, 0.0f, 1.0f);
+        const float dark = (raisedBits >> 7 & 1u) ? c.darkEv : 0.0f, level = std::exp2(-dark / 2.2f);
         for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x) {
                 const float u = float(x) - W * 0.5f, v = float(y) - H * 0.5f;
@@ -89,13 +98,21 @@ Result run(const Case& c, unsigned seed) {
                 if (c.follow && X > 90 && X < 150 && Y > 40 && Y < 100) value = 0.8f * front.at(X, Y) + 40.0f;
                 if (c.speed > 0 && X > ox && X < ox + float(c.subjectW) && Y > oy && Y < oy + float(c.subjectH))
                     value = 0.8f * front.at(X - ox, Y - oy) + 40.0f;
+                value = (60.0f + (value - 60.0f) * c.contrast) * level;
                 value = value * gain + c.banding * std::sin(6.2832f * (float(y) / 110.0f + t * 3.7f)) + n(g) * c.noise;
                 luma[std::size_t(y) * W + std::size_t(x)] = std::uint8_t(std::clamp(value + 0.5f, 0.0f, 255.0f));
             }
         const auto ns = std::int64_t(1e9) + std::int64_t(double(t) * 1e9);
         const PhoneTurn turn{c.gyro, double(sx + (c.carried ? 0.0f : px)) / double(kTurnPx), double(sy) / double(kTurnPx), kTurnPx};
-        const bool made = motion.offer(luma.data(), W, H, W, ns, 1.0f, turn);
+        const bool made = motion.offer(luma.data(), W, H, W, ns, 1.0f, turn, c.told ? dark : 0.0f);
         out.ev = shutter.update(motion.last(), ns, 33.3e6, double(c.baseIso), double(c.isoTop), 1.0f);
+        raisedBits = raisedBits << 1 | (out.ev > 0 ? 1u : 0u);
+        if (out.firstAt > 0.0f && t > out.firstAt + 0.5f) {
+            ++held;
+            heldUp += out.ev > 0;
+            changes += out.ev != before;
+        }
+        before = out.ev;
         out.peakEv = std::max(out.peakEv, out.ev);
         if (out.ev >= 1.0f && out.firstAt == 0.0f) out.firstAt = t;
         if (out.ev > 0) out.settledAt = t;
@@ -108,6 +125,8 @@ Result run(const Case& c, unsigned seed) {
         }
     }
     out.movingShare = readings ? float(moving) / float(readings) : 0.0f;
+    out.upShare = held ? float(heldUp) / float(held) : 0.0f;
+    out.changes = changes;
     out.speed = moving ? speeds / float(moving) : 0.0f;
     return out;
 }
@@ -159,6 +178,20 @@ int main() {
         std::printf("seed %u: shaky hands, 60 px/s: first at %.2f s, ev %.1f\n", seed, double(r.firstAt), double(r.ev));
         assert(r.firstAt > 0.0f && r.firstAt < 0.35f && r.ev >= 1.5f);
     }
+    // A dim scene: past the highest analog ISO the raised shutter darkens the sensor's picture. The detector must not
+    // lose the subject by that (user's log, Dec 25, 3x at ISO 1118: raised, lost, dropped, again).
+    for (const bool told : {false, true}) {
+        float up = 0;
+        int flips = 0;
+        for (unsigned seed = 1; seed <= 6; ++seed) {
+            const Result r = run({.shake = 0.4f, .noise = 0.4f, .speed = 45.0f, .plain = true, .contrast = 0.35f, .darkEv = 2.0f, .told = told}, seed);
+            up += r.upShare / 6.0f;
+            flips += r.changes;
+            assert(!told || (r.upShare == 1.0f && r.changes == 0));
+        }
+        std::printf("dim scene, exposure %s: up %.0f%% of the time, %d changes\n", told ? "known" : "not known", double(100 * up), flips);
+        assert(told || flips > 0);  // the scene does show the fault
+    }
     // A subject the phone follows counts, and it is over within a second of both stopping.
     for (unsigned seed = 1; seed <= 4; ++seed) {
         const Result r = run({.shake = 0.3f, .frame = 150.0f, .follow = true}, seed);
@@ -189,7 +222,7 @@ int main() {
             if (ev == 0.0f && !doneAt) doneAt = now;
             last = ev;
         }
-        assert(leftAt - ended > 350'000'000 && doneAt == leftAt && doneAt - ended < 700'000'000);
+        assert(leftAt - ended > 700'000'000 && doneAt == leftAt && doneAt - ended < 1'100'000'000);
         // One odd reading changes nothing.
         m.seq++;
         m.speed = 0.5f;

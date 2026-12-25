@@ -67,9 +67,11 @@ class SceneMotion {
     void reset() { *this = SceneMotion{}; }
 
     // One luma plane; zoom >= 1: only the centre 1/zoom of the picture counts (digital zoom).
+    // boostEv: how much darker than the exposure shown this frame was taken (digital gain makes up the rest). Without it
+    // a raised shutter past the highest analog ISO darkens the picture and hides the very subject that raised it.
     // Returns true when a new reading was made.
     bool offer(const std::uint8_t* luma, int width, int height, int stride, std::int64_t timestampNs, float zoom = 1.0f,
-               const PhoneTurn& turn = {}) {
+               const PhoneTurn& turn = {}, float boostEv = 0.0f) {
         if (!luma || width < kWidth || height < 120 || stride < width) return false;
         if (count_ > 0 && timestampNs > lastNs_ && timestampNs - lastNs_ < kMinStepNs) return false;
         const int step = std::max(1, (width + kWidth / 2) / kWidth);
@@ -81,7 +83,7 @@ class SceneMotion {
         }
         lastNs_ = timestampNs;
         Picture& now = ring_[next_];
-        prepare(luma, stride, step, now);
+        prepare(luma, stride, step, boostEv, now);
         now.timestampNs = timestampNs;
         now.turn = turn;
         const Picture* ref = nullptr;
@@ -142,10 +144,13 @@ class SceneMotion {
         }
     }
 
-    void prepare(const std::uint8_t* luma, int stride, int step, Picture& p) {
+    void prepare(const std::uint8_t* luma, int stride, int step, float boostEv, Picture& p) {
         small_.resize(std::size_t(w_) * h_);
+        const float boost = std::exp2(std::clamp(boostEv, 0.0f, 4.0f) / 2.2f);  // the levels are light to the power 1 / 2.2
         for (int y = 0; y < h_; ++y)
             for (int x = 0; x < w_; ++x) small_[std::size_t(y) * w_ + x] = luma[std::size_t(y * step) * stride + x * step];
+        if (boost > 1.02f)
+            for (std::uint8_t& v : small_) v = std::uint8_t(std::min(255.0f, float(v) * boost + 0.5f));
         // A light 1-2-1 blur each way: less noise, and matches stay smooth between whole pixels.
         smooth_ = small_;
         for (int y = 1; y + 1 < h_; ++y) {
@@ -492,13 +497,13 @@ class MotionShutter {
     static constexpr float kMaxEv = 2.0f;
     // Blur allowed: this share of the picture's width (4 pixels of 4096).
     static constexpr float kBlurWidths = 0.001f;
-    static constexpr std::int64_t kHoldNs = 500'000'000;     // after the last movement (a swing's turning points)
-    static constexpr std::int64_t kLowerNs = 1'500'000'000;  // a slower subject lowers it only after this
+    static constexpr std::int64_t kHoldNs = 900'000'000;     // after the last movement (a swing's turning points)
+    static constexpr std::int64_t kLowerNs = 3'000'000'000;  // a slower subject lowers it only after this
     // Many areas shifting a little, not quite enough to count: near and far things slide past each other because the
     // phone moves (user, Dec 25: the shutter jumped while framing). A subject moves in one place.
     static constexpr float kSlidingShare = 0.12f;
     static constexpr std::int64_t kFollowEndNs = 200'000'000;
-    static constexpr std::int64_t kFramingNs = 700'000'000;    // framing keeps what was there, this long at most
+    static constexpr std::int64_t kFramingNs = 400'000'000;    // framing keeps what was there, this long at most
 
     void reset() noexcept { *this = MotionShutter{}; }
 

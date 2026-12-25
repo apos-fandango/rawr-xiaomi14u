@@ -230,8 +230,10 @@ void SessionFrameCallbacks::offerMotionPicture(std::uint32_t slotIndex,
     const float sensorWidth = metadata.cameraContext ? metadata.cameraContext->sensorPhysicalSizeMm[0] : 0.0f;
     const float focal = metadata.focalLengthMm.value_or(0.0f);
     const float pixelsPerRadian = sensorWidth > 0.1f && focal > 0.1f ? focal / sensorWidth * float(picture.width) : 0.0f;
+    const auto* controller = engine_->cameraControls_.controller();
+    const auto exposure = controller ? rawrFrameExposure(metadata, controller->rawrAeContext().reportedPerRequest) : std::nullopt;
     motionFeed_.offer(std::move(picture), std::int64_t(timestampNs) + toBoot + metadata.exposureTimeNs / 2, pixelsPerRadian,
-                      engine_->viewfinderZoom());
+                      engine_->viewfinderZoom(), exposure ? exposure->logExposure() : 0.0);
 }
 
 void SessionFrameCallbacks::publishLookHistogram(const image_scopes::SceneExposureStatsData& stats, float clipLuma,

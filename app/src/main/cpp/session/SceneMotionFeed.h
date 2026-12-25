@@ -28,7 +28,9 @@ class SceneMotionFeed {
     [[nodiscard]] bool wanted() const noexcept { return wanted_.load(std::memory_order_relaxed); }
 
     // A frame's picture. bootTimeNs: the middle of its exposure on CLOCK_BOOTTIME (the gyro's clock).
-    void offer(monitoring::MotionPicture&& picture, std::int64_t bootTimeNs, float pixelsPerRadian, float zoom);
+    // logExposure: log2(shutter ns x ISO) it was taken with (0: unknown).
+    void offer(monitoring::MotionPicture&& picture, std::int64_t bootTimeNs, float pixelsPerRadian, float zoom,
+               double logExposure);
 
     // How much faster than Balanced the shutter should run now (EV, 0 to 2). Frame thread, under the AE's lock.
     // held: exposure is held (half press), and the shutter with it.
@@ -52,6 +54,7 @@ class SceneMotionFeed {
     float heldEv_ = 0.0f;  // the last one given out: a held exposure keeps it
     float loggedEv_ = -1.0f;
     bool raised_ = false;
+    std::atomic<double> shownLogExposure_{0.0};  // rawr AE's target, digital gain included
     std::int64_t raisedNs_ = 0;       // when the balance last rose, until a frame shows it
     double raisedFromNs_ = 0.0;       // the shutter it rose from
     std::int64_t raisedPictureNs_ = 0;  // the picture that showed the movement
