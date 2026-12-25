@@ -38,13 +38,12 @@ struct SceneMotionFeed::Shared {
 
 namespace {
 // The phone's turn since the worker began, from the gyro.
-struct TurnTrack {
+class TurnTrack {
+   public:
     struct Sample {
         std::int64_t ns;
         double x, y;
     };
-    std::deque<Sample> samples;
-
     void add(const ASensorEvent& e) {
         if (samples.empty() || e.timestamp - samples.back().ns > 100'000'000) {
             samples.assign(1, {e.timestamp, 0.0, 0.0});
@@ -58,13 +57,23 @@ struct TurnTrack {
     }
     [[nodiscard]] PhoneTurn at(std::int64_t ns, float pixelsPerRadian) const {
         if (samples.size() < 2 || ns < samples.front().ns || ns > samples.back().ns + 30'000'000) return {};
+        const Sample here = place(ns), before = place(ns - 30'000'000);
+        const double dt = double(here.ns - before.ns) * 1e-9;
+        const float rate = dt > 0.005 ? float(std::hypot(here.x - before.x, here.y - before.y) / dt) : 0.0f;
+        return {true, here.x, here.y, pixelsPerRadian, rate};
+    }
+
+   private:
+    std::deque<Sample> samples;
+
+    [[nodiscard]] Sample place(std::int64_t ns) const {
         const auto after = std::lower_bound(samples.begin(), samples.end(), ns,
                                             [](const Sample& s, std::int64_t t) { return s.ns < t; });
-        if (after == samples.end()) return {true, samples.back().x, samples.back().y, pixelsPerRadian};
-        if (after == samples.begin()) return {true, after->x, after->y, pixelsPerRadian};
+        if (after == samples.end()) return samples.back();
+        if (after == samples.begin()) return samples.front();
         const Sample& a = *(after - 1);
         const double f = double(ns - a.ns) / double(after->ns - a.ns);
-        return {true, a.x + (after->x - a.x) * f, a.y + (after->y - a.y) * f, pixelsPerRadian};
+        return {ns, a.x + (after->x - a.x) * f, a.y + (after->y - a.y) * f};
     }
 };
 }  // namespace
@@ -89,7 +98,7 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
     std::int64_t pictureNs = 0;
     float pixelsPerRadian = 0.0f, zoom = 1.0f;
     bool pending = false;
-    std::uint64_t seq = 0, readings = 0, moving = 0, blind = 0;
+    std::uint64_t seq = 0, readings = 0, moving = 0, blind = 0, framing = 0;
     for (;;) {
         (void)ALooper_pollOnce(pending ? 4 : 200, nullptr, nullptr, nullptr);
         if (sensing) {
@@ -129,12 +138,13 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
         ++readings;
         if (reading.speed > 0.0f) ++moving;
         if (!turn.known) ++blind;
+        if (reading.framing) ++framing;
         if (readings % 150 == 1)
             __android_log_print(ANDROID_LOG_INFO, kTag,
-                                "SCENE_MOTION readings=%llu moving=%llu noGyro=%llu valid=%d speed=%.3f tiles=%d textured=%d "
+                                "SCENE_MOTION readings=%llu moving=%llu framing=%llu noGyro=%llu turn=%.3f valid=%d speed=%.3f tiles=%d textured=%d "
                                 "shakePx=%.1f noise=%.2f",
-                                (unsigned long long)readings, (unsigned long long)moving, (unsigned long long)blind,
-                                reading.valid ? 1 : 0, double(reading.speed), reading.tiles, reading.textured,
+                                (unsigned long long)readings, (unsigned long long)moving, (unsigned long long)framing,
+                                (unsigned long long)blind, double(turn.rate), reading.valid ? 1 : 0, double(reading.speed), reading.tiles, reading.textured,
                                 double(reading.shakePx), double(reading.noise));
         std::lock_guard<std::mutex> lock(shared->mutex);
         shared->reading = reading;
@@ -209,9 +219,9 @@ float SceneMotionFeed::balanceEv(const std::optional<color::rawr_ae::Step>& last
     if (ev != loggedEv_) {
         loggedEv_ = ev;
         __android_log_print(ANDROID_LOG_INFO, kTag,
-                            "CAMERA_MOTION_SHUTTER ev=%.1f speed=%.3f tiles=%d/%d shakePx=%.1f noise=%.2f balancedNs=%lld "
+                            "CAMERA_MOTION_SHUTTER ev=%.1f framing=%d speed=%.3f tiles=%d/%d shakePx=%.1f noise=%.2f balancedNs=%lld "
                             "balancedIso=%d analogMax=%d gainMaxEv=%.1f",
-                            double(ev), double(shutter_.speed()), reading.tiles, reading.textured, double(reading.shakePx),
+                            double(ev), reading.framing ? 1 : 0, double(shutter_.speed()), reading.tiles, reading.textured, double(reading.shakePx),
                             double(reading.noise), (long long)base.shutterNs, base.iso, settings.limits.isoAnalogMax,
                             double(settings.limits.maxDigitalGainEv));
     }

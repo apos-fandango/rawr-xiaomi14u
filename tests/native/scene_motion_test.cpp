@@ -42,12 +42,16 @@ struct Case {
     float speed = 0;  // of the subject, pixels per second
     int subjectW = 44, subjectH = 44;
     float light = 0, banding = 0;
+    // Framing from 1.0 s to 1.8 s: this speed at its peak; near things shift a quarter more. carried: moved, not turned.
+    float frame = 0;
+    bool carried = false, follow = false;
     bool plain = false;  // a flat wall behind it
     bool gyro = true;
     float baseIso = 400.0f, isoTop = 6400.0f;
 };
 struct Result {
     float ev = 0, peakEv = 0, speed = 0, movingShare = 0;
+    float settledAt = 0, framingEv = 0;  // seconds; the EV as framing ends
 };
 
 Result run(const Case& c, unsigned seed) {
@@ -69,23 +73,33 @@ Result run(const Case& c, unsigned seed) {
         sx = (sx + vx) * 0.97f;
         sy = (sy + vy) * 0.97f;
         r = (r + vr) * 0.97f;
-        const float px = c.pan * t, ox = 40.0f + std::fmod(c.speed * t, 220.0f), oy = 96.0f;
+        const auto path = [&](float at) {
+            const float a = std::clamp((at - 1.0f) / 0.8f, 0.0f, 1.0f);
+            return c.frame * 0.8f * (a * 0.5f - std::sin(6.2832f * a) / 12.566f);
+        };
+        const float framed = path(t);
+        const float rate = c.carried ? 0.0f : (c.pan + (framed - path(t - 0.03f)) / 0.03f) / kTurnPx;
+        const float px = c.pan * t + framed, ox = 40.0f + std::fmod(c.speed * t, 220.0f), oy = 96.0f;
         const float gain = 1.0f + c.light * std::clamp((t - 1.2f) / 0.3f, 0.0f, 1.0f);
         for (int y = 0; y < H; ++y)
             for (int x = 0; x < W; ++x) {
                 const float u = float(x) - W * 0.5f, v = float(y) - H * 0.5f;
                 const float X = W * 0.5f + u - r * v + sx, Y = H * 0.5f + v + r * u + sy;
                 float value = c.plain ? 90.0f : back.at(X + px, Y);
+                if (c.frame > 0 && X > 200.0f && Y > 120.0f) value = 0.8f * front.at(X + 1.25f * px, Y) + 20.0f;
+                if (c.follow && X > 90 && X < 150 && Y > 40 && Y < 100) value = 0.8f * front.at(X, Y) + 40.0f;
                 if (c.speed > 0 && X > ox && X < ox + float(c.subjectW) && Y > oy && Y < oy + float(c.subjectH))
                     value = 0.8f * front.at(X - ox, Y - oy) + 40.0f;
                 value = value * gain + c.banding * std::sin(6.2832f * (float(y) / 110.0f + t * 3.7f)) + n(g) * c.noise;
                 luma[std::size_t(y) * W + std::size_t(x)] = std::uint8_t(std::clamp(value + 0.5f, 0.0f, 255.0f));
             }
         const auto ns = std::int64_t(1e9) + std::int64_t(double(t) * 1e9);
-        const PhoneTurn turn{c.gyro, double(sx + px) / double(kTurnPx), double(sy) / double(kTurnPx), kTurnPx};
+        const PhoneTurn turn{c.gyro, double(sx + (c.carried ? 0.0f : px)) / double(kTurnPx), double(sy) / double(kTurnPx), kTurnPx, rate};
         const bool made = motion.offer(luma.data(), W, H, W, ns, 1.0f, turn);
         out.ev = shutter.update(motion.last(), ns, 33.3e6, double(c.baseIso), double(c.isoTop), 1.0f);
         out.peakEv = std::max(out.peakEv, out.ev);
+        if (out.ev > 0) out.settledAt = t;
+        if (t < 1.75f) out.framingEv = out.ev;
         if (!made || f < 6) continue;
         ++readings;
         if (motion.last().speed > 0) {
@@ -111,6 +125,11 @@ int main() {
         {.shake = 0.5f, .roll = 0.001f, .banding = 12.0f},
         {.shake = 0.5f, .roll = 0.001f, .pan = 60.0f},
         {.shake = 0.5f, .plain = true},
+        // Framing: turned (slow, quick, very quick) and carried, with near and far things sliding past each other.
+        {.shake = 0.3f, .frame = 60.0f},
+        {.shake = 0.3f, .frame = 150.0f},
+        {.shake = 0.3f, .frame = 300.0f},
+        {.shake = 0.3f, .frame = 100.0f, .carried = true},
     };
     for (std::size_t i = 0; i < std::size(still); ++i)
         for (unsigned seed = 1; seed <= 4; ++seed) {
@@ -132,7 +151,13 @@ int main() {
         assert(run({.speed = 60.0f, .baseIso = 3200.0f}, seed).ev == 1.0f);
         assert(run({.speed = 60.0f, .baseIso = 6400.0f}, seed).peakEv == 0.0f);
     }
-    // It ends: held for a second, then back in half stops.
+    // A subject the phone follows counts, and it is over within a second of both stopping.
+    for (unsigned seed = 1; seed <= 4; ++seed) {
+        const Result r = run({.shake = 0.3f, .frame = 150.0f, .follow = true}, seed);
+        std::printf("seed %u: followed subject ev %.1f, settled at %.2f s\n", seed, double(r.framingEv), double(r.settledAt));
+        assert(r.framingEv >= 1.0f && r.settledAt < 2.6f);
+    }
+    // It ends: held for a moment, then back in half stops.
     {
         MotionShutter s;
         MotionReading m;
@@ -156,7 +181,7 @@ int main() {
             if (ev == 0.0f && !doneAt) doneAt = now;
             last = ev;
         }
-        assert(leftAt - ended > 900'000'000 && doneAt > leftAt && doneAt - ended < 3'500'000'000);
+        assert(leftAt - ended > 500'000'000 && doneAt > leftAt && doneAt - ended < 1'100'000'000);
         // One odd reading changes nothing.
         m.seq++;
         m.speed = 0.5f;
