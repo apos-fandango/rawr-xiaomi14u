@@ -200,6 +200,8 @@ class NativeCameraController {
     void setManualFocusNormalized(float normalized, uint64_t requestId);
     // Called on the serial camera lane; independent of UI snapshot polling.
     void tickControls(int64_t nowMs);
+    // X14U: sends rawr AE's latest pair without waiting for the tick (any thread but the frame thread).
+    void applyRawrAeNow();
     // True once the repeating request (which always carries the lens-shading
     // map when supported) is running, so a still can claim upcoming results.
     bool stillCaptureMetadataReady();

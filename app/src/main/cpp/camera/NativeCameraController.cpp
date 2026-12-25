@@ -2634,6 +2634,14 @@ struct NativeCameraController::Impl final : CameraEventSink {
         control.rawrAeSensitivity = sensitivity;
         submitRepeatingLocked();
     }
+    // X14U (Dec 25, BALANCE > Motion): the latest solved pair goes out now instead of with the next 100 ms tick.
+    void applyRawrAeNow() {
+        std::unique_lock<std::mutex> lock(mutex);
+        if (!control.rawrAeActive || fullSizeSequence.failed() || fullSizeSequence.busy() || retainFullSizeFocus ||
+            pendingFocus || pendingFocusMode)
+            return;
+        applyRawrAeLocked();
+    }
     void setRawrAeConfigValue(const NativeCameraController::RawrAeConfig& config) {
         std::unique_lock<std::mutex> lock(mutex);
         const bool toggled = rawrAeConfig.enabled != config.enabled;
@@ -2957,6 +2965,7 @@ void NativeCameraController::setAePriorityDisabled(bool disabled) { impl_->setAe
 void NativeCameraController::setFaceDetectionEnabled(bool enabled) { impl_->setFaceDetectionEnabledValue(enabled); }
 void NativeCameraController::setVideoMode(bool video, int fps) { impl_->setVideoModeValue(video, fps); }
 void NativeCameraController::setShutterAngleDegrees(double degrees) { impl_->setShutterAngle(degrees); }
+void NativeCameraController::applyRawrAeNow() { impl_->applyRawrAeNow(); }
 void NativeCameraController::tickControls(int64_t nowMs) { impl_->tickControls(nowMs); }
 bool NativeCameraController::setRecordingFps(int fps) {
     // Camera route/DCG setup can expose control capabilities before the first

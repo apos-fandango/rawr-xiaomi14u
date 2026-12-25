@@ -312,7 +312,7 @@ void ImageScopesProcessor::recordSceneExposure(VkCommandBuffer command, uint32_t
                          0, nullptr);
     rb.recorded = true;
     motionLuma_.discard(frameSlot);
-    if (motionWanted_.load(std::memory_order_relaxed) && (++motionTick_ & 1u) == 0u)
+    if (motionWanted_.load(std::memory_order_relaxed))
         motionLuma_.record(command, frameSlot, linearView, width, height, lumaWeights, clipLuma / 0.9f);
 }
 

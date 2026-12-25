@@ -7,10 +7,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <ctime>
 #include <deque>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace rawrcam::session {
 namespace {
@@ -26,12 +28,16 @@ std::int64_t bootNs() {
 // What the frame thread and the worker share; the worker holds its own reference, so it can finish by itself.
 struct SceneMotionFeed::Shared {
     std::mutex mutex;
-    bool running = false, stop = false, restart = false, fresh = false;
+    bool running = false, stop = false, restart = false, fresh = false, send = false;
     ALooper* looper = nullptr;
     monitoring::MotionPicture picture;
     std::int64_t pictureNs = 0, offeredNs = 0;
     float pixelsPerRadian = 0.0f, zoom = 1.0f;
     MotionReading reading;
+    std::string logPath;
+    // Its own lock: sending may wait for the camera, and the frame thread must never wait for that.
+    std::mutex sendMutex;
+    std::function<void()> sendNow;
 
     static void run(std::shared_ptr<Shared> shared);
 };
@@ -57,10 +63,8 @@ class TurnTrack {
     }
     [[nodiscard]] PhoneTurn at(std::int64_t ns, float pixelsPerRadian) const {
         if (samples.size() < 2 || ns < samples.front().ns || ns > samples.back().ns + 30'000'000) return {};
-        const Sample here = place(ns), before = place(ns - 30'000'000);
-        const double dt = double(here.ns - before.ns) * 1e-9;
-        const float rate = dt > 0.005 ? float(std::hypot(here.x - before.x, here.y - before.y) / dt) : 0.0f;
-        return {true, here.x, here.y, pixelsPerRadian, rate};
+        const Sample here = place(ns);
+        return {true, here.x, here.y, pixelsPerRadian};
     }
 
    private:
@@ -98,6 +102,16 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
     std::int64_t pictureNs = 0;
     float pixelsPerRadian = 0.0f, zoom = 1.0f;
     bool pending = false;
+    std::string logPath;
+    // One line per reading, the last ~2 minutes.
+    struct Line {
+        MotionReading r;
+        float zoom, pixelsPerRadian;
+        std::int64_t doneNs;
+    };
+    std::vector<Line> lines;
+    std::size_t nextLine = 0;
+    constexpr std::size_t kLines = 4000;
     std::uint64_t seq = 0, readings = 0, moving = 0, blind = 0, framing = 0;
     for (;;) {
         (void)ALooper_pollOnce(pending ? 4 : 200, nullptr, nullptr, nullptr);
@@ -108,8 +122,11 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
                     if (events[i].type == ASENSOR_TYPE_GYROSCOPE) track.add(events[i]);
         }
         const std::int64_t now = bootNs();
+        bool send = false;
         {
             std::lock_guard<std::mutex> lock(shared->mutex);
+            send = std::exchange(shared->send, false);
+            logPath = shared->logPath;
             if (shared->stop || now - shared->offeredNs > kIdleNs) {
                 shared->running = false;
                 shared->looper = nullptr;
@@ -127,6 +144,10 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
                 pending = true;
             }
         }
+        if (send) {
+            std::lock_guard<std::mutex> lock(shared->sendMutex);
+            if (shared->sendNow) shared->sendNow();
+        }
         if (!pending) continue;
         // The gyro's samples of that moment may still be on their way.
         const PhoneTurn turn = track.at(pictureNs, pixelsPerRadian);
@@ -135,16 +156,19 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
         if (!motion.offer(picture.luma.data(), picture.width, picture.height, picture.width, pictureNs, zoom, turn)) continue;
         MotionReading reading = motion.last();
         reading.seq = ++seq;
+        if (lines.size() < kLines) lines.push_back({reading, zoom, pixelsPerRadian, bootNs()});
+        else lines[nextLine++ % kLines] = {reading, zoom, pixelsPerRadian, bootNs()};
         ++readings;
         if (reading.speed > 0.0f) ++moving;
         if (!turn.known) ++blind;
         if (reading.framing) ++framing;
         if (readings % 150 == 1)
             __android_log_print(ANDROID_LOG_INFO, kTag,
-                                "SCENE_MOTION readings=%llu moving=%llu framing=%llu noGyro=%llu turn=%.3f valid=%d speed=%.3f tiles=%d textured=%d "
+                                "SCENE_MOTION readings=%llu moving=%llu framing=%llu noGyro=%llu turnPx=%.1f barPx=%.1f under=%d/%.1f valid=%d speed=%.3f tiles=%d textured=%d "
                                 "shakePx=%.1f noise=%.2f",
                                 (unsigned long long)readings, (unsigned long long)moving, (unsigned long long)framing,
-                                (unsigned long long)blind, double(turn.rate), reading.valid ? 1 : 0, double(reading.speed), reading.tiles, reading.textured,
+                                (unsigned long long)blind, double(reading.turnPx), double(reading.barPx),
+                                reading.under, double(reading.underPx), reading.valid ? 1 : 0, double(reading.speed), reading.tiles, reading.textured,
                                 double(reading.shakePx), double(reading.noise));
         std::lock_guard<std::mutex> lock(shared->mutex);
         shared->reading = reading;
@@ -154,13 +178,61 @@ void SceneMotionFeed::Shared::run(std::shared_ptr<Shared> shared) {
         ASensorManager_destroyEventQueue(manager, queue);
     }
     ALooper_release(looper);
+    // The run before is kept as .1, unless this one was only a glance.
+    if (!logPath.empty() && lines.size() >= 60) {
+        (void)std::rename(logPath.c_str(), (logPath + ".1").c_str());
+        if (FILE* f = std::fopen(logPath.c_str(), "w")) {
+            std::fputs("pictureMs,doneMs,valid,framing,speed,tiles,textured,shakePx,turnPx,barPx,under,underPx,noise,zoom,pxPerRad\n", f);
+            const std::size_t first = lines.size() < kLines ? 0 : nextLine % kLines;
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                const Line& l = lines[(first + i) % lines.size()];
+                std::fprintf(f, "%.1f,%.1f,%d,%d,%.3f,%d,%d,%.2f,%.2f,%.2f,%d,%.2f,%.2f,%.2f,%.0f\n", double(l.r.timestampNs) / 1e6,
+                             double(l.doneNs) / 1e6, l.r.valid ? 1 : 0, l.r.framing ? 1 : 0, double(l.r.speed), l.r.tiles, l.r.textured,
+                             double(l.r.shakePx), double(l.r.turnPx), double(l.r.barPx), l.r.under, double(l.r.underPx),
+                             double(l.r.noise), double(l.zoom), double(l.pixelsPerRadian));
+            }
+            std::fclose(f);
+        }
+    }
     __android_log_print(ANDROID_LOG_INFO, kTag, "SCENE_MOTION worker=0 readings=%llu moving=%llu noGyro=%llu",
                         (unsigned long long)readings, (unsigned long long)moving, (unsigned long long)blind);
 }
 
 SceneMotionFeed::SceneMotionFeed() : shared_(std::make_shared<Shared>()) {}
 
-SceneMotionFeed::~SceneMotionFeed() { setWanted(false); }
+SceneMotionFeed::~SceneMotionFeed() {
+    setWanted(false);
+    std::lock_guard<std::mutex> lock(shared_->sendMutex);
+    shared_->sendNow = {};
+}
+
+void SceneMotionFeed::setUp(std::function<void()> sendNow, std::string logPath) {
+    {
+        std::lock_guard<std::mutex> lock(shared_->sendMutex);
+        shared_->sendNow = std::move(sendNow);
+    }
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    shared_->logPath = std::move(logPath);
+}
+
+void SceneMotionFeed::sendRaised() {
+    if (!std::exchange(raised_, false)) return;
+    std::lock_guard<std::mutex> lock(shared_->mutex);
+    shared_->send = true;
+    if (shared_->looper) ALooper_wake(shared_->looper);
+}
+
+void SceneMotionFeed::noteShutter(double shutterNs) noexcept {
+    if (raisedNs_ == 0) return;
+    const std::int64_t now = bootNs();
+    if (shutterNs < 0.8 * raisedFromNs_) {
+        __android_log_print(ANDROID_LOG_INFO, kTag, "CAMERA_MOTION_APPLIED afterRaiseMs=%.0f afterPictureMs=%.0f shutterNs=%.0f",
+                            double(now - raisedNs_) / 1e6, double(now - raisedPictureNs_) / 1e6, shutterNs);
+        raisedNs_ = 0;
+    } else if (now - raisedNs_ > 2'000'000'000) {
+        raisedNs_ = 0;
+    }
+}
 
 void SceneMotionFeed::setWanted(bool wanted) noexcept {
     if (wanted_.exchange(wanted, std::memory_order_relaxed) == wanted) return;
@@ -216,12 +288,21 @@ float SceneMotionFeed::balanceEv(const std::optional<color::rawr_ae::Step>& last
                                      double(base.iso) * std::exp2(double(base.digitalGainEv)),
                                      double(std::min(settings.limits.isoMax, settings.limits.isoAnalogMax)) * gain, zoom);
     const float ev = heldEv_ = color::rawr_ae::brightestBalanceEv(request, wanted);
+    if (ev > loggedEv_ && loggedEv_ >= 0.0f) {
+        if (loggedEv_ == 0.0f) {
+            raisedNs_ = bootNs();
+            raisedFromNs_ = double(base.shutterNs);
+            raisedPictureNs_ = reading.timestampNs;
+        }
+        raised_ = true;
+    }
     if (ev != loggedEv_) {
         loggedEv_ = ev;
         __android_log_print(ANDROID_LOG_INFO, kTag,
-                            "CAMERA_MOTION_SHUTTER ev=%.1f framing=%d speed=%.3f tiles=%d/%d shakePx=%.1f noise=%.2f balancedNs=%lld "
+                            "CAMERA_MOTION_SHUTTER ev=%.1f framing=%d ageMs=%.0f speed=%.3f tiles=%d/%d shakePx=%.1f noise=%.2f balancedNs=%lld "
                             "balancedIso=%d analogMax=%d gainMaxEv=%.1f",
-                            double(ev), reading.framing ? 1 : 0, double(shutter_.speed()), reading.tiles, reading.textured, double(reading.shakePx),
+                            double(ev), reading.framing ? 1 : 0, double(bootNs() - reading.timestampNs) / 1e6,
+                            double(shutter_.speed()), reading.tiles, reading.textured, double(reading.shakePx),
                             double(reading.noise), (long long)base.shutterNs, base.iso, settings.limits.isoAnalogMax,
                             double(settings.limits.maxDigitalGainEv));
     }
@@ -232,6 +313,7 @@ void SceneMotionFeed::restart() noexcept {
     shutter_.reset();
     heldEv_ = 0.0f;
     loggedEv_ = -1.0f;
+    raisedNs_ = 0;
     std::lock_guard<std::mutex> lock(shared_->mutex);
     shared_->reading = {};
     shared_->restart = true;

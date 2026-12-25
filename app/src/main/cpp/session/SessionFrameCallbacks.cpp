@@ -164,8 +164,10 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
                                  context.shutterMinNs, shutterMax,     std::min(context.shutterStartNs, shutterMax),
                                  context.config.maxDigitalGainEv};
     // X14U (Dec 25): BALANCE > Motion: Balanced while the scene is still, up to two stops faster while something moves.
-    if (settings.mode == ae::Mode::Auto && !context.video && motionFeed_.wanted())
+    if (settings.mode == ae::Mode::Auto && !context.video && motionFeed_.wanted()) {
+        motionFeed_.noteShutter(exposure->shutterNs);
         settings.balanceEv = motionFeed_.balanceEv(rawrAe_.last(), settings, controller->exposureHeld(), engine_->viewfinderZoom());
+    }
     ae::FrameObservation f{stats->weightedBins, std::log2(clipLuma), exposure->logExposure(), exposure->shutterNs,
                            exposure->iso, metadata.aperture.value_or(0.0f), timestampNs};
     static_assert(image_scopes::kSceneChannelClip == ae::kChannelClip);
@@ -187,6 +189,7 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
                               ae::filterPolicyForSpeed(context.video ? 0 : context.config.speed));
     if (step) {
         controller->setRawrAeRequest(step->request.shutterNs, step->request.iso, step->request.digitalGainEv);
+        motionFeed_.sendRaised();
         // Dec 16: what the highlights asked for and what the sensor got, when it moves by a quarter stop.
         if (std::abs(step->headroomEv - lastLoggedHeadroomEv_) >= 0.25f) {
             lastLoggedHeadroomEv_ = step->headroomEv;
@@ -200,6 +203,12 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
 }
 
 void SessionFrameCallbacks::setSceneMotion(bool on) {
+    if (on)
+        motionFeed_.setUp(
+            [this] {
+                if (auto* controller = engine_->cameraControls_.controller()) controller->applyRawrAeNow();
+            },
+            engine_->filesDir_ + "/rawr_motion_log.csv");
     motionFeed_.setWanted(on);
     engine_->monitoringCoordinator_.scopes().setMotionLuma(on);
 }

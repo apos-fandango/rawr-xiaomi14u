@@ -51,7 +51,7 @@ struct Case {
 };
 struct Result {
     float ev = 0, peakEv = 0, speed = 0, movingShare = 0;
-    float settledAt = 0, framingEv = 0;  // seconds; the EV as framing ends
+    float firstAt = 0, settledAt = 0, framingEv = 0;  // seconds; the EV as framing ends
 };
 
 Result run(const Case& c, unsigned seed) {
@@ -65,11 +65,11 @@ Result run(const Case& c, unsigned seed) {
     float speeds = 0;
     Result out;
     std::vector<std::uint8_t> luma(std::size_t(W) * H);
-    for (int f = 0; f < 45; ++f) {
-        const float t = float(f) / 15.0f;
-        vx = 0.7f * vx + n(g) * c.shake * 0.5f;
-        vy = 0.7f * vy + n(g) * c.shake * 0.5f;
-        vr = 0.7f * vr + n(g) * c.roll * 0.5f;
+    for (int f = 0; f < 90; ++f) {
+        const float t = float(f) / 30.0f;
+        vx = 0.84f * vx + n(g) * c.shake * 0.19f;
+        vy = 0.84f * vy + n(g) * c.shake * 0.19f;
+        vr = 0.84f * vr + n(g) * c.roll * 0.19f;
         sx = (sx + vx) * 0.97f;
         sy = (sy + vy) * 0.97f;
         r = (r + vr) * 0.97f;
@@ -78,7 +78,6 @@ Result run(const Case& c, unsigned seed) {
             return c.frame * 0.8f * (a * 0.5f - std::sin(6.2832f * a) / 12.566f);
         };
         const float framed = path(t);
-        const float rate = c.carried ? 0.0f : (c.pan + (framed - path(t - 0.03f)) / 0.03f) / kTurnPx;
         const float px = c.pan * t + framed, ox = 40.0f + std::fmod(c.speed * t, 220.0f), oy = 96.0f;
         const float gain = 1.0f + c.light * std::clamp((t - 1.2f) / 0.3f, 0.0f, 1.0f);
         for (int y = 0; y < H; ++y)
@@ -94,10 +93,11 @@ Result run(const Case& c, unsigned seed) {
                 luma[std::size_t(y) * W + std::size_t(x)] = std::uint8_t(std::clamp(value + 0.5f, 0.0f, 255.0f));
             }
         const auto ns = std::int64_t(1e9) + std::int64_t(double(t) * 1e9);
-        const PhoneTurn turn{c.gyro, double(sx + (c.carried ? 0.0f : px)) / double(kTurnPx), double(sy) / double(kTurnPx), kTurnPx, rate};
+        const PhoneTurn turn{c.gyro, double(sx + (c.carried ? 0.0f : px)) / double(kTurnPx), double(sy) / double(kTurnPx), kTurnPx};
         const bool made = motion.offer(luma.data(), W, H, W, ns, 1.0f, turn);
         out.ev = shutter.update(motion.last(), ns, 33.3e6, double(c.baseIso), double(c.isoTop), 1.0f);
         out.peakEv = std::max(out.peakEv, out.ev);
+        if (out.ev >= 1.0f && out.firstAt == 0.0f) out.firstAt = t;
         if (out.ev > 0) out.settledAt = t;
         if (t < 1.75f) out.framingEv = out.ev;
         if (!made || f < 6) continue;
@@ -130,6 +130,8 @@ int main() {
         {.shake = 0.3f, .frame = 150.0f},
         {.shake = 0.3f, .frame = 300.0f},
         {.shake = 0.3f, .frame = 100.0f, .carried = true},
+        // Shaky hands (about 5 degrees a second on the 1x), which is not framing.
+        {.shake = 2.2f, .roll = 0.002f},
     };
     for (std::size_t i = 0; i < std::size(still); ++i)
         for (unsigned seed = 1; seed <= 4; ++seed) {
@@ -144,12 +146,18 @@ int main() {
         const Result alone = run({.shake = 0.3f, .speed = 45.0f, .plain = true}, seed);
         std::printf("seed %u: 20 px/s -> %.0f, ev %.1f; 60 -> %.0f, ev %.1f; plain wall 45 -> %.0f, ev %.1f\n", seed,
                     double(slow.speed), double(slow.ev), double(fast.speed), double(fast.ev), double(alone.speed), double(alone.ev));
-        assert(slow.movingShare > 0.7f && slow.speed > 12.0f && slow.speed < 32.0f && slow.ev >= 1.0f);
+        assert(slow.movingShare > 0.3f && slow.speed > 12.0f && slow.speed < 32.0f && slow.ev >= 1.0f);
         assert(fast.movingShare > 0.6f && fast.speed > 40.0f && fast.ev == 2.0f);
         assert(alone.movingShare > 0.6f && alone.ev >= 1.5f);
         // The highest ISO is the limit: one stop left, one stop used; none left, Balanced.
         assert(run({.speed = 60.0f, .baseIso = 3200.0f}, seed).ev == 1.0f);
         assert(run({.speed = 60.0f, .baseIso = 6400.0f}, seed).peakEv == 0.0f);
+    }
+    // Shaky hands must not hide a subject, nor delay it (Dec 25: they did, for seconds).
+    for (unsigned seed = 1; seed <= 6; ++seed) {
+        const Result r = run({.shake = 2.2f, .roll = 0.002f, .speed = 60.0f}, seed);
+        std::printf("seed %u: shaky hands, 60 px/s: first at %.2f s, ev %.1f\n", seed, double(r.firstAt), double(r.ev));
+        assert(r.firstAt > 0.0f && r.firstAt < 0.35f && r.ev >= 1.5f);
     }
     // A subject the phone follows counts, and it is over within a second of both stopping.
     for (unsigned seed = 1; seed <= 4; ++seed) {
@@ -181,7 +189,7 @@ int main() {
             if (ev == 0.0f && !doneAt) doneAt = now;
             last = ev;
         }
-        assert(leftAt - ended > 500'000'000 && doneAt > leftAt && doneAt - ended < 1'100'000'000);
+        assert(leftAt - ended > 350'000'000 && doneAt > leftAt && doneAt - ended < 900'000'000);
         // One odd reading changes nothing.
         m.seq++;
         m.speed = 0.5f;

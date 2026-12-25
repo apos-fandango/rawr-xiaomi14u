@@ -3,10 +3,12 @@
 // thread; a worker of its own reads the gyro, measures what moves (SceneMotion.h) and keeps the latest reading for auto
 // exposure. The worker runs only while pictures arrive (it ends 2 s after the last one).
 #include <atomic>
+#include <functional>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 
 #include "color/RawrAutoExposure.h"
 #include "monitoring/MotionLuma.h"
@@ -32,6 +34,13 @@ class SceneMotionFeed {
     // held: exposure is held (half press), and the shutter with it.
     float balanceEv(const std::optional<color::rawr_ae::Step>& last, const color::rawr_ae::Settings& settings, bool held,
                     float zoom);
+    // sendNow: called on the worker after sendRaised(). And where the readings' log goes
+    // (numbers only, the last ~2 minutes; in the diagnostic bundle). Set once, before the first picture.
+    void setUp(std::function<void()> sendNow, std::string logPath);
+    // After the solved exposure was handed over: when the balance rose, the worker sends it at once.
+    void sendRaised();
+    // A viewfinder frame's shutter: logs how long the faster one took to arrive.
+    void noteShutter(double shutterNs) noexcept;
     // A new camera or lens.
     void restart() noexcept;
 
@@ -42,6 +51,10 @@ class SceneMotionFeed {
     MotionShutter shutter_;
     float heldEv_ = 0.0f;  // the last one given out: a held exposure keeps it
     float loggedEv_ = -1.0f;
+    bool raised_ = false;
+    std::int64_t raisedNs_ = 0;       // when the balance last rose, until a frame shows it
+    double raisedFromNs_ = 0.0;       // the shutter it rose from
+    std::int64_t raisedPictureNs_ = 0;  // the picture that showed the movement
 };
 
 }  // namespace rawrcam::session

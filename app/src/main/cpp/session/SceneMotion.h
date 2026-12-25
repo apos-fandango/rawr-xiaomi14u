@@ -19,26 +19,30 @@ struct PhoneTurn {
     bool known = false;
     double x = 0.0, y = 0.0;
     float pixelsPerRadian = 0.0f;
-    float rate = 0.0f;  // how fast it turns just then, radians per second
 };
 
 struct MotionReading {
     std::uint64_t seq = 0;    // 0: nothing measured yet
     bool valid = false;       // false: the phone itself moved too fast (or nothing to compare)
-    bool framing = false;     // the phone is being turned or carried: only a subject it follows counts
+    bool framing = false;     // the phone is being turned or carried (label; the bar for movement rises with it)
     float speed = 0.0f;       // picture widths per second of what moves; 0 = still
     int tiles = 0;            // moving tiles
     int textured = 0;         // tiles with enough detail to judge
     float shakePx = 0.0f;     // the phone's own shift between the two pictures (320-wide pixels)
     float noise = 0.0f;       // typical matching error (8-bit levels)
+    float turnPx = 0.0f;      // how far the gyro says the phone turned the picture
+    float barPx = 0.0f;       // what a tile had to move by itself to count
+    int under = 0;            // tiles that moved, but less than that
+    float underPx = 0.0f;     // the most any of them moved
     std::int64_t timestampNs = 0;
 };
 
 class SceneMotion {
    public:
     static constexpr int kWidth = 320, kTile = 20, kSearch = 6, kBox = 7, kCoarse = 4, kCoarseSearch = 7;
-    static constexpr std::int64_t kMinStepNs = 45'000'000;       // at most ~20 readings a second
-    static constexpr std::int64_t kBaselineNs = 100'000'000;     // compare with the picture about this old
+    static constexpr std::int64_t kMinStepNs = 25'000'000;       // every viewfinder frame at 30 fps
+    // Compared with the picture about this old, in turns: the near one follows quick things, the far one shows slow ones.
+    static constexpr std::int64_t kBaselineNs = 66'000'000, kSlowBaselineNs = 133'000'000;
     static constexpr std::int64_t kMaxBaselineNs = 220'000'000;
     static constexpr float kMinTexture = 2.0f;   // mean detail (levels) a tile needs
     static constexpr float kDetailOverError = 1.8f;  // and this many times the typical matching error
@@ -49,13 +53,16 @@ class SceneMotion {
     static constexpr float kTurnMargin = 1.25f, kSidewaysPx = 1.2f;
     // ... unless this share of all tiles moves together: then the phone itself is carried along.
     static constexpr float kCarriedShare = 0.4f;
-    // Framing: near things slide past far ones, which looks like movement. Hands sway up to ~3 degrees a second;
-    // turning to frame is faster. Carried: shift the turn doesn't explain. Without a gyro: any quick shift.
-    static constexpr std::int64_t kFramingTailNs = 150'000'000;
-    static constexpr float kFramingRadPerS = 0.07f, kCarriedPxPerS = 20.0f, kFramingPxPerS = 40.0f;
+    // When the phone turns or is carried, near things slide past far ones by up to about this share of its own shift: what
+    // moves must beat that. (Dec 25: ignoring everything past ~4 degrees a second left it blind 65 % of the time in the
+    // user's hands, 94 % while trying 50 MP: missed movement and long delays.)
+    static constexpr float kParallaxShare = 0.45f;
+    static constexpr float kSettleS = 0.25f;
+    // Framing: turning faster than hands sway, or a quick shift the turn doesn't explain.
+    static constexpr float kFramingRadPerS = 0.14f, kCarriedPxPerS = 35.0f, kFramingPxPerS = 60.0f;
     // A followed subject stays put in the picture while everything else shifts at least this much.
     static constexpr float kFollowPx = 4.0f;
-    static constexpr int kFollowCluster = 4;  // touching tiles
+    static constexpr int kFollowCluster = 4;  // touching tiles, while framing
 
     void reset() { *this = SceneMotion{}; }
 
@@ -78,12 +85,14 @@ class SceneMotion {
         now.timestampNs = timestampNs;
         now.turn = turn;
         const Picture* ref = nullptr;
+        slowTurn_ = !slowTurn_;
+        const std::int64_t baseline = slowTurn_ ? kSlowBaselineNs : kBaselineNs;
         for (int i = 1; i <= std::min<int>(count_, int(ring_.size()) - 1); ++i) {
             const Picture& p = ring_[(next_ + ring_.size() - std::size_t(i)) % ring_.size()];
             const std::int64_t age = timestampNs - p.timestampNs;
             if (age > kMaxBaselineNs) break;
             ref = &p;
-            if (age >= kBaselineNs - 10'000'000) break;
+            if (age >= baseline - 10'000'000) break;
         }
         next_ = (next_ + 1) % ring_.size();
         count_ = std::min<int>(count_ + 1, int(ring_.size()));
@@ -292,28 +301,24 @@ class SceneMotion {
             }
         }
         const float phonePx = std::hypot(float(gx) + fit_[0], float(gy) + fit_[1]);
-        if (phoneMaxPx_ >= 0.0f) {
-            const float turnPx = (phoneMaxPx_ - kSidewaysPx) / kTurnMargin;
-            r.framing = now.turn.rate > kFramingRadPerS || turnPx > kFramingRadPerS * dt * now.turn.pixelsPerRadian ||
-                        phonePx - turnPx * kTurnMargin > kCarriedPxPerS * dt;
-        } else {
-            r.framing = phonePx > kFramingPxPerS * dt;
-        }
-        // The slow end of the move still slides near things past far ones.
-        if (r.framing) framedNs_ = now.timestampNs;
-        else r.framing = framedNs_ != 0 && now.timestampNs - framedNs_ < kFramingTailNs;
+        const float turnPx = r.turnPx = phoneMaxPx_ >= 0.0f ? (phoneMaxPx_ - kSidewaysPx) / kTurnMargin : 0.0f;
+        r.framing = phoneMaxPx_ >= 0.0f ? turnPx > kFramingRadPerS * dt * now.turn.pixelsPerRadian ||
+                                              phonePx - turnPx * kTurnMargin > kCarriedPxPerS * dt
+                                        : phonePx > kFramingPxPerS * dt;
+        // Hands that turn also shift sideways, and go on a little after the turn: the bar comes down over kSettleS.
+        turning_ = std::max(turnPx / std::max(dt, 1e-3f), turning_ * std::exp(-float(double(now.timestampNs - barNs_) * 1e-9) / kSettleS));
+        barNs_ = now.timestampNs;
+        const float need = r.barPx = kMinShift + kParallaxShare * std::max(phonePx, turning_ * dt);
         const float limit = std::max(0.7f, 0.45f * r.noise);
         for (Tile& t : tiles_) {
             // Detail barely above the matching error (fine cloth, a mesh) shimmers rather than moves.
             if (!t.textured || t.energy < kDetailOverError * r.noise) continue;
             if (std::abs(float(t.cx) / float(w_) - 0.5f) > half || std::abs(float(t.cy) / float(h_) - 0.5f) > half) continue;
             const float px = shiftX(t), py = shiftY(t);
-            if (r.framing) {
-                t.moving = phonePx >= kFollowPx && followed(ref, now, t, float(gx) + px, float(gy) + py, r.noise);
-                if (t.moving) {
-                    t.dx = -float(gx);
-                    t.dy = -float(gy);
-                }
+            if (r.framing && phonePx >= kFollowPx && followed(ref, now, t, float(gx) + px, float(gy) + py, r.noise)) {
+                t.moving = true;
+                t.dx = -float(gx);
+                t.dy = -float(gy);
                 continue;
             }
             const float off = std::hypot(t.dx - px, t.dy - py);
@@ -323,10 +328,15 @@ class SceneMotion {
             const float here = std::min(there, std::min(t.best, exactCost(ref, now, t, float(gx) + t.dx, float(gy) + t.dy)));
             // Lost: it looks like nothing near its old place (fast, or uncovered).
             t.lost = here > 3.0f * r.noise + 4.0f && here > 0.75f * t.energy;
-            t.moving = t.lost;
+            t.moving = t.lost && !r.framing;
             if (t.lost || off < kMinShift || there - here <= limit) continue;
+            if (off < need) {
+                ++r.under;
+                r.underPx = std::max(r.underPx, off);
+                continue;
+            }
             // A long straight edge fits anywhere along itself: only its shift across counts.
-            if (acrossEdge(now, t, t.dx - px, t.dy - py) < kMinShift) continue;
+            if (acrossEdge(now, t, t.dx - px, t.dy - py) < need) continue;
             // And nothing close to the expected place may fit either (half a pixel of error in the phone's movement).
             float close = there;
             for (const auto& [ox, oy] : {std::pair{0.6f, 0.0f}, std::pair{-0.6f, 0.0f}, std::pair{0.0f, 0.6f}, std::pair{0.0f, -0.6f}})
@@ -464,7 +474,9 @@ class SceneMotion {
     std::array<Picture, 5> ring_{};
     std::size_t next_ = 0;
     int count_ = 0, w_ = 0, h_ = 0;
-    std::int64_t lastNs_ = 0, framedNs_ = 0;
+    std::int64_t lastNs_ = 0, barNs_ = 0;
+    bool slowTurn_ = false;
+    float turning_ = 0.0f;  // pixels a second the phone has just been turning the picture
     std::vector<std::uint8_t> small_, smooth_, coarse_;
     std::vector<std::uint32_t> integral_;
     std::vector<Tile> tiles_;
@@ -480,7 +492,7 @@ class MotionShutter {
     static constexpr float kMaxEv = 2.0f;
     // Blur allowed: this share of the picture's width (4 pixels of 4096).
     static constexpr float kBlurWidths = 0.001f;
-    static constexpr std::int64_t kHoldNs = 700'000'000;     // after the last movement (a swing's turning points)
+    static constexpr std::int64_t kHoldNs = 500'000'000;     // after the last movement (a swing's turning points)
     static constexpr std::int64_t kEaseNs = 60'000'000;      // then half a stop per this
     static constexpr std::int64_t kFollowEndNs = 200'000'000;
     static constexpr std::int64_t kFramingNs = 1'500'000'000;  // framing keeps what was there, this long at most
@@ -492,9 +504,9 @@ class MotionShutter {
     float update(const MotionReading& m, std::int64_t nowNs, double baseShutterNs, double baseIso, double isoTop, float zoom) noexcept {
         if (m.seq != 0 && m.seq != seq_) {
             seq_ = m.seq;
-            // Two readings of the last three: one alone may be a flicker.
+            // Two readings of the last four: one alone may be a flicker (slow things show in every other one).
             const bool blind = !m.valid || (m.framing && !(m.speed > 0.0f));
-            if (blind && movedNs_ != 0 && lastNs_ != 0 && framedNs_ < kFramingNs) {
+            if (blind && !followed_ && movedNs_ != 0 && lastNs_ != 0 && framedNs_ < kFramingNs) {
                 // Framing hides the scene: what moved before may still move.
                 const std::int64_t step = std::clamp<std::int64_t>(nowNs - lastNs_, 0, 200'000'000);
                 movedNs_ += step;
@@ -504,8 +516,8 @@ class MotionShutter {
             }
             lastNs_ = nowNs;
             if (!blind) {
-                history_ = (history_ << 1 | (m.speed > 0.0f ? 1u : 0u)) & 7u;
-                const bool moving = (history_ & 1u) && (history_ & 6u);
+                history_ = (history_ << 1 | (m.speed > 0.0f ? 1u : 0u)) & 15u;
+                const bool moving = (history_ & 1u) && (history_ & 14u);
                 if (moving) speed_ = std::max(m.speed, nowNs - movedNs_ < kHoldNs ? speed_ * 0.97f : 0.0f);
                 if (moving) {
                     movedNs_ = nowNs;
