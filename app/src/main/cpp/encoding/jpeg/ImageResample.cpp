@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <thread>
 
 namespace rawrcam::encoding::jpeg {
 namespace {
+
+// One pixel's red, green, blue (and a spare) handled together.
+using Rgbx = float __attribute__((vector_size(16)));
 
 constexpr double kPi = 3.14159265358979323846;
 
@@ -95,47 +99,50 @@ std::vector<std::uint8_t> resizeRgba8Lanczos3(const std::uint8_t* src, std::uint
     }
     const Taps tx = makeTaps(srcW, dstW);
     const Taps ty = makeTaps(srcH, dstH);
-    // Horizontal pass: srcH rows x dstW, 3 floats per pixel.
-    std::vector<float> mid(std::size_t(srcH) * dstW * 3u);
-    parallelRows(srcH, [&](std::uint32_t y0, std::uint32_t y1) {
-        for (std::uint32_t y = y0; y < y1; ++y) {
-            const std::uint8_t* row = src + std::size_t(y) * srcPitch;
-            float* m = mid.data() + std::size_t(y) * dstW * 3u;
-            for (std::uint32_t x = 0; x < dstW; ++x) {
-                float r = 0, g = 0, b = 0;
-                const int f = tx.first[x];
-                const float* w = tx.weights.data() + std::size_t(x) * tx.stride;
-                for (int k = 0; k < tx.count[x]; ++k) {
-                    const std::uint8_t* p = row + std::size_t(f + k) * 4u;
-                    r += w[k] * toLinear[p[0]];
-                    g += w[k] * toLinear[p[1]];
-                    b += w[k] * toLinear[p[2]];
-                }
-                m[x * 3u] = r;
-                m[x * 3u + 1] = g;
-                m[x * 3u + 2] = b;
-            }
-        }
-    });
+    // X14U (Dec 25): row by row. Each output row needs a handful of source rows, so every thread keeps just those, already
+    // stretched sideways, and moves down with them. (The whole picture stretched sideways first took 400 MB for a 50 MP
+    // photo, and reading it back column by column was most of the time.) Same sums in the same order: same pixels.
     out.resize(std::size_t(dstW) * dstH * 4u);
+    const std::size_t samples = std::size_t(dstW) * 4u;
     parallelRows(dstH, [&](std::uint32_t y0, std::uint32_t y1) {
-        for (std::uint32_t y = y0; y < y1; ++y) {
-            std::uint8_t* o = out.data() + std::size_t(y) * dstW * 4u;
-            const int f = ty.first[y];
-            const float* w = ty.weights.data() + std::size_t(y) * ty.stride;
+        std::vector<Rgbx> decoded(srcW);
+        std::vector<float> rows(std::size_t(ty.stride) * samples), sum(samples);
+        std::vector<std::int32_t> step(samples);
+        std::vector<int> held(std::size_t(ty.stride), -1);  // the source row in each place of `rows`
+        const auto stretched = [&](int source) -> const float* {
+            const std::size_t place = std::size_t(source % ty.stride);
+            float* line = rows.data() + place * samples;
+            if (held[place] == source) return line;
+            held[place] = source;
+            const std::uint8_t* p = src + std::size_t(source) * srcPitch;
+            for (std::uint32_t x = 0; x < srcW; ++x, p += 4) decoded[x] = Rgbx{toLinear[p[0]], toLinear[p[1]], toLinear[p[2]], 0.0f};
             for (std::uint32_t x = 0; x < dstW; ++x) {
-                float r = 0, g = 0, b = 0;
-                for (int k = 0; k < ty.count[y]; ++k) {
-                    const float* m = mid.data() + (std::size_t(f + k) * dstW + x) * 3u;
-                    r += w[k] * m[0];
-                    g += w[k] * m[1];
-                    b += w[k] * m[2];
-                }
-                const auto enc = [&](float v) { return fromLinear[std::size_t(std::clamp(v, 0.0f, 1.0f) * 4096.0f + 0.5f)]; };
-                o[x * 4u] = enc(r);
-                o[x * 4u + 1] = enc(g);
-                o[x * 4u + 2] = enc(b);
-                o[x * 4u + 3] = 255;
+                const Rgbx* from = decoded.data() + tx.first[x];
+                const float* w = tx.weights.data() + std::size_t(x) * tx.stride;
+                Rgbx total{};
+                for (int k = 0; k < tx.count[x]; ++k) total += w[k] * from[k];
+                std::memcpy(line + std::size_t(x) * 4u, &total, sizeof(total));
+            }
+            return line;
+        };
+        for (std::uint32_t y = y0; y < y1; ++y) {
+            const float* w = ty.weights.data() + std::size_t(y) * ty.stride;
+            std::fill(sum.begin(), sum.end(), 0.0f);
+            float* __restrict total = sum.data();
+            for (int k = 0; k < ty.count[y]; ++k) {
+                const float* __restrict line = stretched(ty.first[y] + k);
+                const float weight = w[k];
+                for (std::size_t i = 0; i < samples; ++i) total[i] += weight * line[i];
+            }
+            std::uint8_t* o = out.data() + std::size_t(y) * samples;
+            // The table's index for the whole row first (many at once), then the lookups.
+            std::int32_t* __restrict at = step.data();
+            for (std::size_t i = 0; i < samples; ++i) at[i] = std::int32_t(std::min(std::max(total[i], 0.0f), 1.0f) * 4096.0f + 0.5f);
+            for (std::uint32_t x = 0; x < dstW; ++x, o += 4, at += 4) {
+                o[0] = fromLinear[std::size_t(at[0])];
+                o[1] = fromLinear[std::size_t(at[1])];
+                o[2] = fromLinear[std::size_t(at[2])];
+                o[3] = 255;
             }
         }
     });

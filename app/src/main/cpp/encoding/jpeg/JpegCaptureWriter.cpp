@@ -521,6 +521,7 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                     const double s = double(unzoomed.width) / double(width);
                     const auto tw = std::max<std::uint32_t>(1u, std::uint32_t(std::lround(mapWidth * s)));
                     const auto th = std::max<std::uint32_t>(1u, std::uint32_t(std::lround(mapHeight * s)));
+                    const auto zoomBegin = std::chrono::steady_clock::now();
                     auto base = resizeRgba8Lanczos3(pixels, width, height, std::size_t(width) * 4u, unzoomed.width,
                                                     unzoomed.height, true);
                     std::vector<unsigned char> map = resizeRgba8Lanczos3(mapPixels, mapWidth, mapHeight,
@@ -530,6 +531,11 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                                                           mapHeight, tw, th);
                         map.insert(map.end(), colour.begin(), colour.end());
                     }
+                    __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                                        "JPEG_ZOOM_UPSCALE requestId=%llu from=%ux%u to=%ux%u ms=%.1f beforeMs=%.1f",
+                                        (unsigned long long)requestId, width, height, unzoomed.width, unzoomed.height,
+                                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - zoomBegin).count(),
+                                        std::chrono::duration<double, std::milli>(zoomBegin - t0).count());
                     if (!base.empty() && !map.empty()) {
                         croppedBase = std::move(base);
                         croppedMap = std::move(map);
