@@ -1,0 +1,172 @@
+// X14U movement-aware shutter: made-up viewfinder pictures (hand shake, noise, lamp banding, light changes, pans) must
+// read as still, and a moving thing at its speed.
+#include "session/SceneMotion.h"
+
+#undef NDEBUG
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <random>
+#include <vector>
+
+namespace {
+using namespace rawrcam::session;
+constexpr int W = 320, H = 240;
+constexpr float kTurnPx = 200.0f;  // pixels per radian (about the 1x)
+
+// Smooth random texture, 0..255, any position.
+struct Texture {
+    std::vector<float> cells;
+    explicit Texture(unsigned seed) : cells(256 * 256) {
+        std::mt19937 g(seed);
+        std::uniform_real_distribution<float> u(0.0f, 1.0f);
+        for (float& c : cells) c = u(g);
+    }
+    float octave(float x, float y, float size) const {
+        x = x / size + 1000.0f;
+        y = y / size + 1000.0f;
+        const int a = int(x), b = int(y);
+        const float u = x - float(a), v = y - float(b);
+        const auto at = [&](int i, int j) { return cells[std::size_t((j & 255) * 256 + (i & 255))]; };
+        return (at(a, b) * (1 - u) + at(a + 1, b) * u) * (1 - v) + (at(a, b + 1) * (1 - u) + at(a + 1, b + 1) * u) * v;
+    }
+    float at(float x, float y) const {
+        return 40.0f + 150.0f * (0.5f * octave(x, y, 34.0f) + 0.3f * octave(x, y, 11.0f) + 0.2f * octave(x, y, 5.0f));
+    }
+};
+
+struct Case {
+    float shake = 0, roll = 0, pan = 0, noise = 1.5f;
+    float speed = 0;  // of the subject, pixels per second
+    int subjectW = 44, subjectH = 44;
+    float light = 0, banding = 0;
+    bool plain = false;  // a flat wall behind it
+    bool gyro = true;
+    float baseIso = 400.0f, isoTop = 6400.0f;
+};
+struct Result {
+    float ev = 0, peakEv = 0, speed = 0, movingShare = 0;
+};
+
+Result run(const Case& c, unsigned seed) {
+    const Texture back(seed), front(seed + 50);
+    std::mt19937 g(seed);
+    std::normal_distribution<float> n;
+    SceneMotion motion;
+    MotionShutter shutter;
+    float sx = 0, sy = 0, r = 0, vx = 0, vy = 0, vr = 0;
+    int moving = 0, readings = 0;
+    float speeds = 0;
+    Result out;
+    std::vector<std::uint8_t> luma(std::size_t(W) * H);
+    for (int f = 0; f < 45; ++f) {
+        const float t = float(f) / 15.0f;
+        vx = 0.7f * vx + n(g) * c.shake * 0.5f;
+        vy = 0.7f * vy + n(g) * c.shake * 0.5f;
+        vr = 0.7f * vr + n(g) * c.roll * 0.5f;
+        sx = (sx + vx) * 0.97f;
+        sy = (sy + vy) * 0.97f;
+        r = (r + vr) * 0.97f;
+        const float px = c.pan * t, ox = 40.0f + std::fmod(c.speed * t, 220.0f), oy = 96.0f;
+        const float gain = 1.0f + c.light * std::clamp((t - 1.2f) / 0.3f, 0.0f, 1.0f);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const float u = float(x) - W * 0.5f, v = float(y) - H * 0.5f;
+                const float X = W * 0.5f + u - r * v + sx, Y = H * 0.5f + v + r * u + sy;
+                float value = c.plain ? 90.0f : back.at(X + px, Y);
+                if (c.speed > 0 && X > ox && X < ox + float(c.subjectW) && Y > oy && Y < oy + float(c.subjectH))
+                    value = 0.8f * front.at(X - ox, Y - oy) + 40.0f;
+                value = value * gain + c.banding * std::sin(6.2832f * (float(y) / 110.0f + t * 3.7f)) + n(g) * c.noise;
+                luma[std::size_t(y) * W + std::size_t(x)] = std::uint8_t(std::clamp(value + 0.5f, 0.0f, 255.0f));
+            }
+        const auto ns = std::int64_t(1e9) + std::int64_t(double(t) * 1e9);
+        const PhoneTurn turn{c.gyro, double(sx + px) / double(kTurnPx), double(sy) / double(kTurnPx), kTurnPx};
+        const bool made = motion.offer(luma.data(), W, H, W, ns, 1.0f, turn);
+        out.ev = shutter.update(motion.last(), ns, 33.3e6, double(c.baseIso), double(c.isoTop), 1.0f);
+        out.peakEv = std::max(out.peakEv, out.ev);
+        if (!made || f < 6) continue;
+        ++readings;
+        if (motion.last().speed > 0) {
+            ++moving;
+            speeds += motion.last().speed * float(W);
+        }
+    }
+    out.movingShare = readings ? float(moving) / float(readings) : 0.0f;
+    out.speed = moving ? speeds / float(moving) : 0.0f;
+    return out;
+}
+}  // namespace
+
+int main() {
+    // Nothing moves by itself: Balanced, whatever the hands and the light do.
+    const Case still[] = {
+        {},
+        {.noise = 4.0f},
+        {.shake = 0.5f, .roll = 0.001f},
+        {.shake = 0.5f, .roll = 0.001f, .gyro = false},
+        {.shake = 1.5f, .roll = 0.002f, .noise = 2.5f},
+        {.shake = 0.5f, .roll = 0.001f, .light = 0.5f},
+        {.shake = 0.5f, .roll = 0.001f, .banding = 12.0f},
+        {.shake = 0.5f, .roll = 0.001f, .pan = 60.0f},
+        {.shake = 0.5f, .plain = true},
+    };
+    for (std::size_t i = 0; i < std::size(still); ++i)
+        for (unsigned seed = 1; seed <= 4; ++seed) {
+            const Result r = run(still[i], seed);
+            if (r.peakEv > 0) std::printf("still %zu seed %u: peak %.1f share %.2f\n", i, seed, double(r.peakEv), double(r.movingShare));
+            assert(r.peakEv == 0.0f);
+        }
+    // A subject moves: its speed is about right, and the shutter follows it.
+    for (unsigned seed = 1; seed <= 4; ++seed) {
+        const Result slow = run({.shake = 0.4f, .roll = 0.0005f, .speed = 20.0f}, seed);
+        const Result fast = run({.shake = 0.4f, .roll = 0.0005f, .speed = 60.0f}, seed);
+        const Result alone = run({.shake = 0.3f, .speed = 45.0f, .plain = true}, seed);
+        std::printf("seed %u: 20 px/s -> %.0f, ev %.1f; 60 -> %.0f, ev %.1f; plain wall 45 -> %.0f, ev %.1f\n", seed,
+                    double(slow.speed), double(slow.ev), double(fast.speed), double(fast.ev), double(alone.speed), double(alone.ev));
+        assert(slow.movingShare > 0.7f && slow.speed > 12.0f && slow.speed < 32.0f && slow.ev >= 1.0f);
+        assert(fast.movingShare > 0.6f && fast.speed > 40.0f && fast.ev == 2.0f);
+        assert(alone.movingShare > 0.6f && alone.ev >= 1.5f);
+        // The highest clean ISO is the limit: one stop left, one stop used; none left, Balanced.
+        assert(run({.speed = 60.0f, .baseIso = 3200.0f}, seed).ev == 1.0f);
+        assert(run({.speed = 60.0f, .baseIso = 6400.0f}, seed).peakEv == 0.0f);
+    }
+    // It ends: held for a second, then back in half stops.
+    {
+        MotionShutter s;
+        MotionReading m;
+        m.valid = true;
+        std::int64_t now = 1'000'000'000;
+        for (int i = 0; i < 6; ++i, now += 66'000'000) {
+            m.seq++;
+            m.speed = 0.3f;
+            s.update(m, now, 33.3e6, 400, 6400, 1);
+        }
+        assert(s.ev() == 2.0f);
+        float last = 2.0f;
+        std::int64_t leftAt = 0, doneAt = 0;
+        const std::int64_t ended = now;
+        for (int i = 0; i < 60; ++i, now += 66'000'000) {
+            m.seq++;
+            m.speed = 0.0f;
+            const float ev = s.update(m, now, 33.3e6, 400, 6400, 1);
+            assert(ev <= last && last - ev <= 0.5f);
+            if (ev < 2.0f && !leftAt) leftAt = now;
+            if (ev == 0.0f && !doneAt) doneAt = now;
+            last = ev;
+        }
+        assert(leftAt - ended > 900'000'000 && doneAt > leftAt && doneAt - ended < 3'500'000'000);
+        // One odd reading changes nothing.
+        m.seq++;
+        m.speed = 0.5f;
+        assert(s.update(m, now, 33.3e6, 400, 6400, 1) == 0.0f);
+        // Bright light: the shutter is short enough already.
+        for (int i = 0; i < 6; ++i, now += 66'000'000) {
+            m.seq++;
+            assert(s.update(m, now, 1.0e6, 50, 6400, 1) == 0.0f);
+        }
+    }
+    std::puts("scene_motion_test ok");
+    return 0;
+}

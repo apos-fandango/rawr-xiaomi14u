@@ -167,6 +167,7 @@ rawrcam_module(monitoring
   SOURCES
     monitoring/MonitoringOverlayProcessor.cpp
     monitoring/ImageScopesProcessor.cpp
+    monitoring/MotionLuma.cpp
     monitoring/MonitoringCoordinator.cpp
 )
 
@@ -268,6 +269,7 @@ rawrcam_module(session
     session/AstroFlatSampler.cpp
     session/StarPeak.cpp
     session/StarPeakSampler.cpp
+    session/SceneMotionFeed.cpp
     session/SessionDiagnostics.cpp
     session/SessionSurfaces.cpp
     session/SessionCompanionViewfinder.cpp

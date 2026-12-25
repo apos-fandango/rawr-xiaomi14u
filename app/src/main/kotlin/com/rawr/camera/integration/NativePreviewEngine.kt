@@ -409,6 +409,8 @@ class NativePreviewEngine {
     external fun setSpotAeTarget(handle: Long, active: Boolean, x: Float, y: Float)
     external fun setExposureHeld(handle: Long, held: Boolean)
 
+    external fun setSceneMotion(handle: Long, on: Boolean)
+
     external fun setFocusMode(handle: Long, mode: Int, x: Float, y: Float, requestId: Long)
 
     external fun focusAt(handle: Long, x: Float, y: Float, requestId: Long)

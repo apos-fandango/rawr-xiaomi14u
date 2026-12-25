@@ -96,6 +96,10 @@ internal class CaptureSettingsSync(
         syncSetting({ Triple(it.rawrAe, it.lastLensId, it.isVideo) }) { (ae, lens, video) ->
             previewCoordinator.setRawrAutoExposure(ae, ae.maxShutterNsFor(lens, video))
         }
+        // X14U (Dec 25): BALANCE > Motion watches the viewfinder for movement (photo only).
+        syncSetting({ it.rawrAe.enabled && !it.isVideo && it.rawrAe.balance == com.rawr.camera.settings.model.RawrBalance.Motion }) {
+            previewCoordinator.setSceneMotion(it)
+        }
         syncSetting({ it.autoMinFpsId }) {
             previewCoordinator.setAutoMinFps(com.rawr.camera.settings.model.autoMinFpsForId(it))
         }

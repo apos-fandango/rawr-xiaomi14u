@@ -1241,6 +1241,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
     JNIEnv*, jobject, jlong h, jint temperatureK, jint tint, jlong requestId) {
     rawrcam::session::setWhiteBalanceLocked(handle(h), temperatureK, tint, requestId);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setSceneMotion(
+    JNIEnv*, jobject, jlong h, jboolean on) {
+    rawrcam::session::setSceneMotion(handle(h), on == JNI_TRUE);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setExposureHeld(
     JNIEnv*, jobject, jlong h, jboolean held) {
     rawrcam::session::setExposureHeld(handle(h), held == JNI_TRUE);

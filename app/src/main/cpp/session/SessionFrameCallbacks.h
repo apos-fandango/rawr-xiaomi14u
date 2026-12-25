@@ -10,6 +10,7 @@
 #include "pipeline/FrameCapturePort.h"
 #include "pipeline/FrameDiagnosticsPort.h"
 #include "pipeline/FrameLifecyclePort.h"
+#include "session/SceneMotionFeed.h"
 namespace rawrcam::session {
 class SessionEngine;
 class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
@@ -37,6 +38,8 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     // (L, R, G, B), then each channel's clipped share, then the clip point in stops. Empty with no reading.
     static constexpr int kLookHistogramBins = 72;
     static constexpr float kLookHistogramMin = -10.0f, kLookHistogramMax = 8.0f;
+    // X14U (Dec 25): BALANCE > Motion.
+    void setSceneMotion(bool on);
     void setLookHistogramActive(bool on) {
         lookHistogramActive_.store(on, std::memory_order_relaxed);
         if (!on) {
@@ -134,6 +137,9 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     bool autoKeyMeteringEnabled();
     void publishLookHistogram(const image_scopes::SceneExposureStatsData& stats, float clipLuma, float gain);
     rawrcam::color::rawr_ae::Controller rawrAe_;
+    SceneMotionFeed motionFeed_;
+    void offerMotionPicture(std::uint32_t slotIndex, const rawrcam::metadata::FrameMetadataSnapshot& metadata,
+                            std::uint64_t timestampNs);
     std::uint64_t rawrAeCameraGeneration_ = 0;
     float lastLoggedHeadroomEv_ = -1.0f;  // Dec 16: CAMERA_RAWR_AE_HEADROOM log throttle
     bool rawrAeEngaged() const;

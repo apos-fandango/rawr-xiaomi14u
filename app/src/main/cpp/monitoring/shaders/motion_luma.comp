@@ -1,0 +1,37 @@
+#version 450
+// X14U movement-aware shutter (Dec 25): the scene-linear viewfinder picture as 320-wide 8-bit brightness, each pixel
+// the mean of its block, square-root-like tone (steps the eye would call even). Four pixels per word.
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+layout(binding = 0, rgba16f) uniform readonly image2D src;
+layout(std430, binding = 1) writeonly buffer Out { uint data[]; }
+result;
+layout(push_constant) uniform PC {
+    uint width, height;        // of the picture
+    uint outWidth, outHeight;  // outWidth is a multiple of 4
+    float lumaR, lumaG, lumaB;
+    float invWhite;
+}
+pc;
+
+uint level(uint ox, uint oy) {
+    uint x0 = ox * pc.width / pc.outWidth, x1 = max(x0 + 1u, (ox + 1u) * pc.width / pc.outWidth);
+    uint y0 = oy * pc.height / pc.outHeight, y1 = max(y0 + 1u, (oy + 1u) * pc.height / pc.outHeight);
+    // At most 6 x 6 reads a pixel, spread evenly over the block.
+    uint sx = max(1u, (x1 - x0 + 5u) / 6u), sy = max(1u, (y1 - y0 + 5u) / 6u);
+    float sum = 0.0, n = 0.0;
+    for (uint y = y0; y < y1; y += sy)
+        for (uint x = x0; x < x1; x += sx) {
+            float v = dot(vec3(pc.lumaR, pc.lumaG, pc.lumaB), imageLoad(src, ivec2(x, y)).rgb);
+            if (!isnan(v)) sum += clamp(v * pc.invWhite, 0.0, 1.0);
+            n += 1.0;
+        }
+    return uint(pow(sum / n, 1.0 / 2.2) * 255.0 + 0.5);
+}
+
+void main() {
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (id.x * 4u >= pc.outWidth || id.y >= pc.outHeight) return;
+    uint word = 0u;
+    for (uint k = 0u; k < 4u; ++k) word |= level(id.x * 4u + k, id.y) << (8u * k);
+    result.data[id.y * (pc.outWidth / 4u) + id.x] = word;
+}

@@ -5223,7 +5223,10 @@ private fun aeEditor(key: String, quick: ViewfinderQuickState, onQuickEvent: (Ca
         "ae.night" -> X14uEditor.Chips(RawrNightLook.entries.map { it.label }, ae.nightLook.ordinal, enabled) { i ->
             onQuickEvent(CaptureQuickEvent.SetRawrAeOption { it.copy(nightLook = RawrNightLook.entries[i]) })
         }
-        "ae.balance" -> X14uEditor.Chips(RawrBalance.entries.map { it.label }, ae.balance.ordinal, enabled) { i ->
+        "ae.balance" -> X14uEditor.Chips(
+            // Dec 25: "Bal." as on the cell, so all five fit without scrolling.
+            RawrBalance.entries.map { it.label.replace("Balanced", "Bal.") }, ae.balance.ordinal, enabled
+        ) { i ->
             onQuickEvent(CaptureQuickEvent.SetRawrAeOption { it.copy(balance = RawrBalance.entries[i]) })
         }
         "ae.slowest" -> X14uEditor.Chips(

@@ -11,6 +11,7 @@
 #include <string>
 
 #include "MonitoringState.h"
+#include "monitoring/MotionLuma.h"
 #include "image_scopes/types.h"
 #include "imaging/FrameLimits.h"
 #include "vulkan/ImageResources.h"
@@ -59,6 +60,9 @@ class ImageScopesProcessor final {
     [[nodiscard]] float sceneClipLuma(uint32_t frameSlot) const noexcept {
         return frameSlot < sceneClipLuma_.size() ? sceneClipLuma_[frameSlot] : 0.0f;
     }
+    // X14U movement-aware shutter: with the meter of every other frame, a small brightness picture (MotionLuma.h).
+    void setMotionLuma(bool on) noexcept { motionWanted_.store(on, std::memory_order_relaxed); }
+    bool consumeMotionLuma(uint32_t frameSlot, MotionPicture& out) { return motionLuma_.consume(frameSlot, out); }
     void retireFrameSlot(uint32_t frameSlot);
     // X14U focus meter: the window [x0, x1] x [y0, y1] of the viewfinder (displayed fractions) to measure; off when
     // disabled. recordFocus measures it on the display image; focusValue() is the latest result (< 0: none).
@@ -110,6 +114,9 @@ class ImageScopesProcessor final {
     std::array<ExposureStatsReadback, rawrcam::imaging::kRealtimeFramesInFlight> sceneStatsReadback_{};
     std::array<float, rawrcam::imaging::kRealtimeFramesInFlight> sceneClipLuma_{};
     std::array<ExposureStatsReadback, rawrcam::imaging::kRealtimeFramesInFlight> focusReadback_{};
+    MotionLuma motionLuma_;
+    std::atomic<bool> motionWanted_{false};
+    uint32_t motionTick_ = 0;
     std::atomic<bool> focusEnabled_{false};
     std::array<std::atomic<float>, 4> focusWindow_{};
     std::atomic<float> focusValue_{-1.0f};

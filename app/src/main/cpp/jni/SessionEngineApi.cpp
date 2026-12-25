@@ -363,6 +363,9 @@ void setExposureCompensationSteps(EngineHandle h, int32_t v) noexcept {
 void setSpotAeTarget(EngineHandle h, bool active, float x, float y) noexcept {
     if (h) engine(h)->setSpotAeDisplay(active, x, y);
 }
+void setSceneMotion(EngineHandle h, bool on) noexcept {
+    if (h) engine(h)->setSceneMotion(on);
+}
 void setExposureHeld(EngineHandle h, bool held) noexcept {
     if (h) engine(h)->setExposureHeld(held);
 }

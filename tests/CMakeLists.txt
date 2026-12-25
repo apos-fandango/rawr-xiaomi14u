@@ -83,6 +83,8 @@ rawr_test(auto_key_exposure_test
   "${RAWR_ROOT}/tests/native/auto_key_exposure_test.cpp")
 rawr_test(rawr_auto_exposure_test
   "${RAWR_ROOT}/tests/native/rawr_auto_exposure_test.cpp")
+rawr_test(scene_motion_test
+  "${RAWR_ROOT}/tests/native/scene_motion_test.cpp")
 rawr_test(camera_focus_controls_test
   "${RAWR_ROOT}/tests/native/camera_focus_controls_test.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/camera/CameraFocusControls.cpp"

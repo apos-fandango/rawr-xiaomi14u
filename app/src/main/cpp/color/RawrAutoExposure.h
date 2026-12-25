@@ -598,7 +598,7 @@ class Controller {
     static constexpr int kHoldWaitFrames = 45;
 
    private:
-    void steady(Step& step, const Settings& s) const noexcept {
+    void steady(Step& step, const Settings& s) noexcept {
         // Requests only change by a visible-to-the-sensor amount; the
         // residual gain covers the rest exactly (no stream of tiny
         // re-submissions while the filter's tail settles).
@@ -613,10 +613,13 @@ class Controller {
                                    : s.mode == Mode::IsoPriority
                                        ? step.request.iso == last_->request.iso &&
                                              std::abs(step.request.digitalGainEv - last_->request.digitalGainEv) < 1.0f / 48.0f
-                                                                   : true);
+                                                                   // Dec 25: a new shutter / ISO balance at the same total
+                                                                   // exposure waited until the scene drifted.
+                                                                   : s.balanceEv == lastBalanceEv_);
         if (last_ && sameUserAxis && std::abs(step.request.logExposure() - last_->request.logExposure()) < kRequestDeadbandEv &&
             step.request.underexposed == last_->request.underexposed)
             step.request = last_->request;
+        lastBalanceEv_ = s.balanceEv;
     }
     static SolveRequest requestFor(double logExposure, const Settings& s) noexcept {
         SolveRequest r;
@@ -637,6 +640,7 @@ class Controller {
     std::array<Entry, 256> ring_{};  // ~8 s at 30 fps: covers the ZSL reference
     std::size_t next_ = 0;
     std::optional<Step> last_;
+    float lastBalanceEv_ = 0.0f;  // X14U: the balance last_ was solved with
     double headroom_ = 0.0;
     std::uint64_t headroomNs_ = 0;
     struct Held {

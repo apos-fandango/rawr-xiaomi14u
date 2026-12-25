@@ -220,7 +220,9 @@ enum class RawrBalance(val label: String, val ev: Float) {
     LowIso("Low ISO", -1f),
     Balanced("Balanced", 0f),
     Faster("Faster", 1f),
-    Fastest("Fastest", 2f)
+    Fastest("Fastest", 2f),
+    /** X14U (Dec 25): Balanced while the scene is still, up to Fastest while something moves. */
+    Motion("Motion", 0f)
 }
 
 /** Digital gain allowed past the highest real ISO, applied cleanly after RAW (EV). */

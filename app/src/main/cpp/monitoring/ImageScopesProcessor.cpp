@@ -98,6 +98,7 @@ void ImageScopesProcessor::initialize(VkPhysicalDevice physicalDevice, VkDevice 
     for (auto& rb : exposureStatsReadback_) createReadback(rb, sizeof(image_scopes::DisplayExposureStatsData));
     for (auto& rb : sceneStatsReadback_) createReadback(rb, sizeof(image_scopes::SceneExposureStatsData));
     for (auto& rb : focusReadback_) createReadback(rb, sizeof(image_scopes::FocusMeasureData));
+    motionLuma_.initialize(physicalDevice, device);
     for (auto& slot : targets_) {
         for (auto& target : slot) {
             target = rawrcam::vulkan::createOwnedImage(physicalDevice, device, kRenderWidth, kRenderHeight,
@@ -152,6 +153,7 @@ bool ImageScopesProcessor::readReadback(ExposureStatsReadback& rb, void* out, si
 
 void ImageScopesProcessor::reset() noexcept {
     backend_.reset();
+    motionLuma_.reset();
     if (device_ != VK_NULL_HANDLE && exposureStatsTimingPool_ != VK_NULL_HANDLE) {
         vkDestroyQueryPool(device_, exposureStatsTimingPool_, nullptr);
     }
@@ -309,6 +311,9 @@ void ImageScopesProcessor::recordSceneExposure(VkCommandBuffer command, uint32_t
     vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &host,
                          0, nullptr);
     rb.recorded = true;
+    motionLuma_.discard(frameSlot);
+    if (motionWanted_.load(std::memory_order_relaxed) && (++motionTick_ & 1u) == 0u)
+        motionLuma_.record(command, frameSlot, linearView, width, height, lumaWeights, clipLuma / 0.9f);
 }
 
 std::optional<SceneExposureStats> ImageScopesProcessor::consumeSceneExposure(uint32_t frameSlot) {
@@ -438,6 +443,7 @@ void ImageScopesProcessor::consumeExposureStatsTiming(uint32_t frameSlot) noexce
 void ImageScopesProcessor::discardFrameSlot(uint32_t frameSlot) noexcept {
     if (frameSlot < exposureStatsReadback_.size()) exposureStatsReadback_[frameSlot].recorded = false;
     if (frameSlot < sceneStatsReadback_.size()) sceneStatsReadback_[frameSlot].recorded = false;
+    motionLuma_.discard(frameSlot);
     if (!backend_) return;
     try {
         backend_->discardFrameSlotRecordings(frameSlot);

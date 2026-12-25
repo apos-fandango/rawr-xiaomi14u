@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <utility>
 
 #include "capture/multiframe/MergeExposure.h"
 #include "color/AePostGainCurve.h"
@@ -137,6 +138,7 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     const std::uint64_t generation = metadata.cameraContext ? metadata.cameraContext->cameraContextGeneration : 0;
     if (!context.engaged || generation != rawrAeCameraGeneration_) {
         if (rawrAe_.primed()) rawrAe_.reset();
+        motionFeed_.restart();
         rawrAeCameraGeneration_ = generation;
         if (!context.engaged) return;
     }
@@ -161,6 +163,9 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     settings.limits = ae::Limits{context.isoMin,       context.isoMax, context.isoAnalogMax,
                                  context.shutterMinNs, shutterMax,     std::min(context.shutterStartNs, shutterMax),
                                  context.config.maxDigitalGainEv};
+    // X14U (Dec 25): BALANCE > Motion: Balanced while the scene is still, up to two stops faster while something moves.
+    if (settings.mode == ae::Mode::Auto && !context.video && motionFeed_.wanted())
+        settings.balanceEv = motionFeed_.balanceEv(rawrAe_.last(), settings, controller->exposureHeld(), engine_->viewfinderZoom());
     ae::FrameObservation f{stats->weightedBins, std::log2(clipLuma), exposure->logExposure(), exposure->shutterNs,
                            exposure->iso, metadata.aperture.value_or(0.0f), timestampNs};
     static_assert(image_scopes::kSceneChannelClip == ae::kChannelClip);
@@ -192,6 +197,32 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
                                 static_cast<long long>(step->request.shutterNs), step->request.digitalGainEv);
         }
     }
+}
+
+void SessionFrameCallbacks::setSceneMotion(bool on) {
+    motionFeed_.setWanted(on);
+    engine_->monitoringCoordinator_.scopes().setMotionLuma(on);
+}
+
+void SessionFrameCallbacks::offerMotionPicture(std::uint32_t slotIndex,
+                                               const rawrcam::metadata::FrameMetadataSnapshot& metadata,
+                                               std::uint64_t timestampNs) {
+    monitoring::MotionPicture picture;
+    if (!engine_->monitoringCoordinator_.scopes().consumeMotionLuma(slotIndex, picture)) return;
+    if (metadata.optimizedStillRequestId && *metadata.optimizedStillRequestId != 0) return;
+    // The middle of the exposure on the gyro's clock.
+    std::int64_t toBoot = 0;
+    if (!(metadata.cameraContext && metadata.cameraContext->sensorTimestampRealtime)) {
+        timespec boot{}, mono{};
+        clock_gettime(CLOCK_BOOTTIME, &boot);
+        clock_gettime(CLOCK_MONOTONIC, &mono);
+        toBoot = std::int64_t(boot.tv_sec - mono.tv_sec) * 1'000'000'000 + (boot.tv_nsec - mono.tv_nsec);
+    }
+    const float sensorWidth = metadata.cameraContext ? metadata.cameraContext->sensorPhysicalSizeMm[0] : 0.0f;
+    const float focal = metadata.focalLengthMm.value_or(0.0f);
+    const float pixelsPerRadian = sensorWidth > 0.1f && focal > 0.1f ? focal / sensorWidth * float(picture.width) : 0.0f;
+    motionFeed_.offer(std::move(picture), std::int64_t(timestampNs) + toBoot + metadata.exposureTimeNs / 2, pixelsPerRadian,
+                      engine_->viewfinderZoom());
 }
 
 void SessionFrameCallbacks::publishLookHistogram(const image_scopes::SceneExposureStatsData& stats, float clipLuma,
@@ -330,6 +361,7 @@ std::optional<rawrcam::pipeline::FrameDiagnosticsPort::SceneKeyFeedback> Session
     static_assert(image_scopes::kSceneExposureMinEv == rawrcam::color::kSceneKeyMinEv);
     static_assert(image_scopes::kSceneExposureMaxEv == rawrcam::color::kSceneKeyMaxEv);
     const auto stats = engine_->monitoringCoordinator_.scopes().consumeSceneExposure(slotIndex);
+    if (motionFeed_.wanted()) offerMotionPicture(slotIndex, metadata, timestampNs);
     updateRawrAe(stats ? &*stats : nullptr, engine_->monitoringCoordinator_.scopes().sceneClipLuma(slotIndex), metadata,
                  timestampNs);
     if (stats && lookHistogramActive_.load(std::memory_order_relaxed) &&

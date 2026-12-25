@@ -611,6 +611,19 @@ int main() {
         f.frameLogMeanEv = -3.3f;
         assert(meter(f, NightLook::Natural, 0.0f)->nightOffsetEv == 0.0f);
     }
+    // X14U (Dec 25): a new balance reaches the sensor at once in a steady scene, at the same brightness.
+    {
+        Sim sim;
+        sim.run({kDayKey - 5.0, kDayKey - 3.5}, 4.0);
+        const auto before = *sim.ae.last();
+        const std::size_t at = sim.preview.size();
+        sim.settings.balanceEv = 2.0f;
+        sim.run({kDayKey - 5.0, kDayKey - 3.5}, 0.5);
+        const auto after = *sim.ae.last();
+        assert(after.request.shutterNs < before.request.shutterNs / 2);
+        assert(near(after.request.logExposure(), before.request.logExposure(), 0.03));
+        assert(maxAbsDelta(sim.preview, at, sim.preview.size()) < 0.05);
+    }
     std::puts("rawr_auto_exposure_test ok");
     return 0;
 }

@@ -231,6 +231,7 @@ internal fun ExposureSettings(state: SettingsUiState, dispatch: SettingsDispatch
                             RawrBalance.Balanced -> "Shutter and ISO as the light needs"
                             RawrBalance.Faster -> "Shutter 1 stop faster, double the ISO"
                             RawrBalance.Fastest -> "Shutter 2 stops faster, four times the ISO"
+                            RawrBalance.Motion -> "Balanced while the scene is still, up to 2 stops faster when something moves"
                         }
                     }
                 ) { setAe(ae.copy(balance = it)) }
