@@ -165,7 +165,7 @@ int main() {
         std::printf("seed %u: followed subject ev %.1f, settled at %.2f s\n", seed, double(r.framingEv), double(r.settledAt));
         assert(r.framingEv >= 1.0f && r.settledAt < 2.6f);
     }
-    // It ends: held for a moment, then back in half stops.
+    // It ends: held for a moment, then back in one go.
     {
         MotionShutter s;
         MotionReading m;
@@ -184,19 +184,56 @@ int main() {
             m.seq++;
             m.speed = 0.0f;
             const float ev = s.update(m, now, 33.3e6, 400, 6400, 1);
-            assert(ev <= last && last - ev <= 0.5f);
+            assert(ev == last || ev == 0.0f);
             if (ev < 2.0f && !leftAt) leftAt = now;
             if (ev == 0.0f && !doneAt) doneAt = now;
             last = ev;
         }
-        assert(leftAt - ended > 350'000'000 && doneAt > leftAt && doneAt - ended < 900'000'000);
+        assert(leftAt - ended > 350'000'000 && doneAt == leftAt && doneAt - ended < 700'000'000);
         // One odd reading changes nothing.
         m.seq++;
         m.speed = 0.5f;
         assert(s.update(m, now, 33.3e6, 400, 6400, 1) == 0.0f);
+        // Framing (user's log, Dec 25): a few tiles over the bar, many just under it. It doesn't raise...
+        m.framing = true;
+        m.textured = 165;
+        m.tiles = 8;
+        m.speed = 0.25f;
+        m.under = 60;
+        for (int i = 0; i < 30; ++i, now += 33'000'000) {
+            m.seq++;
+            assert(s.update(m, now, 33.3e6, 400, 6400, 1) == 0.0f);
+        }
+        // ...nor drop what a subject had raised, for a moment.
+        m.framing = false;
+        m.under = 0;
+        for (int i = 0; i < 6; ++i, now += 33'000'000) {
+            m.seq++;
+            s.update(m, now, 33.3e6, 400, 6400, 1);
+        }
+        assert(s.ev() == 2.0f);
+        m.under = 60;
+        for (int i = 0; i < 20; ++i, now += 33'000'000) {
+            m.seq++;
+            assert(s.update(m, now, 33.3e6, 400, 6400, 1) == 2.0f);
+        }
+        // A slightly slower subject doesn't make the shutter step back and forth.
+        m.under = 0;
+        for (int i = 0; i < 60; ++i, now += 33'000'000) {
+            m.seq++;
+            m.speed = i % 20 < 10 ? 0.07f : 0.3f;
+            assert(s.update(m, now, 33.3e6, 400, 6400, 1) == 2.0f);
+        }
+        for (int i = 0; i < 60; ++i, now += 33'000'000) {
+            m.seq++;
+            m.speed = 0.0f;
+            s.update(m, now, 33.3e6, 400, 6400, 1);
+        }
+        assert(s.ev() == 0.0f);
         // Bright light: the shutter is short enough already.
         for (int i = 0; i < 6; ++i, now += 66'000'000) {
             m.seq++;
+            m.speed = 0.3f;
             assert(s.update(m, now, 1.0e6, 50, 6400, 1) == 0.0f);
         }
     }

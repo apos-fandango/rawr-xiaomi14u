@@ -486,16 +486,19 @@ class SceneMotion {
     MotionReading last_{};
 };
 
-// Speed -> how much faster than Balanced the shutter should be (0 to kMaxEv, half stops). Quick up, slow down.
+// Speed -> how much faster than Balanced the shutter should be (0 to kMaxEv, whole stops). Up at once, back in one go.
 class MotionShutter {
    public:
     static constexpr float kMaxEv = 2.0f;
     // Blur allowed: this share of the picture's width (4 pixels of 4096).
     static constexpr float kBlurWidths = 0.001f;
     static constexpr std::int64_t kHoldNs = 500'000'000;     // after the last movement (a swing's turning points)
-    static constexpr std::int64_t kEaseNs = 60'000'000;      // then half a stop per this
+    static constexpr std::int64_t kLowerNs = 1'500'000'000;  // a slower subject lowers it only after this
+    // Many areas shifting a little, not quite enough to count: near and far things slide past each other because the
+    // phone moves (user, Dec 25: the shutter jumped while framing). A subject moves in one place.
+    static constexpr float kSlidingShare = 0.12f;
     static constexpr std::int64_t kFollowEndNs = 200'000'000;
-    static constexpr std::int64_t kFramingNs = 1'500'000'000;  // framing keeps what was there, this long at most
+    static constexpr std::int64_t kFramingNs = 700'000'000;    // framing keeps what was there, this long at most
 
     void reset() noexcept { *this = MotionShutter{}; }
 
@@ -505,8 +508,9 @@ class MotionShutter {
         if (m.seq != 0 && m.seq != seq_) {
             seq_ = m.seq;
             // Two readings of the last four: one alone may be a flicker (slow things show in every other one).
-            const bool blind = !m.valid || (m.framing && !(m.speed > 0.0f));
-            if (blind && !followed_ && movedNs_ != 0 && lastNs_ != 0 && framedNs_ < kFramingNs) {
+            const bool sliding = float(m.under) > kSlidingShare * float(std::max(1, m.textured));
+            const bool blind = !m.valid || sliding || (m.framing && !(m.speed > 0.0f));
+            if (blind && (sliding || !followed_) && movedNs_ != 0 && lastNs_ != 0 && framedNs_ < kFramingNs) {
                 // Framing hides the scene: what moved before may still move.
                 const std::int64_t step = std::clamp<std::int64_t>(nowNs - lastNs_, 0, 200'000'000);
                 movedNs_ += step;
@@ -533,15 +537,15 @@ class MotionShutter {
         float want = 0.0f;
         if (recent && speed_ > 0.0f && baseShutterNs > 0.0)
             want = float(std::log2(double(speed_) * std::max(1.0f, zoom) * baseShutterNs * 1e-9 / double(kBlurWidths)));
-        want = std::clamp(std::ceil(want * 2.0f - 0.25f) * 0.5f, 0.0f, kMaxEv);
+        want = std::clamp(std::ceil(want - 0.25f), 0.0f, kMaxEv);  // whole stops: fewer changes to look at
         const float room = baseIso > 0.0 && isoTop > baseIso ? float(std::log2(isoTop / baseIso)) : 0.0f;
         const float capped = std::min(want, std::floor(room * 2.0f) * 0.5f);
         if (capped >= ev_ || room < ev_) {
             ev_ = std::min(std::max(capped, 0.0f), std::max(room, 0.0f));
-            easedNs_ = nowNs;
-        } else if (nowNs - easedNs_ >= (recent ? kHoldNs : kEaseNs)) {
-            ev_ = std::max(capped, ev_ - 0.5f);
-            easedNs_ = nowNs;
+            keptNs_ = nowNs;
+        } else if (!recent || nowNs - keptNs_ >= kLowerNs) {
+            ev_ = std::max(capped, 0.0f);  // back in one go
+            keptNs_ = nowNs;
         }
         return ev_;
     }
@@ -553,7 +557,7 @@ class MotionShutter {
     unsigned history_ = 0;
     bool followed_ = false;
     float speed_ = 0.0f, ev_ = 0.0f;
-    std::int64_t movedNs_ = 0, easedNs_ = 0, lastNs_ = 0, framedNs_ = 0;
+    std::int64_t movedNs_ = 0, keptNs_ = 0, lastNs_ = 0, framedNs_ = 0;
 };
 
 }  // namespace rawrcam::session
