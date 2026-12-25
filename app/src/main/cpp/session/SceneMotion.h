@@ -443,8 +443,8 @@ class MotionShutter {
 
     void reset() noexcept { *this = MotionShutter{}; }
 
-    // baseShutterNs / baseIso: what Balanced would use now; isoTop: the highest clean ISO (never past it: the photo
-    // must not get darker or need more gain than Balanced's). zoom: digital zoom (it enlarges blur).
+    // baseShutterNs / baseIso: what Balanced would use now; isoTop: the highest ISO there is, digital gain included
+    // (past it the photo would get darker than Balanced's). zoom: digital zoom (it enlarges blur).
     float update(const MotionReading& m, std::int64_t nowNs, double baseShutterNs, double baseIso, double isoTop, float zoom) noexcept {
         if (m.seq != 0 && m.seq != seq_) {
             seq_ = m.seq;

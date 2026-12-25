@@ -624,6 +624,24 @@ int main() {
         assert(near(after.request.logExposure(), before.request.logExposure(), 0.03));
         assert(maxAbsDelta(sim.preview, at, sim.preview.size()) < 0.05);
     }
+    // X14U: Motion's balance never darkens the photo, at any light, and reaches Fastest while there is ISO or gain left.
+    {
+        SolveRequest r;  // the 3x at 50 Hz
+        r.limits.isoMin = 50;
+        r.limits.isoMax = r.limits.isoAnalogMax = 1118;
+        r.limits.shutterStartNs = 30'000'000;
+        r.limits.shutterMaxNs = 33'333'333;
+        r.flickerPeriodNs = 10'000'000;
+        for (double iso = 60.0; iso < 8000.0; iso *= 1.07) {
+            r.exposure = 30e6 * iso;
+            r.balanceEv = 0.0f;
+            const double level = solve(r).logExposure();
+            const float ev = brightestBalanceEv(r, 2.0f);
+            r.balanceEv = ev;
+            assert(solve(r).logExposure() > level - 0.05);
+            if (iso < 1000.0) assert(ev == 2.0f);
+        }
+    }
     std::puts("rawr_auto_exposure_test ok");
     return 0;
 }

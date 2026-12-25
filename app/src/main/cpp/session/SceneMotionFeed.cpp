@@ -187,7 +187,7 @@ void SceneMotionFeed::offer(monitoring::MotionPicture&& picture, std::int64_t bo
 
 float SceneMotionFeed::balanceEv(const std::optional<color::rawr_ae::Step>& last, const color::rawr_ae::Settings& settings,
                                  bool held, float zoom) {
-    if (!last || held) return shutter_.ev();
+    if (!last || held) return heldEv_;
     MotionReading reading;
     {
         std::lock_guard<std::mutex> lock(shared_->mutex);
@@ -199,21 +199,28 @@ float SceneMotionFeed::balanceEv(const std::optional<color::rawr_ae::Step>& last
     request.flickerPeriodNs = settings.flickerPeriodNs;
     request.limits = settings.limits;
     const auto base = color::rawr_ae::solve(request);
-    const float ev = shutter_.update(reading, bootNs(), double(base.shutterNs), double(base.iso),
-                                     double(std::min(settings.limits.isoMax, settings.limits.isoAnalogMax)), zoom);
+    // As far as Fastest goes (user, Dec 25: its noise is fine): past the highest analog ISO (1118 on the 3x) the digital
+    // gain the user allows (GAIN) carries on. Beyond both the photo would get darker, so that is the end.
+    const double gain = std::exp2(std::clamp(double(settings.limits.maxDigitalGainEv), 0.0, 16.0));
+    const float wanted = shutter_.update(reading, bootNs(), double(base.shutterNs),
+                                     double(base.iso) * std::exp2(double(base.digitalGainEv)),
+                                     double(std::min(settings.limits.isoMax, settings.limits.isoAnalogMax)) * gain, zoom);
+    const float ev = heldEv_ = color::rawr_ae::brightestBalanceEv(request, wanted);
     if (ev != loggedEv_) {
         loggedEv_ = ev;
         __android_log_print(ANDROID_LOG_INFO, kTag,
                             "CAMERA_MOTION_SHUTTER ev=%.1f speed=%.3f tiles=%d/%d shakePx=%.1f noise=%.2f balancedNs=%lld "
-                            "balancedIso=%d",
+                            "balancedIso=%d analogMax=%d gainMaxEv=%.1f",
                             double(ev), double(shutter_.speed()), reading.tiles, reading.textured, double(reading.shakePx),
-                            double(reading.noise), (long long)base.shutterNs, base.iso);
+                            double(reading.noise), (long long)base.shutterNs, base.iso, settings.limits.isoAnalogMax,
+                            double(settings.limits.maxDigitalGainEv));
     }
     return ev;
 }
 
 void SceneMotionFeed::restart() noexcept {
     shutter_.reset();
+    heldEv_ = 0.0f;
     loggedEv_ = -1.0f;
     std::lock_guard<std::mutex> lock(shared_->mutex);
     shared_->reading = {};

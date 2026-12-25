@@ -128,7 +128,7 @@ int main() {
         assert(slow.movingShare > 0.7f && slow.speed > 12.0f && slow.speed < 32.0f && slow.ev >= 1.0f);
         assert(fast.movingShare > 0.6f && fast.speed > 40.0f && fast.ev == 2.0f);
         assert(alone.movingShare > 0.6f && alone.ev >= 1.5f);
-        // The highest clean ISO is the limit: one stop left, one stop used; none left, Balanced.
+        // The highest ISO is the limit: one stop left, one stop used; none left, Balanced.
         assert(run({.speed = 60.0f, .baseIso = 3200.0f}, seed).ev == 1.0f);
         assert(run({.speed = 60.0f, .baseIso = 6400.0f}, seed).peakEv == 0.0f);
     }

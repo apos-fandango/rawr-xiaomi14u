@@ -157,6 +157,18 @@ inline Solution solve(const SolveRequest& r) noexcept {
     return s;
 }
 
+// X14U (Dec 25, BALANCE > Motion): the fastest balance up to wantedEv, in half stops, that keeps balance 0's brightness.
+// (Whole flicker periods can make a step faster than asked, more than the ISO left can carry.)
+inline float brightestBalanceEv(SolveRequest r, float wantedEv) noexcept {
+    r.balanceEv = 0.0f;
+    const double level = solve(r).logExposure();
+    for (float ev = wantedEv; ev > 0.0f; ev -= 0.5f) {
+        r.balanceEv = ev;
+        if (solve(r).logExposure() > level - 0.05) return ev;
+    }
+    return 0.0f;
+}
+
 // ---------------------------------------------------------------------------
 // Metering
 

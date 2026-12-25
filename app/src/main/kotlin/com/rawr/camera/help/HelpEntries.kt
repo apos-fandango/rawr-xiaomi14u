@@ -190,7 +190,7 @@ object HelpEntries {
         ), null, listOf("exposure menu", "ae", "low light", "detail", "dynamic range", "dr", "sharpen", "sharpening", "noise", "denoise", "fine")),
         e("motion-shutter", HelpTopic.Controls, "Motion: a faster shutter when something moves", listOf("EXPOSURE"), listOf(
             "± → AE → BALANCE → Motion. While the scene is still it works as Balanced. When something moves in the picture, the shutter runs up to 2 stops faster and ISO makes up the difference, so brightness stays the same; about a second after the movement ends it eases back. The shutter and ISO on the screen show it as it happens.",
-            "Your own hand shake doesn't count, only things that move by themselves. It adjusts before you press, so let the subject move in the picture for a moment first. In very dim light it stops at the highest clean ISO, so the photo is never darker than with Balanced. For photos with Rawr AE in A; S, I and M keep your own values, and a held half press keeps the shutter too."
+            "Your own hand shake doesn't count, only things that move by themselves. It adjusts before you press, so let the subject move in the picture for a moment first. It goes as far as Fastest would; in very dim light it stops where ISO and digital gain (LOW LIGHT → GAIN) run out, so the photo is never darker than with Balanced. For photos with Rawr AE in A; S, I and M keep your own values, and a held half press keeps the shutter too."
         ), "± → AE → BALANCE; also Settings → Image → Shutter / ISO Balance.",
             listOf("motion", "movement", "blur", "motion blur", "fast shutter", "balance", "kids", "pets", "action", "fastest")),
         e("spot-metering", HelpTopic.Controls, "Spot metering", listOf("EXPOSURE"), listOf(

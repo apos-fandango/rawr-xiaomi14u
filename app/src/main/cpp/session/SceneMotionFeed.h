@@ -40,6 +40,7 @@ class SceneMotionFeed {
     std::shared_ptr<Shared> shared_;
     std::atomic<bool> wanted_{false};
     MotionShutter shutter_;
+    float heldEv_ = 0.0f;  // the last one given out: a held exposure keeps it
     float loggedEv_ = -1.0f;
 };
 
