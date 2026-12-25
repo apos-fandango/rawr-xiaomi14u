@@ -6,6 +6,7 @@
 
 #include "camera/CameraControlSerialization.h"
 #include "camera/CameraWhiteBalanceControls.h"
+#include "camera/ShotHandover.h"
 #include "camera/WhiteBalanceMath.h"
 #include "color/WbDisplayEstimate.h"
 
@@ -138,6 +139,66 @@ void calibratedEstimate() {
     assert(!state.hasAutoWbEstimate && !state.autoWbEstimateCalibrated);
 }
 
+void autoShift() {
+    // Dec 25: the MG scale is the tint's; amber raises red and lowers blue; green stays.
+    const auto magenta = whiteBalanceShiftFactors(50, 0);
+    assert(std::abs(magenta[0] - std::sqrt(2.0f)) < 1e-4f && magenta[1] == 1.0f && magenta[0] == magenta[2]);
+    const auto amber = whiteBalanceShiftFactors(0, 30);
+    assert(amber[0] > 1.0f && amber[2] < 1.0f && std::abs(amber[0] * amber[2] - 1.0f) < 1e-4f);
+    assert(whiteBalanceShiftFactors(-90, 90) == whiteBalanceShiftFactors(-50, 50));
+
+    rawrcam::metadata::FrameMetadataSnapshot frame;
+    frame.awbMode = 1;
+    frame.colorCorrectionGainsRggb = {2.0f, 1.0f, 1.0f, 1.6f};
+    frame.neutralColorPoint = {0.5f, 1.0f, 0.625f};
+    frame.hasNeutralColorPoint = true;
+    CameraControlState state;
+    auto same = frame;
+    assert(!applyWhiteBalanceShift(state, same) && same.colorCorrectionGainsRggb == frame.colorCorrectionGainsRggb);
+
+    // Gains and neutral stay each other's inverse, also when a gain under 1 lifts all of them.
+    for (const auto shift : {std::array<int32_t, 2>{-5, 0}, {20, -30}, {-50, -50}}) {
+        setWhiteBalanceShift(shift[0], shift[1], false);
+        auto moved = frame;
+        assert(applyWhiteBalanceShift(state, moved));
+        const auto& g = moved.colorCorrectionGainsRggb;
+        const auto& n = moved.neutralColorPoint;
+        assert(std::abs(g[0] * n[0] - 1.0f) < 1e-4f && std::abs(g[1] * n[1] - 1.0f) < 1e-4f &&
+               std::abs(g[3] * n[2] - 1.0f) < 1e-4f);
+        for (const float value : g) assert(value >= 0.9999f);
+        const auto factor = whiteBalanceShiftFactors(shift[0], shift[1]);
+        assert(std::abs(g[0] / g[1] - 2.0f * factor[0]) < 1e-4f && std::abs(g[3] / g[1] - 1.6f * factor[2]) < 1e-4f);
+    }
+
+    // Presets shift, a manual white balance doesn't, a held lock does, and so does a frame asked for before the switch.
+    setWhiteBalanceShift(-5, 0, false);
+    state.whiteBalanceMode = WhiteBalanceControlMode::Daylight;
+    auto preset = frame;
+    preset.awbMode = 5;
+    assert(applyWhiteBalanceShift(state, preset));
+    state.whiteBalanceMode = WhiteBalanceControlMode::ManualTempTint;
+    auto late = frame;
+    assert(applyWhiteBalanceShift(state, late));
+    auto manual = frame;
+    manual.awbMode = 0;
+    assert(!applyWhiteBalanceShift(state, manual));
+    setWhiteBalanceShift(-5, 0, true);
+    assert(applyWhiteBalanceShift(state, manual));
+
+    // A 50 MP shot's session: AWB off on the carried gains, the mode still auto. The carry keeps the camera's reading.
+    setWhiteBalanceShift(-5, 0, false);
+    state.whiteBalanceMode = WhiteBalanceControlMode::Auto;
+    auto shot = frame;
+    shot.awbMode = 0;
+    assert(!applyWhiteBalanceShift(state, shot));
+    shotHandover().noteApplied(frame.colorCorrectionGainsRggb, {1, 0, 0, 0, 1, 0, 0, 0, 1});
+    shotHandover().setCarry(true);
+    assert(applyWhiteBalanceShift(state, shot));
+    assert(shotHandover().carried()->gains == frame.colorCorrectionGainsRggb);
+    shotHandover().setCarry(false);
+    setWhiteBalanceShift(0, 0, false);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--snapshot") {
         auto state = autoState();
@@ -153,5 +214,6 @@ int main(int argc, char** argv) {
     entryPolicy();
     missingAndRejected();
     calibratedEstimate();
+    autoShift();
     std::cout << "CAMERA_WHITE_BALANCE_PASS\n";
 }

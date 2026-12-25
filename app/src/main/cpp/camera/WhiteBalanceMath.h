@@ -27,4 +27,9 @@ std::array<float, 4> whiteBalanceGainsForTempTint(int32_t temperatureK, int32_t 
 // {temperatureK, tint} clamped to the slider ranges.
 std::array<int32_t, 2> whiteBalanceTempTintForGains(float gainR, float gainG, float gainB);
 
+// X14U (Dec 25, user): the shift on top of auto white balance, as factors on the R, G, B gains. [mg] has the tint's
+// scale and direction (+ magenta, - green; 50 = half a stop of red and blue against green); [ab] + is amber, - blue,
+// about 2 mired a step. Both clamped to +/-50. Green stays 1.
+std::array<float, 3> whiteBalanceShiftFactors(int32_t mg, int32_t ab);
+
 }  // namespace rawrcam::camera

@@ -898,6 +898,18 @@ class CaptureModelTest {
     }
 
     @Test
+    fun autoWhiteBalanceShift() {
+        // Dec 25: clamped, WB stays on auto; going manual from it starts at the same look (amber = a higher Kelvin).
+        val auto = CaptureUiState(capabilities).copy(whiteBalanceTemperatureK = 5000, whiteBalanceTint = -3)
+        assertEquals(5000 to -3, CaptureTransitions.shiftedWhiteBalance(auto))
+        val shifted = CaptureTransitions.setWhiteBalanceShift(auto, -5, 80)
+        assertEquals(WhiteBalanceMode.Auto, shifted.whiteBalanceMode)
+        assertEquals(-5, shifted.whiteBalanceShiftMg)
+        assertEquals(50, shifted.whiteBalanceShiftAb)
+        assertEquals(10000 to -8, CaptureTransitions.shiftedWhiteBalance(shifted))
+    }
+
+    @Test
     fun manualWhiteBalanceKeepsWhatAutoMeasured() {
         // Dec 21: going manual keeps what auto WB showed (the tint rail's A goes back to it); auto clears it.
         val auto = CaptureUiState(capabilities).copy(

@@ -98,4 +98,10 @@ std::array<int32_t, 2> whiteBalanceTempTintForGains(float gainR, float gainG, fl
     return {bestTemp, bestTint};
 }
 
+std::array<float, 3> whiteBalanceShiftFactors(int32_t mg, int32_t ab) {
+    const float m = static_cast<float>(std::clamp(mg, kWbTintMin, kWbTintMax)) / 100.0f;
+    const float a = static_cast<float>(std::clamp(ab, kWbTintMin, kWbTintMax)) / 150.0f;
+    return {std::exp2(m + a), 1.0f, std::exp2(m - a)};
+}
+
 }  // namespace rawrcam::camera

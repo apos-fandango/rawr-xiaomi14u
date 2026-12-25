@@ -100,6 +100,7 @@ import com.rawr.camera.architecture.CloseFocusSelector
 import com.rawr.camera.architecture.SetManualFocus
 import com.rawr.camera.architecture.SetRenderExposureTenths
 import com.rawr.camera.architecture.SetWhiteBalanceMode
+import com.rawr.camera.architecture.SetWhiteBalanceShift
 import com.rawr.camera.architecture.SetWhiteBalanceTempTint
 import com.rawr.camera.architecture.ToggleVideoLog
 import com.rawr.camera.model.CaptureMode
@@ -388,6 +389,10 @@ internal sealed interface X14uEditor {
         val switchLabels: List<String>? = null,
         val switchSelected: Int = 0,
         val onSwitch: (Int) -> Unit = {},
+        /** X14U (Dec 25, user): a second pair left of those (auto WB's shift: MG / AB); the ruler gives up its width. */
+        val axisLabels: List<String>? = null,
+        val axisSelected: Int = 0,
+        val onAxis: (Int) -> Unit = {},
         /** Dec 15: marks past the sensor's range (ISO with digital gain), drawn in the accent. */
         val accent: (Int) -> Boolean = { false },
         /** The value over the needle in the accent (part of it is digital gain). */
@@ -635,7 +640,12 @@ internal fun X14uCaptureLayout(
         if (!(selected == ZOOM_KEY && zoomOn)) selected = null
         panel = null
     }
-    LaunchedEffect(selected) { if (selected != "wb") wbTint = false }
+    LaunchedEffect(selected) {
+        if (selected != "wb") {
+            wbTint = false
+            WbShiftAxis.amberBlue = false
+        }
+    }
     val lensOptions = quick.lensOptions.firstOrNull { it.lensId == state.selectedLensId }
     // Presets: the strip (in the mode names' place) and its sheet: "save" or the id of the preset whose details show.
     var presetsOpen by remember { mutableStateOf(false) }
@@ -1314,13 +1324,24 @@ internal fun X14uCaptureLayout(
     }
     var lastMode by remember { mutableStateOf(uiMode) }
     val exposureMode = state.exposureControl.mode
-    val wbNow = "${state.whiteBalanceMode.name},${state.whiteBalanceTemperatureK},${state.whiteBalanceTint}"
+    // Dec 25: then auto WB's shift ("MODE,K,tint,mg,ab"; entries from before have none).
+    val wbNow = "${state.whiteBalanceMode.name},${state.whiteBalanceTemperatureK},${state.whiteBalanceTint}," +
+        "${state.whiteBalanceShiftMg},${state.whiteBalanceShiftAb}"
     fun memoryOf(raw: String): Map<String, String> =
         raw.split(';').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
     // Dec 16 (user: Pro's locked shutter / ISO followed into Video): each mode also keeps its own locked shutter and
     // ISO ("MODE|wb|shutterId,isoId"), and a mode not visited yet enters on A instead of taking the current mode.
     val lockedNow = "${state.exposureControl.requestedShutterId},${state.exposureControl.requestedIsoId}"
     val pendingLocked = remember { mutableStateOf<Triple<ExposureMode, String, String>?>(null) }
+    // Dec 25: the shift comes back in the mode the app opens in too (read before this screen writes its own entry).
+    val startShift = remember {
+        memoryOf(modeMemory.value)[uiMode]?.split('|')?.getOrNull(1)?.split(',')
+            ?.let { (it.getOrNull(3)?.toIntOrNull() ?: 0) to (it.getOrNull(4)?.toIntOrNull() ?: 0) }
+    }
+    LaunchedEffect(Unit) {
+        if (startShift != null && startShift != (state.whiteBalanceShiftMg to state.whiteBalanceShiftAb))
+            dispatch(SetWhiteBalanceShift(startShift.first, startShift.second))
+    }
     androidx.compose.runtime.SideEffect {
         // Not while a mode's saved values wait to be restored (the previous mode's would overwrite them).
         if (lastMode == uiMode && pendingLocked.value == null) {
@@ -1364,6 +1385,9 @@ internal fun X14uCaptureLayout(
         val temp = wb?.getOrNull(1)?.toIntOrNull()
         val tint = wb?.getOrNull(2)?.toIntOrNull()
         if (wbMode != null && temp != null && tint != null) {
+            val mg = wb.getOrNull(3)?.toIntOrNull() ?: 0
+            val ab = wb.getOrNull(4)?.toIntOrNull() ?: 0
+            if (mg != state.whiteBalanceShiftMg || ab != state.whiteBalanceShiftAb) dispatch(SetWhiteBalanceShift(mg, ab))
             val locked = CaptureTransitions.isWhiteBalanceLocked(state)
             when {
                 wbMode == WhiteBalanceMode.ManualTempTint && !locked -> dispatch(LockWhiteBalance(temp, tint))
@@ -1495,7 +1519,8 @@ internal fun X14uCaptureLayout(
             exposure = com.rawr.camera.settings.model.PresetExposure(
                 ec.mode.name, ec.requestedShutterId, ec.requestedIsoId, ec.requestedEvId, label),
             whiteBalance = com.rawr.camera.settings.model.PresetWhiteBalance(
-                state.whiteBalanceMode.name, state.whiteBalanceTemperatureK, state.whiteBalanceTint),
+                state.whiteBalanceMode.name, state.whiteBalanceTemperatureK, state.whiteBalanceTint,
+                state.whiteBalanceShiftMg, state.whiteBalanceShiftAb),
             lens = com.rawr.camera.settings.model.PresetLens(
                 state.selectedLensId,
                 if (zoomOn) zoom else 0f,
@@ -1532,6 +1557,8 @@ internal fun X14uCaptureLayout(
             if (w.mode != state.whiteBalanceMode.name) return@match false
             if (w.mode == WhiteBalanceMode.ManualTempTint.name &&
                 (w.kelvin != state.whiteBalanceTemperatureK || w.tint != state.whiteBalanceTint)) return@match false
+            if (w.mode != WhiteBalanceMode.ManualTempTint.name &&
+                (w.shiftMg != state.whiteBalanceShiftMg || w.shiftAb != state.whiteBalanceShiftAb)) return@match false
         }
         c.lens?.let { l ->
             if (state.capabilities.lenses.none { it.id == l.lensId }) return@let
@@ -1599,6 +1626,9 @@ internal fun X14uCaptureLayout(
         }
         c.whiteBalance?.let { w ->
             val wbMode = WhiteBalanceMode.entries.firstOrNull { it.name == w.mode } ?: return@let
+            if (wbMode != WhiteBalanceMode.ManualTempTint &&
+                (w.shiftMg != state.whiteBalanceShiftMg || w.shiftAb != state.whiteBalanceShiftAb))
+                dispatch(SetWhiteBalanceShift(w.shiftMg, w.shiftAb))
             val locked = CaptureTransitions.isWhiteBalanceLocked(state)
             when {
                 wbMode == WhiteBalanceMode.ManualTempTint && !state.capabilities.manualWhiteBalanceSupported -> Unit
@@ -4138,7 +4168,8 @@ private fun exposureCells(
         // with its direction (−7G) in the accent.
         X14uCell("wb", if (wbManual) "${state.whiteBalanceTemperatureK}K" else awb, "WB", wbTempSet,
             enabled = state.capabilities.manualWhiteBalanceSupported || wbManual, auto = !wbManual,
-            labelSuffix = if (wbTintSet) wbTintText(state.whiteBalanceTint, compact = true) else null),
+            labelSuffix = if (wbTintSet) wbTintText(state.whiteBalanceTint, compact = true)
+                else if (!wbManual) wbShiftText(state.whiteBalanceShiftMg, state.whiteBalanceShiftAb) else null),
         X14uCell("af", if (state.focus.mode == FocusMode.Mf) state.focusDistanceLabel() else af, "F",
             state.focus.mode != FocusMode.Af, auto = state.focus.mode == FocusMode.Af)
     )
@@ -4731,6 +4762,60 @@ internal fun wbTintText(tint: Int, compact: Boolean = false): String {
     }
 }
 
+/** X14U (Dec 25): amber–blue with its direction, "+12 A" / "−18 B" / "0", as [wbTintText]. */
+private fun wbAmberBlueText(ab: Int): String = when {
+    ab > 0 -> "+$ab A"
+    ab < 0 -> "\u2212${-ab} B"
+    else -> "0"
+}
+
+/**
+ * X14U (Dec 25, user): auto WB's shift for the readout and profiles, null for none: "−5G", "+4A". With both parts the
+ * signs go ("5G 4A"), so it fits under the Kelvin; the letters give the direction.
+ */
+internal fun wbShiftText(mg: Int, ab: Int): String? = when {
+    mg == 0 && ab == 0 -> null
+    ab == 0 -> wbTintText(mg, compact = true)
+    mg == 0 -> wbAmberBlueText(ab).replace(" ", "")
+    else -> "${abs(mg)}${if (mg > 0) "M" else "G"} ${abs(ab)}${if (ab > 0) "A" else "B"}"
+}
+
+/** X14U (Dec 25): which part of auto WB's shift the ruler sets, MG or AB (MG again once the WB ruler closes). */
+private object WbShiftAxis {
+    var amberBlue by mutableStateOf(false)
+}
+
+/** X14U (Dec 25, user's mockup): TINT while WB is on auto or a preset: a shift on top of it, WB stays on auto. */
+private fun wbShiftRuler(
+    state: CaptureUiState, dispatch: CaptureDispatch, switch: List<String>, onSwitch: (Int) -> Unit
+): X14uEditor {
+    val min = WhiteBalanceMode.TINT_MIN
+    val amberBlue = WbShiftAxis.amberBlue
+    val mg = state.whiteBalanceShiftMg
+    val ab = state.whiteBalanceShiftAb
+    val value = if (amberBlue) ab else mg
+    val text: (Int) -> String = { if (amberBlue) wbAmberBlueText(it) else wbTintText(it) }
+    val set: (Int) -> Unit = { dispatch(if (amberBlue) SetWhiteBalanceShift(mg, it) else SetWhiteBalanceShift(it, ab)) }
+    return X14uEditor.Ruler(
+        count = WhiteBalanceMode.TINT_MAX - min + 1,
+        index = (value - min).coerceIn(0, WhiteBalanceMode.TINT_MAX - min),
+        valueText = text(value),
+        label = { i -> (min + i).takeIf { it % 10 == 0 }?.let(text) },
+        major = { i -> (min + i) % 10 == 0 },
+        spacing = 8.dp,
+        auto = value == 0,
+        onAuto = { if (value != 0) set(0) },
+        onReset = { if (value != 0) set(0) },
+        switchLabels = switch,
+        switchSelected = 1,
+        onSwitch = onSwitch,
+        axisLabels = listOf("MG", "AB"),
+        axisSelected = if (amberBlue) 1 else 0,
+        onAxis = { WbShiftAxis.amberBlue = it == 1 },
+        onIndex = { new, _ -> set(min + new) }
+    )
+}
+
 /**
  * X14U (Dec 21, user): which parts of a manual white balance were set by hand: those that moved away from what auto
  * white balance showed when WB went manual. Without that reading (a restored WB) the Kelvin counts as set, the tint
@@ -4763,6 +4848,8 @@ private fun wbRuler(
     val min = WhiteBalanceMode.TEMP_MIN_K
     val switch = listOf("WB", "TINT")
     val onSwitch: (Int) -> Unit = { i -> if ((i == 1) != tintMode) onToggleTint() }
+    // Dec 25 (user): on auto or a preset TINT shifts it instead of going manual.
+    if (tintMode && allowAuto && !locked) return wbShiftRuler(state, dispatch, switch, onSwitch)
     if (tintMode) {
         val tMin = WhiteBalanceMode.TINT_MIN
         val measured = state.whiteBalanceMeasuredTint
@@ -4786,9 +4873,11 @@ private fun wbRuler(
             onIndex = { new, _ -> dispatch(SetWhiteBalanceTempTint(temp, tMin + new)) }
         )
     }
+    // Going manual from auto starts at what is on screen, its shift included (Dec 25).
+    val (fromTemp, fromTint) = if (locked || !allowAuto) temp to tint else CaptureTransitions.shiftedWhiteBalance(state)
     return X14uEditor.Ruler(
         count = (WhiteBalanceMode.TEMP_MAX_K - min) / 100 + 1,
-        index = ((temp - min) / 100f).roundToInt(),
+        index = ((fromTemp - min) / 100f).roundToInt(),
         valueText = if (locked) "${temp}K"
             else state.autoWhiteBalanceTemperatureK?.let { "AWB ${(it / 10f).roundToInt() * 10}K" } ?: "AWB",
         label = { i -> (min + i * 100).takeIf { it % 2000 == 0 }?.let { "${it}K" } },
@@ -4802,8 +4891,8 @@ private fun wbRuler(
         switchLabels = switch,
         switchSelected = 0,
         onSwitch = onSwitch,
-        onDragStart = { if (!locked) dispatch(LockWhiteBalance(temp, tint)) },
-        onIndex = { new, _ -> dispatch(SetWhiteBalanceTempTint(min + new * 100, tint)) }
+        onDragStart = { if (!locked) dispatch(LockWhiteBalance(fromTemp, fromTint)) },
+        onIndex = { new, _ -> dispatch(SetWhiteBalanceTempTint(min + new * 100, fromTint)) }
     )
 }
 
@@ -5355,9 +5444,13 @@ internal fun X14uEditorView(editor: X14uEditor, orientation: Orientation) {
             }
             // Keyed by the scale so swapping rulers (WB Kelvin <-> tint) starts the new one fresh.
             // Classic: the ruler behind a glass window with knurled ends (the user's mockup).
-            androidx.compose.runtime.key(editor.count, editor.spacing) {
+            androidx.compose.runtime.key(editor.count, editor.spacing, editor.axisSelected) {
                 X14uRuler(editor,
                     if (classic) Modifier.weight(1f).padding(vertical = 6.dp).classicWindow() else Modifier.weight(1f))
+            }
+            if (editor.axisLabels != null) {
+                Spacer(Modifier.width(6.dp))
+                X14uStackedSwitch(editor.axisLabels, editor.axisSelected, editor.onAxis)
             }
             if (editor.switchLabels != null) {
                 Spacer(Modifier.width(6.dp))
@@ -6232,7 +6325,7 @@ internal class X14uVideoLock {
         } else if (settings.focus && state.focus.mode != FocusMode.Af) list += "AF"
         if (settings.whiteBalance) {
             if (state.whiteBalanceMode != WhiteBalanceMode.ManualTempTint && state.capabilities.manualWhiteBalanceSupported) {
-                dispatch(LockWhiteBalance(state.whiteBalanceTemperatureK, state.whiteBalanceTint))
+                dispatch(LockWhiteBalance(state.whiteBalanceTemperatureK, state.whiteBalanceTint, hold = true))
             }
             list += "WB"
         }

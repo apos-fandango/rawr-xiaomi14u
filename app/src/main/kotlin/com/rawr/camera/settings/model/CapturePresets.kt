@@ -40,7 +40,14 @@ data class PresetExposure(
     val label: String = ""
 )
 
-data class PresetWhiteBalance(val mode: String, val kelvin: Int, val tint: Int)
+data class PresetWhiteBalance(
+    val mode: String,
+    val kelvin: Int,
+    val tint: Int,
+    /** X14U (Dec 25): the shift on top of auto white balance (0 in profiles saved before it). */
+    val shiftMg: Int = 0,
+    val shiftAb: Int = 0
+)
 
 /** Lens, its total zoom (photo, chain units; 0 = the lens's own), video crop, and the aperture choice's label. */
 data class PresetLens(val lensId: String, val zoom: Float, val videoCrop: Float, val aperture: String?)
@@ -81,7 +88,8 @@ data class CapturePreset(
                             .put("label", e.label))
                     }
                     p.camera.whiteBalance?.let { w ->
-                        put("wb", JSONObject().put("mode", w.mode).put("k", w.kelvin).put("tint", w.tint))
+                        put("wb", JSONObject().put("mode", w.mode).put("k", w.kelvin).put("tint", w.tint)
+                            .put("mg", w.shiftMg).put("ab", w.shiftAb))
                     }
                     if (p.lutStrengths.isNotEmpty()) put("lut", JSONObject().apply {
                         p.lutStrengths.forEach { (k, v) -> put(k, v.toDouble()) }
@@ -114,7 +122,8 @@ data class CapturePreset(
                                     e.optString("label"))
                             },
                             whiteBalance = o.optJSONObject("wb")?.let { w ->
-                                PresetWhiteBalance(w.getString("mode"), w.getInt("k"), w.getInt("tint"))
+                                PresetWhiteBalance(w.getString("mode"), w.getInt("k"), w.getInt("tint"),
+                                    w.optInt("mg", 0).coerceIn(-50, 50), w.optInt("ab", 0).coerceIn(-50, 50))
                             },
                             lens = o.optJSONObject("lens")?.let { l ->
                                 PresetLens(l.getString("id"), l.optDouble("zoom", 0.0).toFloat(),

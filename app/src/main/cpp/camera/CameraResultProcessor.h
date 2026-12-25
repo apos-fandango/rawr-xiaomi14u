@@ -39,6 +39,7 @@ class CameraResultProcessor final {
     // The latest valid viewfinder result: colour for results that carry none.
     std::optional<metadata::FrameMetadataSnapshot> lastColor_;
     uint32_t callbackAuditCount_ = 0, rejectAuditCount_ = 0, acceptAuditCount_ = 0, photoWbLogs_ = 0;
+    bool wbShiftLogged_ = false;  // X14U: the last frame had the auto WB shift
     int photoLscLogs_ = 0;
 };
 }  // namespace rawrcam::camera

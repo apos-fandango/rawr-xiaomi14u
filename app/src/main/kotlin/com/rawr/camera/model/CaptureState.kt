@@ -195,6 +195,12 @@ data class CaptureUiState(
      */
     val whiteBalanceMeasuredTemperatureK: Int? = null,
     val whiteBalanceMeasuredTint: Int? = null,
+    /**
+     * X14U (Dec 25, user): the shift on top of auto white balance and its presets, −50..50 each: green (−) to magenta
+     * (+) on the tint's scale, blue (−) to amber (+). A white balance set by hand ignores it.
+     */
+    val whiteBalanceShiftMg: Int = 0,
+    val whiteBalanceShiftAb: Int = 0,
     val whiteBalancePanelOpen: Boolean = false,
     /** Auto overlays armed by the user; each renders only while its interaction trigger fires. */
     val armedOverlays: Set<OverlayMode> = emptySet(),

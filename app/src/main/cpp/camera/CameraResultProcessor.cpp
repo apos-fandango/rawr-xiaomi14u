@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "camera/CameraResultReader.h"
+#include "camera/CameraWhiteBalanceControls.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
 #include "metadata/CameraMetadataReader.h"
 #include "metadata/MetadataDiagnostics.h"
@@ -157,6 +158,17 @@ CameraResultActions CameraResultProcessor::process(const CameraRequest* requestC
         ++metadataLogCount_;
     }
     actions.optimizedStill = provenance && provenance->optimizedStillRequestId != 0;
+    // X14U (Dec 25): last, once every reader of the camera's own white balance above has had it.
+    const auto cameraGains = frame->colorCorrectionGainsRggb;
+    const bool shifted = applyWhiteBalanceShift(control, *frame);
+    if (shifted != wbShiftLogged_ || (shifted && actions.optimizedStill)) {
+        wbShiftLogged_ = shifted;
+        const auto& g = frame->colorCorrectionGainsRggb;
+        diag(std::string("WB_SHIFT ") + (shifted ? "on" : "off") + " still=" + (actions.optimizedStill ? "1" : "0") +
+             " awbMode=" + std::to_string(frame->awbMode) + " gains=" + std::to_string(cameraGains[0]) + "," +
+             std::to_string(cameraGains[1]) + "," + std::to_string(cameraGains[3]) + "->" + std::to_string(g[0]) + "," +
+             std::to_string(g[1]) + "," + std::to_string(g[3]));
+    }
     actions.frame = std::move(frame);
     return actions;
 }

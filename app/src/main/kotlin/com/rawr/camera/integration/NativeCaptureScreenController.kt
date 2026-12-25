@@ -166,7 +166,12 @@ class NativeCaptureScreenController(
             }
 
             is LockWhiteBalance -> {
-                lockWhiteBalance(action.temperatureK, action.tint)
+                lockWhiteBalance(action.temperatureK, action.tint, action.hold)
+            }
+
+            is com.rawr.camera.architecture.SetWhiteBalanceShift -> {
+                update { CaptureTransitions.setWhiteBalanceShift(it, action.mg, action.ab) }
+                pushWhiteBalanceShift(whiteBalanceHeld)
             }
 
             is SetExposureCandidate -> {
@@ -383,6 +388,7 @@ class NativeCaptureScreenController(
         val next = CaptureTransitions.requestWhiteBalanceMode(current, mode)
         if (next == current) return
         val requestId = whiteBalanceRequestIds.incrementAndGet()
+        if (mode == WhiteBalanceMode.ManualTempTint) pushWhiteBalanceShift(false)
         update {
             if (mode == WhiteBalanceMode.ManualTempTint) CaptureTransitions.requestWhiteBalanceMode(it, mode)
             else CaptureTransitions.trackWhiteBalanceMeasured(it,
@@ -401,14 +407,24 @@ class NativeCaptureScreenController(
             (if (temperatureK != current.whiteBalanceTemperatureK) 1 else 0) or
                 (if (tint != current.whiteBalanceTint) 2 else 0)
         val requestId = whiteBalanceRequestIds.incrementAndGet()
+        pushWhiteBalanceShift(false)
         update { CaptureTransitions.setWhiteBalanceTempTint(it, temperatureK, tint) }
         coordinator.setWhiteBalanceTempTint(temperatureK, tint, editedAxes, requestId)
     }
 
-    private fun lockWhiteBalance(temperatureK: Int, tint: Int) {
+    // X14U (Dec 25): whether the manual white balance running is auto's, held for a set or a take (it keeps the shift).
+    private var whiteBalanceHeld = false
+
+    private fun pushWhiteBalanceShift(held: Boolean) {
+        whiteBalanceHeld = held
+        coordinator.setWhiteBalanceShift(state.value.whiteBalanceShiftMg, state.value.whiteBalanceShiftAb, held)
+    }
+
+    private fun lockWhiteBalance(temperatureK: Int, tint: Int, hold: Boolean = false) {
         val current = state.value
         val next = CaptureTransitions.lockWhiteBalance(current, temperatureK, tint)
         if (next == current) return
+        pushWhiteBalanceShift(hold)
         val requestId = whiteBalanceRequestIds.incrementAndGet()
         update { CaptureTransitions.lockWhiteBalance(it, temperatureK, tint) }
         coordinator.setWhiteBalanceLocked(temperatureK, tint, requestId)
@@ -1247,7 +1263,7 @@ class NativeCaptureScreenController(
             // The offsets of the frames native accepted, in file order (a refused one leaves no file).
             val accepted = ArrayList<Double>(evs.size)
             coordinator.setAutoKeyHold(true)
-            if (lockWb) lockWhiteBalance(current.whiteBalanceTemperatureK, current.whiteBalanceTint)
+            if (lockWb) lockWhiteBalance(current.whiteBalanceTemperatureK, current.whiteBalanceTint, hold = true)
             if (tripod) com.rawr.camera.burst.TripodHold.acquire()
             // Dec 13 (user's set-timing log): the viewfinder on 1/30 s frames during the set, so each still doesn't
             // wait behind its long frames (dim light: ~1.3 s a frame).

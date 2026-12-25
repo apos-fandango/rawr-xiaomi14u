@@ -91,6 +91,8 @@ class NativePreviewEngine {
     external fun viewfinderFrames(): Long
     /** X14U (Dec 22): the power card's Local tone idle skip switch: -1 follows debug.rawr.llf_idle, 0 off, 1 on. */
     external fun setLlfIdleSkip(mode: Int)
+    /** X14U (Dec 25): the shift on top of auto white balance; [held] = a lock from auto keeps it (bracket, Pano…). */
+    external fun setWhiteBalanceShift(mg: Int, ab: Int, held: Boolean)
     /** X14U (Dec 23): the app's own GPU memory in MB, counted at every Vulkan allocation and free. */
     external fun gpuMemoryMb(): Int
     external fun lookHistogram(handle: Long): FloatArray

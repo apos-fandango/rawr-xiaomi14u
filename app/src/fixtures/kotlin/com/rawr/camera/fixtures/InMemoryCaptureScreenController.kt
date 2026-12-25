@@ -132,6 +132,10 @@ class InMemoryCaptureScreenController(
                 update { CaptureTransitions.lockWhiteBalance(it, action.temperatureK, action.tint) }
             }
 
+            is com.rawr.camera.architecture.SetWhiteBalanceShift -> {
+                update { CaptureTransitions.setWhiteBalanceShift(it, action.mg, action.ab) }
+            }
+
             is SetExposureCandidate -> {
                 requestExposureCandidate(action)
             }

@@ -170,7 +170,7 @@ internal class PanoSet {
             ExposureMode.Manual in state.capabilities.supportedExposureModes) dispatch(SetExposureMode(ExposureMode.Manual))
         if (state.focus.mode == FocusMode.Af) dispatch(SetFocusMode(FocusMode.AfLock))
         if (state.whiteBalanceMode != WhiteBalanceMode.ManualTempTint && state.capabilities.manualWhiteBalanceSupported) {
-            dispatch(LockWhiteBalance(state.whiteBalanceTemperatureK, state.whiteBalanceTint))
+            dispatch(LockWhiteBalance(state.whiteBalanceTemperatureK, state.whiteBalanceTint, hold = true))
         }
     }
 

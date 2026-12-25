@@ -171,7 +171,7 @@ internal class TimedRun {
         if (settings.lockFocus && state.focus.mode == FocusMode.Af) dispatch(SetFocusMode(FocusMode.AfLock))
         if (settings.lockFocus || state.focus.mode != FocusMode.Af) list += "AF"
         if (state.whiteBalanceMode != WhiteBalanceMode.ManualTempTint && state.capabilities.manualWhiteBalanceSupported) {
-            dispatch(LockWhiteBalance(state.whiteBalanceTemperatureK, state.whiteBalanceTint))
+            dispatch(LockWhiteBalance(state.whiteBalanceTemperatureK, state.whiteBalanceTint, hold = true))
         }
         list += "WB"
         locks = list

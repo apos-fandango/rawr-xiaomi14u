@@ -130,6 +130,25 @@ object CaptureTransitions {
     fun setWhiteBalanceTempTint(state: CaptureUiState, temperatureK: Int, tint: Int): CaptureUiState =
         trackWhiteBalanceMeasured(state, setWhiteBalanceTempTintRaw(state, temperatureK, tint))
 
+    fun setWhiteBalanceShift(state: CaptureUiState, mg: Int, ab: Int): CaptureUiState = state.copy(
+        whiteBalanceShiftMg = mg.coerceIn(WhiteBalanceMode.TINT_MIN, WhiteBalanceMode.TINT_MAX),
+        whiteBalanceShiftAb = ab.coerceIn(WhiteBalanceMode.TINT_MIN, WhiteBalanceMode.TINT_MAX)
+    )
+
+    /**
+     * X14U (Dec 25): the Kelvin and tint that look like the running auto white balance with its shift, for going manual
+     * from it: MG is on the tint's scale, AB is about 2 mired a step (native whiteBalanceShiftFactors).
+     */
+    fun shiftedWhiteBalance(state: CaptureUiState): Pair<Int, Int> {
+        val temp = state.whiteBalanceTemperatureK
+        val shifted = if (state.whiteBalanceShiftAb == 0) temp else {
+            val mired = (1_000_000.0 / temp - 2.0 * state.whiteBalanceShiftAb).coerceAtLeast(1.0)
+            (1_000_000.0 / mired).toInt()
+        }
+        return shifted.coerceIn(WhiteBalanceMode.TEMP_MIN_K, WhiteBalanceMode.TEMP_MAX_K) to
+            (state.whiteBalanceTint + state.whiteBalanceShiftMg).coerceIn(WhiteBalanceMode.TINT_MIN, WhiteBalanceMode.TINT_MAX)
+    }
+
     fun lockWhiteBalance(state: CaptureUiState, temperatureK: Int, tint: Int): CaptureUiState =
         trackWhiteBalanceMeasured(state, lockWhiteBalanceRaw(state, temperatureK, tint))
 

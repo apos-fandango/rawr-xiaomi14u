@@ -26,4 +26,13 @@ bool requestWhiteBalanceTempTint(CameraControlState& state, int32_t temperatureK
                                  int64_t requestId);
 bool requestWhiteBalanceLocked(CameraControlState& state, int32_t temperatureK, int32_t tint, int64_t requestId);
 
+// X14U (Dec 25, user): a green-magenta / amber-blue shift on top of auto white balance and its presets. One value for
+// the process, so it outlives camera restarts. [held]: a manual lock taken from the running auto white balance (a
+// bracket, Pano, a timed run, a locked recording) keeps the shift; a white balance set by hand doesn't have it.
+void setWhiteBalanceShift(int32_t mg, int32_t ab, bool held);
+// Moves an accepted frame's gains and neutral by the shift; everything drawn or saved from the frame follows. Call
+// after observeWhiteBalanceResult and after the colour kept for later stills: the 50 MP carry, the manual entry and
+// the auto estimate need the camera's own reading, or the shift would count twice. True when it changed the frame.
+bool applyWhiteBalanceShift(const CameraControlState& state, metadata::FrameMetadataSnapshot& frame);
+
 }  // namespace rawrcam::camera

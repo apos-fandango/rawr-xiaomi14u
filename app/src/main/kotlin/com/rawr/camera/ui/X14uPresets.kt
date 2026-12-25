@@ -421,7 +421,8 @@ internal fun presetGroupText(group: PresetGroup, camera: PresetCamera, summary: 
         PresetGroup.WhiteBalance -> camera.whiteBalance?.let { wb ->
             if (wb.mode == com.rawr.camera.model.WhiteBalanceMode.ManualTempTint.name)
                 "${wb.kelvin} K" + if (wb.tint != 0) " · tint ${wb.tint}" else ""
-            else com.rawr.camera.model.WhiteBalanceMode.entries.firstOrNull { it.name == wb.mode }?.label ?: wb.mode
+            else (com.rawr.camera.model.WhiteBalanceMode.entries.firstOrNull { it.name == wb.mode }?.label ?: wb.mode) +
+                wbShiftText(wb.shiftMg, wb.shiftAb)?.let { " · shift $it" }.orEmpty()
         }.orEmpty()
         PresetGroup.Lens -> camera.lens?.let { lens ->
             val factor = com.rawr.camera.settings.model.ZoomChain.factorOf(lens.lensId)

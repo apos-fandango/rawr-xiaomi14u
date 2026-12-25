@@ -5,6 +5,7 @@
 #include "video/VideoRate.h"
 #include "camera/FaceOptions.h"
 #include "camera/ShotHandover.h"
+#include "camera/CameraWhiteBalanceControls.h"
 #include "encoding/OutputAspect.h"
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
@@ -416,6 +417,11 @@ extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreview
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLlfIdleSkip(JNIEnv*, jobject,
                                                                                                      jint mode) {
     rawrcam::pipeline::gLlfIdleSkipOverride.store(static_cast<int>(mode), std::memory_order_relaxed);
+}
+// X14U (Dec 25): the shift on top of auto white balance (process-wide; see CameraWhiteBalanceControls.h).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setWhiteBalanceShift(
+    JNIEnv*, jobject, jint mg, jint ab, jboolean held) {
+    rawrcam::camera::setWhiteBalanceShift(int32_t(mg), int32_t(ab), held == JNI_TRUE);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLookHistogramActive(
     JNIEnv*, jobject, jlong h, jboolean on) {

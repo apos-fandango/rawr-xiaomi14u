@@ -100,7 +100,15 @@ data class SetWhiteBalanceTempTint(val temperatureK: Int, val tint: Int) : Appli
  * without re-seeding either axis from the HAL neutral estimate. Scrub entry
  * and long-press use this so the first touch never jumps.
  */
-data class LockWhiteBalance(val temperatureK: Int, val tint: Int) : ApplicationCaptureAction
+data class LockWhiteBalance(
+    val temperatureK: Int,
+    val tint: Int,
+    /** X14U (Dec 25): freezes the running auto white balance for a set or a take, its shift included. */
+    val hold: Boolean = false
+) : ApplicationCaptureAction
+
+/** X14U (Dec 25): the shift on top of auto white balance (green − / magenta +, blue − / amber +). */
+data class SetWhiteBalanceShift(val mg: Int, val ab: Int) : ApplicationCaptureAction
 
 data class SetExposureCandidate(val parameter: ExposureParameter, val candidateId: String) : ApplicationCaptureAction
 

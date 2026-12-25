@@ -1,6 +1,7 @@
 #include "camera/CameraWhiteBalanceControls.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 #include "camera/ShotHandover.h"
@@ -9,6 +10,10 @@
 
 namespace rawrcam::camera {
 namespace {
+
+std::atomic<int32_t> gShiftMg{0};
+std::atomic<int32_t> gShiftAb{0};
+std::atomic<bool> gShiftHeld{false};
 
 bool validGains(const CameraControlState& state) {
     return state.hasLastHalAwbGains && std::all_of(state.lastHalAwbGains.begin(), state.lastHalAwbGains.end(),
@@ -159,6 +164,38 @@ bool requestWhiteBalanceLocked(CameraControlState& state, int32_t temperatureK, 
         state.hasManualWhiteBalanceEntryGains = true;
     }
     state.whiteBalanceMode = WhiteBalanceControlMode::ManualTempTint;
+    return true;
+}
+
+void setWhiteBalanceShift(int32_t mg, int32_t ab, bool held) {
+    gShiftMg.store(std::clamp(mg, -50, 50), std::memory_order_relaxed);
+    gShiftAb.store(std::clamp(ab, -50, 50), std::memory_order_relaxed);
+    gShiftHeld.store(held, std::memory_order_relaxed);
+}
+
+bool applyWhiteBalanceShift(const CameraControlState& state, metadata::FrameMetadataSnapshot& frame) {
+    const int32_t mg = gShiftMg.load(std::memory_order_relaxed);
+    const int32_t ab = gShiftAb.load(std::memory_order_relaxed);
+    if (mg == 0 && ab == 0) return false;
+    // By the frame, not only by the mode: frames asked for before a switch still arrive after it. AWB off is a manual
+    // white balance (no shift), a held lock, or a 50 MP session running on the 12 MP view's carried gains.
+    if (frame.awbMode == 0 && !gShiftHeld.load(std::memory_order_relaxed)) {
+        if (state.whiteBalanceMode == WhiteBalanceControlMode::ManualTempTint || !shotHandover().carried()) return false;
+    }
+    auto gains = frame.colorCorrectionGainsRggb;
+    for (const float g : gains)
+        if (!(g > 0.0f) || !std::isfinite(g)) return false;
+    const auto factor = whiteBalanceShiftFactors(mg, ab);
+    gains[0] *= factor[0];
+    gains[3] *= factor[2];
+    // No gain under 1, as in manual: a clipped highlight would take a colour.
+    const float lowest = *std::min_element(gains.begin(), gains.end());
+    const float lift = lowest < 1.0f ? 1.0f / lowest : 1.0f;
+    for (auto& g : gains) g *= lift;
+    frame.colorCorrectionGainsRggb = gains;
+    if (frame.hasNeutralColorPoint) {
+        for (size_t i = 0; i < 3; ++i) frame.neutralColorPoint[i] /= factor[i] * lift;
+    }
     return true;
 }
 
