@@ -13,7 +13,7 @@ void main() {
     ivec2 q = ivec2(gl_GlobalInvocationID.xy);
     if (q.x >= int(pc.width) || q.y >= int(pc.height)) return;
     uint i = uint(q.y) * pc.width + uint(q.x);
-    float u = G[i];
+    float u = U[i];
     float acc = (pc.flags & LLF_BASE_STORE) != 0u ? 0.0 : A[a.a + i];
     float out0 = acc + llfBaseTerm(u, pc.anchor0, c, pc.r1, q) + llfUpOut(c, q);
     float gain = exp2(out0 - u);

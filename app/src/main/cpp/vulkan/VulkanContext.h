@@ -61,6 +61,7 @@ class VulkanContext {
     bool multiframeQueueLowPriority() const noexcept { return mfLowPriority_; }
     uint32_t queueFamily() const noexcept { return queueFamily_; }
     float timestampPeriod() const noexcept { return timestampPeriod_; }
+    uint32_t maxStorageBufferRange() const noexcept { return maxStorageBufferRange_; }
     const std::string& gpuName() const noexcept { return gpuName_; }
     GpuVendor gpuVendor() const noexcept { return gpuVendor_; }
     uint32_t vendorId() const noexcept { return vendorId_; }
@@ -103,6 +104,7 @@ class VulkanContext {
     uint32_t familyQueueCount_ = 0;
     uint32_t queueFamily_ = 0;
     float timestampPeriod_ = 1.0f;
+    uint32_t maxStorageBufferRange_ = 0;
     std::string gpuName_;
     GpuVendor gpuVendor_ = GpuVendor::Other;
     uint32_t vendorId_ = 0;

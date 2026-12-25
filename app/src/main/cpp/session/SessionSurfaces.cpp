@@ -68,6 +68,7 @@ bool SessionEngine::setPresentationSurface(JNIEnv* env, jobject surfaceObj, int 
                 << " driverInfo=" << (vulkanContext_.driverInfo().empty() ? "unknown" : vulkanContext_.driverInfo())
                 << " backend=" << rawrcam::vulkan::dispatch::backendDescription()
                 << " R16_UINT_storage=yes timestampPeriodNs=" << vulkanContext_.timestampPeriod()
+                << " maxStorageBufferRange=" << vulkanContext_.maxStorageBufferRange()
                 << " ahbBufFeatures=0x" << std::hex << vulkanContext_.ahbExternalBufferFeatures() << std::dec
                 << " ahbBufImportable="
                 << ((vulkanContext_.ahbExternalBufferFeatures() & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) ? "yes"

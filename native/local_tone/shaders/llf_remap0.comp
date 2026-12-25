@@ -23,12 +23,12 @@ bvec4 xin;
 vec4 row(int yy, out vec2 u12) {
     u12 = vec2(0.0);
     if (yy < 0 || yy >= int(s.h)) return vec4(0.0);
-    uint r = s.g + uint(yy) * s.w;
+    uint r = uint(yy) * s.w;
     int xl = 2 * ox - 1;
-    float u0 = xin.x ? G[r + uint(xl)] : 0.0;
-    float u1 = G[r + uint(xl + 1)];
-    float u2 = xin.z ? G[r + uint(xl + 2)] : u1;
-    float u3 = xin.w ? G[r + uint(xl + 3)] : u1;
+    float u0 = xin.x ? LLF_FINE(s, r + uint(xl)) : 0.0;
+    float u1 = LLF_FINE(s, r + uint(xl + 1));
+    float u2 = xin.z ? LLF_FINE(s, r + uint(xl + 2)) : u1;
+    float u3 = xin.w ? LLF_FINE(s, r + uint(xl + 3)) : u1;
     u12 = vec2(u1, u2);
     float my = M[s.my + uint(yy)];
     return my * (hk.x * llfCurve(vec4(u0) - g0) + hk.y * llfCurve(vec4(u1) - g0) + hk.z * llfCurve(vec4(u2) - g0) +

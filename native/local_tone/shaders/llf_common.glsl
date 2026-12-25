@@ -33,7 +33,7 @@ layout(push_constant) uniform LlfPush {
 
 struct LlfLevel {
     uint w, h;
-    uint g;       // offset into G (Gaussian pyramid of log2 luminance; level 0 = u)
+    uint g;       // offset into G (Gaussian pyramid of log2 luminance, levels 1 and up; level 0 is U)
     uint a;       // offset into A (output Laplacian accumulators, then the collapse)
     uint r;       // offset into R (remapped pyramid of this batch's 4 anchors)
     uint mx, my;  // offsets into M (1D normalised-convolution mass per column / row)
@@ -41,6 +41,15 @@ struct LlfLevel {
 };
 
 layout(std430, binding = 0) buffer LlfG { float G[]; };
+// X14U: level 0 (u, full resolution) in a buffer of its own. With all levels in one, a 8192 x 6144 photo needs
+// 2^28 + 4 bytes, and the Adreno 750 does not reach the last value, the 1-pixel residual: the photo came out
+// brighter by its mean log luminance (5 stops).
+layout(std430, binding = 12) buffer LlfU { float U[]; };
+#ifdef LLF_BASE0  // passes that read level 0 as their fine level
+#define LLF_FINE(s, i) U[i]
+#else
+#define LLF_FINE(s, i) G[(s).g + (i)]
+#endif
 layout(std430, binding = 1) buffer LlfA { float A[]; };
 #ifdef LLF_HALF
 layout(std430, binding = 2) buffer LlfR { uvec2 R[]; };

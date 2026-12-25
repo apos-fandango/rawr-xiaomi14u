@@ -247,6 +247,7 @@ void VulkanContext::createDeviceForSurface(VkSurfaceKHR surface) {
         default: gpuVendor_ = GpuVendor::Other; break;
     }
     timestampPeriod_ = properties.limits.timestampPeriod;
+    maxStorageBufferRange_ = properties.limits.maxStorageBufferRange;
 
     driverName_.clear();
     driverInfo_.clear();

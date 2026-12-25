@@ -62,6 +62,13 @@ foreach(NAME llf_remap0 llf_rdown llf_acc llf_acc0 llf_apply)  # fp32 and fp16 r
   embed_spirv(${NAME}_h ${LTM_SHADERS}/${NAME}.comp ${NAME}_h_spv OUTPUT_DIR ${LTM_GEN} HEADERS_VAR LLF_HEADERS
     FLAGS --target-env=vulkan1.1 -O -DLLF_HALF -I${LTM_SHADERS} DEPENDS ${LLF_DEPS})
 endforeach()
+# Reading level 0 (its own buffer): the first downsample, and the remap when the filter runs at full resolution.
+embed_spirv(llf_gdown_b0 ${LTM_SHADERS}/llf_gdown.comp llf_gdown_b0_spv OUTPUT_DIR ${LTM_GEN} HEADERS_VAR LLF_HEADERS
+  FLAGS --target-env=vulkan1.1 -O -DLLF_BASE0 -I${LTM_SHADERS} DEPENDS ${LLF_DEPS})
+embed_spirv(llf_remap0_b0 ${LTM_SHADERS}/llf_remap0.comp llf_remap0_b0_spv OUTPUT_DIR ${LTM_GEN} HEADERS_VAR LLF_HEADERS
+  FLAGS --target-env=vulkan1.1 -O -DLLF_BASE0 -I${LTM_SHADERS} DEPENDS ${LLF_DEPS})
+embed_spirv(llf_remap0_b0_h ${LTM_SHADERS}/llf_remap0.comp llf_remap0_b0_h_spv OUTPUT_DIR ${LTM_GEN} HEADERS_VAR LLF_HEADERS
+  FLAGS --target-env=vulkan1.1 -O -DLLF_BASE0 -DLLF_HALF -I${LTM_SHADERS} DEPENDS ${LLF_DEPS})
 add_library(local_laplacian STATIC src/LocalLaplacian.cpp src/Dehaze.cpp ${LLF_HEADERS})
 add_library(rawr::local_laplacian ALIAS local_laplacian)
 target_include_directories(local_laplacian PUBLIC include PRIVATE ${LTM_GEN})

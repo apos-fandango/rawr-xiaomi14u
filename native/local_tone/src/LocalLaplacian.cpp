@@ -20,8 +20,11 @@
 #include "llf_coef.h"
 #include "llf_collapse.h"
 #include "llf_gdown.h"
+#include "llf_gdown_b0.h"
 #include "llf_prep.h"
 #include "llf_remap0.h"
+#include "llf_remap0_b0.h"
+#include "llf_remap0_b0_h.h"
 #include "llf_remap0_h.h"
 #include "llf_rdown.h"
 #include "llf_rdown_h.h"
@@ -49,7 +52,7 @@ struct Level {
 };
 static_assert(sizeof(Level) == 32, "local laplacian level layout");
 
-constexpr std::uint32_t kBindings = 12;  // 0-6 buffers, 7 image, 8 coefficients, 9-10 dehaze, 11 second target
+constexpr std::uint32_t kBindings = 13;  // 0-6 buffers, 7 image, 8 coefficients, 9-10 dehaze, 11 second target, 12 u
 constexpr bool isImageBinding(std::uint32_t b) { return b == 7 || b == 11; }
 constexpr std::uint32_t kAnchorsPerBatch = 4;
 constexpr std::uint32_t kRemapStrip = 8;  // llf_remap0.comp STRIP
@@ -84,7 +87,7 @@ struct LocalLaplacianProcessor::Impl {
     rawr::vk::DeviceObjects objects;
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkPipeline prep = VK_NULL_HANDLE, gdown = VK_NULL_HANDLE, remap0 = VK_NULL_HANDLE, rdown = VK_NULL_HANDLE,
+    VkPipeline prep = VK_NULL_HANDLE, gdown0 = VK_NULL_HANDLE, gdown = VK_NULL_HANDLE, remap0 = VK_NULL_HANDLE, rdown = VK_NULL_HANDLE,
                acc = VK_NULL_HANDLE, acc0 = VK_NULL_HANDLE, collapse = VK_NULL_HANDLE, apply = VK_NULL_HANDLE,
                coef = VK_NULL_HANDLE, applyGuided = VK_NULL_HANDLE;
     VkDescriptorPool pool = VK_NULL_HANDLE;
@@ -101,7 +104,7 @@ struct LocalLaplacianProcessor::Impl {
         std::uint32_t w = 0, h = 0, top = 0, rangeLevel = 0;
         std::uint32_t r1[2] = {0, 0};  // the two copies of R level base + 1
         std::vector<Level> levels;
-        Buffer g, a, r, c, m, table, hist, readback, dummy;
+        Buffer u, g, a, r, c, m, table, hist, readback, dummy;  // u: level 0 (llf_common.glsl)
         // Analyse and apply each record with their own set, so both can go into one command buffer (a set
         // must not be updated once a recorded command uses it).
         VkDescriptorSet set = VK_NULL_HANDLE, applySet = VK_NULL_HANDLE;
@@ -142,8 +145,13 @@ struct LocalLaplacianProcessor::Impl {
         objects.adoptPipelineLayout(layout);
         const bool h = config.halfPyramid;
         prep = pipeline(llf_prep_spv, llf_prep_spv_size);
+        gdown0 = pipeline(llf_gdown_b0_spv, llf_gdown_b0_spv_size);
         gdown = pipeline(llf_gdown_spv, llf_gdown_spv_size);
-        remap0 = h ? pipeline(llf_remap0_h_spv, llf_remap0_h_spv_size) : pipeline(llf_remap0_spv, llf_remap0_spv_size);
+        if (config.baseLevel == 0)
+            remap0 = h ? pipeline(llf_remap0_b0_h_spv, llf_remap0_b0_h_spv_size)
+                       : pipeline(llf_remap0_b0_spv, llf_remap0_b0_spv_size);
+        else
+            remap0 = h ? pipeline(llf_remap0_h_spv, llf_remap0_h_spv_size) : pipeline(llf_remap0_spv, llf_remap0_spv_size);
         rdown = h ? pipeline(llf_rdown_h_spv, llf_rdown_h_spv_size) : pipeline(llf_rdown_spv, llf_rdown_spv_size);
         acc = h ? pipeline(llf_acc_h_spv, llf_acc_h_spv_size) : pipeline(llf_acc_spv, llf_acc_spv_size);
         acc0 = h ? pipeline(llf_acc0_h_spv, llf_acc0_h_spv_size) : pipeline(llf_acc0_spv, llf_acc0_spv_size);
@@ -262,8 +270,10 @@ struct LocalLaplacianProcessor::Impl {
                 my = decimate(my, L.h);
             }
             const std::uint64_t px = std::uint64_t(L.w) * L.h;
-            L.g = static_cast<std::uint32_t>(gSize);
-            gSize += px;
+            if (l > 0) {  // level 0 is u, its own buffer: one for all passes 2^28 bytes at 8192 x 6144
+                L.g = static_cast<std::uint32_t>(gSize);
+                gSize += px;
+            }
             if (l >= s && l < top) {
                 L.a = static_cast<std::uint32_t>(aSize);
                 aSize += px;
@@ -284,6 +294,7 @@ struct LocalLaplacianProcessor::Impl {
         const std::uint32_t rl = baseRangeLevel(w, h, n);
         const std::uint64_t rangeCount = std::uint64_t(levels[rl].w) * levels[rl].h;
         const VkDeviceSize rElem = config.halfPyramid ? 8 : 16;
+        slot.u = buffer(fresh, std::uint64_t(w) * h * 4, false, bytes);
         slot.g = buffer(fresh, gSize * 4, false, bytes);
         slot.a = buffer(fresh, aSize * 4, false, bytes);
         slot.r = buffer(fresh, rSize * rElem, false, bytes);
@@ -319,7 +330,8 @@ struct LocalLaplacianProcessor::Impl {
                                              slot.m.buffer,     slot.table.buffer, slot.hist.buffer,
                                              debug ? debug : slot.dummy.buffer, VK_NULL_HANDLE, slot.c.buffer,
                                              dz ? dehaze->coefficients : slot.dummy.buffer,
-                                             dz ? dehaze->state : slot.dummy.buffer, VK_NULL_HANDLE};
+                                             dz ? dehaze->state : slot.dummy.buffer, VK_NULL_HANDLE,
+                                             slot.u.buffer};
         for (std::uint32_t b = 0; b < kBindings; ++b) {
             writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[b].dstSet = set;
@@ -393,7 +405,7 @@ std::uint64_t LocalLaplacianProcessor::deviceBytes(std::uint32_t slot) const {
 void LocalLaplacianProcessor::releaseScratch() {
     for (auto& slot : impl_->slots) {
         slot.owned.reset();
-        slot.g = slot.a = slot.r = slot.c = slot.m = slot.table = slot.hist = slot.readback = slot.dummy = {};
+        slot.u = slot.g = slot.a = slot.r = slot.c = slot.m = slot.table = slot.hist = slot.readback = slot.dummy = {};
         slot.levels.clear();
         slot.w = slot.h = slot.top = slot.rangeLevel = 0;
         slot.analysed = false;
@@ -432,7 +444,7 @@ bool LocalLaplacianProcessor::recordAnalyse(const LlfAnalyseInfo& info) {
     for (std::uint32_t l = 0; l < slot.top; ++l) {
         p.level = l;
         const auto& dst = slot.levels[l + 1];
-        rec.dispatch(d.gdown, dst.w, dst.h, 16, 8);
+        rec.dispatch(l == 0 ? d.gdown0 : d.gdown, dst.w, dst.h, 16, 8);
         rec.barrier();
     }
     rec.phase("gauss");
@@ -442,7 +454,7 @@ bool LocalLaplacianProcessor::recordAnalyse(const LlfAnalyseInfo& info) {
     rec.barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_ACCESS_TRANSFER_READ_BIT);
     vkCmdCopyBuffer(rec.cmd, slot.hist.buffer, slot.readback.buffer, 1, &copies[0]);
-    vkCmdCopyBuffer(rec.cmd, slot.g.buffer, slot.readback.buffer, 1, &copies[1]);
+    vkCmdCopyBuffer(rec.cmd, slot.rangeLevel == 0 ? slot.u.buffer : slot.g.buffer, slot.readback.buffer, 1, &copies[1]);
     rec.barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                 VK_ACCESS_HOST_READ_BIT);
     rec.phase("readback");
