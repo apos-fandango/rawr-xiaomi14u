@@ -546,3 +546,7 @@ endif()
 # timing representative of optimized CPU loops without changing the algorithm.
 set_source_files_properties(session/SessionEngine.cpp
   PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+# X14U BALANCE > Motion: the movement check runs ~15 times a second on the CPU (inline in this file); at -O0 it takes ten
+# times as long, most of one core (user's log, Dec 25: the app went from 4 to 14 % of all cores).
+set_source_files_properties(session/SceneMotionFeed.cpp
+  PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
