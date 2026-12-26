@@ -29,7 +29,8 @@ public:
     void disarm();
     bool armed() const;
 
-    // A still's RAW is ready (any still: only the armed run's long frames are taken). True when added.
+    // A still's RAW is ready (any still: only the armed run's long frames are taken). True when added; an added frame
+    // also gets the lens's built-in falloff as its shading map (BuiltinFalloff.h).
     bool offer(const SingleFrameSnapshot& snapshot);
 
     // The latest preview: false when none (or no newer than `sinceVersion`).
@@ -60,6 +61,7 @@ private:
     std::unique_ptr<rawr::astro_stack::TrailsStack> stack_;
     SingleFrameSnapshot template_{};  // the latest frame without its pixels (metadata, colour, tone)
     uint32_t width_ = 0, height_ = 0;
+    bool flatLogged_ = false;
     float black_[4] = {0, 0, 0, 0};
     float wb_[4] = {1, 1, 1, 1};
     Status status_{};

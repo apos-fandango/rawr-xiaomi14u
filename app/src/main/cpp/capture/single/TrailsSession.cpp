@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "capture/BuiltinFalloff.h"
 #include "rawr/astro_stack/Trails.h"
 
 #define TRAILS_LOG(...) __android_log_print(ANDROID_LOG_INFO, "RawrTrails", __VA_ARGS__)
@@ -119,6 +120,16 @@ bool TrailsSession::offer(const SingleFrameSnapshot& snapshot) {
         }
         width_ = f.width;
         height_ = f.height;
+        flatLogged_ = false;
+    }
+    // Dec 26: the lens's built-in falloff in place of the camera's shading map (which fades out in the dark), in the
+    // frame's own DNG and, through the template below, in the finished photo.
+    const char* falloff = applyBuiltinFalloff(snapshot.frame->metadata, f.width, f.height, md.cameraContext->rawPreviewCfa);
+    if (!flatLogged_) {
+        flatLogged_ = true;
+        TRAILS_LOG("ASTRO_FLAT %s lens=%s focal=%.2f f=%.2f raw=%ux%u", falloff ? falloff : "camera_map",
+                   md.cameraContext->lensId.c_str(), double(md.focalLengthMm.value_or(0.0f)),
+                   double(md.aperture.value_or(0.0f)), f.width, f.height);
     }
     if (f.width != (f.width & ~1u) || f.height != (f.height & ~1u)) {
         // Odd sizes: never on the X14U; the stack takes the even part.

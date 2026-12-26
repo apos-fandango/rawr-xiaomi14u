@@ -46,7 +46,7 @@
 #include "develop/demosaic/DualStillProcessor.h"
 #include "develop/demosaic/RcdStillProcessor.h"
 #include "develop/highlight/LensShadingMapSnapshot.h"
-#include "rawr/astro_stack/Flat.h"
+#include "capture/BuiltinFalloff.h"
 #include "develop/render/DenoiseProfile.h"
 #include "develop/render/StillImageRenderer.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
@@ -745,26 +745,18 @@ void MfsrCaptureJob::runStages(Published& published) {
             // and the look measures and darkens the sky as it will look evened out. Other lenses and apertures: the
             // camera's map.
             if (motionCombine == 0) {
-                const auto& camera = job->referenceMetadata.cameraContext;
-                const std::string lens = camera ? camera->lensId : std::string();
-                const float focal = job->referenceMetadata.focalLengthMm.value_or(0.0f);
-                const float fNumber = job->referenceMetadata.aperture.value_or(0.0f);
-                // Measured on the full 12 MP frame.
-                const bool fullFrame = ctx.rawWidth == 4096 && ctx.rawHeight == 3072;
-                const auto* flat = fullFrame ? rawr::astro_stack::builtinFlat(lens, focal, fNumber) : nullptr;
-                if (flat) {
-                    constexpr std::uint32_t kCols = 64, kRows = 48;
-                    std::vector<float> camera2;
-                    rawr::astro_stack::flatShadingMap(*flat, ctx.cfa, kCols, kRows, camera2, cfg.lookGain);
-                    job->referenceMetadata.lensShadingMap = std::move(camera2);
-                    job->referenceMetadata.lensShadingMapWidth = kCols;
-                    job->referenceMetadata.lensShadingMapHeight = kRows;
+                auto& reference = job->referenceMetadata;
+                const char* falloff =
+                    rawrcam::capture::applyBuiltinFalloff(reference, ctx.rawWidth, ctx.rawHeight, ctx.cfa, &cfg.lookGain);
+                if (falloff) {
                     mergedJpeg.develop.lensShadingCorrectionEnabled = true;
-                    cfg.lookGainCols = kCols;
-                    cfg.lookGainRows = kRows;
+                    cfg.lookGainCols = rawrcam::capture::kBuiltinFalloffCols;
+                    cfg.lookGainRows = rawrcam::capture::kBuiltinFalloffRows;
                 }
-                LOGI("ASTRO_FLAT %s lens=%s focal=%.2f f=%.2f raw=%ux%u", flat ? flat->name : "camera_map", lens.c_str(),
-                     double(focal), double(fNumber), ctx.rawWidth, ctx.rawHeight);
+                LOGI("ASTRO_FLAT %s lens=%s focal=%.2f f=%.2f raw=%ux%u", falloff ? falloff : "camera_map",
+                     reference.cameraContext ? reference.cameraContext->lensId.c_str() : "?",
+                     double(reference.focalLengthMm.value_or(0.0f)), double(reference.aperture.value_or(0.0f)),
+                     ctx.rawWidth, ctx.rawHeight);
             }
             auto stacked = rawr::astro_stack::stack(
                 cfg, frameCount,
