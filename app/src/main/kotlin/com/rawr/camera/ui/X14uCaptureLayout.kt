@@ -2481,6 +2481,7 @@ internal fun X14uCaptureLayout(
                     lockNoticeAt = System.nanoTime()
                 },
                 notice = lockNotice,
+                spotMeter = spotMeterOn,
                 onViewfinderDoubleTap = if ((!loupeSettings.doubleTap && !astroLock) || isVideo || lookEditing) null else { fx, fy ->
                     if (loupeOpen) {
                         loupeOpen = false

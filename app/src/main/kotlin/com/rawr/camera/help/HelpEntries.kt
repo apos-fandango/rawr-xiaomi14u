@@ -196,7 +196,7 @@ object HelpEntries {
         ), "± → AE → BALANCE; also Settings → Image → Shutter / ISO Balance.",
             listOf("motion", "movement", "blur", "motion blur", "fast shutter", "balance", "kids", "pets", "action", "fastest")),
         e("spot-metering", HelpTopic.Controls, "Spot metering", listOf("EXPOSURE"), listOf(
-            "METER → Spot (Tools → Exposure, with Rawr AE): in A, exposure is metered from a small spot where you tap to focus, shown by the AE circle: it blinks while the exposure adjusts, then turns green, with a vibration if you placed it. Drag the circle to meter somewhere else. Before the first tap it meters where the focus point is. In S, I and M there's no spot (the other values are yours)."
+            "METER → Spot (Tools → Exposure, with Rawr AE): in A, exposure is metered from a small spot where you tap to focus, shown by the AE circle: it blinks while the exposure adjusts, then turns green, with a vibration if you placed it. Drag the circle to meter somewhere else; tap it, or the focus box, to put it back in the middle. Before the first tap it meters where the focus point is. In S, I and M there's no spot (the other values are yours)."
         ), "Tools → Exposure → METER; also Settings → Capture → Metering.",
             listOf("spot", "spot metering", "metering", "ae circle", "meter", "exposure point")),
         e("presets", HelpTopic.Controls, "Presets", listOf("PRESETS"), listOf(

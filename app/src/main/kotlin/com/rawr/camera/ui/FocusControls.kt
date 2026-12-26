@@ -42,7 +42,12 @@ import com.rawr.camera.architecture.SetManualFocus
 import com.rawr.camera.model.*
 
 @Composable
-internal fun AfTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
+internal fun AfTarget(
+    state: CaptureUiState,
+    dispatch: CaptureDispatch,
+    /** METER on Spot: the AE circle goes with the focus point. */
+    spotMeter: Boolean = false
+) {
     if (!state.capabilities.tapAfSupported) return
     // Full auto shows no box: the reticle only exists while a tap-AF request
     // is outstanding (Settling/Settled/Failed). Retapping it returns to
@@ -73,7 +78,7 @@ internal fun AfTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                 .size(44.dp)
                 .testTag(CaptureTestTags.AF_TARGET)
                 .semantics { contentDescription = "Autofocus target, ${state.focus.status.name.lowercase()}" }
-                .pointerInput(state.focus.mode, state.focus.status) {
+                .pointerInput(state.focus.mode, state.focus.status, spotMeter) {
                     detectTapGestures(
                         onTap = {
                             haptics.selection()
@@ -85,6 +90,7 @@ internal fun AfTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                             }
                             // Dec 26 (user): giving the box up also puts the focus point back in the middle.
                             dispatch(com.rawr.camera.architecture.CenterFocusPoint)
+                            if (spotMeter) dispatch(com.rawr.camera.architecture.ActivateSpotAe(NormalizedPoint.Center))
                         },
                         onLongPress = {
                             haptics.longPress()
@@ -192,7 +198,12 @@ internal fun FaceBoxes(faces: List<com.rawr.camera.model.FaceDetection>) {
 }
 
 @Composable
-internal fun SpotAeTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
+internal fun SpotAeTarget(
+    state: CaptureUiState,
+    dispatch: CaptureDispatch,
+    /** METER on Spot: a tap puts the circle back in the middle; without a spot it would meter as Matrix. */
+    spotMeter: Boolean = false
+) {
     if (!state.spotAe.active || state.exposureControl.mode != ExposureMode.Auto) return
     val haptics = LocalCaptureHaptics.current
     val target = state.spotAe.target
@@ -222,12 +233,15 @@ internal fun SpotAeTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                 .testTag(CaptureTestTags.SPOT_AE_TARGET)
                 .semantics {
                     contentDescription =
-                        "Spot AE target, ${state.spotAe.status.name.lowercase()}. Tap to cancel; draggable."
-                }.pointerInput(state.spotAe.active) {
+                        "Spot AE target, ${state.spotAe.status.name.lowercase()}. " +
+                            (if (spotMeter) "Tap to centre" else "Tap to cancel") + "; draggable."
+                }.pointerInput(state.spotAe.active, spotMeter) {
                     detectTapGestures(
                         onTap = {
                             haptics.selection()
-                            dispatch(CancelSpotAe)
+                            // Dec 26 (user): as the focus box does.
+                            dispatch(if (spotMeter) com.rawr.camera.architecture.ActivateSpotAe(NormalizedPoint.Center)
+                                else CancelSpotAe)
                         }
                     )
                 }.pointerInput(surfaceSize) {

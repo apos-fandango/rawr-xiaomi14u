@@ -87,7 +87,9 @@ internal fun CaptureViewfinder(
     /** X14U Night (Dec 18): false = no "Long exposure · …" pill before the press. */
     longExposureHint: Boolean = true,
     /** X14U (Dec 19): a short notice in the status pill (e.g. "AF-L · AE" after a long press). */
-    notice: String? = null
+    notice: String? = null,
+    /** X14U (Dec 26): METER is on Spot (tapping the focus box or the AE circle puts the circle back in the middle). */
+    spotMeter: Boolean = false
 ) {
     val haptics = LocalCaptureHaptics.current
     val latestViewfinderTap by rememberUpdatedState(onViewfinderTap)
@@ -212,8 +214,8 @@ internal fun CaptureViewfinder(
         )
         Box(Modifier.matchParentSize().then(if (popupOpen) Modifier else Modifier.zIndex(2f))) {
             if (preview.nativeContent) preview.faceOverlay() else FaceBoxes(state.faceDetections)
-            AfTarget(state, dispatch)
-            SpotAeTarget(state, dispatch)
+            AfTarget(state, dispatch, spotMeter)
+            SpotAeTarget(state, dispatch, spotMeter)
         }
 
         // Wrapper stays a direct child so the focus-only zIndex still lifts the
