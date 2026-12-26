@@ -1,0 +1,243 @@
+package com.rawr.camera.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import com.rawr.camera.model.ControlSurfaceStyle
+import com.rawr.camera.model.ExposureMode
+import com.rawr.camera.model.Orientation
+import com.rawr.camera.registerComposeTestActivity
+import com.rawr.camera.settings.model.MyPanelItem
+import com.rawr.camera.settings.model.MyPanelSettings
+import java.io.File
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The mode dial, a mode's name with its cross, and My panel's tiles under a finger. Pictures go to build/reports/ui-shots. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h800dp-xxhdpi")
+class ModeDialTouchTest {
+    init { registerComposeTestActivity() }
+
+    @get:Rule val compose = createComposeRule()
+    private var view: View? = null
+    private val short = listOf(X14uMode.Motion, X14uMode.Photo, X14uMode.Video)
+
+    @After fun restore() {
+        X14uModeOrder.set(X14uModeOrder.DEFAULT)
+        MyPanelSettings.reset()
+        ClassicColors.bronze = false
+    }
+
+    private fun shot(name: String) = runCatching {
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            val v = view!!
+            val bitmap = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            v.draw(Canvas(bitmap))
+            val out = File("build/reports/ui-shots").apply { mkdirs() }
+            File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Composable
+    private fun Stage(style: ControlSurfaceStyle = ControlSurfaceStyle.Basic, content: @Composable () -> Unit) {
+        view = LocalView.current
+        CompositionLocalProvider(LocalControlSurfaceStyle provides style) {
+            CaptureTheme { Box(Modifier.fillMaxWidth().background(Color(0xFF101010))) { content() } }
+        }
+    }
+
+    /** The dial with a state of its own, as the capture screen keeps it; returns what was chosen. */
+    private fun dial(enabled: Boolean = true): MutableList<X14uDialItem> {
+        val chosen = mutableListOf<X14uDialItem>()
+        compose.setContent {
+            var at by remember { mutableStateOf(X14uDialItem(X14uMode.Photo, ExposureMode.Auto)) }
+            Stage {
+                X14uModeDial(short, at.mode, at.exposure ?: ExposureMode.Auto, ExposureMode.entries.toSet(), enabled,
+                    Orientation.Portrait, onSelect = { chosen += it; at = it }, modifier = Modifier.height(79.dp), handle = true)
+            }
+        }
+        compose.waitForIdle()
+        return chosen
+    }
+
+    private val node get() = compose.onNodeWithTag("x14u_mode_dial")
+
+    @Test fun aTapTurnsToTheMark() {
+        val chosen = dial()
+        node.performTouchInput { click(center + Offset(38.dp.toPx(), 0f)) }
+        compose.runOnIdle { assertEquals(listOf("I"), chosen.map { it.label }) }
+        // I stands at the index now: S is two letters to the left.
+        node.performTouchInput { click(center - Offset(75.dp.toPx(), 0f)) }
+        compose.runOnIdle { assertEquals(listOf("I", "S"), chosen.map { it.label }) }
+        // The mark in use does nothing.
+        node.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(2, chosen.size) }
+    }
+
+    @Test fun turningChoosesOnlyWhereItStops() {
+        val chosen = dial()
+        node.performTouchInput {
+            down(center)
+            repeat(20) { advanceEventTime(30); moveBy(Offset(-5.dp.toPx(), 0f)) }
+        }
+        compose.runOnIdle { assertTrue(chosen.isEmpty(), "chosen while turning: $chosen") }
+        shot("dial-turning")
+        node.performTouchInput { advanceEventTime(300); up() }
+        compose.runOnIdle { assertEquals(listOf("Video"), chosen.map { it.label }) }
+    }
+
+    @Test fun offItStaysPut() {
+        val chosen = dial(enabled = false)
+        node.performTouchInput { click(center + Offset(38.dp.toPx(), 0f)) }
+        node.performTouchInput { swipeLeft() }
+        compose.runOnIdle { assertTrue(chosen.isEmpty()) }
+    }
+
+    @Test fun aHeldModeMovesAlongTheDial() {
+        val chosen = mutableListOf<X14uDialItem>()
+        X14uModeOrder.set(X14uModeOrder.DEFAULT)
+        compose.setContent {
+            Stage {
+                X14uModeDial(X14uModeOrder.modes.filter { it in short }, X14uMode.Photo, ExposureMode.Auto, ExposureMode.entries.toSet(),
+                    true, Orientation.Portrait, onSelect = { chosen += it }, modifier = Modifier.height(79.dp), handle = true)
+            }
+        }
+        node.performTouchInput {
+            down(center + Offset(84.dp.toPx(), 0f))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            repeat(16) { advanceEventTime(20); moveBy(Offset(-10.dp.toPx(), 0f)) }
+        }
+        shot("dial-carrying-video")
+        node.performTouchInput { up() }
+        compose.runOnIdle {
+            val order = X14uModeOrder.modes
+            assertTrue(order.indexOf(X14uMode.Video) < order.indexOf(X14uMode.Photo), "$order")
+            assertTrue(chosen.isEmpty(), "chosen: $chosen")
+        }
+    }
+
+    @Test fun theCrossGoesBack() {
+        var back = 0
+        compose.setContent {
+            Stage { Box(Modifier.height(79.dp)) { X14uModeAway(X14uMode.Pano, true, Orientation.Portrait, onBack = { back++ }) } }
+        }
+        compose.onNodeWithText("Pano").assertIsDisplayed()
+        compose.onNodeWithTag("x14u_mode_away_close").performClick()
+        compose.runOnIdle { assertEquals(1, back) }
+    }
+
+    @Test fun picturesOfEveryStyle() {
+        val style = mutableStateOf(ControlSurfaceStyle.Basic)
+        val turned = mutableStateOf(Orientation.Portrait)
+        compose.setContent {
+            Stage(style.value) {
+                Column {
+                    @Composable
+                    fun one(modes: List<X14uMode>, mode: X14uMode, e: ExposureMode = ExposureMode.Auto) =
+                        X14uModeDial(modes, mode, e, ExposureMode.entries.toSet(), true, turned.value, {}, Modifier.height(79.dp), handle = true)
+                    one(short, X14uMode.Photo)
+                    one(X14uModeOrder.DEFAULT, X14uMode.Photo, ExposureMode.ShutterPriority)
+                    one(X14uModeOrder.DEFAULT, X14uMode.Video)
+                    one(X14uModeOrder.DEFAULT, X14uMode.Night)
+                    Box(Modifier.height(79.dp)) { X14uModeAway(X14uMode.Pano, true, turned.value, {}) }
+                    Box(Modifier.height(79.dp)) { X14uModeAway(X14uMode.Motion, true, turned.value, {}) }
+                    Row {
+                        X14uSettingsGear(true, turned.value, {})
+                        X14uPresetPlate("P1", "Olympus Indoors", true, true, turned.value, {},
+                            if (turned.value == Orientation.Portrait) Modifier.size(150.dp, 26.dp) else Modifier, changed = true)
+                        X14uPresetPlate("L1", "Olympus", true, true, turned.value, {},
+                            if (turned.value == Orientation.Portrait) Modifier.size(150.dp, 26.dp) else Modifier)
+                    }
+                }
+            }
+        }
+        for (s in listOf(ControlSurfaceStyle.Basic, ControlSurfaceStyle.Classic, ControlSurfaceStyle.Bronze))
+            for (o in listOf(Orientation.Portrait, Orientation.Landscape)) {
+                compose.runOnIdle {
+                    ClassicColors.bronze = s == ControlSurfaceStyle.Bronze
+                    style.value = s
+                    turned.value = o
+                }
+                shot("styles-$s-$o")
+            }
+    }
+
+    @Test fun aHeldTileSwapsPlacesAndItsPencilOpensTheList() {
+        MyPanelSettings.reset()
+        val start = MyPanelSettings.slots
+        val edits = mutableListOf<Int>()
+        var taps = 0
+        compose.setContent {
+            Stage {
+                val scope = rememberCoroutineScope()
+                val move = remember { X14uPanelMove(scope) }
+                Column {
+                    repeat(2) { r ->
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(4) { c ->
+                                val i = r * 4 + c
+                                Box(Modifier.weight(1f).height(60.dp).testTag("cell$i")) {
+                                    X14uMyPanelTile(i, MyPanelSettings.slots[i],
+                                        X14uPanelEntry("On", false, true, listOf("Off", "On"), 1) {}, Orientation.Portrait, false, move, 0.dp,
+                                        onTap = { taps++ }, onEdit = { edits += i; move.stop() }, onLift = { move.lift(i) })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("cell0").performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+        }
+        shot("panel-lifted")
+        compose.onNodeWithTag("cell0").performTouchInput {
+            repeat(10) { advanceEventTime(20); moveBy(Offset(width / 10f, height / 10f)) }
+        }
+        shot("panel-dragging")
+        compose.onNodeWithTag("cell0").performTouchInput { up() }
+        compose.runOnIdle {
+            assertEquals(start[0], MyPanelSettings.slots[5])
+            assertEquals(start[5], MyPanelSettings.slots[0])
+            assertEquals(0, taps)
+        }
+        compose.onNodeWithTag("x14u_my_panel_pencil").performClick()
+        compose.runOnIdle { assertEquals(listOf(5), edits) }
+        // Settled: a tap changes the setting again.
+        compose.onNodeWithTag("x14u_my_panel_${MyPanelItem.Balance.name}").performClick()
+        compose.runOnIdle { assertEquals(1, taps) }
+    }
+}
