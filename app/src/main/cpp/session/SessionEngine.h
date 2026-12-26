@@ -38,7 +38,6 @@
 #include "pipeline/FrameSubmitCoordinator.h"
 #include "pipeline/PreviewLookController.h"
 #include "pipeline/RealtimePipeline.h"
-#include "session/AstroFlatSampler.h"
 #include "session/StarPeakSampler.h"
 #include "presentation/PresentationSurface.h"
 #include "presentation/SwapchainRenderer.h"
@@ -81,13 +80,6 @@ class SessionEngine {
     void setBracketViewfinder(int64_t meterExposureNs, int32_t meterSensitivity);
     bool beginBracketBurst(int64_t setExposureNs);
     int submitBracketBurst();
-    // Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture (average and save).
-    void astroFlatCommand(int command) {
-        if (command == 1) astroFlat_.start();
-        else if (command == 2) astroFlat_.capture();
-        else astroFlat_.stop();
-    }
-    std::string astroFlatStatus() const { return astroFlat_.status(); }
     void setVideoImageSettings(const rawrcam::video::VideoProcessingConfig& config);
     void setScopeDeviceRotationDegrees(int rotation);
     void setExposureMode(int mode);
@@ -329,7 +321,6 @@ class SessionEngine {
     AAssetManager* replayAssetManager_ = nullptr;  // Borrowed APK assets for frozen replay.
     rawrcam::camera::CameraControlCapabilities cameraCapabilities_{};
     rawrcam::diagnostics::RawCpuCopyProbe rawCpuCopyProbe_{[this](const std::string& line) { appendDiagnostic(line); }};
-    AstroFlatSampler astroFlat_{filesDir_};
     // Star peaking (mu_ for the loupe and the switch; the sampler has its own lock).
     StarPeakSampler starPeak_;
     rawrcam::presentation::LoupeDraw loupe_{};

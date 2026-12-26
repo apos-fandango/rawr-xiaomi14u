@@ -47,7 +47,6 @@
 #include "develop/demosaic/RcdStillProcessor.h"
 #include "develop/highlight/LensShadingMapSnapshot.h"
 #include "rawr/astro_stack/Flat.h"
-#include "session/AstroFlatPaths.h"
 #include "develop/render/DenoiseProfile.h"
 #include "develop/render/StillImageRenderer.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
@@ -741,43 +740,31 @@ void MfsrCaptureJob::runStages(Published& published) {
                 const auto wbByPhase = rawrcam::geometry::reorderRggbByCode(wbRggb, ctx.cfa);
                 for (int i = 0; i < 4; ++i) cfg.wbGains[i] = float(wbByPhase[std::size_t(i)]);
             }
-            // Night Astro flat (Dec 10): the lens falloff measured for this lens and aperture replaces the camera's
-            // (partial) shading map, so the JPEG renders evenly and the DNG's GainMap carries it; the look measures and
-            // darkens the sky as it will look evened out. No flat (or "Use flats" off): the camera's map, as before.
+            // Stars (Dec 26): the lens's falloff, built in for the 1x at f/1.63 and the 3x (Flat.h), replaces the
+            // camera's shading map, which fades out in the dark. The JPEG renders evenly, the DNG's GainMap carries it,
+            // and the look measures and darkens the sky as it will look evened out. Other lenses and apertures: the
+            // camera's map.
             if (motionCombine == 0) {
                 const auto& camera = job->referenceMetadata.cameraContext;
-                const auto aperture = job->referenceMetadata.aperture;
-                const char* reason = "no_lens";
-                std::string path;
-                if (camera && aperture && *aperture > 0.0f) {
-                    path = rawrcam::session::astroFlatPath(ctx.filesDir, camera->lensId, *aperture);
-                    if (::access(rawrcam::session::astroFlatsOffMarker(ctx.filesDir).c_str(), F_OK) == 0) {
-                        reason = "off";
-                    } else {
-                        std::ifstream in(path, std::ios::binary);
-                        std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                        rawr::astro_stack::Flat flat;
-                        if (bytes.empty()) {
-                            reason = "none";
-                        } else if (!rawr::astro_stack::deserializeFlat(bytes.data(), bytes.size(), flat)) {
-                            reason = "unreadable";
-                        } else if (flat.width != ctx.rawWidth || flat.height != ctx.rawHeight) {
-                            reason = "size";
-                        } else {
-                            constexpr std::uint32_t kCols = 64, kRows = 48;
-                            std::vector<float> camera2;
-                            rawr::astro_stack::flatShadingMap(flat, ctx.cfa, kCols, kRows, camera2, cfg.lookGain);
-                            job->referenceMetadata.lensShadingMap = std::move(camera2);
-                            job->referenceMetadata.lensShadingMapWidth = kCols;
-                            job->referenceMetadata.lensShadingMapHeight = kRows;
-                            mergedJpeg.develop.lensShadingCorrectionEnabled = true;
-                            cfg.lookGainCols = kCols;
-                            cfg.lookGainRows = kRows;
-                            reason = "used";
-                        }
-                    }
+                const std::string lens = camera ? camera->lensId : std::string();
+                const float focal = job->referenceMetadata.focalLengthMm.value_or(0.0f);
+                const float fNumber = job->referenceMetadata.aperture.value_or(0.0f);
+                // Measured on the full 12 MP frame.
+                const bool fullFrame = ctx.rawWidth == 4096 && ctx.rawHeight == 3072;
+                const auto* flat = fullFrame ? rawr::astro_stack::builtinFlat(lens, focal, fNumber) : nullptr;
+                if (flat) {
+                    constexpr std::uint32_t kCols = 64, kRows = 48;
+                    std::vector<float> camera2;
+                    rawr::astro_stack::flatShadingMap(*flat, ctx.cfa, kCols, kRows, camera2, cfg.lookGain);
+                    job->referenceMetadata.lensShadingMap = std::move(camera2);
+                    job->referenceMetadata.lensShadingMapWidth = kCols;
+                    job->referenceMetadata.lensShadingMapHeight = kRows;
+                    mergedJpeg.develop.lensShadingCorrectionEnabled = true;
+                    cfg.lookGainCols = kCols;
+                    cfg.lookGainRows = kRows;
                 }
-                LOGI("ASTRO_FLAT %s path=%s", reason, path.c_str());
+                LOGI("ASTRO_FLAT %s lens=%s focal=%.2f f=%.2f raw=%ux%u", flat ? flat->name : "camera_map", lens.c_str(),
+                     double(focal), double(fNumber), ctx.rawWidth, ctx.rawHeight);
             }
             auto stacked = rawr::astro_stack::stack(
                 cfg, frameCount,

@@ -495,18 +495,12 @@ void SessionFrameCallbacks::integrityComplete(std::uint32_t slotIndex) {
 }
 
 bool SessionFrameCallbacks::cpuCopyNeedsSample() {
-    return engine_->astroFlat_.needsSample() || engine_->starPeak_.needsSample() ||
-           engine_->rawCpuCopyProbe_.needsSample();
+    return engine_->starPeak_.needsSample() || engine_->rawCpuCopyProbe_.needsSample();
 }
 rawrcam::pipeline::FrameDiagnosticsPort::CpuCopyOutcome SessionFrameCallbacks::sampleCpuCopy(
     AImage* image, AHardwareBuffer* ahb, int acquireFenceFd, std::uint64_t timestampNs,
     const rawrcam::metadata::FrameMetadataSnapshot& metadata) {
     int fenceFd = acquireFenceFd;
-    // Night Astro flat calibration (Dec 10): only while its screen is open; the diagnostics probe waits meanwhile.
-    if (engine_->astroFlat_.needsSample()) {
-        const bool used = engine_->astroFlat_.sample(image, ahb, acquireFenceFd, timestampNs, metadata, &fenceFd);
-        return CpuCopyOutcome{fenceFd == -2, used, fenceFd};
-    }
     // Night star peaking (Dec 18): the loupe's area only, while Night's loupe is open on a sky plan. A frame it skips
     // (the lens still moving) is no probe miss: reported as sampled.
     if (engine_->starPeak_.needsSample()) {
@@ -518,7 +512,6 @@ rawrcam::pipeline::FrameDiagnosticsPort::CpuCopyOutcome SessionFrameCallbacks::s
 }
 
 void SessionFrameCallbacks::configureMultiframe(uint32_t width, uint32_t height, uint32_t cfa) {
-    engine_->astroFlat_.setCfa(cfa);
     engine_->starPeak_.setCfa(cfa);
     engine_->capture_.multiframe().configure(width, height, cfa);
 }

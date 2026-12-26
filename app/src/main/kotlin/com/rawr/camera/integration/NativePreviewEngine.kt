@@ -104,9 +104,6 @@ class NativePreviewEngine {
     external fun submitBracketBurst(handle: Long): Int
     /** X14U bracket preview (Dec 13): the held frame's EV from the meter; NaN = off. */
     external fun setBracketPreviewEv(ev: Float)
-    /** Night Astro flat calibration (Dec 10): 0 stop, 1 live checks, 2 capture. */
-    external fun astroFlatCommand(handle: Long, command: Int)
-    external fun astroFlatStatus(handle: Long): String
     external fun setVideoImageSettings(handle: Long, lensShadingEnabled: Boolean,
         highlightEnabled: Boolean, highlightMethod: Int, highlightThreshold: Float,
         highlightCompression: Float, fccSteps: Int, defringeStrength: Float,

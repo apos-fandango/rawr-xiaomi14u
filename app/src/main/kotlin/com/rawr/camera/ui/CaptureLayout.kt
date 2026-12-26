@@ -60,8 +60,6 @@ internal fun PhysicalCaptureLayout(
                 onOpenLatestImage, onOpenRenderer, onOpenFilmSimSettings, onOpenMultiframeSettings, onOpenLensSettings,
                 Modifier.fillMaxSize(), filmQuick, onFilmEvent, quick, onQuickEvent, videoControls, onToggleVideoRecording
             )
-            // Night Astro flat calibration (Dec 10), opened from Settings → Lens Shading.
-            X14uAstroFlatScreen(preview, Modifier.fillMaxSize())
         }
         return
     }
