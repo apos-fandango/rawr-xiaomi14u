@@ -2396,7 +2396,9 @@ internal fun X14uCaptureLayout(
         // Pano set (Nov 19): the panorama forming takes the readout row and the slot.
         val panoStripShown = (pano && panoSet.frames > 0) || nightLongRun
         // The preset nameplate goes under the shutter row when there's room (Nov 19), else above the Look button.
-        val plateCenter = minOf(shutterCenter + 58.dp, fullHeight - 24.dp)
+        // Dec 26 (user: crowded around the shutter): halfway from the shutter's ring to the home bar, about 21 dp from each
+        // (was 58 dp, 10 from the ring).
+        val plateCenter = minOf(shutterCenter + 69.dp, fullHeight - 24.dp)
         val plateBelow = plateCenter - 13.dp >= shutterCenter + 40.dp
         // Dec 26 (user): both plates always the same width, the Settings gear between them. As wide as the row allows
         // up to 150 dp, which leaves the gear 12 dp a side; in landscape they are circles.
