@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "color/ClippedWhite.h"
+
 namespace rawrcam::convert {
 namespace {
 
@@ -140,6 +142,8 @@ std::vector<uint8_t> thumbnailDng(const std::string& path, uint32_t maxSide, uin
     // follow the source tiling so lossless JPEG tiles are decoded once.
     const uint32_t band = std::max(2u, image->tile_length & ~1u);
     std::vector<double> sum(size_t(ow) * oh * 3, 0.0);
+    // X14U (Dec 26): what the picture shows, blown whites kept white; the exposure and the histograms read sum.
+    std::vector<double> shown(size_t(ow) * oh * 3, 0.0);
     std::vector<uint32_t> count(size_t(ow) * oh, 0);
     const double cellW = double(W) / ow, cellH = double(H) / oh;
     const uint32_t stepX = std::max(2u, uint32_t(cellW / 4) & ~1u), stepY = std::max(2u, uint32_t(cellH / 4) & ~1u);
@@ -170,7 +174,14 @@ std::vector<uint8_t> thumbnailDng(const std::string& path, uint32_t maxSide, uin
                     n[color[s]] += 1;
                 }
                 double* dst = &sum[(size_t(oy) * ow + ox) * 3];
-                for (int c = 0; c < 3; ++c) dst[c] += n[c] ? rgb[c] / n[c] / neutral[c] : 0.0;
+                double balanced[3];
+                for (int c = 0; c < 3; ++c) {
+                    balanced[c] = n[c] ? rgb[c] / n[c] / neutral[c] : 0.0;
+                    dst[c] += balanced[c];
+                }
+                rawrcam::color::clipBalancedWhite(balanced, neutral);
+                double* show = &shown[(size_t(oy) * ow + ox) * 3];
+                for (int c = 0; c < 3; ++c) show[c] += balanced[c];
                 ++count[size_t(oy) * ow + ox];
             }
         }
@@ -185,6 +196,12 @@ std::vector<uint8_t> thumbnailDng(const std::string& path, uint32_t maxSide, uin
             ++sampled;
         }
     const double gain = sampled && luma > 0 ? std::clamp(0.18 / (luma / sampled), 0.5, 8.0) : 1.0;
+    // The picture's own exposure, from what it shows and never under 1: a blown window stays white, not grey.
+    double shownLuma = 0;
+    for (size_t i = 0; i < size_t(ow) * oh; ++i)
+        if (count[i])
+            shownLuma += (0.2126 * shown[i * 3] + 0.7152 * shown[i * 3 + 1] + 0.0722 * shown[i * 3 + 2]) / count[i];
+    const double shownGain = sampled && shownLuma > 0 ? std::clamp(0.18 / (shownLuma / sampled), 1.0, 8.0) : 1.0;
     std::vector<uint8_t> out(size_t(ow) * oh * 3);
     if (sceneLuma) sceneLuma->assign(size_t(ow) * oh, 0.0f);
     if (sceneRgb) sceneRgb->assign(size_t(ow) * oh * 3, 0.0f);
@@ -202,8 +219,10 @@ std::vector<uint8_t> thumbnailDng(const std::string& path, uint32_t maxSide, uin
         if (sceneLuma) (*sceneLuma)[i] = count[i] ? float(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]) : 0.0f;
         if (sceneRgb && count[i])
             for (int r = 0; r < 3; ++r) (*sceneRgb)[i * 3 + r] = float(lin[r]);
+        const double* show = &shown[i * 3];
+        const double ks = count[i] ? shownGain / count[i] : 0.0;
         for (int r = 0; r < 3; ++r) {
-            double v = lin[r];
+            double v = (toSrgb[r * 3] * show[0] + toSrgb[r * 3 + 1] * show[1] + toSrgb[r * 3 + 2] * show[2]) * ks;
             v = std::clamp(v, 0.0, 1.0);
             v = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055;
             out[i * 3 + r] = uint8_t(v * 255 + 0.5);

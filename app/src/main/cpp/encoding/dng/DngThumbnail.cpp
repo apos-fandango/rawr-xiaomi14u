@@ -7,6 +7,8 @@
 #include <turbojpeg.h>
 #endif
 
+#include "color/ClippedWhite.h"
+
 namespace rawrcam::encoding::dng {
 
 std::vector<uint8_t> makeDngThumbnailRgb(const TinyDngWriteParams& params, uint32_t maxSide, uint32_t* outWidth,
@@ -95,7 +97,10 @@ std::vector<uint8_t> makeDngThumbnailRgb(const TinyDngWriteParams& params, uint3
                 n[color[s]] += 1;
             }
             float* dst = &sum[(size_t(oy) * ow + ox) * 3];
-            for (int c = 0; c < 3; ++c) dst[c] += float(n[c] ? rgb[c] / n[c] / neutral[c] : 0.0);
+            double balanced[3];
+            for (int c = 0; c < 3; ++c) balanced[c] = n[c] ? rgb[c] / n[c] / neutral[c] : 0.0;
+            rawrcam::color::clipBalancedWhite(balanced, neutral);
+            for (int c = 0; c < 3; ++c) dst[c] += float(balanced[c]);
             ++count[size_t(oy) * ow + ox];
         }
     }

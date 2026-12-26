@@ -63,6 +63,12 @@ jobs:
           mkdir -p build
           g++ -O2 -std=c++17 -Wall -Wextra -Iapp/src/main/cpp tests/native/star_peak_test.cpp app/src/main/cpp/session/StarPeak.cpp -o build/star_peak_test
           ./build/star_peak_test
+      # Blown whites in the small RAW pictures (Dec 26): white, not pink (~2 s, no device).
+      - name: Clipped white host test
+        run: |
+          mkdir -p build
+          g++ -O2 -std=c++20 -Wall -Wextra -DRAWR_DNG_THUMB_NO_JPEG -Iapp/src/main/cpp -Inative/tinydng tests/native/clipped_white_test.cpp app/src/main/cpp/encoding/dng/DngThumbnail.cpp -o build/clipped_white_test
+          ./build/clipped_white_test
       - name: Compile app and unit tests (Kotlin)
         run: ./gradlew :app:compileDebugUnitTestKotlin --continue 2>&1 | tee compile.log; exit ${PIPESTATUS[0]}
       - name: Compile native code (C++)
