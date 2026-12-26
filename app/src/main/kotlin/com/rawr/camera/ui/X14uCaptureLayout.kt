@@ -2196,6 +2196,13 @@ internal fun X14uCaptureLayout(
             onQuickEvent(CaptureQuickEvent.SelectLensOption(o.lensId, row, if (o.picks.getOrElse(row) { 0 } == 1) 0 else 1))
         }
     }
+    // A focus tap on the picture: focuses there, and METER on Spot meters there too.
+    val focusTap: (com.rawr.camera.model.NormalizedPoint) -> Unit = { p ->
+        dispatch(com.rawr.camera.architecture.TapFocusAt(p))
+        if (quick.rawrAe.enabled && quick.rawrAe.metering == RawrMetering.Spot &&
+            state.exposureControl.mode == ExposureMode.Auto)
+            dispatch(com.rawr.camera.architecture.ActivateSpotAe(p))
+    }
     val gripRun: (com.rawr.camera.settings.model.GripButton) -> Unit = { b ->
         when (b) {
             com.rawr.camera.settings.model.GripButton.Record, com.rawr.camera.settings.model.GripButton.RecordLocked -> when {
@@ -2208,6 +2215,11 @@ internal fun X14uCaptureLayout(
             com.rawr.camera.settings.model.GripButton.PhotoVideo ->
                 if (!recordingLock) dispatch(SetCaptureMode(if (isVideo) CaptureMode.Photo else CaptureMode.Video))
             com.rawr.camera.settings.model.GripButton.Focus -> dispatch(com.rawr.camera.architecture.Refocus)
+            // As a tap in the middle; in MF, Astro and the look editor only the point moves.
+            com.rawr.camera.settings.model.GripButton.CenterFocus ->
+                if (night || lookEditing || state.focus.mode == FocusMode.Mf)
+                    dispatch(com.rawr.camera.architecture.CenterFocusPoint)
+                else focusTap(com.rawr.camera.model.NormalizedPoint.Center)
             com.rawr.camera.settings.model.GripButton.AfLock -> when (state.focus.mode) {
                 FocusMode.AfLock -> dispatch(SetFocusMode(FocusMode.Af))
                 FocusMode.Af -> dispatch(SetFocusMode(FocusMode.AfLock))
@@ -2460,12 +2472,7 @@ internal fun X14uCaptureLayout(
                 // Dec 19 (user): a tap in AF-L unlocks (focuses as in AF); METER on Spot meters where a tap focuses.
                 // A long press focuses and locks there, and meters there in A. Night keeps the old gestures (its sky
                 // focus is manual).
-                onViewfinderFocusTap = if (night || lookEditing) null else { p ->
-                    dispatch(com.rawr.camera.architecture.TapFocusAt(p))
-                    if (quick.rawrAe.enabled && quick.rawrAe.metering == RawrMetering.Spot &&
-                        state.exposureControl.mode == ExposureMode.Auto)
-                        dispatch(com.rawr.camera.architecture.ActivateSpotAe(p))
-                },
+                onViewfinderFocusTap = if (night || lookEditing) null else focusTap,
                 onViewfinderLongPress = if (night || lookEditing || !state.capabilities.tapAfSupported) null else { p ->
                     dispatch(com.rawr.camera.architecture.LockFocusAt(p))
                     val meter = state.exposureControl.mode == ExposureMode.Auto

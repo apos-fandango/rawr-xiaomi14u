@@ -131,7 +131,8 @@ object HelpEntries {
             "On by default: each mode's aperture, exposure mode and white balance come back after a restart. Off: every mode starts at f/2, Photo on A."
         ), "Settings → Capture.", listOf("restart", "startup", "keep settings"), SettingsSection.Capture),
         e("tap-focus-hold", HelpTopic.Lenses, "Tap focus hold", listOf("FOCUS"), listOf(
-            "After a tap, focus stays where it landed for the time you set, like AF-L."
+            "After a tap, focus stays where it landed for the time you set, like AF-L.",
+            "The focus point itself is kept when its box fades: the grip's half press and AF-L focus there. Tap the box to put the point back in the middle."
         ), "Settings → Capture → \"Tap focus holds for\".", listOf("af lock", "focus lock", "tap to focus"), SettingsSection.Capture),
         e("faces", HelpTopic.Lenses, "Faces", listOf("FOCUS"), listOf(
             "\"Focus on Faces\" and \"Expose for Faces\" make focus and exposure follow faces in the frame. \"Face Detection\" off stops looking for faces altogether: no face boxes, and the two above have nothing to follow. The FACES cell in the AE panel is Expose for Faces: it reads Off while Face Detection is off, and turning it On turns Face Detection back on."
@@ -200,7 +201,7 @@ object HelpEntries {
             listOf("spot", "spot metering", "metering", "ae circle", "meter", "exposure point")),
         e("presets", HelpTopic.Controls, "Presets", listOf("PRESETS"), listOf(
             "Saved capture setups (P0 is the baseline). Tap the preset plate to open the strip; apply, reorder, or save the current settings, leaving groups (such as Lens) out. A * means the current settings differ from the preset.",
-            "EV is saved with Exposure, in full manual too. Applying a preset sets its EV in place of the one set before; the two are never added."
+            "EV is saved with Exposure, in full manual too. Applying a preset sets its EV in place of the one set before; the two are never added. P0 goes back to A, EV 0 and auto white balance, unless you have saved your own exposure and white balance into it with Update."
         ), null, listOf("preset", "save settings", "p0", "p1", "recall")),
         e("tools", HelpTopic.Controls, "Tools panel", listOf("CONTROLS"), listOf(
             "Swipe down on the picture for the Tools: grids, aspect crop, level, histogram / waveform / vectorscope, overlays (peaking, highlights, false colour), WB presets, location and DCP."
@@ -223,8 +224,9 @@ object HelpEntries {
         ), null, listOf("digital gain", "iso", "extended iso", "high iso", "dcg", "gain")),
         e("grip", HelpTopic.Controls, "Photography Kit grip", listOf("ACCESSORY"), listOf(
             "With the Xiaomi Photography Kit grip on USB, its dial sets EV, shutter, ISO, WB, aperture, focus or zoom, the lever zooms, and its buttons shoot and record.",
-            "Half press works as on a camera: in Photo, Pro and Burst it focuses, then keeps focus and exposure while you hold it (AE-L and AF-L show on the picture), so you can reframe and press fully. Let go and both go back to auto. The EV dial still works while you hold. In Video it only focuses."
-        ), null, listOf("grip", "usb", "dial", "zoom lever", "xiaomi photography kit", "half press", "ae-l", "ae lock", "exposure lock", "recompose")),
+            "Half press works as on a camera: in Photo, Pro and Burst it focuses, then keeps focus and exposure while you hold it (AE-L and AF-L show on the picture), so you can reframe and press fully. Let go and both go back to auto. The EV dial still works while you hold. In Video it only focuses.",
+            "Half press focuses where you last tapped. To put the point back in the middle, tap its box, or set Rec button or Rec button hold to Centre focus (Settings → Display & Control → Grip controls)."
+        ), null, listOf("centre focus", "center", "focus point", "grip", "usb", "dial", "zoom lever", "xiaomi photography kit", "half press", "ae-l", "ae lock", "exposure lock", "recompose")),
         e("styles", HelpTopic.Controls, "Styles: Minimal, Classic, Bronze", listOf("DISPLAY"), listOf(
             "Classic and Bronze draw a camera-body look (leather, metal, drum rulers); Minimal is flat. The accent colour follows your choice."
         ), "Settings → Display & Control → Control Style.", listOf("theme", "look", "skin", "leather", "metal"), SettingsSection.ControlStyle),

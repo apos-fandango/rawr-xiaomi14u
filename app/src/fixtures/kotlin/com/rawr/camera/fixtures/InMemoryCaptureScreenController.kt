@@ -214,6 +214,8 @@ class InMemoryCaptureScreenController(
                 beginAf(action.point)
             }
 
+            com.rawr.camera.architecture.CenterFocusPoint -> update { CaptureTransitions.centerFocusPoint(it) }
+
             is com.rawr.camera.architecture.LockFocusAt -> {
                 if (state.value.capabilities.tapAfSupported) {
                     update { CaptureTransitions.selectFocusMode(it, FocusMode.AfLock) }

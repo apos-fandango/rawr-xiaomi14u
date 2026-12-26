@@ -178,6 +178,12 @@ data class HoldExposure(val held: Boolean) : ApplicationCaptureAction
 /** X14U (Dec 19, user): a viewfinder tap. In AF-L it unlocks first, so the tap focuses as in AF (stock camera). */
 data class TapFocusAt(val point: NormalizedPoint) : ApplicationCaptureAction
 
+/**
+ * X14U (Dec 26, user): the focus point back to the middle, without focusing. The point outlives its box: the grip's
+ * half press, AF-L from the focus control and a 50 MP shot that focuses for itself (camera preview) use it.
+ */
+data object CenterFocusPoint : ApplicationCaptureAction
+
 /** X14U (Dec 19, user): a viewfinder long press: focus at that point and lock it there (AF-L). */
 data class LockFocusAt(val point: NormalizedPoint) : ApplicationCaptureAction
 

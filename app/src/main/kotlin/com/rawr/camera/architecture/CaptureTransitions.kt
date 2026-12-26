@@ -469,6 +469,9 @@ object CaptureTransitions {
         return state.copy(focus = state.focus.copy(status = TargetStatus.Hidden))
     }
 
+    fun centerFocusPoint(state: CaptureUiState): CaptureUiState =
+        state.copy(focus = state.focus.copy(target = NormalizedPoint.Center))
+
     fun selectFocusMode(state: CaptureUiState, mode: FocusMode): CaptureUiState {
         if (mode == FocusMode.Mf && !state.capabilities.manualFocus.supported) return state
         return state.copy(

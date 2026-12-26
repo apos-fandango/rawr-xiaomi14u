@@ -283,6 +283,8 @@ class NativeCaptureScreenController(
                 focusAt(action.point)
             }
 
+            com.rawr.camera.architecture.CenterFocusPoint -> update(CaptureTransitions::centerFocusPoint)
+
             is com.rawr.camera.architecture.LockFocusAt -> {
                 lockFocusAt(action.point)
             }

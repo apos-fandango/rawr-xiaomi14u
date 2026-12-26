@@ -46,6 +46,10 @@ data class NormalizedPoint(val x: Float, val y: Float) {
         x = x.coerceIn(margin, 1f - margin),
         y = y.coerceIn(margin, 1f - margin)
     )
+
+    companion object {
+        val Center = NormalizedPoint(.5f, .5f)
+    }
 }
 
 /** Face detection box in display-normalized viewfinder coordinates. */
@@ -63,7 +67,7 @@ data class FaceDetection(
 
 data class FocusUiState(
     val mode: FocusMode = FocusMode.Af,
-    val target: NormalizedPoint = NormalizedPoint(.5f, .46f),
+    val target: NormalizedPoint = NormalizedPoint.Center,
     val status: TargetStatus = TargetStatus.Settled,
     val selectorOpen: Boolean = false,
     val mfNormalized: Float = .57f,

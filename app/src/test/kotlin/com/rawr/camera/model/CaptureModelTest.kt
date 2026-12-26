@@ -174,6 +174,14 @@ class CaptureModelTest {
     }
 
     @Test
+    fun centerFocusPointMovesOnlyThePoint() {
+        val tapped = CaptureTransitions.beginAutofocus(CaptureUiState(capabilities), NormalizedPoint(.2f, .3f))
+        val centered = CaptureTransitions.centerFocusPoint(tapped)
+        assertEquals(tapped.focus.copy(target = NormalizedPoint(.5f, .5f)), centered.focus)
+        assertEquals(NormalizedPoint.Center, CaptureUiState(capabilities).focus.target)
+    }
+
+    @Test
     fun enteringAfModeReturnsToFullAutoHidden() {
         val locked =
             CaptureUiState(capabilities).copy(

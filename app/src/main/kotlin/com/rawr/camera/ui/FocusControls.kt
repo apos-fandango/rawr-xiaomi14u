@@ -83,6 +83,8 @@ internal fun AfTarget(state: CaptureUiState, dispatch: CaptureDispatch) {
                                 FocusMode.AfLock -> dispatch(com.rawr.camera.architecture.SetFocusMode(FocusMode.Af))
                                 else -> dispatch(Refocus)
                             }
+                            // Dec 26 (user): giving the box up also puts the focus point back in the middle.
+                            dispatch(com.rawr.camera.architecture.CenterFocusPoint)
                         },
                         onLongPress = {
                             haptics.longPress()
