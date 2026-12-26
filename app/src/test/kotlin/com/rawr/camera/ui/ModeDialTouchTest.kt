@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -206,6 +207,32 @@ class ModeDialTouchTest {
         other(X14uMode.Night, "Astro", "Night sky, on a tripod")
         other(X14uMode.Burst, "Burst", "Hold to keep shooting")
         other(X14uMode.Pano, "Pano", "Tap, then turn the phone")
+    }
+
+    /** Classic's and Bronze's body around the larger picture: the metal's light band beside it, in one line down. */
+    @Test fun theBodyAroundThePicture() {
+        val on = mutableStateOf(true)
+        compose.setContent {
+            Stage(ControlSurfaceStyle.Classic) {
+                Box(Modifier.size(411.dp, 780.dp)) {
+                    if (on.value) with(androidx.compose.ui.platform.LocalDensity.current) {
+                        val (top, size) = x14uPhotoFrame(411.dp, 51.dp, 577.dp, 380.dp)
+                        val left = (411.dp - size.width) / 2
+                        val picture = androidx.compose.ui.geometry.Rect(left.toPx(), top.toPx(), (left + size.width).toPx(), 577.dp.toPx())
+                        X14uClassicBody(
+                            ClassicBodyPlan(0f..48.dp.toPx(), 48.dp.toPx()..579.dp.toPx(), picture,
+                                579.dp.toPx()..630.dp.toPx(), 630.dp.toPx()..706.dp.toPx()), Modifier.size(411.dp, 780.dp))
+                        Box(Modifier.offset(left, top).size(size).background(Color(0xFF6B6458)))
+                    }
+                }
+            }
+        }
+        for (bronze in listOf(false, true)) {
+            compose.runOnIdle { on.value = false; ClassicColors.bronze = bronze }
+            compose.waitForIdle()
+            compose.runOnIdle { on.value = true }
+            shot(if (bronze) "body-Bronze" else "body-Classic")
+        }
     }
 
     @Test fun everyModeHasItsText() {

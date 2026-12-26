@@ -509,6 +509,12 @@ internal class ClassicBodyPlan(
     val band: ClosedFloatingPointRange<Float>?
 )
 
+/**
+ * How wide the body's side shading is (Dec 26, user): the metal beside the larger picture is about 8 dp, so the light
+ * band that peaked 10 to 12 dp in (behind the picture now) peaks at 4, the same on every plate and the leather.
+ */
+private const val SIDE_SHADING = .36f
+
 @Composable
 internal fun X14uClassicBody(plan: ClassicBodyPlan, modifier: Modifier) {
     Box(modifier.classicCached().drawBehind {
@@ -522,7 +528,7 @@ internal fun X14uClassicBody(plan: ClassicBodyPlan, modifier: Modifier) {
         // plain (the corner marks are the screen's).
         plate(plan.bezel, ClassicColors.Metal)
         val p = plan.picture
-        val recess = 3.dp.toPx()
+        val recess = 2.dp.toPx()
         drawRoundRect(
             ClassicColors.Groove, Offset(p.left - recess, p.top - recess), Size(p.width + recess * 2, p.height + recess * 2),
             CornerRadius(4.dp.toPx())
@@ -538,8 +544,8 @@ internal fun X14uClassicBody(plan: ClassicBodyPlan, modifier: Modifier) {
         // and a dark rim where the body turns away. The bottom edge the same, weaker.
         val dpx = 1.dp.toPx()
         fun sides(stops: List<Pair<Float, Color>>): Brush {
-            val left = stops.map { (d, c) -> (d * dpx / size.width).coerceIn(0f, .5f) to c }
-            val right = stops.reversed().map { (d, c) -> (1f - d * dpx / size.width).coerceIn(.5f, 1f) to c }
+            val left = stops.map { (d, c) -> (d * SIDE_SHADING * dpx / size.width).coerceIn(0f, .5f) to c }
+            val right = stops.reversed().map { (d, c) -> (1f - d * SIDE_SHADING * dpx / size.width).coerceIn(.5f, 1f) to c }
             return Brush.horizontalGradient(*(left + right).toTypedArray())
         }
         val roll = sides(listOf(0f to Color.Transparent, 4f to Color.Transparent, 8f to Color.White.copy(alpha = .12f),

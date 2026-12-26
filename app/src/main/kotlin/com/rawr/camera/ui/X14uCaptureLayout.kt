@@ -436,6 +436,19 @@ private object X14uGeometry {
     val reference = 841.dp
 }
 
+/** The least of the body left on each side of the picture (Classic and Bronze: the metal strip). */
+private val PICTURE_SIDE = 7.dp
+
+/**
+ * Dec 26 (user): the largest whole 4:3 picture between the top bar ([ceiling]) and the readouts ([foot]) on a screen
+ * [screen] wide, standing on the foot; never narrower than [least]. Returns its top and its size.
+ */
+internal fun x14uPhotoFrame(screen: Dp, ceiling: Dp, foot: Dp, least: Dp): Pair<Dp, DpSize> {
+    val width = maxOf(minOf(screen - PICTURE_SIDE * 2, (foot - ceiling) * .75f), least)
+    val height = width * 4f / 3f
+    return (foot - height) to DpSize(width, height)
+}
+
 @Composable
 internal fun X14uCaptureLayout(
     state: CaptureUiState,
@@ -2349,10 +2362,14 @@ internal fun X14uCaptureLayout(
 
     BoxWithConstraints(modifier) {
         val s = ((maxHeight - cutoutTop) / X14uGeometry.reference).coerceIn(.8f, 1.25f)
-        val top = cutoutTop + maxOf(CaptureDimens.TopBarHeight + 4.dp, 65.dp * s)
-        val frameWidth = minOf(maxWidth - 16.dp, 379.dp * s, (maxHeight * .6f) * .75f)
-        val frame = DpSize(frameWidth, frameWidth * 4f / 3f)
-        val bottom = top + frame.height
+        // Stock's picture: the readouts, the dial and the shutter keep the places they have under it.
+        val stockWidth = minOf(maxWidth - 16.dp, 379.dp * s, (maxHeight * .6f) * .75f)
+        val bottom = cutoutTop + maxOf(CaptureDimens.TopBarHeight + 4.dp, 65.dp * s) + stockWidth * 4f / 3f
+        // Ours (Dec 26, user) also takes the free space over it and a little of the gap under it.
+        val foot = bottom + 5.dp * s
+        val (top, frame) = x14uPhotoFrame(maxWidth, cutoutTop + CaptureDimens.TopBarHeight + 3.dp, foot, stockWidth)
+        // The lens row's round buttons stay where they were on the screen.
+        val lensRowSide = 7.dp + (frame.width - stockWidth) / 2
         val fullHeight = maxHeight
         val shutterCenter = minOf(bottom + 175.dp * s, fullHeight - 50.dp)
         // Video, like stock: the recording's shape at the photo frame's width. A short one (4:3, 1:1) sits where the
@@ -2367,9 +2384,10 @@ internal fun X14uCaptureLayout(
         val (videoRect, videoTop) = run {
             val upper = cutoutTop + 2.dp
             val lower = shutterCenter - 50.dp
-            var w = frameWidth
+            var w = frame.width
             var h = w * videoAspect
-            val room = if (h <= lower - upper) lower - upper else minOf(shutterCenter + 50.dp, fullHeight) - upper
+            // 16:9 fits above the shutter a hair narrower than the photo's picture: it stays there.
+            val room = if (stockWidth * videoAspect <= lower - upper) lower - upper else minOf(shutterCenter + 50.dp, fullHeight) - upper
             if (h > room) { h = room; w = h / videoAspect }
             DpSize(w, h) to (if (top + h <= lower) top else upper)
         }
@@ -2423,9 +2441,9 @@ internal fun X14uCaptureLayout(
                     ClassicBodyPlan(
                         topBar = barTop..barBottom,
                         // Video: the bezel ends where the photo frame's does (leather beside a picture running lower).
-                        bezel = barBottom..minOf(picture.bottom + 2.dp.toPx(), (bottom + 2.dp).toPx()),
+                        bezel = barBottom..minOf(picture.bottom + 2.dp.toPx(), (foot + 2.dp).toPx()),
                         picture = picture,
-                        readouts = (rowY + 2.dp).toPx()..(if (presetsShown || panoStripShown) slotY + slotHeight else rowY + rowHeight).toPx(),
+                        readouts = maxOf(rowY + 2.dp, foot + 2.dp).toPx()..(if (presetsShown || panoStripShown) slotY + slotHeight else rowY + rowHeight).toPx(),
                         band = if (slotIdle) slotY.toPx()..(slotY + slotHeight).toPx() else null
                     )
                 }
@@ -2863,7 +2881,7 @@ internal fun X14uCaptureLayout(
                         }
                     },
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(recordingDim)
-                        .padding(bottom = (31.dp * s - 18.dp).coerceAtLeast(4.dp), start = 7.dp, end = 7.dp)
+                        .padding(bottom = (31.dp * s - 18.dp).coerceAtLeast(4.dp), start = lensRowSide, end = lensRowSide)
                 )
                 // Preset badge just above the Look button: text only, grey P0, accent P1…, "*" once changed (only
                 // where there's no room for the nameplate under the shutter row).
@@ -2881,7 +2899,7 @@ internal fun X14uCaptureLayout(
                         modifier = Modifier.align(Alignment.BottomStart)
                             .alpha(recordingDim)
                             // With the strip open the lens row hides and the badge takes the Look button's place.
-                            .padding(start = 7.dp, bottom = (31.dp * s - 18.dp).coerceAtLeast(4.dp) +
+                            .padding(start = lensRowSide, bottom = (31.dp * s - 18.dp).coerceAtLeast(4.dp) +
                                 if (presetsShown) 12.dp else 42.dp)
                     )
                 }
@@ -3509,7 +3527,8 @@ internal fun X14uCaptureLayout(
                     upright = true, onTap = { selected = it })
             } else if (panoStripShown) {
                 // Pano set: the panorama forming takes the readout row and the modes (both locked meanwhile).
-                val stripModifier = Modifier.fillMaxWidth().offset(y = rowY).height(slotY + slotHeight - rowY)
+                val stripTop = maxOf(rowY, foot + 2.dp)
+                val stripModifier = Modifier.fillMaxWidth().offset(y = stripTop).height(slotY + slotHeight - stripTop)
                 val run = nightRun
                 if (nightLongRun && run != null) X14uNightStrip(run, state.longExposure, orientation, stripModifier)
                 else X14uPanoStrip(panoSet, orientation, stripModifier)
