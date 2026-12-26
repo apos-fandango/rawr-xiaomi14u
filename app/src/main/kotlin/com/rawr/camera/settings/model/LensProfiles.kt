@@ -309,7 +309,7 @@ data class LensSession(
      */
     val companionPerShot: Boolean = false,
     /**
-     * X14U 50 MP (Dec 15): a lens a "50 mp" choice runs as, that runs all the time while chosen in Photo / Pro (not
+     * X14U 50 MP (Dec 15): a lens a "50 mp" choice runs as, that runs all the time while chosen in Photo (not
      * only for the shot): its own RAW viewfinder with live AF and a full-size photo stream in one session (Xiaomi
      * opMode 33011). Video, Burst and Pano run the lens as itself.
      */

@@ -287,20 +287,21 @@ internal const val HOT_PIXEL_TEACH_LINE = "HOT PIXELS · COVER LENS · 1/2 s ISO
 /**
  * The capture modes on the strip (Nov 19: Pro is a mode of its own next to Photo; the order is the user's). Dec 10:
  * Motion (long exposure: SMOOTH, LIGHT TRAILS) runs on Night's machinery (night = true, NightSettings.family Motion).
+ * Dec 26 (user): one stills mode, Photo, with what Pro had; the old Photo (S · A · I row) is gone. On the mode dial Photo is
+ * its exposure modes, M S A I ([X14uModeDial]).
  */
 internal enum class X14uMode(val label: String) {
-    Night("Astro"), Motion("Long exp."), Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano")
+    Night("Astro"), Motion("Long exp."), Photo("Photo"), Video("Video"), Burst("Burst"), Pano("Pano")
 }
 
 internal fun currentX14uMode(
-    state: CaptureUiState, proUi: Boolean, pano: Boolean = false, burst: Boolean = false, night: Boolean = false
+    state: CaptureUiState, pano: Boolean = false, burst: Boolean = false, night: Boolean = false
 ): X14uMode = when {
     state.captureMode == CaptureMode.Video -> X14uMode.Video
     night -> if (com.rawr.camera.night.NightSettings.familyNow == com.rawr.camera.night.NightFamily.Motion) X14uMode.Motion
         else X14uMode.Night
     pano -> X14uMode.Pano
     burst -> X14uMode.Burst
-    proUi -> X14uMode.Pro
     else -> X14uMode.Photo
 }
 
@@ -336,7 +337,6 @@ internal fun selectX14uMode(target: X14uMode, state: CaptureUiState, dispatch: C
             extras.onSetNight(false)
             extras.onSetPano(false)
             extras.onSetBurst(false)
-            extras.onSetProUi(target == X14uMode.Pro)
             if (state.captureMode != CaptureMode.Photo) dispatch(SetCaptureMode(CaptureMode.Photo))
         }
     }
@@ -539,7 +539,7 @@ internal fun X14uCaptureLayout(
     var showNumbers by remember { mutableStateOf(false) }
     // WB editor: Kelvin ruler, or tint after TINT.
     var wbTint by remember { mutableStateOf(false) }
-    // Digital zoom (Photo / Pro, rear lenses): a total zoom across the lens chain; the longest lens not above it
+    // Digital zoom (Photo, rear lenses): a total zoom across the lens chain; the longest lens not above it
     // runs and the rest is a centred crop (viewfinder, metering, JPEG, DNG default crop).
     val zoomChain = LocalCaptureExtras.current.tools.zoomChain
     val chainLens = zoomChain.firstOrNull { it.first == state.selectedLensId }
@@ -611,7 +611,7 @@ internal fun X14uCaptureLayout(
             mfTouch = System.nanoTime()
         }
     }
-    // The loupe is a Photo / Pro / Pano aid: it closes on a mode change (one opened in Video doesn't wait there).
+    // The loupe is a Photo / Pano aid: it closes on a mode change (one opened in Video doesn't wait there).
     LaunchedEffect(state.captureMode) {
         loupeOpen = false
         loupeAt = null
@@ -756,7 +756,6 @@ internal fun X14uCaptureLayout(
         }
         onDispose { if (filmFull && !isVideo) bars?.show(statusBars) }
     }
-    // Photo (not Pro): the AMSI row instead of the full exposure row.
     // Pano runs Photo's simpler row; its set locks the controls that must match frame to frame.
     val pano = !isVideo && LocalCaptureExtras.current.pano
     // Burst: hold the shutter to shoot (stills as Photo, one frame each).
@@ -776,7 +775,7 @@ internal fun X14uCaptureLayout(
             com.rawr.camera.night.NightPlanner.plan(nightPlanAsked, nightTimeAsked, 1.63, meterS, meterIso,
                 state.selectedLensId) else null
     }
-    // ---- X14U flash (Dec 5): Photo / Pro OFF · AUTO · ON, Video torch; none in Night, Burst, Pano ----
+    // ---- X14U flash (Dec 5): Photo OFF · AUTO · ON, Video torch; none in Night, Burst, Pano ----
     remember(LocalContext.current) { com.rawr.camera.flash.FlashSettings.init(hostView.context) }
     val flashMode by com.rawr.camera.flash.FlashSettings.mode.collectAsState()
     val torchOn by com.rawr.camera.flash.FlashSettings.torch.collectAsState()
@@ -964,21 +963,19 @@ internal fun X14uCaptureLayout(
             kotlinx.coroutines.delay(250L)
         }
     }
-    // Photo's own row (S · A · I); Pro, Pano and Burst use the Pro row (Nov 19).
-    val simplePhoto = !isVideo && !LocalCaptureExtras.current.proUi && !pano && !burst && !night
     // X14U (Nov 29): the grip is set per mode (Settings → Display → Grip controls).
     val gripContext = LocalContext.current
     remember(gripContext) {
         com.rawr.camera.settings.model.GripLeverSettings.init(gripContext)
         com.rawr.camera.settings.model.GripControlSettings.init(gripContext)
         com.rawr.camera.settings.model.MyPanelSettings.init(gripContext)
+        X14uModeOrder.init(gripContext)
     }
     val gripMode = when {
         isVideo -> com.rawr.camera.settings.model.GripMode.Video
         pano -> com.rawr.camera.settings.model.GripMode.Pano
         burst -> com.rawr.camera.settings.model.GripMode.Burst
-        simplePhoto -> com.rawr.camera.settings.model.GripMode.Photo
-        else -> com.rawr.camera.settings.model.GripMode.Pro
+        else -> com.rawr.camera.settings.model.GripMode.Photo
     }
     val gripConfig = com.rawr.camera.settings.model.GripControlSettings.resolve(
         gripMode, LocalCaptureExtras.current.tools.gripDial, videoLockSettings.enabled)
@@ -1175,7 +1172,7 @@ internal fun X14uCaptureLayout(
     }
     val panoSet = remember { PanoSet() }
     val panoMotion = rememberPanoMotion(pano)
-    // Timed burst (Nov 17): with it on, the shutter in Photo / Pro starts a run (a photo every interval, focus and
+    // Timed burst (Nov 17): with it on, the shutter in Photo starts a run (a photo every interval, focus and
     // WB locked, exposure too when asked); the shutter stops it. While it runs the row is locked like a pano set.
     val timedRun = remember { TimedRun() }
     // Dec 11: in Burst only (its top bar button); other modes turn it off.
@@ -1210,7 +1207,7 @@ internal fun X14uCaptureLayout(
         hostView.keepScreenOn = timedRun.running
         onDispose { hostView.keepScreenOn = false }
     }
-    // Leaving Photo / Pro, turning it off or leaving the screen ends a run.
+    // Leaving Photo, turning it off or leaving the screen ends a run.
     LaunchedEffect(timedReady, screenStarted.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
         if (timedRun.running && (!timedReady || !screenStarted.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))) {
             timedRun.end(timedState, dispatch)
@@ -1311,7 +1308,7 @@ internal fun X14uCaptureLayout(
             panoSet.end(panoState, dispatch)
         }
     }
-    // Photo, Pro and Video each remember their own exposure mode (A·M·S·I) and white balance: switching mode saves
+    // Photo and Video each remember their own exposure mode (A·M·S·I) and white balance: switching mode saves
     // the one left and restores the one entered (a mode not visited yet keeps the current ones; Photo starts on A).
     // With "Remember last settings" (Dec 2) the memory is also kept across restarts (StartupSettings).
     // Dec 10: Night and Motion have their own entries (they shared Pro's, so Pro's manual shutter / ISO followed into
@@ -1321,13 +1318,16 @@ internal fun X14uCaptureLayout(
     val uiMode = when {
         isVideo -> "video"
         night -> if (motionFamily) "motion" else "night"
-        simplePhoto -> "photo"
+        // Photo (with Burst and Pano). The key is from when it was called Pro: what that mode remembered carries over.
         else -> "pro"
     }
     val modeMemory = androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(com.rawr.camera.settings.model.StartupSettings.restored("modes"))
     }
     var lastMode by remember { mutableStateOf(uiMode) }
+    // Dec 26 (user): the ✕ of a mode that isn't on the dial goes back to the one used before it.
+    val modeNow = currentX14uMode(state, pano, burst, night)
+    androidx.compose.runtime.SideEffect { if (modeNow in X14uModeOrder.visible) X14uDialState.lastOnDial = modeNow }
     val exposureMode = state.exposureControl.mode
     // Dec 25: then auto WB's shift ("MODE,K,tint,mg,ab"; entries from before have none).
     val wbNow = "${state.whiteBalanceMode.name},${state.whiteBalanceTemperatureK},${state.whiteBalanceTint}," +
@@ -1376,14 +1376,18 @@ internal fun X14uCaptureLayout(
         lastMode = uiMode
         val saved = memoryOf(modeMemory.value)[uiMode]
         val parts = saved?.split('|')
+        // A letter chosen on the mode dial from another mode wins over the remembered exposure mode.
+        val chosen = X14uDialState.take()?.takeIf { uiMode == "pro" }?.name
         val exposureName = if (uiMode == "night" || uiMode == "motion") ExposureMode.Auto.name
-            else parts?.getOrNull(0) ?: ExposureMode.Auto.name
+            else chosen ?: parts?.getOrNull(0) ?: ExposureMode.Auto.name
         val target = exposureName.let { name -> ExposureMode.entries.firstOrNull { it.name == name } }
         if (target != null && target != state.exposureControl.mode && target in state.capabilities.supportedExposureModes) {
             dispatch(SetExposureMode(target))
         }
         // The mode's own locked values, applied once the new mode's camera offers them (see below).
-        pendingLocked.value = parts?.getOrNull(2)?.split(',')?.takeIf { it.size == 2 && target != null }
+        // Another exposure mode than the remembered one starts from the running values instead.
+        pendingLocked.value = parts?.getOrNull(2)?.split(',')
+            ?.takeIf { it.size == 2 && target != null && (chosen == null || chosen == parts.getOrNull(0)) }
             ?.let { Triple(target!!, it[0], it[1]) }
         val wb = parts?.getOrNull(1)?.split(',')
         val wbMode = wb?.getOrNull(0)?.let { name -> WhiteBalanceMode.entries.firstOrNull { it.name == name } }
@@ -1410,7 +1414,7 @@ internal fun X14uCaptureLayout(
         pano -> "pano"
         burst -> "burst"
         night -> if (motionFamily) "motion" else "night"
-        simplePhoto -> "photo"
+        // Photo (with Burst and Pano). The key is from when it was called Pro: what that mode remembered carries over.
         else -> "pro"
     }
     val timerMemory = androidx.compose.runtime.saveable.rememberSaveable {
@@ -1548,8 +1552,7 @@ internal fun X14uCaptureLayout(
     val presetCameraMatches: (com.rawr.camera.settings.model.PresetCamera) -> Boolean = match@{ c ->
         c.exposure?.let { e ->
             val mode = ExposureMode.entries.firstOrNull { it.name == e.mode }
-            // Photo and Pano don't run M (it counts as matching there).
-            if (mode != null && mode in state.capabilities.supportedExposureModes && !(simplePhoto && mode == ExposureMode.Manual)) {
+            if (mode != null && mode in state.capabilities.supportedExposureModes) {
                 val ec = state.exposureControl
                 if (mode != ec.mode) return@match false
                 val owners = ownersOf(mode)
@@ -1624,7 +1627,6 @@ internal fun X14uCaptureLayout(
         c.exposure?.let { e ->
             val mode = ExposureMode.entries.firstOrNull { it.name == e.mode } ?: return@let
             if (mode !in state.capabilities.supportedExposureModes) return@let
-            if (simplePhoto && mode == ExposureMode.Manual) return@let
             if (mode != state.exposureControl.mode) {
                 dispatch(SetExposureMode(mode))
                 // M: the rest once the camera reports M. Its EV is the render exposure, held at 0 in the other modes.
@@ -1669,11 +1671,11 @@ internal fun X14uCaptureLayout(
         val c = item.camera
         pendingPreset = if (c.exposure == null && c.whiteBalance == null && c.lens == null) null else c
     }
-    // Long-press on the AF target: Photo opens AF · AF-L · MF below the exposure row, Pro opens its focus cell.
+    // Long-press on the AF target opens the focus cell.
     LaunchedEffect(state.focus.selectorOpen) {
         if (state.focus.selectorOpen) {
             panel = null
-            selected = if (simplePhoto) PHOTO_FOCUS_KEY else "af"
+            selected = "af"
             dispatch(CloseFocusSelector)
         }
     }
@@ -1688,17 +1690,6 @@ internal fun X14uCaptureLayout(
             dispatch(LockWhiteBalance(k ?: NIGHT_WB_DEFAULT_K, if (k != null) t else 0))
         }
     }
-    // Photo has no focus control: entering it returns focus to continuous AF.
-    LaunchedEffect(simplePhoto) {
-        if (simplePhoto && state.focus.mode != FocusMode.Af) dispatch(SetFocusMode(FocusMode.Af))
-    }
-    // Photo and Pano run S · A · I (Nov 19): full manual is the Pro mode, so M left over (a preset, Pro's last mode)
-    // turns to A.
-    LaunchedEffect(simplePhoto, state.exposureControl.mode) {
-        if (simplePhoto && state.exposureControl.mode == ExposureMode.Manual &&
-            ExposureMode.Auto in state.capabilities.supportedExposureModes) dispatch(SetExposureMode(ExposureMode.Auto))
-    }
-
     // Cells and editors for what is showing.
     val cells: List<X14uCell>
     val editorFor: (String) -> X14uEditor
@@ -1709,17 +1700,7 @@ internal fun X14uCaptureLayout(
             editorFor = { key -> filmSectionEditor(key, q, filmActions(onFilmEvent), filmItem) { filmItem = it } }
         } else {
             val all = exposureCells(state, quick, lensOptions, fiftyMp)
-            val photoCells = if (simplePhoto) {
-                // Photo: only the cells the exposure mode lets you set (A: EV · M: SS, ISO · S: SS, EV · I: ISO, EV), plus F.
-                val owners = state.exposureOwners().map {
-                    when (it) {
-                        ExposureParameter.Ev -> "ev"
-                        ExposureParameter.Shutter -> "ss"
-                        ExposureParameter.Iso -> "iso"
-                    }
-                }
-                owners.mapNotNull { k -> all.firstOrNull { it.key == k } } + all.filter { it.key == "f" }
-            } else if (night && !motionFamily) {
+            val photoCells = if (night && !motionFamily) {
                 // Night sky (Dec 18, user's mockup): EV · SS (the plan's frame, locked) · focus in the middle · WB · VF
                 // (the focusing viewfinder's speed, sky plans). The aperture is always wide open (f/1.63), so no F.
                 // Dec 23 (user, Astro rethink): F shows the star focus asked with a ★ and opens the loupe and ruler;
@@ -1748,7 +1729,6 @@ internal fun X14uCaptureLayout(
             editorFor = { key ->
                 if (key == ZOOM_KEY) zoomRuler(zoom, zoomChain, setZoom)
                 else if (key == FRAMES_KEY) framesRuler(quick, onQuickEvent)
-                else if (key == PHOTO_FOCUS_KEY) photoFocusEditor(state, dispatch, onMfTouch)
                 else if (key == "f" && fiftyMp && apertureRow(lensOptions).let { it >= 0 && it in lensOptions!!.locked })
                     X14uEditor.Message("f/2 while 50 MP is on")
                 else if (key == "wb" && night && !motionFamily) nightWbEditor(state, dispatch, wbTint, { wbTint = !wbTint })
@@ -1896,7 +1876,7 @@ internal fun X14uCaptureLayout(
             }
         }
     }
-    // Grip zoom lever with Smooth zoom (Nov 19, Photo / Pro): held, it zooms steadily (a doubling about every 1.2 s)
+    // Grip zoom lever with Smooth zoom (Nov 19, Photo): held, it zooms steadily (a doubling about every 1.2 s)
     // through the lenses as the zoom ruler does, with the ruler open to show where it is; it closes 1.5 s after the
     // lever is let go (if the lever opened it). Elsewhere, or with Lens steps, the lever steps along the pill.
     val leverZooms = zoomOn && !recordingLock && gripConfig.lever == com.rawr.camera.settings.model.GripLever.SMOOTH_ZOOM
@@ -1939,7 +1919,7 @@ internal fun X14uCaptureLayout(
         }
     }
     val currentKey = if (panel == null && filmEditing) selected?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key
-    else if (panel == null) selected?.takeIf { k -> (k == PHOTO_FOCUS_KEY && simplePhoto) || (k == ZOOM_KEY && zoomOn) || (k == FRAMES_KEY && !isVideo) || cells.any { it.key == k } } else (panelKey?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key)
+    else if (panel == null) selected?.takeIf { k -> (k == ZOOM_KEY && zoomOn) || (k == FRAMES_KEY && !isVideo) || cells.any { it.key == k } } else (panelKey?.takeIf { k -> cells.any { it.key == k } } ?: cells.firstOrNull()?.key)
 
     // ---- Photography Kit grip (Nov 29): per mode controls and menu navigation -------------------------------------
     // The dial (read over USB) and the lever step a control (its ruler or choices open to show it); the Rec button,
@@ -2303,7 +2283,7 @@ internal fun X14uCaptureLayout(
             com.rawr.camera.integration.GripEvents.Action.Focus -> {
                 when {
                     gripNavActive -> gripBack()
-                    // Dec 25 (user): in Photo, Pro and Burst the half press holds what it set until it is let go.
+                    // Dec 25 (user): in Photo and Burst the half press holds what it set until it is let go.
                     gripConfig.halfPress == com.rawr.camera.settings.model.GripButton.Focus && !isVideo && !pano &&
                         !night -> halfHold.press(state.focus.mode, state.focus.target, dispatch)
                     else -> gripRun(gripConfig.halfPress)
@@ -2737,7 +2717,7 @@ internal fun X14uCaptureLayout(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
-                // Photo / Pro only: in Video the viewfinder runs past this frame (16:9), so the loupe would sit off.
+                // Photo only: in Video the viewfinder runs past this frame (16:9), so the loupe would sit off.
                 if (loupeOpen && !isVideo) {
                     val target = state.focus.target
                     X14uFocusLoupe(
@@ -3129,11 +3109,17 @@ internal fun X14uCaptureLayout(
             if (modesOpen && !filmFull) {
                 val extras = LocalCaptureExtras.current
                 X14uModesPanel(
-                    current = currentX14uMode(state, extras.proUi, extras.pano, extras.burst, extras.night),
+                    current = modeNow,
+                    exposure = state.exposureControl.mode,
+                    supported = state.capabilities.supportedExposureModes,
                     enabled = !recordingLock,
                     orientation = orientation,
                     onSelect = { mode ->
                         selectX14uMode(mode, state, dispatch, extras)
+                        modesOpen = false
+                    },
+                    onDial = { item ->
+                        X14uDialState.choose(item, modeNow, state, dispatch, extras)
                         modesOpen = false
                     },
                     onClose = { modesOpen = false },
@@ -3509,19 +3495,6 @@ internal fun X14uCaptureLayout(
                 val run = nightRun
                 if (nightLongRun && run != null) X14uNightStrip(run, state.longExposure, orientation, stripModifier)
                 else X14uPanoStrip(panoSet, orientation, stripModifier)
-            } else if (panel == null && simplePhoto) {
-                // Shutter and ISO the camera picks (both in A, ISO in S, shutter in I) show dim in their places; tapping
-                // one switches to S or I with its editor open.
-                val live = exposureCells(state, quick, lensOptions, fiftyMp)
-                    .filter { (it.key == "ss" || it.key == "iso") && cells.none { c -> c.key == it.key } }
-                X14uPhotoRow(cells, live, currentKey, state, dispatch, enabled = !recordingLock && !panoLocked, modifier = rowModifier,
-                    onTap = onCellTap) { key ->
-                    val mode = if (key == "ss") ExposureMode.ShutterPriority else ExposureMode.IsoPriority
-                    if (mode in state.capabilities.supportedExposureModes) {
-                        dispatch(SetExposureMode(mode))
-                        selected = key
-                    }
-                }
             } else {
                 X14uCellRow(cells = cells, selectedKey = currentKey, orientation = orientation, modifier = rowModifier,
                     upright = panel == null, onTap = onCellTap)
@@ -3738,11 +3711,11 @@ internal fun X14uCaptureLayout(
                     MyPanelItem.RawHighlights, MyPanelItem.Shadows, MyPanelItem.FalseColour -> null
                 }
             }
-            // Tools panel, stock size and place: full width less 10 dp a side, its bottom 58 dp above the shutter's
-            // centre (over the exposure row and mode strip, within thumb reach). Above everything else. Dec 26 (user):
-            // 58, not stock's 67: the feet of the mode names showed under it (they end about 64 dp above the centre).
+            // Tools panel, stock size and place: full width less 10 dp a side, its bottom 52 dp above the shutter's
+            // centre (over the exposure row and mode dial, within thumb reach). Above everything else. Dec 26 (user):
+            // 52, not stock's 67, so it covers the mode dial (it ends about 56 dp above the centre).
             Box(
-                Modifier.fillMaxWidth().height(shutterCenter - 58.dp * s).padding(horizontal = 10.dp),
+                Modifier.fillMaxWidth().height(shutterCenter - 52.dp * s).padding(horizontal = 10.dp),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 androidx.compose.animation.AnimatedVisibility(
@@ -4476,254 +4449,6 @@ private fun X14uCellView(
     }
 }
 
-/** Photo mode: the A·M·S·I pill (exposure mode / priorities) at the left, that mode's cells centred, aperture at the right. */
-@Composable
-private fun X14uPhotoRow(
-    cells: List<X14uCell>,
-    live: List<X14uCell>,
-    selectedKey: String?,
-    state: CaptureUiState,
-    dispatch: CaptureDispatch,
-    enabled: Boolean,
-    modifier: Modifier,
-    onTap: (String) -> Unit,
-    onLiveTap: (String) -> Unit
-) {
-    val orientation = state.orientation
-    val aperture = cells.firstOrNull { it.key == "f" }
-    // Fixed places (Nov 19): shutter · EV · ISO, each set by you (a cell) or picked by the camera (dim).
-    Row(modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        X14uAmsiPill(state, dispatch, enabled)
-        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            Row(Modifier.fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                listOf("ss", "ev", "iso").forEach { k ->
-                    val cell = cells.firstOrNull { it.key == k }
-                    val dim = live.firstOrNull { it.key == k }
-                    if (cell != null) {
-                        X14uCellView(cell, cell.key == selectedKey, orientation, compact = false,
-                            modifier = Modifier.width(66.dp).fillMaxHeight(), upright = true, onTap = onTap)
-                    } else if (dim != null) X14uLiveValue(dim, orientation, enabled, onLiveTap)
-                }
-            }
-        }
-        Box(Modifier.size(1.dp, 22.dp).background(Color.White.copy(alpha = .15f)))
-        if (aperture != null) {
-            X14uCellView(aperture, aperture.key == selectedKey, orientation, compact = false,
-                modifier = Modifier.width(64.dp).fillMaxHeight(), upright = true, onTap = onTap)
-        }
-    }
-}
-
-/** A: a value auto exposure picked, dim and a size smaller than EV so it informs without drawing the eye. */
-@Composable
-private fun X14uLiveValue(cell: X14uCell, orientation: Orientation, enabled: Boolean, onTap: (String) -> Unit) {
-    val haptics = LocalCaptureHaptics.current
-    Box(
-        Modifier
-            .width(54.dp)
-            .fillMaxHeight()
-            .captureClickable(shape = CaptureTextRippleShape, enabled = enabled) {
-                haptics.selection()
-                onTap(cell.key)
-            }
-            .semantics { contentDescription = "Auto ${cell.label} ${cell.value}. Tap to set it yourself." },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(Modifier.then(if (orientation == Orientation.Landscape) Modifier.wrapContentSize(unbounded = true) else Modifier)
-            .uprightInLandscape(orientation), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(cell.value, fontFamily = X14uReadoutFont, fontSize = dpText(14f), lineHeight = dpText(17f), maxLines = 1,
-                softWrap = false, overflow = TextOverflow.Clip, color = Color.White.copy(alpha = .38f))
-            Text(cell.label, fontFamily = X14uFont, fontSize = dpText(10f), lineHeight = dpText(12f), maxLines = 1,
-                color = Color.White.copy(alpha = .25f))
-        }
-    }
-}
-
-/**
- * Photo's exposure modes (Nov 19): S · A · I, auto in the middle (full manual is the Pro mode). Modes the camera can't
- * run are greyed. Pano's MODE chips use the same list.
- */
-private val PHOTO_EXPOSURE_MODES = listOf(
-    ExposureMode.ShutterPriority to "S", ExposureMode.Auto to "A", ExposureMode.IsoPriority to "I"
-)
-
-/** S · A · I: a pill in Minimal, a drum in a window in Classic and Bronze ([X14uAmsiDrum]). */
-@Composable
-private fun X14uAmsiPill(state: CaptureUiState, dispatch: CaptureDispatch, enabled: Boolean) {
-    if (isClassicStyle()) {
-        X14uAmsiDrum(state, dispatch, enabled)
-        return
-    }
-    val haptics = LocalCaptureHaptics.current
-    val supported = state.capabilities.supportedExposureModes
-    val current = state.exposureControl.mode
-    Row(
-        Modifier.height(40.dp)
-            .background(Color.White.copy(alpha = .08f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PHOTO_EXPOSURE_MODES.forEach { (mode, letter) ->
-            val on = mode == current
-            val usable = enabled && mode in supported
-            Box(
-                Modifier
-                    .size(32.dp, 34.dp)
-                    .background(if (on) CaptureColors.Accent.copy(alpha = .22f) else Color.Transparent, RoundedCornerShape(17.dp))
-                    .captureClickable(shape = RoundedCornerShape(17.dp), enabled = usable) {
-                        if (!on) {
-                            haptics.selection()
-                            dispatch(SetExposureMode(mode))
-                        }
-                    }
-                    .semantics {
-                        contentDescription = "Exposure mode $letter"
-                        role = Role.RadioButton
-                        selected = on
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    letter,
-                    fontFamily = X14uFont,
-                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                    fontSize = dpText(15f),
-                    color = when {
-                        on -> CaptureColors.Accent
-                        usable -> Color.White.copy(alpha = .75f)
-                        else -> Color.White.copy(alpha = .25f)
-                    },
-                    modifier = Modifier.uprightInLandscape(state.orientation)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Classic / Bronze (Nov 19, approved mockup): S · A · I printed on a drum behind a window with knurled ends, as the
- * rulers. The mode in use sits at the index marks; its neighbours turn away toward the ends (only what fits between
- * the knurls is printed, so nothing is cut). Drag it sideways to turn it a mode at a time, or tap a letter. Modes the
- * camera can't run are greyed and skipped.
- */
-@Composable
-private fun X14uAmsiDrum(state: CaptureUiState, dispatch: CaptureDispatch, enabled: Boolean) {
-    val haptics = LocalCaptureHaptics.current
-    val measurer = rememberTextMeasurer()
-    val supported = state.capabilities.supportedExposureModes
-    val current = state.exposureControl.mode
-    val selectedIndex = PHOTO_EXPOSURE_MODES.indexOfFirst { it.first == current }.coerceAtLeast(0)
-    var drag by remember { mutableStateOf(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    val latestIndex by rememberUpdatedState(selectedIndex)
-    val supportedNow by rememberUpdatedState(supported)
-    val orientation = state.orientation
-    val knurl = 14.dp
-    val lit = dpText(17f)
-    val plain = dpText(14f)
-    // The next usable mode from [from] in [direction], or null at the end.
-    fun next(from: Int, direction: Int): Int? {
-        var i = from + direction
-        while (i in PHOTO_EXPOSURE_MODES.indices) {
-            if (PHOTO_EXPOSURE_MODES[i].first in supportedNow) return i
-            i += direction
-        }
-        return null
-    }
-    val choose: (Int) -> Unit = { i ->
-        val mode = PHOTO_EXPOSURE_MODES[i].first
-        if (mode != state.exposureControl.mode && mode in supportedNow) {
-            haptics.detent()
-            dispatch(SetExposureMode(mode))
-        }
-    }
-    val chooseNow by rememberUpdatedState(choose)
-    Box(
-        Modifier
-            .size(114.dp, 44.dp)
-            .classicWindow(knurlWidth = knurl)
-            .semantics {
-                contentDescription = "Exposure mode ${PHOTO_EXPOSURE_MODES[selectedIndex].second}. Drag or tap a letter to change."
-            }
-    ) {
-        Canvas(
-            Modifier
-                .fillMaxSize()
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    detectTapGestures { tap ->
-                        // A tap on a letter left or right of the index chooses it (one step that way).
-                        val dx = tap.x - size.width / 2f
-                        if (abs(dx) > 12.dp.toPx()) next(latestIndex, if (dx > 0) 1 else -1)?.let(chooseNow)
-                    }
-                }
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    val step = 30.dp.toPx()
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragging = true; drag = 0f },
-                        onDragEnd = { dragging = false; drag = 0f },
-                        onDragCancel = { dragging = false; drag = 0f }
-                    ) { change, delta ->
-                        change.consume()
-                        drag += delta
-                        // Dragging left turns the drum toward the letter on the right, as the rulers.
-                        if (abs(drag) >= step * .6f) {
-                            val direction = if (drag < 0) 1 else -1
-                            val target = next(latestIndex, direction)
-                            if (target != null) {
-                                chooseNow(target)
-                                drag += direction * step
-                            } else drag = drag.coerceIn(-step * .6f, step * .6f)
-                        }
-                    }
-                }
-        ) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            // Printable half-width: inside the 3 dp rim and the knurls, with a margin; the drum turns marks away up
-            // to 1.25 rad, as the ruler's drum.
-            val half = cx - (3.dp + knurl + 4.dp).toPx()
-            val radius = half / kotlin.math.sin(1.25f)
-            val spacing = 30.dp.toPx()
-            val offset = if (dragging) drag.coerceIn(-spacing, spacing) else 0f
-            PHOTO_EXPOSURE_MODES.forEachIndexed { i, (mode, letter) ->
-                val along = (i - selectedIndex) * spacing + offset
-                val angle = along / radius
-                if (abs(angle) > 1.25f) return@forEachIndexed
-                val x = cx + radius * kotlin.math.sin(angle)
-                val depth = kotlin.math.cos(angle)
-                val on = i == selectedIndex
-                val usable = enabled && mode in supported
-                val style = TextStyle(
-                    fontFamily = X14uFont,
-                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                    fontSize = (if (on) lit else plain) * (.7f + .3f * depth)
-                )
-                val layout = measurer.measure(letter, style)
-                val w = layout.size.width / 2f
-                if (abs(x - cx) + w > half) return@forEachIndexed
-                val color = when {
-                    on && !dragging -> CaptureColors.Accent
-                    usable -> ClassicColors.Engraved
-                    else -> Color.White.copy(alpha = .3f)
-                }
-                val turn = if (orientation == Orientation.Landscape) DeviceLandscapeSide.turnDegrees else 0f
-                rotate(turn, Offset(x, cy)) {
-                    drawText(layout, color = color.copy(alpha = color.alpha * depth.coerceIn(.3f, 1f)),
-                        topLeft = Offset(x - w, cy - layout.size.height / 2f))
-                }
-            }
-            // Index marks at the centre, top and bottom (the accent, as the ruler's needle).
-            val mark = 5.dp.toPx()
-            val inset = 5.dp.toPx()
-            drawLine(CaptureColors.Accent, Offset(cx, inset), Offset(cx, inset + mark), 1.5.dp.toPx())
-            drawLine(CaptureColors.Accent, Offset(cx, size.height - inset - mark), Offset(cx, size.height - inset), 1.5.dp.toPx())
-        }
-    }
-}
-
 // ---- Editors ---------------------------------------------------------------------------------------------------
 
 private fun numberOf(id: String): Double? = id.substringAfter(':', "").toDoubleOrNull()
@@ -5103,7 +4828,6 @@ private fun focusLabel(diopters: Float): String {
     return if (m < 1f) "${(m * 100).roundToInt()}cm" else if (m < 10f) "%.1fm".format(m).replace(".0m", "m") else "${m.roundToInt()}m"
 }
 
-private const val PHOTO_FOCUS_KEY = "photo.focus"
 private const val ZOOM_KEY = "zoom"
 /** X14U (Nov 29): the merge frame-count ruler (from the shutter row's frames button). */
 private const val FRAMES_KEY = "frames"
@@ -5135,20 +4859,6 @@ private fun zoomRuler(zoom: Float, chain: List<Pair<String, Float>>, onZoom: (Fl
         onReset = { onZoom(lens) },
         onIndex = { new, _ -> onZoom(zAt(new)) }
     )
-}
-
-/** Photo: AF · AF-L · MF, with the focus ruler under them in MF. */
-private fun photoFocusEditor(state: CaptureUiState, dispatch: CaptureDispatch, onMfTouch: () -> Unit = {}): X14uEditor {
-    val modes = buildList {
-        add(FocusMode.Af)
-        add(FocusMode.AfLock)
-        if (state.capabilities.manualFocus.supported) add(FocusMode.Mf)
-    }
-    val labels = modes.map { when (it) { FocusMode.Af -> "AF"; FocusMode.AfLock -> "AF-L"; FocusMode.Mf -> "MF" } }
-    val chips = X14uEditor.Chips(labels, modes.indexOf(state.focus.mode)) { i ->
-        if (modes[i] != state.focus.mode) dispatch(SetFocusMode(modes[i]))
-    }
-    return X14uEditor.Stacked(chips, if (state.focus.mode == FocusMode.Mf) focusRuler(state, dispatch, onMfTouch) else null)
 }
 
 private fun focusRuler(state: CaptureUiState, dispatch: CaptureDispatch, onMfTouch: () -> Unit = {}): X14uEditor {
@@ -6070,28 +5780,22 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMountain(center
 
 // ---- Idle control area -----------------------------------------------------------------------------------------
 
-/** Idle control area: Photo / Video (tap or swipe, stock size), or the last take's summary. */
+/** Idle control area: the mode dial (or the name of a mode that isn't on it), or the last take's summary. */
 @Composable
 private fun X14uIdleControlArea(
     state: CaptureUiState,
     dispatch: CaptureDispatch,
     video: VideoControlState,
     showNumbers: Boolean,
-    enabled: Boolean,
-    /** Classic video: the slim band (no handle). */
-    folded: Boolean = false
+    enabled: Boolean
 ) {
-    val haptics = LocalCaptureHaptics.current
     val extras = LocalCaptureExtras.current
-    val classic = isClassicStyle()
-    val current = currentX14uMode(state, extras.proUi, extras.pano, extras.burst, extras.night)
-    // Every mode, in the user's order (long-press one and drag it to move it, as the preset cards).
-    val modeContext = LocalContext.current
-    remember(modeContext) { X14uModeOrder.init(modeContext) }
-    val stripModes = X14uModeOrder.visible
+    val current = currentX14uMode(state, extras.pano, extras.burst, extras.night)
+    // The modes the user keeps on the dial, in the user's order.
+    val dialModes = X14uModeOrder.visible
     var dismissed by remember { mutableStateOf<VideoTakeSummary?>(null) }
-    // Dec 11: the mode stays Pro while a hot pixel teach is armed (cancel with its badge).
-    val stripEnabled = enabled && !com.rawr.camera.night.HotPixelTeach.armed
+    // Dec 11: the mode stays Photo while a hot pixel teach is armed (cancel with its badge).
+    val dialEnabled = enabled && !com.rawr.camera.night.HotPixelTeach.armed
     val take = video.lastTake
     LaunchedEffect(take) {
         if (take != null) {
@@ -6105,45 +5809,15 @@ private fun X14uIdleControlArea(
         video.recording && video.diagnostics && showNumbers -> X14uDiagnosticsLine(video)
         showTake -> X14uTakeSummary(take!!) { dismissed = take }
         else -> {
-            var travel by remember { mutableStateOf(0f) }
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(stripEnabled, current, stripModes) {
-                        if (!stripEnabled) return@pointerInput
-                        detectHorizontalDragGestures(
-                            onDragStart = { travel = 0f },
-                            onDragEnd = {
-                                val threshold = 40.dp.toPx()
-                                val index = stripModes.indexOf(current)
-                                val target = when {
-                                    travel < -threshold -> stripModes.getOrNull(index + 1)
-                                    travel > threshold -> stripModes.getOrNull(index - 1)
-                                    else -> null
-                                }
-                                if (target != null && target != current) {
-                                    haptics.selection()
-                                    selectX14uMode(target, state, dispatch, extras)
-                                }
-                                travel = 0f
-                            }
-                        ) { change, delta ->
-                            change.consume()
-                            travel += delta
-                        }
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                if (!folded) {
-                    Box(Modifier.size(20.dp, 3.dp).background(Color.White.copy(alpha = .3f), RoundedCornerShape(2.dp)))
-                    Spacer(Modifier.height(10.dp))
-                }
-                X14uModeRow(stripModes, current, stripEnabled, classic) { mode ->
-                    haptics.selection()
-                    selectX14uMode(mode, state, dispatch, extras)
-                }
-            }
+            // Dec 26 (user, as stock): a mode that isn't on the dial shows its name and a ✕ back to the one before.
+            if (current !in dialModes) X14uModeAway(current, dialEnabled, state.orientation, onBack = {
+                selectX14uMode(X14uDialState.lastOnDial.takeIf { it in dialModes } ?: X14uMode.Photo, state, dispatch, extras)
+            })
+            else X14uModeDial(
+                dialModes, current, state.exposureControl.mode, state.capabilities.supportedExposureModes, dialEnabled,
+                state.orientation, onSelect = { X14uDialState.choose(it, current, state, dispatch, extras) },
+                modifier = Modifier.fillMaxSize(), handle = true
+            )
         }
     }
 }
@@ -6266,7 +5940,7 @@ private fun X14uShutterRow(
     /** Night: the press (start, or stop and merge while a run goes). */
     onNightPress: () -> Unit = {},
     nightRunning: Boolean = false,
-    /** Photo and Pro (Dec 25): the viewfinder's picture, on the thumbnail from the press until the photo is saved. */
+    /** Photo (Dec 25): the viewfinder's picture, on the thumbnail from the press until the photo is saved. */
     pressSnapshot: (((android.graphics.Bitmap?) -> Unit) -> Unit)? = null
 ) {
     // Dec 14: a long-exposure merge taking its frames: the shutter is a stop button (LongBurstRun).
@@ -6524,115 +6198,6 @@ internal class X14uVideoLock {
         chips = emptyList()
         active = false
     }
-}
-
-/**
- * The mode names in even slots (Nov 19). Tap = that mode. Long-press and drag = move it along the strip (the others make
- * room); the order is kept (X14uModeOrder).
- */
-@Composable
-internal fun X14uModeRow(
-    modes: List<X14uMode>,
-    current: X14uMode,
-    enabled: Boolean,
-    classic: Boolean,
-    onSelect: (X14uMode) -> Unit
-) {
-    val haptics = LocalCaptureHaptics.current
-    // Dec 5 (user): the strip fits its room (Video 16:9 steps the slot in past the picture's bottom corner marks and the
-    // last mode was cut off): the slots narrow to fit, down to 62 dp (Dec 10: 54 dp squeezed "Motion" with seven modes);
-    // past that the strip scrolls (about six in view), the current mode kept in view.
-    androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
-    // Dec 12 (user: "Long exp." at full size crowded Burst and Pano): a long name gets a slot half again as wide, so the
-    // gaps between names stay even.
-    fun wide(m: X14uMode) = m.label.length > 7 && ' ' in m.label && m.label.length <= 9
-    val extra = modes.count(::wide) * 0.45f
-    val fitSlot = maxWidth / (modes.size + extra).coerceAtLeast(1f)
-    val slot = fitSlot.coerceIn(62.dp, 66.dp)
-    val scrolls = fitSlot < 62.dp
-    val scroll = androidx.compose.foundation.rememberScrollState()
-    val stepPx = with(LocalDensity.current) { slot.toPx() }
-    val order = remember(modes) { modes.toMutableStateList() }
-    // Followed in screen coordinates (RowReorder): moving a mode no longer jumps back and forth.
-    val reorderScope = androidx.compose.runtime.rememberCoroutineScope()
-    val reorder = remember(stepPx, scrolls) { RowReorder<X14uMode>(stepPx, reorderScope, scroll = scroll.takeIf { scrolls }) }
-    val modesNow by rememberUpdatedState(modes)
-    val selectNow by rememberUpdatedState(onSelect)
-    val currentNow by rememberUpdatedState(current)
-    if (scrolls) LaunchedEffect(current, stepPx) {
-        val index = order.indexOf(current).coerceAtLeast(0)
-        scroll.animateScrollTo((index * stepPx - (constraints.maxWidth - stepPx) / 2f).toInt().coerceAtLeast(0))
-    }
-    Row(
-        Modifier.then(if (scrolls) Modifier.horizontalScroll(scroll, enabled = reorder.dragging == null) else Modifier),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        order.forEach { mode ->
-            key(mode) {
-                val isSelected = current == mode
-                val dragging = reorder.dragging == mode
-                Box(
-                    Modifier
-                        .zIndex(if (dragging) 1f else 0f)
-                        .pointerInput(mode, enabled) {
-                            if (!enabled) return@pointerInput
-                            detectTapGestures { if (mode != currentNow) selectNow(mode) }
-                        }
-                        .then(with(reorder) {
-                            Modifier.reorderSlot(
-                                key = mode,
-                                enabled = enabled,
-                                order = order,
-                                onStart = { haptics.selection() },
-                                onMove = { from, to ->
-                                    order.add(to, order.removeAt(from))
-                                    haptics.selection()
-                                },
-                                onEnd = { if (order.toList() != modesNow) X14uModeOrder.set(order.toList()) },
-                                onCancel = {
-                                    order.clear()
-                                    order.addAll(modesNow)
-                                }
-                            )
-                        })
-                        .graphicsLayer {
-                            translationX = reorder.translation(mode)
-                            val k = if (dragging) 1.12f else 1f
-                            scaleX = k
-                            scaleY = k
-                        }
-                        .width(if (wide(mode)) slot * 1.45f else slot)
-                        .height(36.dp)
-                        .semantics {
-                            role = Role.Tab
-                            this.selected = isSelected
-                            contentDescription = mode.label + ". Long-press and drag to move."
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Dec 12 (user: the full name): "Long exposure" on two lines in its slot; the slots stay one
-                    // width, which dragging a mode along the strip relies on.
-                    val twoLines = mode.label.length > 9 && ' ' in mode.label
-                    // "Long exp." (Dec 12, user): one line at the other modes' size, in its wider slot.
-                    Text(
-                        if (twoLines) mode.label.replaceFirst(' ', '\n') else mode.label,
-                        softWrap = false,
-                        fontFamily = X14uFont,
-                        fontSize = dpText(if (twoLines) 12.5f else 15f),
-                        lineHeight = dpText(13.5f),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        maxLines = if (twoLines) 2 else 1,
-                        color = when {
-                            isSelected -> if (enabled) CaptureColors.Accent else CaptureColors.Accent.copy(alpha = .4f)
-                            classic -> ClassicColors.Engraved.copy(alpha = if (enabled) .85f else .25f)
-                            else -> Color.White.copy(alpha = if (enabled) .85f else .25f)
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
 }
 
 /** X14U (Nov 29): the frames one merged photo takes, 2 to 30 (a lens cap shows in the value: "15 · 8 max"). */

@@ -327,7 +327,7 @@ private fun GripControlsGroup(state: SettingsUiState) {
     val r = GripControlSettings.resolve(mode, legacyDial, videoLock.enabled)
     SettingsGroup(
         title = "Grip controls",
-        description = "What the dial, zoom lever, Rec button and half press do. Photo, Pro, Video, Burst and Pano each keep their own."
+        description = "What the dial, zoom lever, Rec button and half press do. Photo, Video, Burst and Pano each keep their own."
     ) {
         Column(Modifier.padding(horizontal = SettingsRowHorizontalPadding, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {

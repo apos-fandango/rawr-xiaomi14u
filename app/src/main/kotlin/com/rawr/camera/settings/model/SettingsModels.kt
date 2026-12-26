@@ -875,7 +875,7 @@ data class SettingsValues(
     val videoResolutionId: String = "1080p",
     val videoFps: Int = 30,
     val videoEncoder: VideoEncoderConfig = VideoEncoderConfig(),
-    /** X14U: photo mode on the new (Pro) capture screen; false = the classic Rawr Photo screen. */
+    /** Until Dec 26 Photo and Pro were two modes; kept for settings saved before. */
     val x14uProUi: Boolean = true,
     /** X14U: the Look / Exposure set of each mode not active now (ModeLooks), see ModeLook. */
     val x14uModeLooks: Map<String, ModeLook> = emptyMap(),

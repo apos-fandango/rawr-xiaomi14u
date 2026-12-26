@@ -24,7 +24,7 @@ internal fun HotPixelSettings() {
         description = "Photos learn stuck pixels by themselves: one that stands out alone in two photos is fixed in " +
             "the JPEG and the DNG from then on. Merged photos also find warm pixels, faint dots that show in dark " +
             "shots (on 50 MP each is a small cluster); one found in two merges is fixed in single photos too. " +
-            "To teach a lens at once, tap Learn: the camera switches to Pro at " +
+            "To teach a lens at once, tap Learn: the camera switches to Photo at " +
             "1/2 s, ISO 800, merge off; cover the lens completely and take one photo. Your settings come back after."
     ) {
         maps.forEachIndexed { i, m ->
@@ -42,11 +42,11 @@ internal fun HotPixelSettings() {
             )
         }
         if (maps.isNotEmpty()) SettingDivider()
-        // Armed (the camera waits in Pro at 1/2 s, ISO 800): cancel here too, or with the badge in the viewfinder.
+        // Armed (the camera waits in Photo at 1/2 s, ISO 800): cancel here too, or with the badge in the viewfinder.
         val armedNow = remember(refresh) { HotPixelTeach.refresh(filesDir); HotPixelTeach.armed }
         if (armedNow) SettingsRow(
             title = "Learning from the next photo",
-            value = "The camera waits in Pro at 1/2 s, ISO 800, merge off",
+            value = "The camera waits in Photo at 1/2 s, ISO 800, merge off",
             testTag = "hot_pixels_armed",
             trailing = {
                 CompactPill("Cancel", selected = false) {

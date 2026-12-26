@@ -371,7 +371,7 @@ internal fun ModeSelectorStrip(
 ) {
     val haptics = LocalCaptureHaptics.current
     val extras = LocalCaptureExtras.current
-    val current = currentX14uMode(state, extras.proUi, extras.pano, extras.burst, extras.night)
+    val current = currentX14uMode(state, extras.pano, extras.burst, extras.night)
     Row(
         modifier
             .testTag(CaptureTestTags.MODE_SELECTOR)
@@ -379,7 +379,6 @@ internal fun ModeSelectorStrip(
         horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // X14U: PRO (new screen) · PHOTO (this classic screen) · VIDEO (new screen).
         X14uMode.entries.filter { it != X14uMode.Pano && it != X14uMode.Burst && it != X14uMode.Night && it != X14uMode.Motion }.forEach { mode ->
             val isSelected = current == mode
             val label = mode.label.uppercase()

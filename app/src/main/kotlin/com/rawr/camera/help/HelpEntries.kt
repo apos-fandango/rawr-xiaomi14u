@@ -48,14 +48,11 @@ object HelpEntries {
     val all: List<HelpEntry> = listOf(
         // Shooting
         e("photo", HelpTopic.Shooting, "Photo", listOf("MODE"), listOf(
-            "The everyday mode. Rawr reads the camera's RAW data and develops it itself, so colour, tone and noise come from Rawr, not the phone's processing. Each mode keeps its own Look, exposure and white balance.",
-            "Exposure modes (the S · A · I pill): A auto: the camera picks shutter and ISO. S shutter priority: you set the shutter, ISO follows. I ISO priority: you set the ISO, the shutter follows. For full manual control use Pro."
-        ), "Merge: Rexture or HDR+ and the number of frames (beside the shutter). Format: JPEG / DNG in the top bar.",
-            listOf("still", "picture", "shot", "auto", "priority", "shutter priority", "iso priority", "exposure mode")),
-        e("pro", HelpTopic.Shooting, "Pro", listOf("MODE"), listOf(
-            "Full manual control (the manual mode; Photo has only S, A and I). Tap a value in the exposure row to set it on its ruler: shutter (S), ISO (I), aperture (F), white balance and focus. A on the shutter or ISO ruler locks the running value; tap again for auto. On the white balance ruler, WB and TINT on the right pick what it sets: A on WB is auto white balance (Kelvin and tint), A on TINT puts back the tint the camera measured and keeps your Kelvin. While WB is on auto or a preset, TINT is a shift on top of it and the camera keeps measuring: MG is green to magenta, AB is blue to amber, and A sets the one shown back to 0. The shift is kept per mode and saved in profiles; a white balance set by hand ignores it. Under the value, what you set by hand is in red: the Kelvin, and a tint as −7G (green) or +7M (magenta). With a shift on, WB reads WB± there; TINT on the ruler shows its values."
-        ), "Exposure row cells; A toggles; MF ruler with the focus loupe and peaking.",
-            listOf("manual", "shutter", "iso", "aperture", "white balance", "tint", "wb shift", "awb", "amber", "magenta", "m mode")),
+            "The everyday mode. Rawr reads the camera's RAW data and develops it itself, so colour, tone and noise come from Rawr, not the phone's processing. Looks, film and the AE options are the same in every mode; exposure mode, white balance and self-timer are kept per mode.",
+            "Exposure modes, on the mode dial. A auto: the camera picks shutter and ISO. S shutter priority: you set the shutter, ISO follows. I ISO priority: you set the ISO, the shutter follows. M manual: you set both. The dial follows the values too: set a shutter speed on its ruler and it turns to S. (Until December 2026 this was two modes, Photo and Pro.)",
+            "Tap a value in the exposure row to set it on its ruler: shutter (S), ISO (I), aperture (F), white balance and focus. A on the shutter or ISO ruler locks the running value; tap again for auto. On the white balance ruler, WB and TINT on the right pick what it sets: A on WB is auto white balance (Kelvin and tint), A on TINT puts back the tint the camera measured and keeps your Kelvin. While WB is on auto or a preset, TINT is a shift on top of it and the camera keeps measuring: MG is green to magenta, AB is blue to amber, and A sets the one shown back to 0. The shift is kept per mode and saved in profiles; a white balance set by hand ignores it. Under the value, what you set by hand is in red: the Kelvin, and a tint as −7G (green) or +7M (magenta). With a shift on, WB reads WB± there; TINT on the ruler shows its values."
+        ), "Exposure row cells; A toggles. Merge: Rexture or HDR+ and the number of frames (beside the shutter). Format: JPEG / DNG in the top bar.",
+            listOf("still", "picture", "shot", "auto", "priority", "shutter priority", "iso priority", "exposure mode", "pro", "manual", "shutter", "iso", "aperture", "white balance", "tint", "wb shift", "awb", "amber", "magenta", "m mode")),
         e("night", HelpTopic.Shooting, "Astro", listOf("MODE"), listOf(
             "For the night sky, on a tripod (it was called Night until Dec 23). Stars plans a set of long frames for the light, then aligns and merges them; Auto runs about 4 minutes, shorter times are on the time row above the shutter. For a night photo in the hand, use Photo: it merges up to 30 frames.",
             "The shot starts only on a steady phone. Pressed in the hand, it waits up to 10 s for the phone to be still (WAIT and the seconds left at the top) and then gives up without a photo (NOT STEADY). Press again to cancel the wait. The top line says TOO BRIGHT while the scene is too bright for the night sky, else the plan's ISO.",
@@ -67,7 +64,7 @@ object HelpEntries {
         ), "Time: Auto, 30 s … 4 min. Stop merges the frames already taken.",
             listOf("astro", "night", "star view", "stars", "dark", "tripod", "sky", "milky way", "star trails", "trails", "3x", "telephoto", "lens", "corners", "vignetting", "flat")),
         e("long-exposure", HelpTopic.Shooting, "Long exposure", listOf("MODE"), listOf(
-            "Its own mode on the mode strip (not part of Astro). It blends many frames into one long exposure. Smooth averages them, so water, clouds and crowds turn silky. Light trails keep each spot's brightest moment, so car lights and fireworks draw lines. Still things stay sharp; a tripod helps for longer ones."
+            "Its own mode (not part of Astro). It blends many frames into one long exposure. Smooth averages them, so water, clouds and crowds turn silky. Light trails keep each spot's brightest moment, so car lights and fireworks draw lines. Still things stay sharp; a tripod helps for longer ones."
         ), "Plan: Smooth / Light trails. Length: on the time row above the shutter.",
             listOf("long exp", "motion blur", "light trails", "car lights", "water", "waterfall", "clouds", "smooth", "nd")),
         e("burst", HelpTopic.Shooting, "Burst", listOf("MODE"), listOf(
@@ -102,8 +99,12 @@ object HelpEntries {
         ), "Resolution and fps; shutter angle; stabilisation; Settings → Video Encoder → real-time profiles.",
             listOf("movie", "recording", "4k", "1080p", "open gate", "raw video"), SettingsSection.VideoEncoder),
         e("modes-panel", HelpTopic.Shooting, "Modes panel", listOf("CONTROLS"), listOf(
-            "Swipe up on the picture to see every mode. Tap an icon to open it. ✓ takes a mode off the mode strip, + puts it back; Photo always stays. Hold a name in the strip preview and drag it to move it."
-        ), null, listOf("modes", "swipe up", "mode strip", "hide mode", "reorder modes")),
+            "Swipe up on the picture to see every mode. Tap an icon to open it. ✓ takes a mode off the mode dial, + puts it back; Photo always stays. Hold a mode on the dial at the foot and drag it to move it."
+        ), null, listOf("modes", "swipe up", "mode strip", "mode dial", "hide mode", "reorder modes")),
+        e("mode-dial", HelpTopic.Shooting, "Mode dial", listOf("CONTROLS"), listOf(
+            "The dial above the shutter holds the modes, with Photo as its exposure modes: M manual, S shutter priority, A auto, I ISO priority. Turn it with a finger, or tap a mode on it. The camera changes when the dial comes to rest, not at every mode it passes.",
+            "Hold a mode and drag it to move it along the dial; M S A I move together. The Modes panel (swipe up on the picture) sets which modes are on the dial. A mode opened from there that isn't on it shows its name instead, with a ✕ back to the mode you had before."
+        ), null, listOf("dial", "drum", "mode", "modes", "pasm", "m s a i", "manual", "auto", "priority", "mode strip", "close", "x")),
         e("merges", HelpTopic.Shooting, "Merges: Rexture and HDR+", listOf("PROCESSING"), listOf(
             "Merging several frames lowers noise and keeps highlights. Rexture keeps fine texture and grain natural; HDR+ Quality is the classic merge. More frames give a cleaner result but take longer; single frame is fastest.",
             "With a shutter longer than the viewfinder's (a few seconds and up), the frames are taken after the press, one after another, so 30 frames at 30 s take 15 minutes. While they are taken the shutter shows a stop square: press it to stop, and the frames already taken are merged."
@@ -111,7 +112,7 @@ object HelpEntries {
             listOf("rexture", "hdr+", "frames", "multi frame", "noise", "merge")),
         e("50mp", HelpTopic.Shooting, "50 MP and 25 MP", listOf("LENS"), listOf(
             "The 1x, 0.5x and 3x can take real full-size 50 MP RAW. It looks about as detailed as 12 MP at normal size but cleaner when you crop or print. \"25\" keeps a 50 MP DNG and scales the JPEG to 25 MP. Film simulation works on 50 / 25 MP shots too.",
-            "With 50 MP on, the lens can run in its 50 MP mode the whole time in Photo and Pro: the viewfinder and autofocus stay live and the shutter takes the 50 MP photo at once, merges included. The phone warms faster in this mode; turn 50 MP off when you don't need it. Video, Burst, Pano and Night always use the normal 12 MP mode.",
+            "With 50 MP on, the lens can run in its 50 MP mode the whole time in Photo: the viewfinder and autofocus stay live and the shutter takes the 50 MP photo at once, merges included. The phone warms faster in this mode; turn 50 MP off when you don't need it. Video, Burst, Pano and Night always use the normal 12 MP mode.",
             "50 MP is for good light: the 50 MP mode goes no higher than ISO 800 on the 1x and ISO 400 on the 0.5x and 3x, so in dim light the photo takes a longer shutter (up to 1/15 s) and past that comes out darker than the viewfinder."
         ), "The 50 MP chip on the lens row: 12 · 50 · 25.",
             listOf("50mp", "full size", "high resolution", "25mp", "crop")),
@@ -232,7 +233,7 @@ object HelpEntries {
         ), null, listOf("digital gain", "iso", "extended iso", "high iso", "dcg", "gain")),
         e("grip", HelpTopic.Controls, "Photography Kit grip", listOf("ACCESSORY"), listOf(
             "With the Xiaomi Photography Kit grip on USB, its dial sets EV, shutter, ISO, WB, aperture, focus or zoom, the lever zooms, and its buttons shoot and record.",
-            "Half press works as on a camera: in Photo, Pro and Burst it focuses, then keeps focus and exposure while you hold it (AE-L and AF-L show on the picture), so you can reframe and press fully. Let go and both go back to auto. The EV dial still works while you hold. In Video it only focuses.",
+            "Half press works as on a camera: in Photo and Burst it focuses, then keeps focus and exposure while you hold it (AE-L and AF-L show on the picture), so you can reframe and press fully. Let go and both go back to auto. The EV dial still works while you hold. In Video it only focuses.",
             "Half press focuses where you last tapped. To put the point back in the middle, tap its box, or set Rec button or Rec button hold to Centre focus (Settings → Display & Control → Grip controls)."
         ), null, listOf("centre focus", "center", "focus point", "grip", "usb", "dial", "zoom lever", "xiaomi photography kit", "half press", "ae-l", "ae lock", "exposure lock", "recompose")),
         e("styles", HelpTopic.Controls, "Styles: Minimal, Classic, Bronze", listOf("DISPLAY"), listOf(

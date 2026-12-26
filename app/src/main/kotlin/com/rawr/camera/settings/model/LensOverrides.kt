@@ -146,7 +146,7 @@ fun LensProfile.runAsResolved(lenses: List<LensProfile>): LensProfile? {
 }
 
 /**
- * The chosen option runs this lens as another one all the time while chosen (Photo / Pro), not only for the shot:
+ * The chosen option runs this lens as another one all the time while chosen (Photo), not only for the shot:
  * X14U 3x 50 MP "Camera preview" (a camera-processed companion viewfinder; a "Rawr view" one,
  * [LensSession.companionPerShot], runs only for the shot), or a [LensSession.runWhileChosen] lens (Dec 15: 50 MP with
  * Rawr's own RAW viewfinder and live AF in one session).

@@ -202,7 +202,6 @@ class MainActivity : ComponentActivity() {
             val recording by captureViewModel.recording.state.collectAsStateWithLifecycle()
             val videoAudioInput by captureViewModel.videoAudioInput.collectAsStateWithLifecycle()
             val videoDiagnostics by captureViewModel.videoDiagnostics.collectAsStateWithLifecycle()
-            val proUi by captureViewModel.proUi.collectAsStateWithLifecycle()
             val pano by captureViewModel.pano.collectAsStateWithLifecycle()
             val burst by captureViewModel.burst.collectAsStateWithLifecycle()
             val night by captureViewModel.night.collectAsStateWithLifecycle()
@@ -277,7 +276,6 @@ class MainActivity : ComponentActivity() {
                         lastTake = recording.lastTake
                     ),
                     extras = com.rawr.camera.ui.CaptureExtras(
-                    proUi = proUi,
                     tools = tools,
                     onSetPhotoAspect = captureViewModel::setPhotoAspect,
                     onSetPanoProjection = captureViewModel::setPanoProjection,
@@ -290,7 +288,6 @@ class MainActivity : ComponentActivity() {
                     stillsHint = stillsHint,
                     onStillsHintShown = captureViewModel::stillsHintShown,
                     onDigitalZoom = captureViewModel::setDigitalZoom,
-                    onSetProUi = captureViewModel::setProUi,
                     night = night,
                     onSetNight = captureViewModel::setNight,
                     pano = pano,

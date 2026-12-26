@@ -47,16 +47,20 @@ import com.rawr.camera.model.Orientation
 
 /**
  * X14U (Dec 13): the Modes panel (swipe up on the picture). Every mode as an icon with its name: tap = open it; the
- * badge puts it on the mode strip (✓) or takes it off (+; Photo always stays, two modes at least). The strip itself
- * sits at the panel's foot as the live preview: long-press a name and drag it to move it, as on the real strip.
+ * badge puts it on the mode dial (✓) or takes it off (+; Photo always stays, two modes at least). The dial itself
+ * sits at the panel's foot as the live preview: long-press a mark and drag it to move it, as on the real one.
  * Minimal: rounded-square plates; Classic / Bronze: glass dials with a metal rim and an engraved title.
  */
 @Composable
 internal fun X14uModesPanel(
     current: X14uMode,
+    /** For the dial at the foot: Photo's exposure mode and those the camera has. */
+    exposure: com.rawr.camera.model.ExposureMode,
+    supported: Set<com.rawr.camera.model.ExposureMode>,
     enabled: Boolean,
     orientation: Orientation,
     onSelect: (X14uMode) -> Unit,
+    onDial: (X14uDialItem) -> Unit,
     onClose: () -> Unit,
     onHelp: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -98,7 +102,7 @@ internal fun X14uModesPanel(
             }
         }
         Text(
-            "Tap an icon to open the mode · ✓ / + puts it on the strip or takes it off · hold a name below and drag to move it",
+            "Tap an icon to open the mode · ✓ / + puts it on the dial or takes it off · hold one below and drag to move it",
             fontFamily = X14uFont, fontSize = dpText(11.5f), textAlign = TextAlign.Center,
             color = if (classic) ClassicColors.EngravedDim else Color.White.copy(alpha = .55f),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
@@ -107,7 +111,7 @@ internal fun X14uModesPanel(
             Modifier.fillMaxWidth().padding(top = 6.dp).height(44.dp),
             contentAlignment = Alignment.Center
         ) {
-            X14uModeRow(X14uModeOrder.visible, current, enabled, classic) { haptics.selection(); onSelect(it) }
+            X14uModeDial(X14uModeOrder.visible, current, exposure, supported, enabled, orientation, onSelect = onDial)
         }
     }
 }
@@ -143,7 +147,7 @@ private fun ModeTile(
     onBadge: () -> Unit
 ) {
     val accent = CaptureColors.Accent
-    val onStrip = mode !in X14uModeOrder.hidden
+    val onDialNow = mode !in X14uModeOrder.hidden
     val ink = when {
         current -> accent
         classic -> ClassicColors.Engraved
@@ -155,7 +159,7 @@ private fun ModeTile(
             Box(
                 Modifier
                     .size(56.dp)
-                    .alpha(if (onStrip) 1f else .5f)
+                    .alpha(if (onDialNow) 1f else .5f)
                     .clip(plate)
                     .background(if (classic) ClassicColors.Glass else X14uPanelStyle.Track)
                     .border(
@@ -174,31 +178,31 @@ private fun ModeTile(
             ) {
                 X14uModeIcon(mode, ink, Modifier.size(28.dp))
             }
-            // ✓ on the strip (tap: off), + off it (tap: on); Photo has none (it always stays).
+            // ✓ on the dial (tap: off), + off it (tap: on); Photo has none (it always stays).
             if (mode != X14uMode.Photo) {
-                val canToggle = !onStrip || X14uModeOrder.canTakeOff(mode)
+                val canToggle = !onDialNow || X14uModeOrder.canTakeOff(mode)
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = (-1).dp, y = 1.dp)
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(if (onStrip) accent else Color(0xFF0E0D0C))
-                        .then(if (onStrip) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = .45f), CircleShape))
+                        .background(if (onDialNow) accent else Color(0xFF0E0D0C))
+                        .then(if (onDialNow) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = .45f), CircleShape))
                         .alpha(if (canToggle) 1f else .45f)
                         .clickable(enabled = canToggle, onClick = onBadge)
-                        .semantics { contentDescription = if (onStrip) "Take ${mode.label} off the strip" else "Put ${mode.label} on the strip" }
+                        .semantics { contentDescription = if (onDialNow) "Take ${mode.label} off the dial" else "Put ${mode.label} on the dial" }
                         .testTag("x14u_modes_badge_${mode.name}"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (onStrip) "✓" else "+", fontSize = dpText(12f),
-                        color = if (onStrip) Color(0xFF1C1A17) else Color.White)
+                    Text(if (onDialNow) "✓" else "+", fontSize = dpText(12f),
+                        color = if (onDialNow) Color(0xFF1C1A17) else Color.White)
                 }
             }
         }
         Text(
             mode.label, fontFamily = X14uFont, fontSize = dpText(12.5f), maxLines = 1,
-            color = if (onStrip || current) ink else ink.copy(alpha = .6f)
+            color = if (onDialNow || current) ink else ink.copy(alpha = .6f)
         )
     }
 }
@@ -213,7 +217,6 @@ internal fun X14uModeIcon(mode: X14uMode, color: Color, modifier: Modifier = Mod
                 X14uMode.Night -> night(color, s)
                 X14uMode.Motion -> lightTrails(color, s)
                 X14uMode.Photo -> camera(color, s)
-                X14uMode.Pro -> aperture(color, s)
                 X14uMode.Video -> video(color, s)
                 X14uMode.Burst -> burst(color, s)
                 X14uMode.Pano -> pano(color, s)
@@ -261,17 +264,6 @@ private fun DrawScope.camera(c: Color, s: Stroke) {
     }
     drawPath(body, c, style = s)
     drawCircle(c, 3.6f, Offset(12f, 13.3f), style = s)
-}
-
-private fun DrawScope.aperture(c: Color, s: Stroke) {
-    // B1 (Dec 13, user): six straight blades round a hexagonal opening.
-    val k = 24f / 34f
-    fun o(x: Float, y: Float) = Offset(x * k, y * k)
-    drawCircle(c, 14f * k, o(17f, 17f), style = s)
-    val hex = listOf(o(17f, 11f), o(22.2f, 14f), o(22.2f, 20f), o(17f, 23f), o(11.8f, 20f), o(11.8f, 14f))
-    drawPath(Path().apply { moveTo(hex[0].x, hex[0].y); hex.drop(1).forEach { lineTo(it.x, it.y) }; close() }, c, style = s)
-    val ends = listOf(o(29.1f, 9.8f), o(26.5f, 26.4f), o(12.2f, 30.2f), o(4.9f, 24.2f), o(7.5f, 7.6f), o(21.8f, 3.8f))
-    hex.zip(ends).forEach { (a, b) -> drawLine(c, a, b, s.width, StrokeCap.Round) }
 }
 
 private fun DrawScope.video(c: Color, s: Stroke) {

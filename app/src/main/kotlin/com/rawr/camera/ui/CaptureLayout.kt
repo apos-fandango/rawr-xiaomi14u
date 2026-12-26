@@ -51,8 +51,7 @@ internal fun PhysicalCaptureLayout(
     videoControls: VideoControlState = VideoControlState(),
     onToggleVideoRecording: () -> Unit = {}
 ) {
-    // X14U: Pro (photo) and Video use the new screen; Photo is the classic Rawr screen.
-    // X14U: Photo, Pro and Video all use the new screen (Photo with the A·M·S·I row).
+    // X14U: Photo and Video use the new screen.
     if (X14U_NEW_CAPTURE_SCREEN) {
         Box(modifier) {
             X14uCaptureLayout(

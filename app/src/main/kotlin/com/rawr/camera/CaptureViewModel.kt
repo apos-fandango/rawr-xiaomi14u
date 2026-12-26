@@ -151,12 +151,6 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         .distinctUntilChanged()
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, latestSettings.videoEncoder.showDiagnostics)
 
-    /** X14U: Pro (new screen) or Photo (classic screen) for photos. */
-    val proUi: StateFlow<Boolean> = settingsEditor.state
-        .map { it.x14uProUi }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, latestSettings.x14uProUi)
-
     /** X14U Pano mode (UI only; stills run as Photo). Not kept across restarts. */
     private val panoFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
     val pano: StateFlow<Boolean> = panoFlow
@@ -310,7 +304,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * X14U 3x 50 MP (stage 3): a lens whose chosen option runs as a lens with the camera-processed viewfinder
-     * (session.companionViewfinder) runs as it for as long as it's chosen, in Photo / Pro: that lens has its own live
+     * (session.companionViewfinder) runs as it for as long as it's chosen, in Photo: that lens has its own live
      * viewfinder with AF, and the shutter is a normal shot. Pano, Burst and Video run the lens as itself.
      * Dec 15: the same for a session.runWhileChosen lens (50 MP with Rawr's RAW viewfinder, opMode 33011); Night and
      * Long exp. run the lens as itself too.
@@ -463,12 +457,6 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 }.getOrDefault(0)
                 if (removed > 0) refreshLatestGalleryImage()
             }
-        }
-    }
-
-    fun setProUi(pro: Boolean) {
-        settingsEditor.update { prev ->
-            prev.copy(x14uProUi = pro, stillsSwitched = prev.stillsSwitched || pro != prev.x14uProUi).withModeLookSwitch(prev)
         }
     }
 

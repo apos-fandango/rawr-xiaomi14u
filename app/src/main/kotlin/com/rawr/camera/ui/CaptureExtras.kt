@@ -7,9 +7,6 @@ data class CaptureExtras(
     val onToggleAudioMuted: () -> Unit = {},
     val onOpenVideoSettings: () -> Unit = {},
     val onOpenExposureSettings: () -> Unit = {},
-    /** Photo+ (the full-control stills mode) rather than Photo. */
-    val proUi: Boolean = true,
-    val onSetProUi: (Boolean) -> Unit = {},
     /** X14U tools panel (swipe down on the viewfinder). */
     val tools: com.rawr.camera.CaptureViewModel.ToolsState = com.rawr.camera.CaptureViewModel.ToolsState(),
     val onSetPhotoAspect: (com.rawr.camera.settings.model.PhotoAspect) -> Unit = {},

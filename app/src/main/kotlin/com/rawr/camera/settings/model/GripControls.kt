@@ -15,7 +15,7 @@ enum class GripDial(val label: String, val key: String) {
 }
 
 /**
- * X14U (Nov 19): what the grip's zoom lever does in Photo and Pro: step along the lens pill (as tapping it), or zoom
+ * X14U (Nov 19): what the grip's zoom lever does in Photo: step along the lens pill (as tapping it), or zoom
  * smoothly while held (as the long-press zoom ruler). Video and Pano always step. Kept across launches.
  */
 object GripLeverSettings {
@@ -86,10 +86,10 @@ enum class GripButton(val label: String, val help: String? = null) {
     Record("Record", "Starts / stops a recording. Outside Video: switches to Video"),
     RecordLocked("Record locked", "Records with exposure, focus and WB locked (Video lock settings). Outside Video: switches to Video"),
     PhotoVideo("Photo / Video", "Switches between Photo and Video"),
-    Focus("Focus", "Focuses at the focus point. Held as the half press in Photo, Pro and Burst, it keeps focus and exposure until you let go"),
+    Focus("Focus", "Focuses at the focus point. Held as the half press in Photo and Burst, it keeps focus and exposure until you let go"),
     CenterFocus("Centre focus", "Puts the focus point back in the middle and focuses there"),
     AfLock("AF lock on / off"),
-    FiftyMp("50 MP on / off", "The lens's 50 MP option (Photo and Pro)"),
+    FiftyMp("50 MP on / off", "The lens's 50 MP option (Photo)"),
     Hdr("HDR+ on / off"),
     Film("Film on / off"),
     NextPreset("Next preset"),
@@ -102,7 +102,7 @@ enum class GripButton(val label: String, val help: String? = null) {
 }
 
 /** The capture modes the grip is set for separately. */
-enum class GripMode(val label: String) { Photo("Photo"), Pro("Pro"), Video("Video"), Burst("Burst"), Pano("Pano") }
+enum class GripMode(val label: String) { Photo("Photo"), Video("Video"), Burst("Burst"), Pano("Pano") }
 
 /** One mode's grip setup; null = the default ([GripControlSettings.resolve]). */
 data class GripModeControls(
@@ -125,7 +125,7 @@ data class GripResolved(
 /**
  * X14U (Nov 29): the Photography Kit grip set per mode (dial, lever, Rec button, its hold, half press), plus the
  * global hold time and menu navigation. Defaults reproduce the earlier behaviour: the dial as the old Dial setting,
- * the lever as the old Zoom lever setting in Photo / Pro (lens steps elsewhere), the Rec button switching to Video
+ * the lever as the old Zoom lever setting in Photo (lens steps elsewhere), the Rec button switching to Video
  * (recording in Video, held: recording locked while Video lock is on) and the half press focusing.
  */
 object GripControlSettings {
@@ -145,6 +145,15 @@ object GripControlSettings {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("x14u_grip_controls", android.content.Context.MODE_PRIVATE)
         prefs = p
+        // Dec 26: Pro became Photo; its setup goes with it (the old Photo's stays only where Pro had none).
+        val parts = listOf("dial", "lever", "rec", "hold", "half")
+        if (parts.any { p.contains("Pro.$it") }) p.edit().apply {
+            parts.forEach { part ->
+                val value = p.getString("Pro.$part", null)
+                if (value == null) remove("Photo.$part") else putString("Photo.$part", value)
+                remove("Pro.$part")
+            }
+        }.commit()
         navigateMenus = p.getBoolean("nav", false)
         holdMs = p.getInt("holdMs", 1000).takeIf { it in HOLD_TIMES } ?: 1000
         modes = GripMode.entries.associateWith { m ->
@@ -160,10 +169,9 @@ object GripControlSettings {
 
     fun resolve(mode: GripMode, legacyDial: GripDial, videoLock: Boolean): GripResolved {
         val c = modes[mode] ?: GripModeControls()
-        val photoLike = mode == GripMode.Photo || mode == GripMode.Pro
         return GripResolved(
             dial = c.dial ?: GripTarget.of(legacyDial),
-            lever = c.lever ?: if (photoLike && GripLeverSettings.mode == GripLeverSettings.Mode.Zoom) GripLever.SMOOTH_ZOOM
+            lever = c.lever ?: if (mode == GripMode.Photo && GripLeverSettings.mode == GripLeverSettings.Mode.Zoom) GripLever.SMOOTH_ZOOM
                 else GripLever.LENS_STEPS,
             rec = c.rec ?: GripButton.Record,
             recHold = c.recHold ?: if (mode == GripMode.Video && videoLock) GripButton.RecordLocked else GripButton.Nothing,

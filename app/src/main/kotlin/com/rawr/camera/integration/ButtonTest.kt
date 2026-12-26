@@ -15,7 +15,7 @@ object GripEvents {
     val lensSteps = kotlinx.coroutines.flow.MutableSharedFlow<Int>(extraBufferCapacity = 4)
     /** Zoom lever held: +1 tele, -1 wide, 0 let go (smooth zoom). */
     val zoomHeld = kotlinx.coroutines.flow.MutableStateFlow(0)
-    /** Set by the capture screen while the lever zooms smoothly (Photo / Pro with Smooth zoom): no lens steps then. */
+    /** Set by the capture screen while the lever zooms smoothly (Photo with Smooth zoom): no lens steps then. */
     @Volatile var leverZooms: Boolean = false
 
     /**

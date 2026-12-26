@@ -191,7 +191,7 @@ internal fun SessionAdvancedGroup(lens: LensProfile, onChange: (LensProfile) -> 
             SettingsSwitchRow(
                 title = "Run while chosen",
                 checked = session.runWhileChosen,
-                supportingText = "When a lens option runs as this lens, it runs all the time in Photo and Pro (its own " +
+                supportingText = "When a lens option runs as this lens, it runs all the time in Photo (its own " +
                     "viewfinder and AF), not only for the shot. Video, Burst and Pano keep the lens as itself",
                 testTag = lensEditorTag("run_while_chosen")
             ) { on -> onChange(lens.session { copy(runWhileChosen = on) }) }

@@ -19,7 +19,7 @@ import com.rawr.camera.night.HotPixelTeach
 /**
  * Dec 11 (user: make it fool proof): while "Learn from the next photo" is armed, the camera goes to Pro with merge
  * off at 1/2 s and ISO 800 (M), held there until the photo answers or the badge is tapped (cancel); then the mode,
- * merge and Pro's exposure go back to what they were. The mode strip is disabled meanwhile (X14uIdleControlArea).
+ * merge and Photo's exposure go back to what they were. The mode dial is disabled meanwhile (X14uIdleControlArea).
  */
 private data class TeachRestore(
     val mode: X14uMode,
@@ -42,25 +42,25 @@ private fun teachIsoId(state: CaptureUiState): String? = state.capabilities.iso.
 @Composable
 internal fun X14uHotPixelTeachMode(state: CaptureUiState, dispatch: CaptureDispatch) {
     val extras = LocalCaptureExtras.current
-    val current = currentX14uMode(state, extras.proUi, extras.pano, extras.burst, extras.night)
+    val current = currentX14uMode(state, extras.pano, extras.burst, extras.night)
     val armed = HotPixelTeach.armed
     var restore by remember { mutableStateOf<TeachRestore?>(null) }
     var startedFrom by remember { mutableStateOf<X14uMode?>(null) }
     val latest by rememberUpdatedState(state)
     val latestExtras by rememberUpdatedState(extras)
 
-    // Into Pro, then (once Pro's own exposure memory has been applied) note what to give back.
+    // Into Photo, then (once Photo's own exposure memory has been applied) note what to give back.
     LaunchedEffect(armed, current) {
         if (!armed || restore != null) return@LaunchedEffect
         if (startedFrom == null) startedFrom = current
-        if (current != X14uMode.Pro) {
-            selectX14uMode(X14uMode.Pro, latest, dispatch, latestExtras)
+        if (current != X14uMode.Photo) {
+            selectX14uMode(X14uMode.Photo, latest, dispatch, latestExtras)
             return@LaunchedEffect
         }
         kotlinx.coroutines.delay(700)
         val s = latest
         restore = TeachRestore(
-            mode = startedFrom ?: X14uMode.Pro,
+            mode = startedFrom ?: X14uMode.Photo,
             merge = s.experimentalMultiframeEnabled,
             exposureMode = s.exposureControl.mode,
             shutterId = s.exposureControl.requestedShutterId,
@@ -91,9 +91,9 @@ internal fun X14uHotPixelTeachMode(state: CaptureUiState, dispatch: CaptureDispa
         r.isoId?.takeIf { s.capabilities.iso.candidate(it) != null }
             ?.let { dispatch(SetExposureCandidate(ExposureParameter.Iso, it)) }
         if (latest.experimentalMultiframeEnabled != r.merge) dispatch(ToggleMultiframe)
-        // Let Pro's exposure memory record the given-back values before leaving it.
+        // Let Photo's exposure memory record the given-back values before leaving it.
         kotlinx.coroutines.delay(500)
-        if (r.mode != X14uMode.Pro) selectX14uMode(r.mode, latest, dispatch, latestExtras)
+        if (r.mode != X14uMode.Photo) selectX14uMode(r.mode, latest, dispatch, latestExtras)
         restore = null
         startedFrom = null
     }

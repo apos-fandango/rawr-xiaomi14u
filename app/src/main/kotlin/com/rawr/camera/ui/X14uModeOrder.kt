@@ -7,11 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * X14U (Nov 19): the order of the modes on the mode strip. Long-press a mode and drag it to move it (as the preset
- * cards). Kept across launches; read as Compose state, so the strip follows at once.
+ * X14U (Nov 19): the order of the modes on the mode dial. Long-press a mode and drag it to move it (as the preset
+ * cards). Kept across launches; read as Compose state, so the dial follows at once.
  */
 internal object X14uModeOrder {
-    val DEFAULT = listOf(X14uMode.Night, X14uMode.Motion, X14uMode.Photo, X14uMode.Pro, X14uMode.Video, X14uMode.Burst, X14uMode.Pano)
+    val DEFAULT = listOf(X14uMode.Night, X14uMode.Motion, X14uMode.Photo, X14uMode.Video, X14uMode.Burst, X14uMode.Pano)
 
     private var prefs: SharedPreferences? = null
 
@@ -28,14 +28,17 @@ internal object X14uModeOrder {
     /** Modes a release offers at all (Long exp. can be switched off by the debug prop). */
     val offered: List<X14uMode> get() = if (motionEnabled) modes else modes.filter { it != X14uMode.Motion }
 
-    /** X14U (Dec 13): modes the user took off the strip in the Modes panel (still opened from there). */
+    /** Off the dial on a new install (Dec 26, user: the least used modes live in the Modes panel). */
+    private val OFF_AT_FIRST = setOf(X14uMode.Night, X14uMode.Burst, X14uMode.Pano)
+
+    /** X14U (Dec 13): modes the user took off the dial in the Modes panel (still opened from there). */
     var hidden by mutableStateOf(emptySet<X14uMode>())
         private set
 
-    /** The modes on the strip: the offered ones, without those the user took off. */
+    /** The modes on the dial: the offered ones, without those the user took off. */
     val visible: List<X14uMode> get() = offered.filter { it !in hidden }
 
-    /** Photo always stays; at least two modes stay on the strip. */
+    /** Photo always stays; at least two modes stay on the dial. */
     fun canTakeOff(mode: X14uMode): Boolean = mode != X14uMode.Photo && mode !in hidden && visible.size > 2
 
     fun setOnStrip(mode: X14uMode, on: Boolean) {
@@ -51,12 +54,21 @@ internal object X14uModeOrder {
         val p = context.applicationContext.getSharedPreferences("x14u_mode_order", Context.MODE_PRIVATE)
         prefs = p
         modes = decode(p.getString("order", null))
+        // An app updated from an earlier version keeps its row: every mode on it, or what the user chose.
+        if (!p.contains("hidden") && !p.contains("dial")) {
+            val fresh = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime }
+            }.getOrDefault(false)
+            p.edit().putInt("dial", 1).apply {
+                if (fresh) putString("hidden", OFF_AT_FIRST.joinToString(",") { it.name })
+            }.apply()
+        }
         hidden = p.getString("hidden", null).orEmpty().split(',')
             .mapNotNull { name -> X14uMode.entries.firstOrNull { it.name == name } }
             .filter { it != X14uMode.Photo }.toSet()
     }
 
-    /** Stored names in order; unknown names dropped, missing modes added at the end in the default order. */
+    /** Stored names in order; unknown names (Pro, now Photo) dropped, missing modes added at the end in the default order. */
     private fun decode(raw: String?): List<X14uMode> {
         val stored = raw.orEmpty().split(',').mapNotNull { name -> X14uMode.entries.firstOrNull { it.name == name } }.distinct()
         // A mode new since the order was stored goes in after the mode before it in the default order (Dec 10: Motion
@@ -71,7 +83,7 @@ internal object X14uModeOrder {
     }
 
     fun set(next: List<X14uMode>) {
-        // A reorder of the visible strip keeps a hidden Motion next to the mode it followed.
+        // A reorder of the dial keeps a hidden Motion next to the mode it followed.
         val missing = modes.filter { it !in next }
         val merged = next.toMutableList()
         missing.forEach { h ->
