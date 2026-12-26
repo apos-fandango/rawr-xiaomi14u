@@ -75,7 +75,7 @@ jobs:
         if: always()
         run: |
           for f in app/build/reports/ui-shots/*.jpg; do
-            [ -f "$f" ] && echo "SHOT $(basename "$f") $(base64 -w0 "$f")"
+            [ -f "$f" ] && base64 -w 8000 "$f" | sed "s/^/SHOT $(basename "$f") /"
           done
           true
 
