@@ -158,7 +158,8 @@ std::string CameraControlSurface::cameraControlSnapshot() const {
     if (!json.empty() && json.back() == '}') {
         json.pop_back();
         const int semanticMode = static_cast<int>(cameraState.exposureMode);
-        json += ",\"semanticExposureMode\":" + std::to_string(semanticMode) + "}";
+        json += ",\"semanticExposureMode\":" + std::to_string(semanticMode) +
+                ",\"exposureSettled\":" + (cameraController_->exposureSettled() ? "true" : "false") + "}";
     }
     return json;
 }

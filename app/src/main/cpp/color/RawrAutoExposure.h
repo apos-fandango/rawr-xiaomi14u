@@ -583,6 +583,8 @@ class Controller {
         holdWait_ = 0;
     }
     [[nodiscard]] bool holding() const noexcept { return held_.has_value(); }
+    // X14U (Dec 26): not on its way to a new exposure.
+    [[nodiscard]] bool settled() const noexcept { return filter_.settled(); }
     // Viewfinder/still gain (EV) bringing a frame of realized logExposure
     // to the current target. nullopt before the first metered frame.
     std::optional<float> residualEvFor(std::uint64_t timestampNs, double logExposure) noexcept {

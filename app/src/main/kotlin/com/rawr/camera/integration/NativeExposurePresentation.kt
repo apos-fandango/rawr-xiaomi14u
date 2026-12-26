@@ -4,6 +4,22 @@ import com.rawr.camera.model.*
 
 /** Applied readouts and optimistic held rail presentation from native state. */
 internal object NativeExposurePresentation {
+    // A new spot is metered a few frames after it was put there; until then the exposure still counts as settled.
+    private const val SPOT_REACT_MS = 400L
+    // On a scene that never stands still (a TV) the ring stops pulsing anyway.
+    private const val SPOT_GIVE_UP_MS = 3_000L
+
+    /**
+     * X14U (Dec 26, user): the spot ring pulsed for good, nothing ever told it that the exposure had arrived. It pulses
+     * until the exposure settles, then stands still for as long as the spot is metered.
+     */
+    fun settledSpot(spot: SpotAeUiState, exposureSettled: Boolean, nowMs: Long): SpotAeUiState {
+        if (!spot.active || spot.status != TargetStatus.Settling) return spot
+        val age = nowMs - spot.placedAtMs
+        val arrived = age >= SPOT_GIVE_UP_MS || (exposureSettled && age >= SPOT_REACT_MS)
+        return if (arrived) spot.copy(status = TargetStatus.Settled) else spot
+    }
+
     fun project(
         current: CaptureUiState,
         snapshot: NativeCameraUiSnapshot,
@@ -104,7 +120,8 @@ internal object NativeExposurePresentation {
         )
         return current.copy(
             exposureApplied = applied,
-            spotAe = if (snapshot.semanticExposureMode != 0) current.spotAe.copy(active = false) else current.spotAe,
+            spotAe = if (snapshot.semanticExposureMode != 0) current.spotAe.copy(active = false)
+                else settledSpot(current.spotAe, snapshot.exposureSettled, System.nanoTime() / 1_000_000L),
             sensitivityBoost = snapshot.appliedPostRawSensitivityBoost,
             longExposure = longExposure,
             rawFps = snapshot.appliedRawFps,

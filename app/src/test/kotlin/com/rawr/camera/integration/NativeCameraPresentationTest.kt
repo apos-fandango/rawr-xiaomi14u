@@ -403,6 +403,23 @@ class NativeCameraPresentationTest {
         assertEquals(6400, presenter.exposureProjection!!.isoValues.values.max())
     }
 
+    @Test
+    fun spotRingStopsPulsingOnceTheExposureHasSettled() {
+        val placed = SpotAeUiState(active = true, status = TargetStatus.Settling, placedAtMs = 10_000L)
+        fun at(ms: Long, settled: Boolean, spot: SpotAeUiState = placed) =
+            NativeExposurePresentation.settledSpot(spot, settled, 10_000L + ms).status
+        // Just placed: the exposure hasn't seen the spot yet, however settled it looks.
+        assertEquals(TargetStatus.Settling, at(100, settled = true))
+        assertEquals(TargetStatus.Settling, at(900, settled = false))
+        assertEquals(TargetStatus.Settled, at(900, settled = true))
+        // A scene that never stands still.
+        assertEquals(TargetStatus.Settled, at(3_000, settled = false))
+        // Once still it stays still, and a removed ring is left alone.
+        assertEquals(TargetStatus.Settled, at(5_000, settled = false, spot = placed.copy(status = TargetStatus.Settled)))
+        val gone = SpotAeUiState(active = false, status = TargetStatus.Hidden)
+        assertEquals(TargetStatus.Hidden, at(900, settled = true, spot = gone))
+    }
+
     private fun snapshot() = NativeCameraUiSnapshot(
         generation = 7,
         cameraId = "0",

@@ -160,6 +160,9 @@ class NativeCameraController {
     // X14U (Dec 24): the lens route in use reads the sensor in DCG (Xiaomi sensor mode 7).
     [[nodiscard]] bool dcgActive() const;
     void setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv = 0.0f);
+    // X14U (Dec 26): whether auto exposure (rawr AE, or the camera's own) has arrived, for the spot ring.
+    void setRawrAeSettled(bool settled) noexcept;
+    [[nodiscard]] bool exposureSettled() const;
     // White balance. setWhiteBalanceMode returns false when the requested
     // preset/manual mode is not advertised (caller keeps previous UI state;
     // the snapshot confirms accepted values). setWhiteBalanceTempTint clamps

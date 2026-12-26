@@ -138,7 +138,7 @@ internal fun CaptureStateHaptics(state: CaptureUiState) {
         val next = state.spotAe.status
         if (next != previousSpotAe) {
             when (next) {
-                TargetStatus.Settled -> if (previousSpotAe == TargetStatus.Settling) haptics.success()
+                // Settled is silent (Dec 26): with METER on Spot the same tap already gives the focus its tick.
                 TargetStatus.Failed -> haptics.failure()
                 else -> Unit
             }

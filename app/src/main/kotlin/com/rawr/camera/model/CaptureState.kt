@@ -75,7 +75,9 @@ data class FocusUiState(
 data class SpotAeUiState(
     val active: Boolean = false,
     val target: NormalizedPoint = NormalizedPoint(.68f, .45f),
-    val status: TargetStatus = TargetStatus.Hidden
+    val status: TargetStatus = TargetStatus.Hidden,
+    /** When it was put there (System.nanoTime, ms): the exposure needs a moment to react to it. */
+    val placedAtMs: Long = 0L
 )
 
 data class ExposureControlState(

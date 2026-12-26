@@ -187,6 +187,7 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     if (!step)
         step = rawrAe_.update(f, settings, context.userEv, meterPolicy,
                               ae::filterPolicyForSpeed(context.video ? 0 : context.config.speed));
+    controller->setRawrAeSettled(rawrAe_.settled());
     if (step) {
         controller->setRawrAeRequest(step->request.shutterNs, step->request.iso, step->request.digitalGainEv);
         motionFeed_.sendRaised();

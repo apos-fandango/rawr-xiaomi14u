@@ -246,6 +246,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // exposureNs << 24 | ISO, so a tick never reads a torn pair (0 = none).
     std::atomic<uint64_t> rawrAePending{0};
     std::atomic<bool> exposureHeld{false};  // X14U (Dec 25): lock-free for the frame lane
+    std::atomic<bool> rawrAeSettled{false};
     std::atomic<float> rawrAeDigitalGainEv{0.0f};
     std::atomic<int32_t> rawrAeRequestIso{0};  // Dec 16: the latest rawr AE request ISO  // the latest rawr AE solution's gain past the analog maximum
     int64_t rawrAeHoldUntilMs = 0;  // X14U: live aperture change (guarded by mutex)
@@ -2940,6 +2941,15 @@ bool NativeCameraController::dcgActive() const {
     return false;
 }
 
+void NativeCameraController::setRawrAeSettled(bool settled) noexcept {
+    impl_->rawrAeSettled.store(settled, std::memory_order_relaxed);
+}
+bool NativeCameraController::exposureSettled() const {
+    if (rawrAeContext().engaged) return impl_->rawrAeSettled.load(std::memory_order_relaxed);
+    const int32_t state = impl_->lastAeState.load(std::memory_order_relaxed);
+    return state == -1 || state == ACAMERA_CONTROL_AE_STATE_CONVERGED || state == ACAMERA_CONTROL_AE_STATE_LOCKED ||
+           state == ACAMERA_CONTROL_AE_STATE_FLASH_REQUIRED;
+}
 void NativeCameraController::setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv) {
     if (exposureTimeNs <= 0 || exposureTimeNs >= (int64_t(1) << 40) || sensitivity <= 0 || sensitivity > 0xFFFFFF)
         return;

@@ -56,6 +56,8 @@ internal data class NativeCameraUiSnapshot(
     val appliedRawFps: Double? = null,
     /** Measured viewfinder rate (timestamp-delta EMA); null until settled. */
     val measuredViewfinderFps: Double? = null,
+    /** X14U (Dec 26): auto exposure isn't on its way to a new value (ends the spot ring's pulse). */
+    val exposureSettled: Boolean = true,
     val tapAfActive: Boolean = false,
     val focusRequestId: Long = 0L,
     val videoMode: Boolean = false,
@@ -179,6 +181,7 @@ internal data class NativeCameraUiSnapshot(
                 appliedPostRawSensitivityBoost = j.nullableInt("appliedPostRawSensitivityBoost"),
                 appliedRawFps = j.nullableDouble("appliedRawFps"),
                 measuredViewfinderFps = j.nullableDouble("measuredViewfinderFps"),
+                exposureSettled = j.optBoolean("exposureSettled", true),
                 tapAfActive = j.optBoolean("tapAfActive", false),
                 focusRequestId = j.optLong("focusRequestId", 0L),
                 videoMode = j.optBoolean("videoMode", false),
