@@ -1848,7 +1848,8 @@ internal fun X14uCaptureLayout(
                     }
                     cells = if (renderProfiles.log) listOf(X14uCell("tone.log", "—", "NO TONE IN LOG", enabled = false))
                     else mapperCells + if (look != null && tab != "COLOUR") listOf(
-                        X14uCell("look.localtone", if (look.localToneOn) "On" else "Off", "LOCAL TONE",
+                        // Dec 26 (user): "LOCAL TONE" is a hair wider than one of 6 cells: TONE wrapped out of sight.
+                        X14uCell("look.localtone", if (look.localToneOn) "On" else "Off", "LOCAL",
                             changed = look.localToneOn != (renderProfiles.savedLook?.localToneOn ?: look.localToneOn), groupStart = true),
                         X14uCell("look.dehaze", if (look.dehazeOn) "On" else "Off", "DEHAZE",
                             changed = look.dehazeOn != (renderProfiles.savedLook?.dehazeOn ?: look.dehazeOn))
@@ -4299,6 +4300,8 @@ private fun X14uCellView(
                     fontSize = dpText(10.5f),
                     lineHeight = dpText(12f),
                     maxLines = 1,
+                    // A label too long for its cell loses its last word; what is left stays under the value.
+                    textAlign = TextAlign.Center,
                     color = if (cell.labelMark != null && !isOpen && cell.enabled) CaptureColors.AccentSoft else labelColor
                 )
                 if (cell.labelSuffix != null) {
