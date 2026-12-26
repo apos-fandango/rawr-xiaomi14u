@@ -96,7 +96,8 @@ enum class GripButton(val label: String, val help: String? = null) {
     NextFilmRecipe("Next film recipe", "Turns film on if it is off"),
     AeEngine("Rawr AE ↔ Device AE"),
     OpenLook("Open Look panel"),
-    OpenTools("Open Tools panel"),
+    OpenTools("Open Tools panel", "At the page used last"),
+    OpenMyPanel("Open My panel"),
     Nothing("Nothing")
 }
 

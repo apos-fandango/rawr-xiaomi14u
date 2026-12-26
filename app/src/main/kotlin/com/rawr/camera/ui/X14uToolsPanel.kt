@@ -63,6 +63,8 @@ import com.rawr.camera.model.OverlayMode
 import com.rawr.camera.model.ScopeType
 import com.rawr.camera.model.WaveformMode
 import com.rawr.camera.model.WhiteBalanceMode
+import com.rawr.camera.settings.model.MyPanelItem
+import com.rawr.camera.settings.model.MyPanelSettings
 import com.rawr.camera.settings.model.PhotoAspect
 import com.rawr.camera.settings.model.VideoStabilize
 import com.rawr.camera.ui.icons.Icons
@@ -163,11 +165,19 @@ internal class X14uToolsNav {
     internal var choiceCount = 0
     internal var choiceSelected = -1
     internal var choicePick: (Int) -> Unit = {}
+    /** My panel: each tile's setting, changed by so many choices (the dial); empty on the Tools page. */
+    internal var steps: List<(Int) -> Unit> = emptyList()
 
     fun move(dir: Int) {
         if (taps.isNotEmpty()) focus = (focus + dir).mod(taps.size)
     }
     fun tap() { taps.getOrNull(focus)?.invoke() }
+    /** The dial on My panel: the ringed setting itself; false where the dial moves the ring (Tools). */
+    fun stepValue(by: Int): Boolean {
+        val step = steps.getOrNull(focus) ?: return false
+        step(by)
+        return true
+    }
     /** The open choice row one step on (picked at once, the row stays open). */
     fun stepChoice(dir: Int) {
         if (choiceCount <= 0) return
@@ -201,7 +211,12 @@ internal fun X14uToolsPanel(
     /** Photo / Photo+: the timed burst (its tile opens the panel); null where it doesn't run. */
     timedBurst: com.rawr.camera.burst.TimedBurstSettings.Values? = null,
     onTimedBurst: () -> Unit = {},
-    nav: X14uToolsNav? = null
+    nav: X14uToolsNav? = null,
+    /** X14U (Dec 26, user): the page shown, Tools or My panel, and changing it (the tabs at the foot). */
+    page: MyPanelSettings.Page = MyPanelSettings.Page.Tools,
+    onPage: (MyPanelSettings.Page) -> Unit = {},
+    /** My panel's settings from outside the Tools (AE, DETAIL, look, lens…); null = not available in this mode. */
+    panelEntry: (MyPanelItem) -> X14uPanelEntry? = { null }
 ) {
     val extras = LocalCaptureExtras.current
     val tools = extras.tools
@@ -285,23 +300,113 @@ internal fun X14uToolsPanel(
         }
     }
     val rows = tiles.chunked(4)
-    nav?.taps = tiles.map { it.onTap }
+    val mine = page == MyPanelSettings.Page.Mine
+    val scale = tileHeight / 86.dp
+    // The choices of a tile, by its key.
+    val toolChoices: (String?) -> Triple<List<String>, Int, (Int) -> Unit> = { key ->
+        when (key) {
+            "grid" -> Triple(X14uGridFamilies.map { it.first }, X14uGridFamilies.indexOfFirst { state.grid in it.second }) { i: Int ->
+                val modes = X14uGridFamilies[i].second
+                // Tapping the current spiral / triangles again turns it to the next orientation.
+                val next = if (state.grid in modes) modes[(modes.indexOf(state.grid) + 1) % modes.size] else modes.first()
+                dispatch(SetGrid(next))
+            }
+            "aspect" -> Triple(PhotoAspect.entries.map { it.label }, tools.photoAspect.ordinal) { i: Int ->
+                extras.onSetPhotoAspect(PhotoAspect.entries[i])
+            }
+            "level" -> Triple(listOf("Off", "Level", "Lock", "Follow"),
+                if (tools.horizonFollow) 3 else if (tools.horizonLock) 2 else if (tools.level) 1 else 0) { i: Int ->
+                when (i) {
+                    0 -> { extras.onSetHorizonMode(false, false); if (tools.level) extras.onToggleLevel() }
+                    1 -> { extras.onSetHorizonMode(false, false); if (!tools.level) extras.onToggleLevel() }
+                    2 -> extras.onSetHorizonMode(true, false)
+                    else -> extras.onSetHorizonMode(false, true)
+                }
+            }
+            "stab" -> Triple(VideoStabilize.entries.map { it.label }, tools.stabilize.ordinal) { i: Int ->
+                extras.onSetStabilize(VideoStabilize.entries[i])
+            }
+            "peaking" -> {
+                val on = OverlayMode.Peaking in state.armedOverlays
+                Triple(listOf("Off") + PEAKING_LEVELS.map { it.second },
+                    if (!on) 0 else 1 + PEAKING_LEVELS.indexOfFirst { it.first == tools.peakingSensitivityId }.let { if (it < 0) 1 else it }) { i: Int ->
+                    if (i == 0) {
+                        if (on) dispatch(ToggleOverlayArmed(OverlayMode.Peaking))
+                    } else {
+                        extras.onSetPeakingSensitivity(PEAKING_LEVELS[i - 1].first)
+                        if (!on) dispatch(ToggleOverlayArmed(OverlayMode.Peaking))
+                    }
+                }
+            }
+            "hist" -> Triple(HistogramChoice.entries.map { it.label }, state.histogramChoice().ordinal) { i: Int ->
+                val c = HistogramChoice.entries[i]
+                dispatch(SetSingleScope(c.scope, c.mode ?: state.waveformMode))
+            }
+            "projection" -> Triple(PanoProjection.entries.map { it.label }, tools.panoProjection.ordinal) { i: Int ->
+                extras.onSetPanoProjection(PanoProjection.entries[i])
+            }
+            "overlap" -> Triple(PANO_OVERLAPS.map { "$it%" }, PANO_OVERLAPS.indexOf(panoSet?.overlap ?: 30)) { i: Int ->
+                panoSet?.overlap = PANO_OVERLAPS[i]
+            }
+            "dcp" -> {
+                val files = listOf<String?>(null) + dcp?.profiles.orEmpty().map { it.file }
+                Triple(listOf("Default") + dcp?.profiles.orEmpty().map { shortDcpName(it.name) },
+                    files.indexOf(dcp?.selectedFile).coerceAtLeast(0)) { i: Int ->
+                    if (files[i] != dcp?.selectedFile) onSelectDcp(files[i])
+                }
+            }
+            else -> Triple(WbPresets.map { it.label }, WbPresets.indexOf(wb)) { i: Int -> dispatch(SetWhiteBalanceMode(WbPresets[i])) }
+        }
+    }
+    // My panel: a Tools setting as an entry (on / off tiles as Off · On).
+    val toolEntry: (MyPanelItem) -> X14uPanelEntry? = { item ->
+        tiles.firstOrNull { it.key == item.key }?.let { tile ->
+            if (item in setOf(MyPanelItem.Peaking, MyPanelItem.Histogram, MyPanelItem.Grid, MyPanelItem.Aspect) ||
+                (item == MyPanelItem.Level && video)) {
+                val (labels, at, pick) = toolChoices(tile.key)
+                X14uPanelEntry(if (item == MyPanelItem.Histogram) state.histogramChoice().short else tile.text ?: labels.getOrElse(at) { "–" },
+                    tile.on, true, labels, at, pick)
+            } else X14uPanelEntry(if (tile.on) "On" else "Off", tile.on, true, listOf("Off", "On"), if (tile.on) 1 else 0) { i ->
+                if ((i == 1) != tile.on) tile.onTap()
+            }
+        }
+    }
+    val slots = MyPanelSettings.slots
+    val entries = if (mine) slots.map { item -> item?.let { if (it.group == "VIEW") toolEntry(it) else panelEntry(it) } } else emptyList()
+    var editSlot by remember { mutableStateOf<Int?>(null) }
+    // As in Tools: two choices change at once, more open in the tile's row.
+    val tapEntry: (Int) -> Unit = { i ->
+        val entry = entries.getOrNull(i)
+        val key = slots.getOrNull(i)?.key
+        if (entry != null && key != null && entry.enabled) {
+            if (entry.labels.size == 2) {
+                onChoice(null)
+                entry.pick(1 - entry.selected.coerceIn(0, 1))
+            } else toggleChoice(key)
+        }
+    }
+    val live = entries.indices.filter { entries[it]?.enabled == true }
+    nav?.taps = if (!mine) tiles.map { it.onTap } else if (editSlot != null) emptyList() else live.map { i -> { tapEntry(i) } }
+    nav?.steps = if (!mine || editSlot != null) emptyList() else live.map { i -> { by: Int -> entries[i]?.step(by) ?: Unit } }
+    val navSlot = if (mine && nav?.active == true && live.isNotEmpty()) live[nav.focus.coerceIn(0, live.lastIndex)] else -1
     val navFocusKey = if (nav?.active == true) tiles.getOrNull(nav.focus.coerceIn(0, (tiles.size - 1).coerceAtLeast(0)))?.key else null
     val shape = RoundedCornerShape(14.dp)
     // Classic / Bronze (Nov 19): smoked glass in a thin metal rim, engraved grooves between the tiles, the open
     // tile's choices in a recessed window as the rulers. Minimal: the plain dark sheet.
     val classic = isClassicStyle()
     val ink = if (classic) ClassicColors.KnobText else Color.White
+    // My panel's tiles are lower: a value and its name, no icon.
+    val rowHeight = if (mine) 60.dp * scale else tileHeight
     val groove: @Composable (vertical: Boolean) -> Unit = { vertical ->
         if (classic) {
-            if (vertical) Row(Modifier.height(tileHeight).padding(vertical = 8.dp)) {
+            if (vertical) Row(Modifier.height(rowHeight).padding(vertical = 8.dp)) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(Color.Black.copy(alpha = .85f)))
                 Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = .06f)))
             } else Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.Black.copy(alpha = .85f)))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .06f)))
             }
-        } else if (vertical) Box(Modifier.width(0.5.dp).height(tileHeight).background(Color.White.copy(alpha = .08f)))
+        } else if (vertical) Box(Modifier.width(0.5.dp).height(rowHeight).background(Color.White.copy(alpha = .08f)))
         else Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = .08f)))
     }
     Column(
@@ -320,66 +425,14 @@ internal fun X14uToolsPanel(
             .testTag("x14u_tools_panel")
     ) {
         // The open tile's options take the place of its own row, so they show where the tile was tapped.
-        val choiceRow: @Composable () -> Unit = {
-            val (labels, selectedIndex, pick) = when (choice) {
-                "grid" -> Triple(X14uGridFamilies.map { it.first }, X14uGridFamilies.indexOfFirst { state.grid in it.second }) { i: Int ->
-                    val modes = X14uGridFamilies[i].second
-                    // Tapping the current spiral / triangles again turns it to the next orientation.
-                    val next = if (state.grid in modes) modes[(modes.indexOf(state.grid) + 1) % modes.size] else modes.first()
-                    dispatch(SetGrid(next))
-                }
-                "aspect" -> Triple(PhotoAspect.entries.map { it.label }, tools.photoAspect.ordinal) { i: Int ->
-                    extras.onSetPhotoAspect(PhotoAspect.entries[i])
-                }
-                "level" -> Triple(listOf("Off", "Level", "Lock", "Follow"),
-                    if (tools.horizonFollow) 3 else if (tools.horizonLock) 2 else if (tools.level) 1 else 0) { i: Int ->
-                    when (i) {
-                        0 -> { extras.onSetHorizonMode(false, false); if (tools.level) extras.onToggleLevel() }
-                        1 -> { extras.onSetHorizonMode(false, false); if (!tools.level) extras.onToggleLevel() }
-                        2 -> extras.onSetHorizonMode(true, false)
-                        else -> extras.onSetHorizonMode(false, true)
-                    }
-                }
-                "stab" -> Triple(VideoStabilize.entries.map { it.label }, tools.stabilize.ordinal) { i: Int ->
-                    extras.onSetStabilize(VideoStabilize.entries[i])
-                }
-                "peaking" -> {
-                    val on = OverlayMode.Peaking in state.armedOverlays
-                    Triple(listOf("Off") + PEAKING_LEVELS.map { it.second },
-                        if (!on) 0 else 1 + PEAKING_LEVELS.indexOfFirst { it.first == tools.peakingSensitivityId }.let { if (it < 0) 1 else it }) { i: Int ->
-                        if (i == 0) {
-                            if (on) dispatch(ToggleOverlayArmed(OverlayMode.Peaking))
-                        } else {
-                            extras.onSetPeakingSensitivity(PEAKING_LEVELS[i - 1].first)
-                            if (!on) dispatch(ToggleOverlayArmed(OverlayMode.Peaking))
-                        }
-                    }
-                }
-                "hist" -> Triple(HistogramChoice.entries.map { it.label }, state.histogramChoice().ordinal) { i: Int ->
-                    val c = HistogramChoice.entries[i]
-                    dispatch(SetSingleScope(c.scope, c.mode ?: state.waveformMode))
-                }
-                "projection" -> Triple(PanoProjection.entries.map { it.label }, tools.panoProjection.ordinal) { i: Int ->
-                    extras.onSetPanoProjection(PanoProjection.entries[i])
-                }
-                "overlap" -> Triple(PANO_OVERLAPS.map { "$it%" }, PANO_OVERLAPS.indexOf(panoSet?.overlap ?: 30)) { i: Int ->
-                    panoSet?.overlap = PANO_OVERLAPS[i]
-                }
-                "dcp" -> {
-                    val files = listOf<String?>(null) + dcp?.profiles.orEmpty().map { it.file }
-                    Triple(listOf("Default") + dcp?.profiles.orEmpty().map { shortDcpName(it.name) },
-                        files.indexOf(dcp?.selectedFile).coerceAtLeast(0)) { i: Int ->
-                        if (files[i] != dcp?.selectedFile) onSelectDcp(files[i])
-                    }
-                }
-                else -> Triple(WbPresets.map { it.label }, WbPresets.indexOf(wb)) { i: Int -> dispatch(SetWhiteBalanceMode(WbPresets[i])) }
-            }
+        val choiceRow: @Composable (Triple<List<String>, Int, (Int) -> Unit>, androidx.compose.ui.unit.Dp) -> Unit = { choices, choiceHeight ->
+            val (labels, selectedIndex, pick) = choices
             nav?.choiceCount = labels.size
             nav?.choiceSelected = selectedIndex
             nav?.choicePick = pick
             Row(
-                Modifier.fillMaxWidth().height(tileHeight)
-                    .then(if (classic) Modifier.padding(horizontal = 8.dp, vertical = if (orientation == Orientation.Landscape) 6.dp else 16.dp).classicWindow(knurlWidth = 10.dp)
+                Modifier.fillMaxWidth().height(choiceHeight)
+                    .then(if (classic) Modifier.padding(horizontal = 8.dp, vertical = if (orientation == Orientation.Landscape || choiceHeight < tileHeight) 6.dp else 16.dp).classicWindow(knurlWidth = 10.dp)
                         .padding(horizontal = 13.dp) else Modifier)
                     .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -411,25 +464,58 @@ internal fun X14uToolsPanel(
                 }
             }
         }
-        val choiceRowIndex = if (choice == null) -1 else rows.indexOfFirst { row -> row.any { it.key == choice } }
-        val shownRows = rows
-        shownRows.forEachIndexed { r, row ->
-            if (r == choiceRowIndex) choiceRow() else Row(Modifier.fillMaxWidth()) {
-                (0 until 4).forEach { c ->
-                    val tile = row.getOrNull(c)
-                    // Vertical hairlines (Classic: grooves) between columns, matching the ones between rows.
-                    if (c > 0) groove(true)
-                    Box(Modifier.weight(1f).height(tileHeight)) {
-                        if (tile != null) X14uTileView(tile, open = tile.key == choice, orientation = orientation,
-                            focused = tile.key == navFocusKey) {
-                            haptics.selection()
-                            tile.onTap()
+        val editing = editSlot
+        if (mine && editing != null) {
+            X14uMyPanelPicker(editing, orientation, scale) { editSlot = null }
+        } else if (mine) {
+            val open = slots.indexOfFirst { it != null && it.key == choice }
+            (0 until MyPanelSettings.SLOTS / 4).forEach { r ->
+                val entry = entries.getOrNull(open)
+                // Landscape: the choices stand upright, so their row is as high as in Tools.
+                if (open >= 0 && open / 4 == r && entry != null) choiceRow(Triple(entry.labels, entry.selected, entry.pick),
+                    if (orientation == Orientation.Landscape) tileHeight else rowHeight)
+                else Row(Modifier.fillMaxWidth()) {
+                    (0 until 4).forEach { c ->
+                        val i = r * 4 + c
+                        if (c > 0) groove(true)
+                        Box(Modifier.weight(1f).height(rowHeight)) {
+                            X14uMyPanelTile(slots.getOrNull(i), entries.getOrNull(i), orientation, focused = i == navSlot,
+                                onTap = { tapEntry(i) },
+                                onHold = {
+                                    onChoice(null)
+                                    editSlot = i
+                                })
                         }
                     }
                 }
+                if (r < MyPanelSettings.SLOTS / 4 - 1) groove(false)
             }
-            if (r < shownRows.size - 1) groove(false)
+        } else {
+            val choiceRowIndex = if (choice == null) -1 else rows.indexOfFirst { row -> row.any { it.key == choice } }
+            val shownRows = rows
+            shownRows.forEachIndexed { r, row ->
+                if (r == choiceRowIndex) choiceRow(toolChoices(choice), tileHeight) else Row(Modifier.fillMaxWidth()) {
+                    (0 until 4).forEach { c ->
+                        val tile = row.getOrNull(c)
+                        // Vertical hairlines (Classic: grooves) between columns, matching the ones between rows.
+                        if (c > 0) groove(true)
+                        Box(Modifier.weight(1f).height(tileHeight)) {
+                            if (tile != null) X14uTileView(tile, open = tile.key == choice, orientation = orientation,
+                                focused = tile.key == navFocusKey) {
+                                haptics.selection()
+                                tile.onTap()
+                            }
+                        }
+                    }
+                }
+                if (r < shownRows.size - 1) groove(false)
+            }
         }
+        groove(false)
+        X14uToolsPages(page, onPage = {
+            editSlot = null
+            onPage(it)
+        }, height = 42.dp * scale)
     }
 }
 

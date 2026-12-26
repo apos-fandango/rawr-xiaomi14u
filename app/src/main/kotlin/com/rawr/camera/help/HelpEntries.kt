@@ -204,8 +204,15 @@ object HelpEntries {
             "EV is saved with Exposure, in full manual too. Applying a preset sets its EV in place of the one set before; the two are never added. P0 goes back to A, EV 0 and auto white balance, unless you have saved your own exposure and white balance into it with Update."
         ), null, listOf("preset", "save settings", "p0", "p1", "recall")),
         e("tools", HelpTopic.Controls, "Tools panel", listOf("CONTROLS"), listOf(
-            "Swipe down on the picture for the Tools: grids, aspect crop, level, histogram / waveform / vectorscope, overlays (peaking, highlights, false colour), WB presets, location and DCP."
+            "Swipe down on the picture for the Tools: grids, aspect crop, level, histogram / waveform / vectorscope, overlays (peaking, highlights, false colour), WB presets, location and DCP.",
+            "The tabs at its foot switch between TOOLS and MY PANEL; the panel opens at the page you used last."
         ), null, listOf("swipe down", "grid", "level", "histogram", "waveform", "overlays", "white balance", "location")),
+        e("my-panel", HelpTopic.Controls, "My panel", listOf("CONTROLS"), listOf(
+            "Twelve settings of your choice on one page: swipe down on the picture (or tap the arrow at the top), then MY PANEL. Each shows its value, in peach when it is changed. Tap one to change it: On / Off switches at once, more choices open in its row.",
+            "Hold a place to choose what goes there. Settings already on the panel are in peach; picking one swaps the two. Leave empty clears the place, and a + adds a setting again. Reset panel puts back the first twelve.",
+            "They are the same settings as in AE, DETAIL, LOOK, Tools, the lens options and Settings, so a value is the same everywhere. One that doesn't apply in a mode shows –.",
+            "With the grip and Navigate menus on, the lever moves the ring and the dial changes the ringed setting. Open My panel is one of the jobs for the Rec button, its hold and the half press."
+        ), "Swipe down on the picture, then MY PANEL.", listOf("my panel", "custom panel", "quick settings", "super control panel", "favourites", "favorites", "customise", "customize")),
         e("rulers", HelpTopic.Controls, "Rulers and the A button", listOf("CONTROLS"), listOf(
             "Values are set on rulers: drag to change, tap the value cell to open it. On shutter and ISO, A lit means auto; tap it to lock the running value."
         ), null, listOf("ruler", "dial", "auto", "lock")),

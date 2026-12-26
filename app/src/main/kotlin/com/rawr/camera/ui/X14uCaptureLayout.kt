@@ -140,6 +140,8 @@ import com.rawr.camera.settings.model.labelOn
 import com.rawr.camera.settings.model.photoDynamicRange
 import com.rawr.camera.model.AGX_STRIP_EXPOSURE_KEY
 import com.rawr.camera.settings.model.withMaster
+import com.rawr.camera.settings.model.MyPanelItem
+import com.rawr.camera.settings.model.MyPanelSettings
 import com.rawr.camera.settings.model.RawrMetering
 import com.rawr.camera.settings.model.RawrNightLook
 import com.rawr.camera.ui.icons.Icons
@@ -269,7 +271,7 @@ private fun lockChips(chips: List<String>) {
 }
 
 /** Readout values: the system's condensed face (narrow digits, like stock), so turned values fit the row in landscape. */
-private val X14uReadoutFont: FontFamily = FontFamily(
+internal val X14uReadoutFont: FontFamily = FontFamily(
     androidx.compose.ui.text.font.Typeface(
         android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)
     )
@@ -969,6 +971,7 @@ internal fun X14uCaptureLayout(
     remember(gripContext) {
         com.rawr.camera.settings.model.GripLeverSettings.init(gripContext)
         com.rawr.camera.settings.model.GripControlSettings.init(gripContext)
+        com.rawr.camera.settings.model.MyPanelSettings.init(gripContext)
     }
     val gripMode = when {
         isVideo -> com.rawr.camera.settings.model.GripMode.Video
@@ -2150,6 +2153,8 @@ internal fun X14uCaptureLayout(
     }
     val gripNavValue: (Int) -> Unit = { steps ->
         when {
+            // My panel: the dial changes the ringed setting (Tools: it moves the ring).
+            toolsOpen && toolsChoice == null && toolsNav.stepValue(steps) -> Unit
             toolsOpen || gripStripsOpen -> gripNavMove(steps)
             cropOpen || timedOpen -> Unit
             else -> currentKey?.let { stepEditor(editorFor(it), steps) }
@@ -2246,6 +2251,11 @@ internal fun X14uCaptureLayout(
                 panelKey = panelMemory.keyFor("look.$lookTab")
             }
             com.rawr.camera.settings.model.GripButton.OpenTools -> openTools(!toolsOpen)
+            com.rawr.camera.settings.model.GripButton.OpenMyPanel -> {
+                val shown = toolsOpen && MyPanelSettings.page == MyPanelSettings.Page.Mine
+                MyPanelSettings.select(MyPanelSettings.Page.Mine)
+                openTools(!shown)
+            }
             com.rawr.camera.settings.model.GripButton.Nothing -> Unit
         }
     }
@@ -3642,6 +3652,78 @@ internal fun X14uCaptureLayout(
                     )
                 }
             }
+            // My panel (Dec 26, user): the settings of the AE and DETAIL rows, the look, the lens and Settings, with the
+            // very editors of those places, so a value can't differ between them.
+            val myPanelEntry: (MyPanelItem) -> X14uPanelEntry? = { item ->
+                val ae = quick.rawrAe
+                val aeDefault = com.rawr.camera.settings.model.RawrAeSettings()
+                val free = !quick.locked && !recordingLock
+                fun from(cell: X14uCell?, editor: () -> X14uEditor, changed: Boolean): X14uPanelEntry? = cell?.let {
+                    val chips = editor() as? X14uEditor.Chips
+                    if (chips == null) X14uPanelEntry(it.value, changed, false, emptyList(), 0) {}
+                    else X14uPanelEntry(it.value, changed, it.enabled && chips.enabled && free, chips.labels, chips.selected, chips.onPick)
+                }
+                fun toggle(on: Boolean, enabled: Boolean, changed: Boolean = on, set: (Boolean) -> Unit) =
+                    X14uPanelEntry(if (on) "On" else "Off", changed, enabled && free, listOf("Off", "On"), if (on) 1 else 0) { set(it == 1) }
+                fun aeCell() = AE_TABS.firstNotNullOfOrNull { tab ->
+                    aeCells(quick, faceSettings.exposure, tab, settingsNow, isVideo).firstOrNull { it.key == item.key }
+                }
+                when (item) {
+                    MyPanelItem.Meter -> from(aeCell(), { aeEditor(item.key, quick, onQuickEvent) }, ae.metering != aeDefault.metering)
+                    MyPanelItem.Balance -> from(aeCell(), { aeEditor(item.key, quick, onQuickEvent) }, ae.balance != aeDefault.balance)
+                    MyPanelItem.Night -> from(aeCell(), { aeEditor(item.key, quick, onQuickEvent) }, ae.nightLook != aeDefault.nightLook)
+                    MyPanelItem.Slowest -> from(aeCell(), { aeEditor(item.key, quick, onQuickEvent) },
+                        ae.maxShutterFor(quick.lensId) != com.rawr.camera.settings.model.RawrMaxShutter.Auto)
+                    MyPanelItem.Gain -> from(aeCell(), { aeEditor(item.key, quick, onQuickEvent) }, ae.digitalGain != aeDefault.digitalGain)
+                    MyPanelItem.Faces -> from(aeCell(), { aeEditor(item.key, quick, onQuickEvent) }, !(faceSettings.exposure && quick.faceDetection))
+                    MyPanelItem.Engine -> from(aeCell(), { aeEditor(item.key, quick, onQuickEvent) }, !ae.enabled)
+                    MyPanelItem.Sharpen, MyPanelItem.Noise, MyPanelItem.Fine -> settingsNow?.let { v ->
+                        aeCell()?.let { cell -> from(cell, { detailEditor(item.key, v, isVideo, !quick.locked, editSettings) }, cell.changed) }
+                    }
+                    MyPanelItem.LocalTone, MyPanelItem.Dehaze -> renderProfiles.look?.takeIf { lookEngine }?.let { look ->
+                        val local = item == MyPanelItem.LocalTone
+                        val on = if (local) look.localToneOn else look.dehazeOn
+                        val saved = renderProfiles.savedLook?.let { if (local) it.localToneOn else it.dehazeOn } ?: on
+                        toggle(on, !renderProfiles.locked, changed = on != saved) { next ->
+                            onSelectRenderProfile(com.rawr.camera.model.RenderProfileSelection.Look(
+                                if (local) look.copy(localToneOn = next) else look.copy(dehazeOn = next)))
+                        }
+                    }
+                    MyPanelItem.FiftyMp -> lensOptions?.let { o ->
+                        val row = o.options.indexOfFirst { opt -> opt.choices.any { !it.runAs.isNullOrBlank() } }
+                        if (row < 0 || row in o.unavailable || isVideo || burst || pano || night) null
+                        else toggle(o.picks.getOrElse(row) { 0 } == 1, true) { gripFiftyMp() }
+                    }
+                    MyPanelItem.Dcg -> lensOptions?.let { o ->
+                        if (astroDcgRow < 0 || astroDcgRow in o.unavailable) null
+                        else toggle(o.picks.getOrElse(astroDcgRow) { 0 } == 1, astroDcgRow !in o.locked && !astroLock) { next ->
+                            onQuickEvent(CaptureQuickEvent.SelectLensOption(o.lensId, astroDcgRow, if (next) 1 else 0))
+                        }
+                    }
+                    MyPanelItem.Merge -> if (isVideo || night) null
+                        else toggle(state.experimentalMultiframeEnabled, true, changed = false) { dispatch(com.rawr.camera.architecture.ToggleMultiframe) }
+                    MyPanelItem.Frames -> if (isVideo || night) null else {
+                        val counts = (MY_PANEL_FRAMES + quick.mergeFrames).distinct().sorted()
+                        X14uPanelEntry("${quick.mergeFrames}", quick.mergeFrames != 6, free, counts.map { "$it" }, counts.indexOf(quick.mergeFrames)) { i ->
+                            onQuickEvent(CaptureQuickEvent.SetMergeFrames(counts[i]))
+                        }
+                    }
+                    MyPanelItem.TapFocus -> {
+                        val holds = com.rawr.camera.settings.model.FaceSettings.TAP_HOLDS.filter { it != 0 || !faceSettings.focus }
+                        val now = faceSettings.effectiveTapHoldMs
+                        X14uPanelEntry(if (now == 0) "Next tap" else "${now / 1000} s", now != 4000, free,
+                            holds.map { if (it == 0) "Next tap" else "${it / 1000} s" }, holds.indexOf(now)) { i ->
+                            com.rawr.camera.settings.model.FaceSettings.update(faceSettings.copy(tapHoldMs = holds[i]))
+                        }
+                    }
+                    MyPanelItem.Loupe -> if (isVideo) null else toggle(loupeSettings.doubleTap, true, changed = !loupeSettings.doubleTap) { next ->
+                        editSettings { v -> v.copy(focusLoupe = v.focusLoupe.copy(doubleTap = next)) }
+                    }
+                    // Tools' own (the Tools panel shows them itself).
+                    MyPanelItem.Peaking, MyPanelItem.Histogram, MyPanelItem.Level, MyPanelItem.Grid, MyPanelItem.Aspect,
+                    MyPanelItem.RawHighlights, MyPanelItem.Shadows, MyPanelItem.FalseColour -> null
+                }
+            }
             // Tools panel, stock size and place: full width less 10 dp a side, its bottom 67 dp above the shutter's
             // centre (over the exposure row and mode strip, within thumb reach). Above everything else.
             Box(
@@ -3669,7 +3751,14 @@ internal fun X14uCaptureLayout(
                         dcp = quick.dcps.firstOrNull { it.lensId == state.selectedLensId },
                         onSelectDcp = { file -> onQuickEvent(CaptureQuickEvent.SelectDcp(state.selectedLensId, file)) },
                         panoSet = if (pano) panoSet else null,
-                        nav = toolsNav
+                        nav = toolsNav,
+                        page = MyPanelSettings.page,
+                        onPage = {
+                            MyPanelSettings.select(it)
+                            toolsChoice = null
+                            toolsNav.focus = 0
+                        },
+                        panelEntry = myPanelEntry
                     )
                 }
             }
@@ -5140,6 +5229,9 @@ private fun highlightEditor(key: String, quick: ViewfinderQuickState, onQuickEve
 }
 
 /** The right (exposure) menu's tabs (Dec 22, user's mockup). */
+/** Merge frame counts My panel offers (the ruler by the shutter has every one). */
+private val MY_PANEL_FRAMES = listOf(2, 4, 6, 8, 12, 16, 20, 24, 30)
+
 private val AE_TABS = listOf("AE", "LOW LIGHT", "DETAIL")
 
 private fun aeCells(
