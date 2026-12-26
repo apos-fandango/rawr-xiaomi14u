@@ -362,6 +362,8 @@ private data class X14uCell(
     val locked: Boolean = false,
     /** Dec 21: after the label in the soft accent (WB: a tint set by hand, "−7G"). */
     val labelSuffix: String? = null,
+    /** Dec 26: the label itself in the soft accent, for a change too long to show there (WB±); this text is only read out. */
+    val labelMark: String? = null,
     /** Dec 23 (Astro ★ F): drawn as unavailable but still tappable (the tap says why). */
     val muted: Boolean = false
 )
@@ -4188,6 +4190,7 @@ private fun exposureCells(
         FocusMode.Mf -> "MF"
     }
     val awb = state.autoWhiteBalanceTemperatureK?.let { "${(it / 10f).roundToInt() * 10}K" } ?: "AWB"
+    val wbShift = if (wbManual) null else wbShiftText(state.whiteBalanceShiftMg, state.whiteBalanceShiftAb)
     return listOf(
         X14uCell("ev", ev, "EV", evManual),
         // 50 MP on the main lens with its aperture locked to f/2: the cell shows F2, greyed. Without the lock (aperture
@@ -4198,10 +4201,12 @@ private fun exposureCells(
         X14uCell("iso", iso, "ISO", isoManual, auto = !isoManual, accent = isoGain(state)),
         // Dec 21 (user): only what was set by hand is marked: the Kelvin in the accent, a hand-set tint after "WB"
         // with its direction (−7G) in the accent.
-        X14uCell("wb", if (wbManual) "${state.whiteBalanceTemperatureK}K" else awb, "WB", wbTempSet,
-            enabled = state.capabilities.manualWhiteBalanceSupported || wbManual, auto = !wbManual,
-            labelSuffix = if (wbTintSet) wbTintText(state.whiteBalanceTint, compact = true)
-                else if (!wbManual) wbShiftText(state.whiteBalanceShiftMg, state.whiteBalanceShiftAb) else null),
+        // Dec 26 (user): auto WB's shift is only marked, as WB±: both its values were too long for the cell (the A badge
+        // squeezed in portrait, both ends cut off in landscape). TINT on the ruler has them.
+        X14uCell("wb", if (wbManual) "${state.whiteBalanceTemperatureK}K" else awb, if (wbShift != null) "WB±" else "WB",
+            wbTempSet, enabled = state.capabilities.manualWhiteBalanceSupported || wbManual, auto = !wbManual,
+            labelSuffix = if (wbTintSet) wbTintText(state.whiteBalanceTint, compact = true) else null,
+            labelMark = wbShift),
         X14uCell("af", if (state.focus.mode == FocusMode.Mf) state.focusDistanceLabel() else af, "F",
             state.focus.mode != FocusMode.Af, auto = state.focus.mode == FocusMode.Af)
     )
@@ -4258,7 +4263,8 @@ private fun X14uCellView(
                 onTap(cell.key)
             }
             .semantics {
-                contentDescription = "${cell.label}${cell.labelSuffix?.let { " tint $it" }.orEmpty()} ${cell.value}"
+                contentDescription = "${cell.label}${cell.labelSuffix?.let { " tint $it" }.orEmpty()}" +
+                    "${cell.labelMark?.let { " shift $it" }.orEmpty()} ${cell.value}"
                 selected = isOpen
             },
         contentAlignment = Alignment.Center
@@ -4293,7 +4299,7 @@ private fun X14uCellView(
                     fontSize = dpText(10.5f),
                     lineHeight = dpText(12f),
                     maxLines = 1,
-                    color = labelColor
+                    color = if (cell.labelMark != null && !isOpen && cell.enabled) CaptureColors.AccentSoft else labelColor
                 )
                 if (cell.labelSuffix != null) {
                     Spacer(Modifier.width(3.dp))
