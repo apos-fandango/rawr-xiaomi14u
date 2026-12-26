@@ -100,7 +100,12 @@ object NightPlanner {
     const val STAR_TRAILS_FRAME_S = 10.0
     /** ISO 800 with DCG (the user's moonlit test: sky at 1.5% of clip); the probe lowers it for a bright sky. */
     const val STAR_TRAILS_ISO = 800
-    const val STAR_TRAILS_ISO_MIN = 100
+    const val STAR_TRAILS_ISO_MIN = 50
+    /**
+     * STAR TRAILS' ISO comes down until the sky is at 1.5% of clip (Dec 26, from Paulo Gonçalves' Rawr 17U: under a full
+     * moon 4.1% was very light from the first frame, 1.3% right). The frame gets shorter only past the probe's target.
+     */
+    const val STAR_TRAILS_ISO_TARGET = 0.015
     /**
      * The 3x in the sky (Dec 18, user): 75 mm f/1.8 on a 1/2.51" IMX858, no DCG. Its lens opening (~12.4 mm / 1.8 =
      * 6.9 mm) takes in more of each star than the 1x's (8.7 / 1.63 = 5.3 mm), but each binned 1.4 µm pixel gets ~2.7
@@ -250,9 +255,11 @@ object NightPlanner {
     ): Pair<NightShot, Double> {
         if (probeShutterS <= 0.0 || probeIso <= 0.0 || !probeKeyRelEv.isFinite()) return shot to Double.NaN
         val predicted = Math.pow(2.0, probeKeyRelEv) * shot.frameShutterS * shot.iso / (probeShutterS * probeIso)
-        if (predicted <= target) return shot to predicted
+        val isoTarget = minOf(target, STAR_TRAILS_ISO_TARGET)
+        if (predicted <= isoTarget) return shot to predicted
         val want = shot.frameShutterS * shot.iso * target / predicted
-        val iso = ISOS.filter { it in STAR_TRAILS_ISO_MIN..shot.iso }.lastOrNull { want / it >= shot.frameShutterS } ?: STAR_TRAILS_ISO_MIN
+        val iso = ISOS.filter { it in STAR_TRAILS_ISO_MIN..shot.iso }
+            .lastOrNull { want * (isoTarget / target) / it >= shot.frameShutterS } ?: STAR_TRAILS_ISO_MIN
         val shutter = if (want / iso >= shot.frameShutterS) shot.frameShutterS
             else SHUTTERS.lastOrNull { it <= want / iso } ?: SHUTTERS.first()
         // The same TIME: the frame count follows the frame.

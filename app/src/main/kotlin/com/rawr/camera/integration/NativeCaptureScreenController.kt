@@ -822,8 +822,10 @@ class NativeCaptureScreenController(
     }
 
     /**
-     * Astro's probe (Dec 9): waits (up to 3 s) for two viewfinder frames at the plan's viewfinder exposure (1/5 s, ISO
-     * raised), reads the second's scene median and replans with it. The plan as it was when no reading comes.
+     * Astro's probe (Dec 9): waits (up to 3 s; up to 10 s for the first, Dec 26 from Paulo Gonçalves' Rawr 17U: after
+     * a stopped run the viewfinder was still coming back, and a moonlit sky was shot at the dark sky's ISO) for two
+     * viewfinder frames at the plan's viewfinder exposure (1/5 s, ISO raised), reads the second's scene median and
+     * replans with it. The plan as it was when no reading comes.
      */
     private suspend fun astroProbe(shot: com.rawr.camera.night.NightShot, timeS: Int): com.rawr.camera.night.NightShot {
         coordinator.setNightProbeActive(true)
@@ -832,7 +834,7 @@ class NativeCaptureScreenController(
             var seen = 0
             var last: org.json.JSONObject? = null
             var lastKey = Double.NaN
-            while (android.os.SystemClock.uptimeMillis() - started < 3_000L) {
+            while (android.os.SystemClock.uptimeMillis() - started < if (seen == 0) 10_000L else 3_000L) {
                 delay(100L)
                 val j = runCatching { org.json.JSONObject(coordinator.nightProbe()) }.getOrNull() ?: continue
                 if (!j.optBoolean("valid")) continue

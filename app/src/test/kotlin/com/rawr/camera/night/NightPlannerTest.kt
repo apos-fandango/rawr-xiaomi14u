@@ -177,15 +177,27 @@ class NightPlannerTest {
     @Test
     fun starTrailsLowersTheIsoUnderABrightSkyAndKeepsTheFrame() {
         val shot = NightPlanner.plan(NightPlan.StarTrails, 1200, 1.63, 1.0, 3200)
-        // A moonlit sky 4x over the target at ISO 800: ISO 200, still 10 s frames, the same time.
-        val target = NightPlanner.ASTRO_SKY_TARGET
-        val key = kotlin.math.ln(target * 4 * 0.2 * 800 / (10.0 * 800)) / kotlin.math.ln(2.0)
-        val (out, level) = NightPlanner.astroForProbe(shot, 1200, 0.2, 800.0, key)
+        // The probe's key for a sky at this share of clip in a 10 s ISO 800 frame.
+        fun key(share: Double) = kotlin.math.ln(share * 0.2 * 800 / (10.0 * 800)) / kotlin.math.ln(2.0)
+        // A moonlit sky almost 4x over the target at ISO 800: ISO 200, still 10 s frames, the same time.
+        val target = NightPlanner.STAR_TRAILS_ISO_TARGET
+        val (out, level) = NightPlanner.astroForProbe(shot, 1200, 0.2, 800.0, key(target * 3.9))
         assertEquals(NightPlan.StarTrails, out.plan)
         assertEquals(10.0, out.frameShutterS, 1e-9)
         assertEquals(200, out.iso)
         assertEquals(120, out.frames)
         assertTrue(level <= target + 1e-9)
+        // A dark sky, and one just at the target: as planned.
+        assertEquals(shot, NightPlanner.astroForProbe(shot, 1200, 0.2, 800.0, key(target * 0.99)).first)
+        // Past what the lowest ISO can do, up to the probe's own target: the frame stays 10 s.
+        val (bright, share) = NightPlanner.astroForProbe(shot, 1200, 0.2, 800.0, key(0.6))
+        assertEquals(50, bright.iso)
+        assertEquals(10.0, bright.frameShutterS, 1e-9)
+        assertTrue(share > target && share <= NightPlanner.ASTRO_SKY_TARGET)
+        // Brighter still: shorter frames, the same time.
+        val (dusk, _) = NightPlanner.astroForProbe(shot, 1200, 0.2, 800.0, key(3.2))
+        assertEquals(50, dusk.iso)
+        assertTrue(dusk.frameShutterS < 10.0 && dusk.frames > 120)
         // A lit room: too bright.
         val (lit, _) = NightPlanner.astroForProbe(shot, 1200, 0.2, 816.0, 3.53)
         assertTrue(lit.tooBright)
