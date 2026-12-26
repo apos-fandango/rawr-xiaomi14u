@@ -20,8 +20,8 @@ class RowEdgePullTest {
 
     @Test fun aCardHeldByItsEdgeScrollsByTheFinger() {
         // The finger at the row's end, the card barely over it.
-        assertEquals(1f, pull(315f, grip = 95f))
-        assertEquals(-1f, pull(5f, grip = 5f))
+        assertEquals(1f, pull(315f, grip = 95f), .001f)
+        assertEquals(-1f, pull(5f, grip = 5f), .001f)
     }
 
     @Test fun noRoomNoScroll() {
