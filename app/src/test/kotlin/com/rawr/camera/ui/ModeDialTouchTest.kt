@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.rawr.camera.model.ControlSurfaceStyle
 import com.rawr.camera.model.ExposureMode
 import com.rawr.camera.model.Orientation
@@ -59,7 +60,7 @@ class ModeDialTouchTest {
         ClassicColors.bronze = false
     }
 
-    private fun shot(name: String) = runCatching {
+    private fun shot(name: String) {
         compose.waitForIdle()
         compose.runOnUiThread {
             val v = view!!
@@ -205,10 +206,10 @@ class ModeDialTouchTest {
                 val move = remember { X14uPanelMove(scope) }
                 Column {
                     repeat(2) { r ->
-                        Row(Modifier.fillMaxWidth()) {
+                        Row(Modifier.zIndex(if (move.lifted?.div(4) == r) 1f else 0f).fillMaxWidth()) {
                             repeat(4) { c ->
                                 val i = r * 4 + c
-                                Box(Modifier.weight(1f).height(60.dp).testTag("cell$i")) {
+                                Box(Modifier.zIndex(if (move.lifted == i) 1f else 0f).weight(1f).height(60.dp).testTag("cell$i")) {
                                     X14uMyPanelTile(i, MyPanelSettings.slots[i],
                                         X14uPanelEntry("On", false, true, listOf("Off", "On"), 1) {}, Orientation.Portrait, false, move, 0.dp,
                                         onTap = { taps++ }, onEdit = { edits += i; move.stop() }, onLift = { move.lift(i) })
