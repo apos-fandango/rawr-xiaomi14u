@@ -177,24 +177,23 @@ class ModeDialTouchTest {
             }
         }
         compose.onNodeWithTag("x14u_mode_card").assertDoesNotExist()
-        compose.mainClock.autoAdvance = false
         fun seen(mode: ExposureMode, vararg lines: String) {
-            compose.runOnUiThread { turnedTo(mode) }
-            compose.mainClock.advanceTimeBy(400)
+            compose.runOnIdle { turnedTo(mode) }
+            compose.waitForIdle()
             lines.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
             shot("card-${style.value}-$mode-${aperture.value}-${turned.value}")
         }
         seen(ExposureMode.Auto, "A", "Auto", "You set the aperture")
         compose.mainClock.advanceTimeBy(2_500)
         compose.onNodeWithTag("x14u_mode_card").assertDoesNotExist()
-        aperture.value = false
+        compose.runOnIdle { aperture.value = false }
         seen(ExposureMode.Auto, "A", "Auto")
         compose.onNodeWithText("You set the aperture").assertDoesNotExist()
-        style.value = ControlSurfaceStyle.Classic
+        compose.runOnIdle { style.value = ControlSurfaceStyle.Classic }
         seen(ExposureMode.ShutterPriority, "S", "Shutter priority", "You set the shutter")
-        turned.value = Orientation.Landscape
+        compose.runOnIdle { turned.value = Orientation.Landscape }
         seen(ExposureMode.Manual, "M", "Manual", "You set shutter and ISO")
-        turned.value = Orientation.Portrait
+        compose.runOnIdle { turned.value = Orientation.Portrait }
         seen(ExposureMode.IsoPriority, "I", "ISO priority", "You set the ISO")
     }
 
