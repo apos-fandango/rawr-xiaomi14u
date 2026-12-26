@@ -43,7 +43,6 @@ bool SingleFrameCaptureJob::deferSubmittedFrame(const metadata::FrameMetadataSna
                                                 const tonemap::TonemapParams& tone, float gain, bool film,
                                                 const spektrafilm_native::FilmLook& look) {
     const bool claimed = acquisition_.deferSubmittedFrame(metadata, color, tone, gain, film, look);
-    if (acquisition_.metadataTimedOut()) failLensShadingTimeout();
     return claimed;
 }
 bool SingleFrameCaptureJob::beginDeferredSnapshot(AImage* image, AHardwareBuffer* ahb, uint64_t timestamp, int fence) {
@@ -54,7 +53,6 @@ SingleMatchedFrameResult SingleFrameCaptureJob::processMatchedFrame(AImage* imag
                                                                     const color::FrameColorTransform& color,
                                                                     const tonemap::TonemapParams& tone, float gain) {
     auto result = acquisition_.processMatchedFrame(image, ahb, fence, metadata, color, tone, gain);
-    if (acquisition_.metadataTimedOut()) failLensShadingTimeout();
     return result;
 }
 void SingleFrameCaptureJob::consumeAcquisition() {
