@@ -1,5 +1,7 @@
 package com.rawr.camera.settings.model
 
+import com.rawr.camera.model.ExposureMode
+import com.rawr.camera.model.renderExposureTenthsOf
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -37,7 +39,9 @@ data class PresetExposure(
     val isoId: String,
     val evId: String,
     /** As shown when saved ("M · 1/15 · ISO 800"). */
-    val label: String = ""
+    val label: String = "",
+    /** Dec 26: full manual's EV (render exposure, 0.1 EV steps); null where the EV cell is the camera's or the meter. */
+    val renderEvTenths: Int? = null
 )
 
 data class PresetWhiteBalance(
@@ -85,7 +89,7 @@ data class CapturePreset(
                     put("settings", p.settings)
                     p.camera.exposure?.let { e ->
                         put("exposure", JSONObject().put("mode", e.mode).put("s", e.shutterId).put("iso", e.isoId).put("ev", e.evId)
-                            .put("label", e.label))
+                            .put("label", e.label).apply { e.renderEvTenths?.let { put("rev", it) } })
                     }
                     p.camera.whiteBalance?.let { w ->
                         put("wb", JSONObject().put("mode", w.mode).put("k", w.kelvin).put("tint", w.tint)
@@ -119,7 +123,8 @@ data class CapturePreset(
                         camera = PresetCamera(
                             exposure = o.optJSONObject("exposure")?.let { e ->
                                 PresetExposure(e.getString("mode"), e.getString("s"), e.getString("iso"), e.getString("ev"),
-                                    e.optString("label"))
+                                    e.optString("label"),
+                                    if (e.has("rev")) e.getInt("rev").coerceIn(-50, 50) else null)
                             },
                             whiteBalance = o.optJSONObject("wb")?.let { w ->
                                 PresetWhiteBalance(w.getString("mode"), w.getInt("k"), w.getInt("tint"),
@@ -167,10 +172,13 @@ fun SettingsValues.withPresetGroups(snap: SettingsValues, groups: Set<PresetGrou
             selectedUserLutProfileId = photoLut,
             agxPreset = snap.agxPreset,
             selectedAgxLookId = agxLook(snap.selectedAgxLookId, v.selectedAgxLookId),
-            rawrBaseTone = snap.rawrBaseTone,
+            // With Rextone, render exposure is full manual's EV: it belongs to the Exposure group (renderEvTenths).
+            rawrBaseTone = if (v.lookEngineEnabled) snap.rawrBaseTone.copy(renderExposure = v.rawrBaseTone.renderExposure)
+                else snap.rawrBaseTone,
             srgbTone = snap.srgbTone,
             rec709Tone = snap.rec709Tone,
-            agxTone = snap.agxTone,
+            agxTone = if (v.lookEngineEnabled) snap.agxTone.copy(renderExposure = v.agxTone.renderExposure)
+                else snap.agxTone,
             agxValues = snap.agxValues,
             imageTone = snap.imageTone,
             photoHighlightEnabled = snap.photoHighlightEnabled,
@@ -229,6 +237,16 @@ fun SettingsValues.withPresetGroups(snap: SettingsValues, groups: Set<PresetGrou
         dualContrastPercent = snap.dualContrastPercent
     )
     return v
+}
+
+/**
+ * Full manual's EV in a preset saved before it was kept with the exposure (Dec 26): with Rextone on, the one in its
+ * saved settings ([snap]). Without Rextone it stays part of the Look group, as before.
+ */
+fun PresetCamera.withRenderEvFrom(snap: SettingsValues?, lookEngineEnabled: Boolean): PresetCamera {
+    val e = exposure ?: return this
+    if (!lookEngineEnabled || snap == null || e.renderEvTenths != null || e.mode != ExposureMode.Manual.name) return this
+    return copy(exposure = e.copy(renderEvTenths = renderExposureTenthsOf(snap.activeProfileTone().renderExposure)))
 }
 
 /** One line per group for the preset's details. */

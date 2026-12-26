@@ -1509,6 +1509,8 @@ internal fun X14uCaptureLayout(
         val ec = state.exposureControl
         val caps = state.capabilities
         val owners = state.exposureOwners()
+        // Full manual: the EV cell is the render exposure.
+        val renderEv = state.renderExposureTenths.takeIf { CaptureTransitions.evAdjustsRenderExposure(state) }
         val label = buildList {
             add(ec.mode.shortLabel)
             if (ExposureParameter.Shutter in owners) caps.shutter.candidate(ec.requestedShutterId)?.let { add(it.displayLabel) }
@@ -1516,10 +1518,11 @@ internal fun X14uCaptureLayout(
                 add(if (it.displayLabel.all(Char::isDigit)) "ISO ${it.displayLabel}" else it.displayLabel)
             }
             if (ExposureParameter.Ev in owners) caps.ev.candidate(ec.requestedEvId)?.let { add("EV ${it.displayLabel}") }
+            renderEv?.takeIf { it != 0 }?.let { add("EV ${renderExposureLabel(it)}") }
         }.joinToString(" · ")
         com.rawr.camera.settings.model.PresetCamera(
             exposure = com.rawr.camera.settings.model.PresetExposure(
-                ec.mode.name, ec.requestedShutterId, ec.requestedIsoId, ec.requestedEvId, label),
+                ec.mode.name, ec.requestedShutterId, ec.requestedIsoId, ec.requestedEvId, label, renderEv),
             whiteBalance = com.rawr.camera.settings.model.PresetWhiteBalance(
                 state.whiteBalanceMode.name, state.whiteBalanceTemperatureK, state.whiteBalanceTint,
                 state.whiteBalanceShiftMg, state.whiteBalanceShiftAb),
@@ -1553,6 +1556,8 @@ internal fun X14uCaptureLayout(
                     state.capabilities.iso.candidate(e.isoId) != null) return@match false
                 if (ExposureParameter.Ev in owners && e.evId.isNotEmpty() && e.evId != ec.requestedEvId &&
                     state.capabilities.ev.candidate(e.evId) != null) return@match false
+                if (e.renderEvTenths != null && CaptureTransitions.evAdjustsRenderExposure(state) &&
+                    e.renderEvTenths != state.renderExposureTenths) return@match false
             }
         }
         c.whiteBalance?.let { w ->
@@ -1581,7 +1586,8 @@ internal fun X14uCaptureLayout(
             pendingPreset = null
         }
     }
-    LaunchedEffect(pendingPreset, state.selectedLensId, state.cameraContextGeneration, state.exposureApplied.shutter == null, lensOptions) {
+    LaunchedEffect(pendingPreset, state.selectedLensId, state.cameraContextGeneration, state.exposureApplied.shutter == null, lensOptions,
+        state.exposureControl.mode) {
         val c = pendingPreset ?: return@LaunchedEffect
         if (recordingLock) { pendingPreset = null; return@LaunchedEffect }
         c.lens?.let { l ->
@@ -1616,15 +1622,21 @@ internal fun X14uCaptureLayout(
             val mode = ExposureMode.entries.firstOrNull { it.name == e.mode } ?: return@let
             if (mode !in state.capabilities.supportedExposureModes) return@let
             if (simplePhoto && mode == ExposureMode.Manual) return@let
-            if (mode != state.exposureControl.mode) dispatch(SetExposureMode(mode))
+            if (mode != state.exposureControl.mode) {
+                dispatch(SetExposureMode(mode))
+                // M: the rest once the camera reports M. Its EV is the render exposure, held at 0 in the other modes.
+                if (mode == ExposureMode.Manual) return@LaunchedEffect
+            }
             val owners = ownersOf(mode)
             val caps = state.capabilities
             if (ExposureParameter.Shutter in owners && caps.shutter.candidate(e.shutterId) != null)
                 dispatch(SetExposureCandidate(ExposureParameter.Shutter, e.shutterId))
             if (ExposureParameter.Iso in owners && caps.iso.candidate(e.isoId) != null)
                 dispatch(SetExposureCandidate(ExposureParameter.Iso, e.isoId))
-            if (ExposureParameter.Ev in owners && caps.ev.candidate(e.evId) != null)
-                dispatch(SetExposureCandidate(ExposureParameter.Ev, e.evId))
+            // No EV saved (P0 after "restore defaults"): 0, not the EV set before.
+            val evId = e.evId.ifEmpty { caps.ev.zeroEvCandidateId() }
+            if (ExposureParameter.Ev in owners && caps.ev.candidate(evId) != null)
+                dispatch(SetExposureCandidate(ExposureParameter.Ev, evId))
         }
         c.whiteBalance?.let { w ->
             val wbMode = WhiteBalanceMode.entries.firstOrNull { it.name == w.mode } ?: return@let
@@ -1640,6 +1652,12 @@ internal fun X14uCaptureLayout(
                         dispatch(SetWhiteBalanceTempTint(w.kelvin, w.tint))
                 wbMode != state.whiteBalanceMode -> dispatch(SetWhiteBalanceMode(wbMode))
             }
+        }
+        val renderEv = c.exposure?.renderEvTenths
+        if (renderEv != null && state.exposureControl.mode == ExposureMode.Manual) {
+            // After the preset's look and film reached the screen (with film on, EV is the meter and stays at 0).
+            kotlinx.coroutines.delay(150L)
+            dispatch(SetRenderExposureTenths(renderEv))
         }
         pendingPreset = null
     }

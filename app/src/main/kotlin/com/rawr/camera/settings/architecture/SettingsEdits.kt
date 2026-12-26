@@ -43,8 +43,8 @@ internal fun SettingsValues.editActiveProfileTone(edit: (ProfileTone) -> Profile
     // X14U (Dec 22): with Rextone the old tone sliders are retired (only render exposure is kept, as before).
     if (lookEngineEnabled && effectiveLook().tonemap != com.rawr.camera.settings.model.LookTonemap.TechnicalLut) {
         val ev = edit(activeProfileTone()).renderExposure
-        return if (regularRenderProfile() == ColorRenderProfile.AgX) copy(agxTone = agxTone.copy(renderExposure = ev))
-        else copy(rawrBaseTone = rawrBaseTone.copy(renderExposure = ev))
+        // Dec 26: one value for every tone mapper, so another look in full manual doesn't bring back an older EV.
+        return copy(agxTone = agxTone.copy(renderExposure = ev), rawrBaseTone = rawrBaseTone.copy(renderExposure = ev))
     }
     if (regularRenderProfile() == ColorRenderProfile.SRgb) return copy(srgbTone = edit(srgbTone))
     if (regularRenderProfile() == ColorRenderProfile.Rec709) return copy(rec709Tone = edit(rec709Tone))

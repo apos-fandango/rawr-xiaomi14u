@@ -87,6 +87,7 @@ import kotlinx.coroutines.withContext
 import com.rawr.camera.settings.model.withModeLookSwitch
 import com.rawr.camera.settings.model.withBaseline
 import com.rawr.camera.settings.model.withPresetGroups
+import com.rawr.camera.settings.model.withRenderEvFrom
 import com.rawr.camera.settings.model.presetSummary
 import com.rawr.camera.model.ExposureMode
 import com.rawr.camera.ui.PresetActions
@@ -585,7 +586,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             PresetsUi(
                 items = list.mapIndexed { i, p ->
                     PresetItem(
-                        id = p.id, label = "P$i", name = p.name, groups = p.groups, camera = p.camera,
+                        id = p.id, label = "P$i", name = p.name, groups = p.groups,
+                        camera = p.camera.withRenderEvFrom(presetSnap(p, v), v.lookEngineEnabled),
                         summary = presetSnap(p, v)?.let { snap ->
                             p.groups.associateWith { snap.presetSummary(it) }.filterValues { it.isNotEmpty() }
                         }.orEmpty()

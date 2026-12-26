@@ -199,7 +199,8 @@ object HelpEntries {
         ), "Tools → Exposure → METER; also Settings → Capture → Metering.",
             listOf("spot", "spot metering", "metering", "ae circle", "meter", "exposure point")),
         e("presets", HelpTopic.Controls, "Presets", listOf("PRESETS"), listOf(
-            "Saved capture setups (P0 is the baseline). Tap the preset plate to open the strip; apply, reorder, or save the current settings, leaving groups (such as Lens) out. A * means the current settings differ from the preset."
+            "Saved capture setups (P0 is the baseline). Tap the preset plate to open the strip; apply, reorder, or save the current settings, leaving groups (such as Lens) out. A * means the current settings differ from the preset.",
+            "EV is saved with Exposure, in full manual too. Applying a preset sets its EV in place of the one set before; the two are never added."
         ), null, listOf("preset", "save settings", "p0", "p1", "recall")),
         e("tools", HelpTopic.Controls, "Tools panel", listOf("CONTROLS"), listOf(
             "Swipe down on the picture for the Tools: grids, aspect crop, level, histogram / waveform / vectorscope, overlays (peaking, highlights, false colour), WB presets, location and DCP."
