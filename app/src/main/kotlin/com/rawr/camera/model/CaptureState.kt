@@ -77,7 +77,9 @@ data class SpotAeUiState(
     val target: NormalizedPoint = NormalizedPoint(.68f, .45f),
     val status: TargetStatus = TargetStatus.Hidden,
     /** When it was put there (System.nanoTime, ms): the exposure needs a moment to react to it. */
-    val placedAtMs: Long = 0L
+    val placedAtMs: Long = 0L,
+    /** Put or dragged there by the user: it vibrates when the exposure has settled, as the focus square does. */
+    val byTouch: Boolean = true
 )
 
 data class ExposureControlState(

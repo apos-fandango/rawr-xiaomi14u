@@ -78,6 +78,9 @@ internal class AndroidCaptureHaptics(private val view: View) : CaptureHaptics {
 /** Strength of the shutter click, 0..1 of the motor's CLICK primitive. Lower = softer. */
 private const val SHUTTER_CLICK_SCALE = 0.7f
 
+/** Focus and the AE circle settling within this long of each other share one vibration. */
+private const val SETTLED_TOGETHER_MS = 250L
+
 /**
  * One scaled vibration primitive. The default is the low-amplitude tick for dense slider detents.
  * Without primitive support, or with touch feedback off, it falls back to the system effect [fallback].
@@ -122,11 +125,20 @@ internal fun CaptureStateHaptics(state: CaptureUiState) {
     }
     var previousTimerSecond by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
 
+    // Dec 26 (user): the AE circle vibrates when it settles, as the focus square does. After one tap both settle; when they
+    // do so almost together it is one vibration, not two run into each other.
+    val settledAt = androidx.compose.runtime.remember { longArrayOf(0L) }
+    fun settled() {
+        val now = System.nanoTime() / 1_000_000L
+        if (now - settledAt[0] >= SETTLED_TOGETHER_MS) haptics.success()
+        settledAt[0] = now
+    }
+
     LaunchedEffect(state.focus.status) {
         val next = state.focus.status
         if (next != previousFocus) {
             when (next) {
-                TargetStatus.Settled -> if (previousFocus == TargetStatus.Settling) haptics.success()
+                TargetStatus.Settled -> if (previousFocus == TargetStatus.Settling) settled()
                 TargetStatus.Failed -> haptics.failure()
                 else -> Unit
             }
@@ -138,7 +150,7 @@ internal fun CaptureStateHaptics(state: CaptureUiState) {
         val next = state.spotAe.status
         if (next != previousSpotAe) {
             when (next) {
-                // Settled is silent (Dec 26): with METER on Spot the same tap already gives the focus its tick.
+                TargetStatus.Settled -> if (previousSpotAe == TargetStatus.Settling && state.spotAe.byTouch) settled()
                 TargetStatus.Failed -> haptics.failure()
                 else -> Unit
             }

@@ -181,7 +181,8 @@ data class TapFocusAt(val point: NormalizedPoint) : ApplicationCaptureAction
 /** X14U (Dec 19, user): a viewfinder long press: focus at that point and lock it there (AF-L). */
 data class LockFocusAt(val point: NormalizedPoint) : ApplicationCaptureAction
 
-data class ActivateSpotAe(val point: NormalizedPoint) : ApplicationCaptureAction
+/** [byTouch] false: METER on Spot put it there by itself (picked, app start), so its settling makes no vibration. */
+data class ActivateSpotAe(val point: NormalizedPoint, val byTouch: Boolean = true) : ApplicationCaptureAction
 
 data class MoveSpotAe(val point: NormalizedPoint) : ApplicationCaptureAction
 

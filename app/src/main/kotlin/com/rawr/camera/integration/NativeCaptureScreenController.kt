@@ -289,7 +289,7 @@ class NativeCaptureScreenController(
 
             is ActivateSpotAe -> {
                 if (state.value.exposureControl.mode == ExposureMode.Auto) {
-                    update { CaptureTransitions.beginSpotAe(it, action.point) }
+                    update { CaptureTransitions.beginSpotAe(it, action.point, action.byTouch) }
                     coordinator.setSpotAeTarget(true, action.point.x, action.point.y)
                 }
             }

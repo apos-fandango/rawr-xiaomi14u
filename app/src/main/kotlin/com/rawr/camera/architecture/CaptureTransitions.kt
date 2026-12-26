@@ -484,15 +484,17 @@ object CaptureTransitions {
         )
     }
 
-    fun beginSpotAe(state: CaptureUiState, point: NormalizedPoint): CaptureUiState = state.copy(
+    fun beginSpotAe(state: CaptureUiState, point: NormalizedPoint, byTouch: Boolean = true): CaptureUiState = state.copy(
         spotAe = SpotAeUiState(
-            active = true, target = point.clamped(), status = TargetStatus.Settling, placedAtMs = System.nanoTime() / 1_000_000L
+            active = true, target = point.clamped(), status = TargetStatus.Settling, placedAtMs = System.nanoTime() / 1_000_000L,
+            byTouch = byTouch
         )
     )
 
     fun moveSpotAe(state: CaptureUiState, point: NormalizedPoint): CaptureUiState = state.copy(
         spotAe = state.spotAe.copy(
-            active = true, target = point.clamped(), status = TargetStatus.Settling, placedAtMs = System.nanoTime() / 1_000_000L
+            active = true, target = point.clamped(), status = TargetStatus.Settling, placedAtMs = System.nanoTime() / 1_000_000L,
+            byTouch = true
         )
     )
 

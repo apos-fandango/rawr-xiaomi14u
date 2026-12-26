@@ -587,7 +587,7 @@ internal fun X14uCaptureLayout(
     var spotByMeter by remember { mutableStateOf(false) }
     LaunchedEffect(spotMeterOn) {
         if (spotMeterOn) {
-            if (!state.spotAe.active) dispatch(com.rawr.camera.architecture.ActivateSpotAe(state.focus.target))
+            if (!state.spotAe.active) dispatch(com.rawr.camera.architecture.ActivateSpotAe(state.focus.target, byTouch = false))
             spotByMeter = true
         } else if (spotByMeter) {
             spotByMeter = false
