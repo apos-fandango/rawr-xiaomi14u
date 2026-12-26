@@ -49,7 +49,7 @@ object HelpEntries {
         // Shooting
         e("photo", HelpTopic.Shooting, "Photo", listOf("MODE"), listOf(
             "The everyday mode. Rawr reads the camera's RAW data and develops it itself, so colour, tone and noise come from Rawr, not the phone's processing. Looks, film and the AE options are the same in every mode; exposure mode, white balance and self-timer are kept per mode.",
-            "Exposure modes, on the mode dial. A auto: the camera picks shutter and ISO. S shutter priority: you set the shutter, ISO follows. I ISO priority: you set the ISO, the shutter follows. M manual: you set both. The dial follows the values too: set a shutter speed on its ruler and it turns to S. (Until December 2026 this was two modes, Photo and Pro.)",
+            "Exposure modes, on the mode dial. A auto: the camera picks shutter and ISO; on the 1x you set the aperture, so it is a camera's aperture priority too. S shutter priority: you set the shutter, ISO follows. I ISO priority: you set the ISO, the shutter follows. M manual: you set both. The dial follows the values too: set a shutter speed on its ruler and it turns to S. (Until December 2026 this was two modes, Photo and Pro.)",
             "Tap a value in the exposure row to set it on its ruler: shutter (S), ISO (I), aperture (F), white balance and focus. A on the shutter or ISO ruler locks the running value; tap again for auto. On the white balance ruler, WB and TINT on the right pick what it sets: A on WB is auto white balance (Kelvin and tint), A on TINT puts back the tint the camera measured and keeps your Kelvin. While WB is on auto or a preset, TINT is a shift on top of it and the camera keeps measuring: MG is green to magenta, AB is blue to amber, and A sets the one shown back to 0. The shift is kept per mode and saved in profiles; a white balance set by hand ignores it. Under the value, what you set by hand is in red: the Kelvin, and a tint as −7G (green) or +7M (magenta). With a shift on, WB reads WB± there; TINT on the ruler shows its values."
         ), "Exposure row cells; A toggles. Merge: Rexture or HDR+ and the number of frames (beside the shutter). Format: JPEG / DNG in the top bar.",
             listOf("still", "picture", "shot", "auto", "priority", "shutter priority", "iso priority", "exposure mode", "pro", "manual", "shutter", "iso", "aperture", "white balance", "tint", "wb shift", "awb", "amber", "magenta", "m mode")),
@@ -102,7 +102,7 @@ object HelpEntries {
             "Swipe up on the picture to see every mode. Tap an icon to open it. ✓ takes a mode off the mode dial, + puts it back; Photo always stays. Hold a mode on the dial at the foot and drag it to move it."
         ), null, listOf("modes", "swipe up", "mode strip", "mode dial", "hide mode", "reorder modes")),
         e("mode-dial", HelpTopic.Shooting, "Mode dial", listOf("CONTROLS"), listOf(
-            "The dial above the shutter holds the modes, with Photo as its exposure modes: M manual, S shutter priority, A auto, I ISO priority. Turn it with a finger, or tap a mode on it. The camera changes when the dial comes to rest, not at every mode it passes.",
+            "The dial above the shutter holds the modes, with Photo as its exposure modes: M manual, S shutter priority, A auto, I ISO priority. Turn it with a finger, or tap a mode on it. The camera changes when the dial comes to rest, not at every mode it passes, and shows the letter with what it means for a moment.",
             "Hold a mode and drag it to move it along the dial; M S A I move together. The Modes panel (swipe up on the picture) sets which modes are on the dial. A mode opened from there that isn't on it shows its name instead, with a ✕ back to the mode you had before."
         ), null, listOf("dial", "drum", "mode", "modes", "pasm", "m s a i", "manual", "auto", "priority", "mode strip", "close", "x")),
         e("merges", HelpTopic.Shooting, "Merges: Rexture and HDR+", listOf("PROCESSING"), listOf(
@@ -125,7 +125,7 @@ object HelpEntries {
             "Picks the camera: 0.5x, 1x, 2x (in-sensor zoom on the 1x), 3x and 5x. Pinch or use the zoom ruler for the steps in between (digital, centred crop); the zoom and 35 mm equivalent are written into the files."
         ), null, listOf("lens", "zoom", "0.5x", "1x", "2x", "3x", "5x", "isz")),
         e("aperture", HelpTopic.Lenses, "Aperture", listOf("LENS"), listOf(
-            "The 1x has a real variable aperture from f/1.63 to f/4 in 1/3 stops; it changes live, without restarting the camera. Wider gives more blur and light; narrower gives more depth of field. Other lenses have a fixed aperture (shown greyed). Locked while recording."
+            "The 1x has a real variable aperture from f/1.63 to f/4 in 1/3 stops; it changes live, without restarting the camera. Wider gives more blur and light; narrower gives more depth of field. Other lenses have a fixed aperture (shown greyed). While recording it changes only with shutter and ISO both locked, like an iris ring: the picture gets darker or brighter. On auto it is locked in a take, because the exposure would visibly catch up."
         ), "F cell ruler. Settings → Capture → \"f/2 on its own camera\".",
             listOf("f-stop", "aperture", "f/1.63", "f/4", "depth of field", "bokeh", "blades"), SettingsSection.Capture),
         e("remember-settings", HelpTopic.Lenses, "Remember last settings", listOf("SETTINGS"), listOf(
@@ -234,6 +234,7 @@ object HelpEntries {
         e("grip", HelpTopic.Controls, "Photography Kit grip", listOf("ACCESSORY"), listOf(
             "With the Xiaomi Photography Kit grip on USB, its dial sets EV, shutter, ISO, WB, aperture, focus or zoom, the lever zooms, and its buttons shoot and record.",
             "Half press works as on a camera: in Photo and Burst it focuses, then keeps focus and exposure while you hold it (AE-L and AF-L show on the picture), so you can reframe and press fully. Let go and both go back to auto. The EV dial still works while you hold. In Video it only focuses.",
+            "The dial can do something else in M, S, A and I (Settings → Display & Control → Grip controls, Photo), and in A its own thing on the 1x: only that lens has an aperture to set, so Aperture is offered there. The other modes have a row for the 1x and one for the other lenses. While the aperture can't change (50 MP holds it, or a take on auto), a dial set to Aperture does what it does on the other lenses.",
             "Half press focuses where you last tapped. To put the point back in the middle, tap its box, or set Rec button or Rec button hold to Centre focus (Settings → Display & Control → Grip controls)."
         ), null, listOf("centre focus", "center", "focus point", "grip", "usb", "dial", "zoom lever", "xiaomi photography kit", "half press", "ae-l", "ae lock", "exposure lock", "recompose")),
         e("styles", HelpTopic.Controls, "Styles: Minimal, Classic, Bronze", listOf("DISPLAY"), listOf(

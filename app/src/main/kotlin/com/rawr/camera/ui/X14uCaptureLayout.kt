@@ -480,9 +480,10 @@ internal fun X14uCaptureLayout(
     // Video recording, or a 50 MP shot running (its camera switch must not meet a lens change).
     // A burst run too (a lens or mode change mid-run would mix cameras).
     val recordingLock = (isVideo && videoLocked) || LocalCaptureExtras.current.fullSizeBusy || state.burst.running
-    // X14U (Dec 2): aperture stays locked while recording (user test: a stop change mid-take shows AE catching up,
-    // as the stock camera's Pro video avoids too); shutter and ISO stay live. Flip to re-enable live stops in a take.
-    val apertureLive = false
+    // X14U (Dec 2): aperture stays locked while recording on auto (user test: a stop change mid-take shows AE catching up,
+    // as the stock camera's Pro video avoids too); shutter and ISO stay live. Dec 26 (user): with shutter and ISO both
+    // locked nothing catches up, so there the stops are live in a take, as an iris ring. Not in a hold-locked take.
+    val apertureLive = isVideo && state.exposureControl.mode == ExposureMode.Manual && !videoLock.active
     // X14U (Dec 2): which camera the ruler's f/2 runs on (Settings → Capture); a change moves the 1x's pick across.
     val f2OwnCamera = com.rawr.camera.settings.model.ApertureSettings.values.collectAsState().value.f2OwnCamera
     // The selected lens's 50 MP shot is on (1x "50 mp"): its aperture is held at f/2.
@@ -2323,9 +2324,16 @@ internal fun X14uCaptureLayout(
             true
         } else gripConfig.lever.target?.let { gripTarget(it, dir); true } ?: false
     }
+    // Dec 26 (user): the dial per exposure mode and, for the aperture, per lens; Astro always runs wide open.
+    val gripApertureRow = apertureRow(lensOptions)
+    val gripDialTarget = gripConfig.dial(
+        gripMode, state.exposureControl.mode, on1x = gripApertureRow >= 0,
+        apertureFree = gripApertureRow >= 0 && gripApertureRow !in lensOptions!!.locked && !(night && !motionFamily) &&
+            (!recordingLock || (apertureLive && !f2OwnCamera))
+    )
     val gripDialNow by rememberUpdatedState { clicks: Int ->
         val steps = if (gripTools.gripDialReverse) -clicks else clicks
-        if (gripNavActive) gripNavValue(steps) else gripTarget(gripConfig.dial, steps)
+        if (gripNavActive) gripNavValue(steps) else gripTarget(gripDialTarget, steps)
     }
     val gripRouterNow by rememberUpdatedState(gripRouter)
     val gripLeverNow by rememberUpdatedState(gripLeverRouter)
@@ -2525,6 +2533,13 @@ internal fun X14uCaptureLayout(
                     modifier = Modifier.fillMaxSize()
                 )
                 if (tools.level) X14uLevel(Modifier.fillMaxSize())
+                // Dec 26 (user, as on his Olympus): the letter the dial was turned to, large, with what it means.
+                val apertureNow = apertureRow(lensOptions)
+                X14uModeCard(
+                    aperture = apertureNow >= 0 && apertureNow !in lensOptions!!.locked,
+                    orientation = orientation,
+                    modifier = Modifier.align(Alignment.Center)
+                )
                 // Status badges in one place, clear of the histogram (top right as held; Nov 17 the timed badge sat on it
                 // in landscape): portrait top left; landscape the top right as held (the screen's bottom right, above
                 // the lens row). A line per mode badge (level lock / stabilise, timed burst), then the locks in force.
@@ -4299,8 +4314,8 @@ private fun exposureCells(
         X14uCell("ev", ev, "EV", evManual),
         // 50 MP on the main lens with its aperture locked to f/2: the cell shows F2, greyed. Without the lock (aperture
         // 50 MP in Rawr view) the aperture stays settable.
-        if (fiftyMp && row >= 0 && row in options!!.locked) X14uCell("f", "F2", "A", enabled = false)
-        else X14uCell("f", aperture.replace("f/", "F"), "A", enabled = row >= 0),
+        if (fiftyMp && row >= 0 && row in options!!.locked) X14uCell("f", "F2", "APERTURE", enabled = false)
+        else X14uCell("f", aperture.replace("f/", "F"), "APERTURE", enabled = row >= 0),
         X14uCell("ss", ss, "S", ssManual, auto = !ssManual),
         X14uCell("iso", iso, "ISO", isoManual, auto = !isoManual, accent = isoGain(state)),
         // Dec 21 (user): only what was set by hand is marked: the Kelvin in the accent, a hand-set tint after "WB"

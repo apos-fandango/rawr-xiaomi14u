@@ -335,14 +335,16 @@ private fun GripControlsGroup(state: SettingsUiState) {
             SegmentedOptionRow(GripMode.entries.map { it.label }, mode.ordinal, { mode = GripMode.entries[it] })
         }
         SettingDivider()
-        DropdownChoiceRow(
-            title = "Dial",
-            selected = r.dial,
-            values = GripTarget.entries.toList(),
-            label = { it.label },
-            onSelect = { GripControlSettings.set(mode, saved.copy(dial = it)) }
-        )
-        SettingDivider()
+        r.dials.forEach { (slot, target) ->
+            DropdownChoiceRow(
+                title = slot.label,
+                selected = target,
+                values = slot.targets,
+                label = { it.label },
+                onSelect = { GripControlSettings.set(mode, saved.copy(dials = saved.dials + (slot to it))) }
+            )
+            SettingDivider()
+        }
         DropdownChoiceRow(
             title = "Zoom lever",
             selected = r.lever,

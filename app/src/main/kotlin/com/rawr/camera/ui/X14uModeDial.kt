@@ -3,6 +3,11 @@ package com.rawr.camera.ui
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -136,6 +141,10 @@ internal fun <M> dialOrder(modes: List<M>, held: M, at: Float, width: (M) -> Flo
 internal object X14uDialState {
     private var wanted: ExposureMode? = null
 
+    /** The letter the dial was last turned to and when, for the card over the picture. */
+    var card by mutableStateOf<Pair<ExposureMode, Long>?>(null)
+        private set
+
     /** The mode on the dial used last: where the ✕ of a mode that isn't on it goes back to. */
     var lastOnDial by mutableStateOf(X14uMode.Photo)
 
@@ -145,6 +154,7 @@ internal object X14uDialState {
     fun choose(item: X14uDialItem, current: X14uMode, state: CaptureUiState, dispatch: CaptureDispatch, extras: CaptureExtras) {
         val exposure = item.exposure
         wanted = null
+        card = exposure?.let { it to android.os.SystemClock.uptimeMillis() }
         if (exposure == null || current == X14uMode.Photo || current == X14uMode.Burst || current == X14uMode.Pano) {
             if (item.mode != current) selectX14uMode(item.mode, state, dispatch, extras)
             // Burst and Pano share Photo's exposure, so the letter applies at once.
@@ -153,6 +163,62 @@ internal object X14uDialState {
         } else {
             wanted = exposure
             selectX14uMode(item.mode, state, dispatch, extras)
+        }
+    }
+}
+
+/** The card's name for a mode and the line under it; [aperture]: the lens has one to set (the 1x). */
+internal fun modeCardText(mode: ExposureMode, aperture: Boolean): Pair<String, String?> = when (mode) {
+    ExposureMode.Manual -> "Manual" to "You set shutter and ISO"
+    ExposureMode.ShutterPriority -> "Shutter priority" to "You set the shutter"
+    ExposureMode.Auto -> "Auto" to if (aperture) "You set the aperture" else null
+    ExposureMode.IsoPriority -> "ISO priority" to "You set the ISO"
+}
+
+private const val MODE_CARD_MS = 1_600L
+
+/**
+ * Dec 26 (user, as on his Olympus): the letter the dial was turned to, large in a light tile, with its name and what is
+ * left to set. Only for the dial, not when a ruler moves it (it would cover the picture being exposed). It fades by
+ * itself and takes no touches.
+ */
+@Composable
+internal fun X14uModeCard(aperture: Boolean, orientation: Orientation, modifier: Modifier = Modifier) {
+    val card = X14uDialState.card
+    var shown by remember { mutableStateOf<ExposureMode?>(null) }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(card) {
+        // Turned a while ago (the screen came back): nothing to say.
+        val left = if (card == null) 0L else card.second + MODE_CARD_MS - android.os.SystemClock.uptimeMillis()
+        if (card == null || left <= 0L) {
+            visible = false
+            return@LaunchedEffect
+        }
+        shown = card.first
+        visible = true
+        delay(left)
+        visible = false
+    }
+    AnimatedVisibility(visible, modifier, enter = fadeIn(tween(80)), exit = fadeOut(tween(300))) {
+        val mode = shown ?: return@AnimatedVisibility
+        val (name, line) = modeCardText(mode, aperture)
+        Column(
+            Modifier.uprightLayoutInLandscape(orientation).width(210.dp)
+                .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
+                .padding(top = 18.dp, bottom = 16.dp).testTag("x14u_mode_card"),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                Modifier.size(60.dp).background(if (isClassicStyle()) ClassicColors.KnobText else Color.White, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(X14uDialItem(X14uMode.Photo, mode).label, fontFamily = X14uFont, fontWeight = FontWeight.Bold,
+                    fontSize = dpText(42f), lineHeight = dpText(46f), maxLines = 1, color = Color(0xFF141210))
+            }
+            Text(name, fontFamily = X14uFont, fontWeight = FontWeight.Medium, fontSize = dpText(19f), lineHeight = dpText(24f),
+                maxLines = 1, softWrap = false, color = Color.White, modifier = Modifier.padding(top = 11.dp))
+            if (line != null) Text(line, fontFamily = X14uFont, fontSize = dpText(14f), lineHeight = dpText(19f),
+                maxLines = 1, softWrap = false, color = Color.White.copy(alpha = .8f), modifier = Modifier.padding(top = 1.dp))
         }
     }
 }

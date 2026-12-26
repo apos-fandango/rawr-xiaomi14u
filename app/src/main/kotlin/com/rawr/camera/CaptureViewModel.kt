@@ -1544,7 +1544,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
     /** Rail edits go through settings; CaptureSettingsSync projects them onto the preview and stills. */
     fun onQuickEvent(event: CaptureQuickEvent) {
-        if (latestSettings.isVideo && videoSelectionLocked()) return
+        if (latestSettings.isVideo && videoSelectionLocked() && !isLiveAperture(event)) return
         when (event) {
             is CaptureQuickEvent.SelectDcp, is CaptureQuickEvent.SelectLensOption -> {
                 settingsEditor.update { c -> c.withLensQuickEvent(event) }
@@ -1586,6 +1586,18 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 is CaptureQuickEvent.SetLocalTone -> c.copy(look = c.effectiveLook().copy(localToneOn = event.on))
             }
         }
+    }
+
+    /**
+     * Dec 26 (user): an aperture stop on the running camera, with shutter and ISO both locked, is let through in a take: only
+     * a request key changes, no new session. Camera 2's own "f/2" is another camera and would end the take.
+     */
+    private fun isLiveAperture(event: CaptureQuickEvent): Boolean {
+        if (event !is CaptureQuickEvent.SelectLensOption) return false
+        if (controller.state.value.exposureControl.mode != com.rawr.camera.model.ExposureMode.Manual) return false
+        val option = latestSettings.lensProfiles?.firstOrNull { it.name == event.lensId }?.options?.getOrNull(event.row) ?: return false
+        val stops = listOf(option.choices.getOrNull(option.selected), option.choices.getOrNull(event.choice)).map { it?.label?.trim().orEmpty() }
+        return option.choices.size > 6 && stops.all { it.startsWith("f/") && it != "f/2" }
     }
 
     /** Lens-list edits from the capture screen (DCP pill, option toggles); the video DCP in video mode. */

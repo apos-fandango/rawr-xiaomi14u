@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -26,6 +27,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.rawr.camera.fixtures.CaptureFixtures
+import com.rawr.camera.model.CaptureUiState
 import com.rawr.camera.model.ControlSurfaceStyle
 import com.rawr.camera.model.ExposureMode
 import com.rawr.camera.model.Orientation
@@ -157,6 +160,42 @@ class ModeDialTouchTest {
         compose.onNodeWithText("Pano").assertIsDisplayed()
         compose.onNodeWithTag("x14u_mode_away_close").performClick()
         compose.runOnIdle { assertEquals(1, back) }
+    }
+
+    private fun turnedTo(mode: ExposureMode) = X14uDialState.choose(
+        X14uDialItem(X14uMode.Photo, mode), X14uMode.Photo, CaptureUiState(capabilities = CaptureFixtures.baseline()), {}, CaptureExtras())
+
+    @Test fun theLetterShowsForAMoment() {
+        val aperture = mutableStateOf(true)
+        val turned = mutableStateOf(Orientation.Portrait)
+        val style = mutableStateOf(ControlSurfaceStyle.Basic)
+        compose.setContent {
+            Stage(style.value) {
+                Box(Modifier.fillMaxWidth().height(300.dp).background(Color(0xFF6A5F50)), contentAlignment = Alignment.Center) {
+                    X14uModeCard(aperture.value, turned.value)
+                }
+            }
+        }
+        compose.onNodeWithTag("x14u_mode_card").assertDoesNotExist()
+        compose.mainClock.autoAdvance = false
+        fun seen(mode: ExposureMode, vararg lines: String) {
+            compose.runOnUiThread { turnedTo(mode) }
+            compose.mainClock.advanceTimeBy(400)
+            lines.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+            shot("card-${style.value}-$mode-${aperture.value}-${turned.value}")
+        }
+        seen(ExposureMode.Auto, "A", "Auto", "You set the aperture")
+        compose.mainClock.advanceTimeBy(2_500)
+        compose.onNodeWithTag("x14u_mode_card").assertDoesNotExist()
+        aperture.value = false
+        seen(ExposureMode.Auto, "A", "Auto")
+        compose.onNodeWithText("You set the aperture").assertDoesNotExist()
+        style.value = ControlSurfaceStyle.Classic
+        seen(ExposureMode.ShutterPriority, "S", "Shutter priority", "You set the shutter")
+        turned.value = Orientation.Landscape
+        seen(ExposureMode.Manual, "M", "Manual", "You set shutter and ISO")
+        turned.value = Orientation.Portrait
+        seen(ExposureMode.IsoPriority, "I", "ISO priority", "You set the ISO")
     }
 
     @Test fun picturesOfEveryStyle() {

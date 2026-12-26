@@ -104,9 +104,50 @@ enum class GripButton(val label: String, val help: String? = null) {
 /** The capture modes the grip is set for separately. */
 enum class GripMode(val label: String) { Photo("Photo"), Video("Video"), Burst("Burst"), Pano("Pano") }
 
+/**
+ * X14U (Dec 26, user): what the dial does depends on Photo's exposure mode, and in A (and in the other modes) on the lens:
+ * only the 1x has an aperture to set, so only its rows offer Aperture.
+ */
+enum class GripDialSlot(val label: String, val key: String, val aperture: Boolean = false) {
+    Manual("Dial in M", "dialM"),
+    Shutter("Dial in S", "dialS"),
+    AutoOn1x("Dial in A on the 1x", "dialA1", aperture = true),
+    AutoElsewhere("Dial in A on other lenses", "dialA"),
+    Iso("Dial in I", "dialI"),
+    On1x("Dial on the 1x", "dial1", aperture = true),
+    Elsewhere("Dial on other lenses", "dialX");
+
+    /** What the row can be set to. */
+    val targets: List<GripTarget> get() = GripTarget.entries.filter { aperture || it != GripTarget.Aperture }
+
+    /** The row's setting when only the one dial setting from before is known. */
+    fun from(before: GripTarget): GripTarget = when {
+        before != GripTarget.Aperture || aperture -> before
+        this == Manual || this == Shutter -> GripTarget.Shutter
+        this == Iso -> GripTarget.Iso
+        else -> GripTarget.Ev
+    }
+
+    companion object {
+        fun of(mode: GripMode): List<GripDialSlot> =
+            if (mode == GripMode.Photo) listOf(Manual, Shutter, AutoOn1x, AutoElsewhere, Iso) else listOf(On1x, Elsewhere)
+
+        /** The row in use: [exposure] in Photo, [on1x]: the lens has a variable aperture. */
+        fun at(mode: GripMode, exposure: com.rawr.camera.model.ExposureMode, on1x: Boolean): GripDialSlot = when {
+            mode != GripMode.Photo -> if (on1x) On1x else Elsewhere
+            exposure == com.rawr.camera.model.ExposureMode.Manual -> Manual
+            exposure == com.rawr.camera.model.ExposureMode.ShutterPriority -> Shutter
+            exposure == com.rawr.camera.model.ExposureMode.IsoPriority -> Iso
+            else -> if (on1x) AutoOn1x else AutoElsewhere
+        }
+    }
+}
+
 /** One mode's grip setup; null = the default ([GripControlSettings.resolve]). */
 data class GripModeControls(
+    /** The one dial setting from before Dec 26: what a row not set yet starts from. */
     val dial: GripTarget? = null,
+    val dials: Map<GripDialSlot, GripTarget> = emptyMap(),
     val lever: GripLever? = null,
     val rec: GripButton? = null,
     val recHold: GripButton? = null,
@@ -115,12 +156,22 @@ data class GripModeControls(
 
 /** A mode's grip setup with the defaults filled in. */
 data class GripResolved(
-    val dial: GripTarget,
+    val dials: Map<GripDialSlot, GripTarget>,
     val lever: GripLever,
     val rec: GripButton,
     val recHold: GripButton,
     val halfPress: GripButton
-)
+) {
+    /**
+     * The dial's job now. While the aperture can't change (50 MP holds it, a take on auto, Astro), a dial set to Aperture
+     * does what it does on the other lenses.
+     */
+    fun dial(mode: GripMode, exposure: com.rawr.camera.model.ExposureMode, on1x: Boolean, apertureFree: Boolean): GripTarget {
+        val target = dials[GripDialSlot.at(mode, exposure, on1x)] ?: GripTarget.Ev
+        return if (target != GripTarget.Aperture || apertureFree) target
+            else dials[GripDialSlot.at(mode, exposure, false)] ?: GripTarget.Ev
+    }
+}
 
 /**
  * X14U (Nov 29): the Photography Kit grip set per mode (dial, lever, Rec button, its hold, half press), plus the
@@ -159,6 +210,9 @@ object GripControlSettings {
         modes = GripMode.entries.associateWith { m ->
             GripModeControls(
                 dial = GripTarget.entries.firstOrNull { it.name == p.getString("${m.name}.dial", null) },
+                dials = GripDialSlot.of(m).mapNotNull { slot ->
+                    slot.targets.firstOrNull { it.name == p.getString("${m.name}.${slot.key}", null) }?.let { slot to it }
+                }.toMap(),
                 lever = GripLever.parse(p.getString("${m.name}.lever", null)),
                 rec = GripButton.entries.firstOrNull { it.name == p.getString("${m.name}.rec", null) },
                 recHold = GripButton.entries.firstOrNull { it.name == p.getString("${m.name}.hold", null) },
@@ -170,7 +224,7 @@ object GripControlSettings {
     fun resolve(mode: GripMode, legacyDial: GripDial, videoLock: Boolean): GripResolved {
         val c = modes[mode] ?: GripModeControls()
         return GripResolved(
-            dial = c.dial ?: GripTarget.of(legacyDial),
+            dials = GripDialSlot.of(mode).associateWith { c.dials[it] ?: it.from(c.dial ?: GripTarget.of(legacyDial)) },
             lever = c.lever ?: if (mode == GripMode.Photo && GripLeverSettings.mode == GripLeverSettings.Mode.Zoom) GripLever.SMOOTH_ZOOM
                 else GripLever.LENS_STEPS,
             rec = c.rec ?: GripButton.Record,
@@ -184,6 +238,7 @@ object GripControlSettings {
         prefs?.edit()?.apply {
             fun put(key: String, value: String?) { if (value == null) remove("${mode.name}.$key") else putString("${mode.name}.$key", value) }
             put("dial", next.dial?.name)
+            GripDialSlot.of(mode).forEach { put(it.key, next.dials[it]?.name) }
             put("lever", next.lever?.code)
             put("rec", next.rec?.name)
             put("hold", next.recHold?.name)
@@ -194,8 +249,14 @@ object GripControlSettings {
     /** Photo's setup (as it resolves now) into every other mode. */
     fun copyPhotoToAll(legacyDial: GripDial, videoLock: Boolean) {
         val r = resolve(GripMode.Photo, legacyDial, videoLock)
-        val c = GripModeControls(r.dial, r.lever, r.rec, r.recHold, r.halfPress)
-        GripMode.entries.forEach { set(it, c) }
+        val c = GripModeControls(lever = r.lever, rec = r.rec, recHold = r.recHold, halfPress = r.halfPress)
+        GripMode.entries.forEach { mode ->
+            // The other modes have no letters: they take what the dial does in A.
+            set(mode, c.copy(dials = if (mode == GripMode.Photo) r.dials else mapOf(
+                GripDialSlot.On1x to r.dials.getValue(GripDialSlot.AutoOn1x),
+                GripDialSlot.Elsewhere to r.dials.getValue(GripDialSlot.AutoElsewhere)
+            )))
+        }
     }
 
     fun reset(mode: GripMode) = set(mode, GripModeControls())
