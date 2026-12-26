@@ -1710,8 +1710,8 @@ internal fun X14uCaptureLayout(
                 val view = com.rawr.camera.night.NightSettings.starView
                 listOfNotNull(
                     byKey["ev"],
-                    nightShot?.let { X14uCell(NIGHT_SS_KEY, nightShutterLabel(it.frameShutterS), "S", locked = true) },
-                    if (astroLock) byKey["af"]?.copy(value = nightFocusLabel(nightAskedD), label = "★ F", auto = false,
+                    nightShot?.let { X14uCell(NIGHT_SS_KEY, nightShutterLabel(it.frameShutterS), "SHUTTER", locked = true) },
+                    if (astroLock) byKey["af"]?.copy(value = nightFocusLabel(nightAskedD), label = "★ FOCUS", auto = false,
                         muted = !astroFocusOk() && !loupeOpen)
                     else byKey["af"],
                     byKey["wb"],
@@ -2533,10 +2533,12 @@ internal fun X14uCaptureLayout(
                     modifier = Modifier.fillMaxSize()
                 )
                 if (tools.level) X14uLevel(Modifier.fillMaxSize())
-                // Dec 26 (user, as on his Olympus): the letter the dial was turned to, large, with what it means.
+                // Dec 26 (user, as on his Olympus): the mode just chosen, large, with what it means.
                 val apertureNow = apertureRow(lensOptions)
                 X14uModeCard(
                     aperture = apertureNow >= 0 && apertureNow !in lensOptions!!.locked,
+                    exposure = state.exposureControl.mode,
+                    burst = if (timedReady) X14uBurstPress.Timed else if (bracketOn) X14uBurstPress.Bracket else X14uBurstPress.Hold,
                     orientation = orientation,
                     modifier = Modifier.align(Alignment.Center)
                 )
@@ -3130,6 +3132,7 @@ internal fun X14uCaptureLayout(
                     enabled = !recordingLock,
                     orientation = orientation,
                     onSelect = { mode ->
+                        if (mode != modeNow) X14uDialState.announce(X14uDialItem(mode))
                         selectX14uMode(mode, state, dispatch, extras)
                         modesOpen = false
                     },
@@ -4316,7 +4319,7 @@ private fun exposureCells(
         // 50 MP in Rawr view) the aperture stays settable.
         if (fiftyMp && row >= 0 && row in options!!.locked) X14uCell("f", "F2", "APERTURE", enabled = false)
         else X14uCell("f", aperture.replace("f/", "F"), "APERTURE", enabled = row >= 0),
-        X14uCell("ss", ss, "S", ssManual, auto = !ssManual),
+        X14uCell("ss", ss, "SHUTTER", ssManual, auto = !ssManual),
         X14uCell("iso", iso, "ISO", isoManual, auto = !isoManual, accent = isoGain(state)),
         // Dec 21 (user): only what was set by hand is marked: the Kelvin in the accent, a hand-set tint after "WB"
         // with its direction (−7G) in the accent.
@@ -4326,7 +4329,7 @@ private fun exposureCells(
             wbTempSet, enabled = state.capabilities.manualWhiteBalanceSupported || wbManual, auto = !wbManual,
             labelSuffix = if (wbTintSet) wbTintText(state.whiteBalanceTint, compact = true) else null,
             labelMark = wbShift),
-        X14uCell("af", if (state.focus.mode == FocusMode.Mf) state.focusDistanceLabel() else af, "F",
+        X14uCell("af", if (state.focus.mode == FocusMode.Mf) state.focusDistanceLabel() else af, "FOCUS",
             state.focus.mode != FocusMode.Af, auto = state.focus.mode == FocusMode.Af)
     )
 }
@@ -4415,7 +4418,8 @@ private fun X14uCellView(
                 Text(
                     cell.label,
                     fontFamily = X14uFont,
-                    fontSize = dpText(10.5f),
+                    // SHUTTER with its mark is wider than a turned cell, or one of seven: a little smaller there.
+                    fontSize = dpText(if ((turned || compact) && cell.label.length == 7 && (cell.auto || cell.locked)) 9.4f else 10.5f),
                     lineHeight = dpText(12f),
                     maxLines = 1,
                     // A label too long for its cell loses its last word; what is left stays under the value.
@@ -5826,7 +5830,9 @@ private fun X14uIdleControlArea(
         else -> {
             // Dec 26 (user, as stock): a mode that isn't on the dial shows its name and a ✕ back to the one before.
             if (current !in dialModes) X14uModeAway(current, dialEnabled, state.orientation, onBack = {
-                selectX14uMode(X14uDialState.lastOnDial.takeIf { it in dialModes } ?: X14uMode.Photo, state, dispatch, extras)
+                val back = X14uDialState.lastOnDial.takeIf { it in dialModes } ?: X14uMode.Photo
+                X14uDialState.announce(X14uDialItem(back))
+                selectX14uMode(back, state, dispatch, extras)
             })
             else X14uModeDial(
                 dialModes, current, state.exposureControl.mode, state.capabilities.supportedExposureModes, dialEnabled,

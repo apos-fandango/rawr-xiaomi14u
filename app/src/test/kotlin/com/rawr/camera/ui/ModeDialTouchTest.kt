@@ -172,7 +172,7 @@ class ModeDialTouchTest {
         compose.setContent {
             Stage(style.value) {
                 Box(Modifier.fillMaxWidth().height(300.dp).background(Color(0xFF6A5F50)), contentAlignment = Alignment.Center) {
-                    X14uModeCard(aperture.value, turned.value)
+                    X14uModeCard(aperture.value, ExposureMode.ShutterPriority, X14uBurstPress.Hold, turned.value)
                 }
             }
         }
@@ -195,6 +195,26 @@ class ModeDialTouchTest {
         seen(ExposureMode.Manual, "M", "Manual", "You set shutter and ISO")
         compose.runOnIdle { turned.value = Orientation.Portrait }
         seen(ExposureMode.IsoPriority, "I", "ISO priority", "You set the ISO")
+        fun other(mode: X14uMode, vararg lines: String) {
+            compose.runOnIdle { X14uDialState.announce(X14uDialItem(mode)) }
+            compose.waitForIdle()
+            lines.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+            shot("card-$mode")
+        }
+        other(X14uMode.Video, "Video", "Developed live from RAW")
+        other(X14uMode.Motion, "Long exposure", "Water, clouds, light trails")
+        other(X14uMode.Night, "Astro", "Night sky, on a tripod")
+        other(X14uMode.Burst, "Burst", "Hold to keep shooting")
+        other(X14uMode.Pano, "Pano", "Tap, then turn the phone")
+    }
+
+    @Test fun everyModeHasItsText() {
+        val items = dialItems(X14uMode.entries)
+        val texts = items.map { modeCardText(it, true, X14uBurstPress.Hold) }
+        assertEquals(items.size, texts.map { it.first }.toSet().size)
+        assertTrue(texts.all { it.second != null })
+        assertEquals("Auto" to null, modeCardText(X14uDialItem(X14uMode.Photo, ExposureMode.Auto), false, X14uBurstPress.Hold))
+        assertEquals("Tap to start the run", modeCardText(X14uDialItem(X14uMode.Burst), true, X14uBurstPress.Timed).second)
     }
 
     @Test fun picturesOfEveryStyle() {

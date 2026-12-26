@@ -102,7 +102,7 @@ object HelpEntries {
             "Swipe up on the picture to see every mode. Tap an icon to open it. ✓ takes a mode off the mode dial, + puts it back; Photo always stays. Hold a mode on the dial at the foot and drag it to move it."
         ), null, listOf("modes", "swipe up", "mode strip", "mode dial", "hide mode", "reorder modes")),
         e("mode-dial", HelpTopic.Shooting, "Mode dial", listOf("CONTROLS"), listOf(
-            "The dial above the shutter holds the modes, with Photo as its exposure modes: M manual, S shutter priority, A auto, I ISO priority. Turn it with a finger, or tap a mode on it. The camera changes when the dial comes to rest, not at every mode it passes, and shows the letter with what it means for a moment.",
+            "The dial above the shutter holds the modes, with Photo as its exposure modes: M manual, S shutter priority, A auto, I ISO priority. Turn it with a finger, or tap a mode on it. The camera changes when the dial comes to rest, not at every mode it passes, and shows the mode with what it means for a moment.",
             "Hold a mode and drag it to move it along the dial; M S A I move together. The Modes panel (swipe up on the picture) sets which modes are on the dial. A mode opened from there that isn't on it shows its name instead, with a ✕ back to the mode you had before."
         ), null, listOf("dial", "drum", "mode", "modes", "pasm", "m s a i", "manual", "auto", "priority", "mode strip", "close", "x")),
         e("merges", HelpTopic.Shooting, "Merges: Rexture and HDR+", listOf("PROCESSING"), listOf(
@@ -125,8 +125,8 @@ object HelpEntries {
             "Picks the camera: 0.5x, 1x, 2x (in-sensor zoom on the 1x), 3x and 5x. Pinch or use the zoom ruler for the steps in between (digital, centred crop); the zoom and 35 mm equivalent are written into the files."
         ), null, listOf("lens", "zoom", "0.5x", "1x", "2x", "3x", "5x", "isz")),
         e("aperture", HelpTopic.Lenses, "Aperture", listOf("LENS"), listOf(
-            "The 1x has a real variable aperture from f/1.63 to f/4 in 1/3 stops; it changes live, without restarting the camera. Wider gives more blur and light; narrower gives more depth of field. Other lenses have a fixed aperture (shown greyed). While recording it changes only with shutter and ISO both locked, like an iris ring: the picture gets darker or brighter. On auto it is locked in a take, because the exposure would visibly catch up."
-        ), "F cell ruler. Settings → Capture → \"f/2 on its own camera\".",
+            "The 1x has a real variable aperture from f/1.63 to f/4 in 1/3 stops; it changes live, without restarting the camera. Wider gives more blur and light; narrower gives more depth of field. Other lenses have a fixed aperture (shown greyed). Locked while recording."
+        ), "APERTURE in the exposure row. Settings → Capture → \"f/2 on its own camera\".",
             listOf("f-stop", "aperture", "f/1.63", "f/4", "depth of field", "bokeh", "blades"), SettingsSection.Capture),
         e("remember-settings", HelpTopic.Lenses, "Remember last settings", listOf("SETTINGS"), listOf(
             "On by default: each mode's aperture, exposure mode and white balance come back after a restart. Off: every mode starts at f/2, Photo on A."
@@ -234,7 +234,7 @@ object HelpEntries {
         e("grip", HelpTopic.Controls, "Photography Kit grip", listOf("ACCESSORY"), listOf(
             "With the Xiaomi Photography Kit grip on USB, its dial sets EV, shutter, ISO, WB, aperture, focus or zoom, the lever zooms, and its buttons shoot and record.",
             "Half press works as on a camera: in Photo and Burst it focuses, then keeps focus and exposure while you hold it (AE-L and AF-L show on the picture), so you can reframe and press fully. Let go and both go back to auto. The EV dial still works while you hold. In Video it only focuses.",
-            "The dial can do something else in M, S, A and I (Settings → Display & Control → Grip controls, Photo), and in A its own thing on the 1x: only that lens has an aperture to set, so Aperture is offered there. The other modes have a row for the 1x and one for the other lenses. While the aperture can't change (50 MP holds it, or a take on auto), a dial set to Aperture does what it does on the other lenses.",
+            "The dial can do something else in M, S, A and I (Settings → Display & Control → Grip controls, Photo), and in A its own thing on the 1x: only that lens has an aperture to set, so Aperture is offered there. The other modes have a row for the 1x and one for the other lenses. While the aperture can't change (50 MP holds it, or while recording), a dial set to Aperture does what it does on the other lenses.",
             "Half press focuses where you last tapped. To put the point back in the middle, tap its box, or set Rec button or Rec button hold to Centre focus (Settings → Display & Control → Grip controls)."
         ), null, listOf("centre focus", "center", "focus point", "grip", "usb", "dial", "zoom lever", "xiaomi photography kit", "half press", "ae-l", "ae lock", "exposure lock", "recompose")),
         e("styles", HelpTopic.Controls, "Styles: Minimal, Classic, Bronze", listOf("DISPLAY"), listOf(
@@ -271,11 +271,11 @@ object HelpEntries {
         ), "Settings → Display & Control → Monitoring → Focus loupe.",
             listOf("loupe", "magnify", "zoom in focus", "double tap"), SettingsSection.Monitoring),
         e("star-focus", HelpTopic.Viewfinder, "Star focus (Astro)", listOf("ASTRO", "FOCUS"), listOf(
-            "In Astro, F in the exposure row shows the focus with a ★. In the dark on a steady phone, tap it to open the loupe for focusing on stars (otherwise it is greyed and the tap says why), with the F ruler under the exposure row; tap it again, or ✕ on the loupe, to close both. Double-tap the picture also opens and closes the loupe. Drag the dashed box onto a few stars; moving it only zooms, it never focuses.",
-            "Turn the F ruler (1x: about 1 m … 5 m, the scale reads true infinity at about 1.6 m; 3x: 2 m … ∞). Each star bright enough to measure gets a ring: red is soft, yellow closer, green sharpest, and the bar along the loupe's foot fills the same way for all of them: full and green is the sharpest found. The loupe shows rings on its 4 brightest stars. The rings are measured on the RAW at full resolution over the last second or two, so wait a moment after each move. Faint stars get no ring rather than a guess.",
+            "In Astro, FOCUS in the exposure row shows the focus with a ★. In the dark on a steady phone, tap it to open the loupe for focusing on stars (otherwise it is greyed and the tap says why), with the F ruler under the exposure row; tap it again, or ✕ on the loupe, to close both. Double-tap the picture also opens and closes the loupe. Drag the dashed box onto a few stars; moving it only zooms, it never focuses.",
+            "Turn the FOCUS ruler (1x: about 1 m … 5 m, the scale reads true infinity at about 1.6 m; 3x: 2 m … ∞). Each star bright enough to measure gets a ring: red is soft, yellow closer, green sharpest, and the bar along the loupe's foot fills the same way for all of them: full and green is the sharpest found. The loupe shows rings on its 4 brightest stars. The rings are measured on the RAW at full resolution over the last second or two, so wait a moment after each move. Faint stars get no ring rather than a guess.",
             "At first green means the sharpest that star has been so far. Once you have turned past the sharpest point on both sides, Rawr finds that point from all the rings, and green then means close to it: turn back until they go green.",
             "Astro starts at the focus you last set there on that lens. After a move towards near, the lens goes a little past and comes back, so every value is reached the same way (the focus motor has a little play). While the loupe is open the viewfinder runs longer frames (VF in the exposure row), so the stars show and can be measured."
-        ), "Astro: ★ F in the exposure row.",
+        ), "Astro: ★ FOCUS in the exposure row.",
             listOf("star focus", "star peaking", "infinity", "focus on stars", "astro focus", "loupe", "rings", "split")),
         e("night-vf", HelpTopic.Viewfinder, "Star view and its speed (Astro)", listOf("ASTRO", "FOCUS"), listOf(
             "VIEW in Astro's exposure row: STAR VIEW AUTO, ON or OFF (see Astro), and below it how long each star view frame is: 1/10, 1/5 (default), 1/2 or 1 s. The speed shows beside VIEW.",

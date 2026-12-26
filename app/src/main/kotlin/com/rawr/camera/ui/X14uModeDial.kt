@@ -141,9 +141,13 @@ internal fun <M> dialOrder(modes: List<M>, held: M, at: Float, width: (M) -> Flo
 internal object X14uDialState {
     private var wanted: ExposureMode? = null
 
-    /** The letter the dial was last turned to and when, for the card over the picture. */
-    var card by mutableStateOf<Pair<ExposureMode, Long>?>(null)
+    /** The mode chosen last and when, for the card over the picture. */
+    var card by mutableStateOf<Pair<X14uDialItem, Long>?>(null)
         private set
+
+    fun announce(item: X14uDialItem) {
+        card = item to android.os.SystemClock.uptimeMillis()
+    }
 
     /** The mode on the dial used last: where the ✕ of a mode that isn't on it goes back to. */
     var lastOnDial by mutableStateOf(X14uMode.Photo)
@@ -154,7 +158,7 @@ internal object X14uDialState {
     fun choose(item: X14uDialItem, current: X14uMode, state: CaptureUiState, dispatch: CaptureDispatch, extras: CaptureExtras) {
         val exposure = item.exposure
         wanted = null
-        card = exposure?.let { it to android.os.SystemClock.uptimeMillis() }
+        announce(item)
         if (exposure == null || current == X14uMode.Photo || current == X14uMode.Burst || current == X14uMode.Pano) {
             if (item.mode != current) selectX14uMode(item.mode, state, dispatch, extras)
             // Burst and Pano share Photo's exposure, so the letter applies at once.
@@ -167,25 +171,46 @@ internal object X14uDialState {
     }
 }
 
+/** How Burst shoots now: held, or with one tap (a timed run, a bracketed set). */
+internal enum class X14uBurstPress { Hold, Timed, Bracket }
+
 /** The card's name for a mode and the line under it; [aperture]: the lens has one to set (the 1x). */
-internal fun modeCardText(mode: ExposureMode, aperture: Boolean): Pair<String, String?> = when (mode) {
-    ExposureMode.Manual -> "Manual" to "You set shutter and ISO"
-    ExposureMode.ShutterPriority -> "Shutter priority" to "You set the shutter"
-    ExposureMode.Auto -> "Auto" to if (aperture) "You set the aperture" else null
-    ExposureMode.IsoPriority -> "ISO priority" to "You set the ISO"
+internal fun modeCardText(item: X14uDialItem, aperture: Boolean, burst: X14uBurstPress): Pair<String, String?> = when (item.mode) {
+    X14uMode.Night -> "Astro" to "Night sky, on a tripod"
+    X14uMode.Motion -> "Long exposure" to "Water, clouds, light trails"
+    X14uMode.Video -> "Video" to "Developed live from RAW"
+    X14uMode.Burst -> "Burst" to when (burst) {
+        X14uBurstPress.Hold -> "Hold to keep shooting"
+        X14uBurstPress.Timed -> "Tap to start the run"
+        X14uBurstPress.Bracket -> "Tap to take the set"
+    }
+    X14uMode.Pano -> "Pano" to "Tap, then turn the phone"
+    X14uMode.Photo -> when (item.exposure) {
+        ExposureMode.Manual -> "Manual" to "You set shutter and ISO"
+        ExposureMode.ShutterPriority -> "Shutter priority" to "You set the shutter"
+        ExposureMode.IsoPriority -> "ISO priority" to "You set the ISO"
+        ExposureMode.Auto, null -> "Auto" to if (aperture) "You set the aperture" else null
+    }
 }
 
 private const val MODE_CARD_MS = 1_600L
 
 /**
- * Dec 26 (user, as on his Olympus): the letter the dial was turned to, large in a light tile, with its name and what is
- * left to set. Only for the dial, not when a ruler moves it (it would cover the picture being exposed). It fades by
- * itself and takes no touches.
+ * Dec 26 (user, as on his Olympus): the mode just chosen, its letter (or its icon from the Modes panel) large in a light
+ * tile, with its name and what is left to set or what it is for. Not when a ruler moves the dial (it would cover the
+ * picture being exposed). It fades by itself and takes no touches.
  */
 @Composable
-internal fun X14uModeCard(aperture: Boolean, orientation: Orientation, modifier: Modifier = Modifier) {
+internal fun X14uModeCard(
+    aperture: Boolean,
+    /** Photo's exposure mode, for a return to Photo that didn't ask for a letter. */
+    exposure: ExposureMode,
+    burst: X14uBurstPress,
+    orientation: Orientation,
+    modifier: Modifier = Modifier
+) {
     val card = X14uDialState.card
-    var shown by remember { mutableStateOf<ExposureMode?>(null) }
+    var shown by remember { mutableStateOf<X14uDialItem?>(null) }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(card) {
         // Turned a while ago (the screen came back): nothing to say.
@@ -194,14 +219,17 @@ internal fun X14uModeCard(aperture: Boolean, orientation: Orientation, modifier:
             visible = false
             return@LaunchedEffect
         }
+        // Back to Photo: its own exposure mode comes back a moment after the mode.
+        if (card.first.mode == X14uMode.Photo && card.first.exposure == null) delay(250)
         shown = card.first
         visible = true
         delay(left)
         visible = false
     }
     AnimatedVisibility(visible, modifier, enter = fadeIn(tween(80)), exit = fadeOut(tween(300))) {
-        val mode = shown ?: return@AnimatedVisibility
-        val (name, line) = modeCardText(mode, aperture)
+        val item = shown?.let { if (it.mode == X14uMode.Photo && it.exposure == null) it.copy(exposure = exposure) else it }
+            ?: return@AnimatedVisibility
+        val (name, line) = modeCardText(item, aperture, burst)
         Column(
             Modifier.uprightLayoutInLandscape(orientation).width(210.dp)
                 .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
@@ -212,8 +240,10 @@ internal fun X14uModeCard(aperture: Boolean, orientation: Orientation, modifier:
                 Modifier.size(60.dp).background(if (isClassicStyle()) ClassicColors.KnobText else Color.White, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(X14uDialItem(X14uMode.Photo, mode).label, fontFamily = X14uFont, fontWeight = FontWeight.Bold,
-                    fontSize = dpText(42f), lineHeight = dpText(46f), maxLines = 1, color = Color(0xFF141210))
+                val ink = Color(0xFF141210)
+                if (!item.letter) X14uModeIcon(item.mode, ink, Modifier.size(44.dp))
+                else Text(item.label, fontFamily = X14uFont, fontWeight = FontWeight.Bold,
+                    fontSize = dpText(42f), lineHeight = dpText(46f), maxLines = 1, color = ink)
             }
             Text(name, fontFamily = X14uFont, fontWeight = FontWeight.Medium, fontSize = dpText(19f), lineHeight = dpText(24f),
                 maxLines = 1, softWrap = false, color = Color.White, modifier = Modifier.padding(top = 11.dp))
