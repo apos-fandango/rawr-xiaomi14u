@@ -26,11 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.rawr.camera.architecture.CaptureDispatch
 import com.rawr.camera.architecture.SetGrid
 import com.rawr.camera.architecture.SetSingleScope
@@ -374,8 +377,13 @@ internal fun X14uToolsPanel(
     val slots = MyPanelSettings.slots
     val entries = if (mine) slots.map { item -> item?.let { if (it.group == "VIEW") toolEntry(it) else panelEntry(it) } } else emptyList()
     var editSlot by remember { mutableStateOf<Int?>(null) }
+    val moveScope = rememberCoroutineScope()
+    val move = remember { X14uPanelMove(moveScope) }
+    // The grip can change the page too.
+    LaunchedEffect(mine) { if (!mine) move.stop() }
     // As in Tools: two choices change at once, more open in the tile's row.
     val tapEntry: (Int) -> Unit = { i ->
+        move.stop()
         val entry = entries.getOrNull(i)
         val key = slots.getOrNull(i)?.key
         if (entry != null && key != null && entry.enabled) {
@@ -413,7 +421,7 @@ internal fun X14uToolsPanel(
         modifier
             // Classic / Bronze: the content inside the 3 dp rim, so the grip's ring has the same gap on every side.
             .then(if (classic) Modifier.classicPanel().padding(3.dp) else Modifier.background(Color(0xF2282421), shape))
-            .pointerInput(Unit) { detectTapGestures { } }
+            .pointerInput(Unit) { detectTapGestures { move.stop() } }
             .pointerInput(Unit) {
                 var travel = 0f
                 detectVerticalDragGestures(onDragStart = { travel = 0f }, onDragEnd = {
@@ -475,16 +483,24 @@ internal fun X14uToolsPanel(
                 // Landscape: the choices stand upright, so their row is as high as in Tools.
                 if (open >= 0 && open / 4 == r && entry != null) choiceRow(Triple(entry.labels, entry.selected, entry.pick),
                     if (orientation == Orientation.Landscape) tileHeight else rowHeight)
-                else Row(Modifier.fillMaxWidth()) {
+                // The lifted one is drawn over the others.
+                else Row(Modifier.zIndex(if (move.lifted?.div(PANEL_COLUMNS) == r) 1f else 0f).fillMaxWidth()) {
                     (0 until 4).forEach { c ->
                         val i = r * 4 + c
                         if (c > 0) groove(true)
-                        Box(Modifier.weight(1f).height(rowHeight)) {
-                            X14uMyPanelTile(slots.getOrNull(i), entries.getOrNull(i), orientation, focused = i == navSlot,
+                        Box(Modifier.zIndex(if (move.lifted == i) 1f else 0f).weight(1f).height(rowHeight)) {
+                            X14uMyPanelTile(i, slots.getOrNull(i), entries.getOrNull(i), orientation, focused = i == navSlot,
+                                move = move,
+                                grooveWidth = if (classic) 2.dp else 0.5.dp,
                                 onTap = { tapEntry(i) },
-                                onHold = {
+                                onEdit = {
+                                    move.stop()
                                     onChoice(null)
                                     editSlot = i
+                                },
+                                onLift = {
+                                    onChoice(null)
+                                    move.lift(i)
                                 })
                         }
                     }
@@ -515,6 +531,7 @@ internal fun X14uToolsPanel(
         groove(false)
         X14uToolsPages(page, onPage = {
             editSlot = null
+            move.stop()
             onPage(it)
         }, height = 42.dp * scale)
     }

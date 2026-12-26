@@ -2398,8 +2398,10 @@ internal fun X14uCaptureLayout(
         // The preset nameplate goes under the shutter row when there's room (Nov 19), else above the Look button.
         val plateCenter = minOf(shutterCenter + 58.dp, fullHeight - 24.dp)
         val plateBelow = plateCenter - 13.dp >= shutterCenter + 40.dp
-        // Each plate takes at most 42% of the row (long names end in …).
-        val plateMax = maxWidth * .42f
+        // Dec 26 (user): both plates always the same width, the Settings gear between them. As wide as the row allows
+        // up to 150 dp, which leaves the gear 12 dp a side; in landscape they are circles.
+        val plateModifier = if (orientation == Orientation.Landscape) Modifier
+            else Modifier.width(minOf(150.dp, (maxWidth - 60.dp - 50.dp) / 2))
         val slotIdle = !(burst && state.burst.running) && !timedRun.running && !presetsShown &&
             currentKey == null && panel == null
         val slotY = rowY + rowHeight
@@ -3591,7 +3593,7 @@ internal fun X14uCaptureLayout(
                             closeAll()
                             presetsOpen = open
                         },
-                        modifier = Modifier.widthIn(max = plateMax).alpha(recordingDim)
+                        modifier = plateModifier.alpha(recordingDim)
                     )
                     // FILM plate (Nov 26): the active recipe. Nov 29: the only film control: tap for the strip (OFF
                     // first), double tap film on / off, long press the recipe editor (Dec 21); dim but live with film off.
@@ -3612,7 +3614,7 @@ internal fun X14uCaptureLayout(
                             closeAll()
                             filmOpen = open
                         },
-                        modifier = Modifier.widthIn(max = plateMax).alpha(recordingDim),
+                        modifier = plateModifier.alpha(recordingDim),
                         tag = "x14u_look_badge",
                         description = "Look",
                         mirrored = true,
@@ -3640,7 +3642,7 @@ internal fun X14uCaptureLayout(
                             closeAll()
                             filmOpen = open
                         },
-                        modifier = Modifier.widthIn(max = plateMax).alpha(recordingDim * if (filmAvailable) 1f else .35f),
+                        modifier = plateModifier.alpha(recordingDim * if (filmAvailable) 1f else .35f),
                         tag = "x14u_film_badge",
                         description = "Film recipe",
                         mirrored = true,
@@ -3652,6 +3654,16 @@ internal fun X14uCaptureLayout(
                     )
                 }
             }
+            // Settings, under the shutter's centre between the two plates (Dec 26, user).
+            if (plateBelow) X14uSettingsGear(
+                enabled = !recordingLock && !panoLocked,
+                orientation = orientation,
+                onTap = {
+                    closeAll()
+                    onOpenSettings()
+                },
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = plateCenter - X14uGearTouch / 2).alpha(recordingDim)
+            )
             // My panel (Dec 26, user): the settings of the AE and DETAIL rows, the look, the lens and Settings, with the
             // very editors of those places, so a value can't differ between them.
             val myPanelEntry: (MyPanelItem) -> X14uPanelEntry? = { item ->

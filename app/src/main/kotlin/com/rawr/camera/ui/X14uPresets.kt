@@ -39,6 +39,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
+import com.rawr.camera.ui.icons.outlined.Settings
+import com.rawr.camera.ui.icons.Icons
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
@@ -105,7 +110,8 @@ internal fun X14uPresetBadge(
  * The active preset (or film recipe) under the shutter row. Dec 4 (user): one pill: the label (P1, F3) bold and a
  * little larger, a thin vertical line, then the name centred in the rest; "*" (changed since applied) at the end of the
  * name. Accent outline and label when a preset other than P0 / a recipe is in use. In landscape the pill shrinks to
- * the label alone (with its "*"), upright: a turned name would run into the other controls. Classic / Bronze: brushed
+ * the label alone (with its "*"), upright: a turned name would run into the other controls. Dec 26 (user): the caller
+ * gives both plates the same width; a long name gets a little smaller before it is cut. Classic / Bronze: brushed
  * metal. Tap = the strip; [onDoubleTap] / [onLongPress] where given. [mirrored] is kept for callers (same look).
  */
 @Composable
@@ -191,17 +197,65 @@ internal fun X14uPresetPlate(
         )
         if (showName) {
             Box(Modifier.padding(horizontal = 9.dp).size(1.dp, 15.dp).background(engraved.copy(alpha = .35f)))
-            Text(
-                name + star,
-                fontFamily = X14uFont,
-                fontSize = dpText(12.5f),
-                style = trimmed,
-                lineHeight = dpText(14f),
-                color = engraved.copy(alpha = .92f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.weight(1f, fill = false).widthIn(min = 48.dp)
+            BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                val shown = name + star
+                val room = constraints.maxWidth
+                val density = LocalDensity.current
+                val measurer = rememberTextMeasurer()
+                val style = trimmed.copy(fontFamily = X14uFont, lineHeight = dpText(14f))
+                val size = remember(shown, room, density, measurer) {
+                    val sizes = PLATE_NAME_SIZES.map { with(density) { it.dp.toSp() } }
+                    sizes.firstOrNull {
+                        measurer.measure(shown, style.copy(fontSize = it), softWrap = false, maxLines = 1).size.width <= room
+                    } ?: sizes.last()
+                }
+                Text(
+                    shown,
+                    style = style,
+                    fontSize = size,
+                    color = engraved.copy(alpha = .92f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** A plate's name: the usual size, then smaller ones for a long name; past the last it ends in "…". */
+private val PLATE_NAME_SIZES = listOf(12.5f, 12f, 11.5f, 11f, 10.5f)
+
+/** The gear answers this far around its middle: larger than it looks, still clear of the plates and the shutter. */
+internal val X14uGearTouch = 40.dp
+
+/** The app's Settings, between the preset and look plates: as high as they are, in their finish. */
+@Composable
+internal fun X14uSettingsGear(enabled: Boolean, orientation: Orientation, onTap: () -> Unit, modifier: Modifier = Modifier) {
+    val classic = isClassicStyle()
+    Box(
+        modifier
+            .size(X14uGearTouch)
+            .captureClickable(shape = CircleShape, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onTap)
+            .testTag("x14u_settings_gear")
+            .semantics { contentDescription = "Settings" },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .then(
+                    if (classic) Modifier.drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
+                    else Modifier.background(Color(0xFF2A2622))
+                )
+                .border(1.dp, Color.White.copy(alpha = .2f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.Settings, contentDescription = null,
+                tint = (if (classic) ClassicColors.Engraved else Color.White).copy(alpha = .92f),
+                modifier = Modifier.size(16.dp).uprightInLandscape(orientation)
             )
         }
     }
