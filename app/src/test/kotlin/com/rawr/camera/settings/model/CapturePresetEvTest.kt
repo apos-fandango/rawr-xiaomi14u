@@ -1,6 +1,7 @@
 package com.rawr.camera.settings.model
 
 import com.rawr.camera.model.ExposureMode
+import com.rawr.camera.model.WhiteBalanceMode
 import com.rawr.camera.settings.architecture.editActiveProfileTone
 import com.rawr.camera.settings.fixtures.SettingsFixtures
 import kotlin.test.*
@@ -41,5 +42,17 @@ class CapturePresetEvTest {
         assertEquals(auto, auto.withRenderEvFrom(snap, true))
         val set = old.copy(exposure = old.exposure?.copy(renderEvTenths = 0))
         assertEquals(set, set.withRenderEvFrom(snap, true))
+    }
+
+    @Test fun aBaselineWithoutCameraValuesGoesBackToAuto() {
+        val c = PresetCamera().withBaselineDefaults()
+        assertEquals(ExposureMode.Auto.name, c.exposure?.mode)
+        assertEquals("", c.exposure?.evId)  // none saved: applied as EV 0
+        assertEquals(WhiteBalanceMode.Auto.name, c.whiteBalance?.mode)
+        assertEquals(0 to 0, c.whiteBalance?.shiftMg to c.whiteBalance?.shiftAb)
+        assertNull(c.lens)
+        // What was saved into P0 stays.
+        val own = PresetCamera(exposure = PresetExposure(ExposureMode.ShutterPriority.name, "ss:1", "iso:50", "ev:3"))
+        assertEquals(own.exposure, own.withBaselineDefaults().exposure)
     }
 }

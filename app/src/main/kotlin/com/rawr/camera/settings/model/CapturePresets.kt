@@ -1,6 +1,7 @@
 package com.rawr.camera.settings.model
 
 import com.rawr.camera.model.ExposureMode
+import com.rawr.camera.model.WhiteBalanceMode
 import com.rawr.camera.model.renderExposureTenthsOf
 import org.json.JSONArray
 import org.json.JSONObject
@@ -248,6 +249,13 @@ fun PresetCamera.withRenderEvFrom(snap: SettingsValues?, lookEngineEnabled: Bool
     if (!lookEngineEnabled || snap == null || e.renderEvTenths != null || e.mode != ExposureMode.Manual.name) return this
     return copy(exposure = e.copy(renderEvTenths = renderExposureTenthsOf(snap.activeProfileTone().renderExposure)))
 }
+
+/** P0's camera part where it holds none of its own (Dec 26, user): A, EV 0 and auto white balance. */
+val BASELINE_EXPOSURE = PresetExposure(ExposureMode.Auto.name, "", "", "")
+val BASELINE_WHITE_BALANCE = PresetWhiteBalance(WhiteBalanceMode.Auto.name, WhiteBalanceMode.TEMP_DEFAULT_K, 0)
+
+fun PresetCamera.withBaselineDefaults(): PresetCamera =
+    copy(exposure = exposure ?: BASELINE_EXPOSURE, whiteBalance = whiteBalance ?: BASELINE_WHITE_BALANCE)
 
 /** One line per group for the preset's details. */
 fun SettingsValues.presetSummary(group: PresetGroup): String = when (group) {

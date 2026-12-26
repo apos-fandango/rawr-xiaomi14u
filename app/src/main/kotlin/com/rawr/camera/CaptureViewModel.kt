@@ -87,9 +87,9 @@ import kotlinx.coroutines.withContext
 import com.rawr.camera.settings.model.withModeLookSwitch
 import com.rawr.camera.settings.model.withBaseline
 import com.rawr.camera.settings.model.withPresetGroups
+import com.rawr.camera.settings.model.withBaselineDefaults
 import com.rawr.camera.settings.model.withRenderEvFrom
 import com.rawr.camera.settings.model.presetSummary
-import com.rawr.camera.model.ExposureMode
 import com.rawr.camera.ui.PresetActions
 import com.rawr.camera.ui.PresetItem
 import com.rawr.camera.ui.PresetsUi
@@ -587,7 +587,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 items = list.mapIndexed { i, p ->
                     PresetItem(
                         id = p.id, label = "P$i", name = p.name, groups = p.groups,
-                        camera = p.camera.withRenderEvFrom(presetSnap(p, v), v.lookEngineEnabled),
+                        camera = p.camera.withRenderEvFrom(presetSnap(p, v), v.lookEngineEnabled)
+                            .let { if (p.isBaseline) it.withBaselineDefaults() else it },
                         summary = presetSnap(p, v)?.let { snap ->
                             p.groups.associateWith { snap.presetSummary(it) }.filterValues { it.isNotEmpty() }
                         }.orEmpty()
@@ -876,9 +877,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 groups = com.rawr.camera.settings.model.PresetGroup.entries.toSet(),
                 lutStrengths = com.rawr.camera.settings.model.LutStrengthSettings.strengths.value.mapValues { 1f },
                 camera = com.rawr.camera.settings.model.PresetCamera(
-                    exposure = com.rawr.camera.settings.model.PresetExposure(ExposureMode.Auto.name, "", "", ""),
-                    whiteBalance = com.rawr.camera.settings.model.PresetWhiteBalance(
-                        com.rawr.camera.model.WhiteBalanceMode.Auto.name, com.rawr.camera.model.WhiteBalanceMode.TEMP_DEFAULT_K, 0)
+                    exposure = com.rawr.camera.settings.model.BASELINE_EXPOSURE,
+                    whiteBalance = com.rawr.camera.settings.model.BASELINE_WHITE_BALANCE
                 )
             )
             null
