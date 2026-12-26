@@ -6541,7 +6541,7 @@ internal fun X14uModeRow(
     val order = remember(modes) { modes.toMutableStateList() }
     // Followed in screen coordinates (RowReorder): moving a mode no longer jumps back and forth.
     val reorderScope = androidx.compose.runtime.rememberCoroutineScope()
-    val reorder = remember(stepPx) { RowReorder<X14uMode>(stepPx, reorderScope) }
+    val reorder = remember(stepPx, scrolls) { RowReorder<X14uMode>(stepPx, reorderScope, scroll = scroll.takeIf { scrolls }) }
     val modesNow by rememberUpdatedState(modes)
     val selectNow by rememberUpdatedState(onSelect)
     val currentNow by rememberUpdatedState(current)

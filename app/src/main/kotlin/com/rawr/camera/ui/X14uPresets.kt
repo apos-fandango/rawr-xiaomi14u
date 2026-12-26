@@ -231,11 +231,13 @@ internal fun X14uPresetStrip(
     val cardFill = if (isClassicStyle()) Color(0xEB0A0A0A) else X14uPanelStyle.Track
     val gap = 7.dp
     val stepPx = with(LocalDensity.current) { (cardWidth + gap).toPx() }
+    val marginPx = with(LocalDensity.current) { 10.dp.toPx() }
     // Local order while a card is dragged; the stored order follows on release.
     val order = remember(presets.items.map { it.id }) { presets.items.map { it.id }.toMutableStateList() }
     // Long-press a card and drag it (P0 stays first); followed in screen coordinates (RowReorder).
     val reorderScope = rememberCoroutineScope()
-    val reorder = remember(stepPx) { RowReorder<String>(stepPx, reorderScope, minIndex = 1) }
+    val scroll = rememberScrollState()
+    val reorder = remember(stepPx, scroll) { RowReorder<String>(stepPx, reorderScope, minIndex = 1, scroll = scroll, marginPx = marginPx) }
     val dragId = reorder.dragging
     val items by rememberUpdatedState(presets.items)
     // Gesture handlers outlive a recomposition: they read these.
@@ -278,7 +280,7 @@ internal fun X14uPresetStrip(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .horizontalScroll(rememberScrollState(), enabled = dragId == null)
+                .horizontalScroll(scroll, enabled = dragId == null)
                 // Room for the selected card's outline (it was clipped at the strip's edges in the mockup).
                 .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(gap)

@@ -198,9 +198,11 @@ internal fun X14uFilmRecipeStrip(
     val cardFill = if (isClassicStyle()) Color(0xEB0A0A0A) else X14uPanelStyle.Track
     val gap = 7.dp
     val stepPx = with(LocalDensity.current) { (cardWidth + gap).toPx() }
+    val marginPx = with(LocalDensity.current) { 10.dp.toPx() }
     val order = remember(recipes.items.map { it.id }) { recipes.items.map { it.id }.toMutableStateList() }
     val reorderScope = rememberCoroutineScope()
-    val reorder = remember(stepPx) { RowReorder<String>(stepPx, reorderScope, minIndex = 0) }
+    val scroll = rememberScrollState()
+    val reorder = remember(stepPx, scroll) { RowReorder<String>(stepPx, reorderScope, minIndex = 0, scroll = scroll, marginPx = marginPx) }
     val dragId = reorder.dragging
     val items by rememberUpdatedState(recipes.items)
     val activeNow by rememberUpdatedState(recipes.activeId)
@@ -261,7 +263,6 @@ internal fun X14uFilmRecipeStrip(
                 Text("+", fontFamily = X14uFont, fontSize = dpText(24f), color = engraved)
             }
         }
-        val scroll = rememberScrollState()
         // The widened card comes into view.
         androidx.compose.runtime.LaunchedEffect(details) {
             val at = order.indexOf(details ?: return@LaunchedEffect)

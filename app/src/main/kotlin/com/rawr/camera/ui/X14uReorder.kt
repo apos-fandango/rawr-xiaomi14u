@@ -3,6 +3,7 @@ package com.rawr.camera.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -10,11 +11,13 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,11 +33,17 @@ import kotlin.math.roundToInt
  * back and forth (the preset strip "glitched" when a card was moved). The card's place is worked out from where
  * the finger has taken it, so it never moves twice for one step. The cards it passes slide to their new places
  * (they jumped there in one frame; screen recording Nov 19).
+ *
+ * With [scroll] (Dec 26, user): a card taken to an end of the row scrolls it, faster the further it is taken, so it
+ * goes from one end to the other in one go. Places are kept in the row's own coordinates, which scrolling leaves alone.
  */
 internal class RowReorder<K : Any>(
     private val stepPx: Float,
     private val scope: CoroutineScope,
-    private val minIndex: Int = 0
+    private val minIndex: Int = 0,
+    private val scroll: ScrollState? = null,
+    /** The row's own margin before its first card, scrolled with the cards. */
+    private val marginPx: Float = 0f
 ) {
     var dragging by mutableStateOf<K?>(null)
         private set
@@ -42,6 +51,10 @@ internal class RowReorder<K : Any>(
     private var startFinger = 0f
     private var startSlot = 0f
     private var firstSlot = 0f
+    private var startScroll = 0
+    // The row's visible part, on the screen.
+    private var viewLeft = 0f
+    private var edgeScroll: Job? = null
     private val slots = HashMap<K, LayoutCoordinates>()
     // The cards that make room: where each was last laid out, and how far it is still drawn from its new place.
     private val lastX = HashMap<K, Float>()
@@ -51,10 +64,10 @@ internal class RowReorder<K : Any>(
     /** A card other than the dragged one moved to another slot: draw it from where it was and slide it home. */
     private fun placed(key: K, coordinates: LayoutCoordinates) {
         slots[key] = coordinates
-        val x = coordinates.positionInRoot().x
+        val x = coordinates.positionInParent().x
         val old = lastX.put(key, x)
         val moving = dragging
-        // Only while a card is dragged (the strip doesn't scroll then): scrolling moves every card and isn't a swap.
+        // Only while a card is dragged; the row scrolling under it leaves x alone.
         if (old == null || moving == null || moving == key || abs(x - old) < 1f) return
         val start = (settle[key] ?: 0f) + old - x
         settle[key] = start
@@ -69,6 +82,7 @@ internal class RowReorder<K : Any>(
     private fun glideHome(key: K) {
         val from = translation(key)
         dragging = null
+        edgeScroll?.cancel()
         if (abs(from) < 1f) return
         settle[key] = from
         settleJobs.remove(key)?.cancel()
@@ -78,13 +92,45 @@ internal class RowReorder<K : Any>(
         }
     }
 
-    private fun slotX(key: K): Float? = slots[key]?.takeIf { it.isAttached }?.positionInRoot()?.x
+    /** The slot's place in the row (not on the screen). */
+    private fun slotX(key: K): Float? = slots[key]?.takeIf { it.isAttached }?.positionInParent()?.x
+
+    /** Where the finger, and the row scrolling under it, have taken the dragged card, in the row. */
+    private fun draggedX(): Float = startSlot + (finger - startFinger) + ((scroll?.value ?: 0) - startScroll)
+
+    /** Gives the dragged card the place it is over now. */
+    private fun place(key: K, order: SnapshotStateList<K>, onMove: (from: Int, to: Int) -> Unit) {
+        val to = ((draggedX() - firstSlot) / stepPx).roundToInt().coerceIn(minIndex, order.lastIndex)
+        val from = order.indexOf(key)
+        if (from >= minIndex && to != from) onMove(from, to)
+    }
+
+    /** While the card is held at an end of the row, the row scrolls that way, frame by frame. */
+    private fun followEdges(key: K, order: SnapshotStateList<K>, onMove: (from: Int, to: Int) -> Unit) {
+        val row = scroll ?: return
+        edgeScroll?.cancel()
+        edgeScroll = scope.launch {
+            // Not before the card is really moved: one picked up at the end would run off at once.
+            var moved = false
+            var last = withFrameNanos { it }
+            while (dragging == key) {
+                val now = withFrameNanos { it }
+                val seconds = ((now - last) / 1e9f).coerceAtMost(.05f)
+                last = now
+                moved = moved || abs(finger - startFinger) > stepPx * .08f
+                if (!moved) continue
+                val left = startSlot - startScroll + viewLeft + (finger - startFinger)
+                val pull = rowEdgePull(left, left + stepPx, finger, viewLeft, viewLeft + row.viewportSize, stepPx)
+                if (pull != 0f && row.dispatchRawDelta(pull * EDGE_CARDS_PER_SECOND * stepPx * seconds) != 0f) place(key, order, onMove)
+            }
+        }
+    }
 
     /** How far [key]'s card is drawn from its slot: where the finger has taken it (0 unless it is dragged). */
     fun translation(key: K): Float {
         if (dragging != key) return settle[key] ?: 0f
         val now = slotX(key) ?: return 0f
-        return startSlot + (finger - startFinger) - now
+        return draggedX() - now
     }
 
     /**
@@ -105,12 +151,15 @@ internal class RowReorder<K : Any>(
                 onDragStart = { at ->
                     val c = slots[key]
                     if (c != null && c.isAttached) {
-                        startSlot = c.positionInRoot().x
+                        startSlot = c.positionInParent().x
+                        startScroll = scroll?.value ?: 0
+                        viewLeft = c.positionInRoot().x - startSlot + startScroll - marginPx
                         startFinger = c.localToRoot(Offset(at.x, 0f)).x
                         finger = startFinger
                         firstSlot = startSlot - order.indexOf(key) * stepPx
                         dragging = key
                         onStart()
+                        followEdges(key, order, onMove)
                     }
                 },
                 onDrag = { change, _ ->
@@ -118,10 +167,7 @@ internal class RowReorder<K : Any>(
                     val c = slots[key]
                     if (dragging == key && c != null && c.isAttached) {
                         finger = c.localToRoot(Offset(change.position.x, 0f)).x
-                        val visual = startSlot + (finger - startFinger)
-                        val to = ((visual - firstSlot) / stepPx).roundToInt().coerceIn(minIndex, order.lastIndex)
-                        val from = order.indexOf(key)
-                        if (from >= minIndex && to != from) onMove(from, to)
+                        place(key, order, onMove)
                     }
                 },
                 onDragEnd = {
@@ -139,4 +185,19 @@ internal class RowReorder<K : Any>(
             )
         }
     )
+}
+
+/** The row's fastest scroll under a card held at its end. */
+private const val EDGE_CARDS_PER_SECOND = 5f
+
+/**
+ * How hard a dragged card pulls at the ends of its row, -1 (towards the start) to 1: by how far the card hangs over the
+ * end (half a card = all), or how close the finger is to it (a card held near its own edge hardly hangs over).
+ */
+internal fun rowEdgePull(cardLeft: Float, cardRight: Float, finger: Float, viewLeft: Float, viewRight: Float, step: Float): Float {
+    if (step <= 0f || viewRight - viewLeft < step) return 0f
+    val near = step * .3f
+    val forward = maxOf((cardRight - viewRight) / (step * .5f), (finger - (viewRight - near)) / near).coerceIn(0f, 1f)
+    val back = maxOf((viewLeft - cardLeft) / (step * .5f), (viewLeft + near - finger) / near).coerceIn(0f, 1f)
+    return forward - back
 }
