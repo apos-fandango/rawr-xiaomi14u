@@ -1,5 +1,8 @@
 package com.rawr.camera.settings.model
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 /**
  * A setting My panel can hold. [key] is the control's own key on the capture screen (AE and DETAIL cells, Tools tiles),
  * so the panel shows and changes the same value as its usual place.
