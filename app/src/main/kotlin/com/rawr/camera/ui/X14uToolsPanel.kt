@@ -411,7 +411,8 @@ internal fun X14uToolsPanel(
     }
     Column(
         modifier
-            .then(if (classic) Modifier.classicPanel() else Modifier.background(Color(0xF2282421), shape))
+            // Classic / Bronze: the content inside the 3 dp rim, so the grip's ring has the same gap on every side.
+            .then(if (classic) Modifier.classicPanel().padding(3.dp) else Modifier.background(Color(0xF2282421), shape))
             .pointerInput(Unit) { detectTapGestures { } }
             .pointerInput(Unit) {
                 var travel = 0f

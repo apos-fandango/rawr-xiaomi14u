@@ -212,10 +212,10 @@ internal fun X14uMyPanelPicker(
 internal fun X14uToolsPages(page: MyPanelSettings.Page, onPage: (MyPanelSettings.Page) -> Unit, height: Dp) {
     val haptics = LocalCaptureHaptics.current
     val ink = if (isClassicStyle()) ClassicColors.KnobText else Color.White
-    // Within the panel's round corners, and its metal rim in Classic and Bronze.
+    // Within the panel's round corners (smaller inside the metal rim of Classic and Bronze).
     val rim = if (isClassicStyle()) 3.dp else 0.dp
     val shape = RoundedCornerShape(bottomStart = 14.dp - rim, bottomEnd = 14.dp - rim)
-    Row(Modifier.fillMaxWidth().padding(start = rim, end = rim, bottom = rim).height(height).clip(shape).background(Color.Black.copy(alpha = .22f))) {
+    Row(Modifier.fillMaxWidth().height(height).clip(shape).background(Color.Black.copy(alpha = .22f))) {
         MyPanelSettings.Page.entries.forEach { p ->
             val on = p == page
             Box(

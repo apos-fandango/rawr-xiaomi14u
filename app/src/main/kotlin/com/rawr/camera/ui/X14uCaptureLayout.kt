@@ -3724,10 +3724,11 @@ internal fun X14uCaptureLayout(
                     MyPanelItem.RawHighlights, MyPanelItem.Shadows, MyPanelItem.FalseColour -> null
                 }
             }
-            // Tools panel, stock size and place: full width less 10 dp a side, its bottom 67 dp above the shutter's
-            // centre (over the exposure row and mode strip, within thumb reach). Above everything else.
+            // Tools panel, stock size and place: full width less 10 dp a side, its bottom 58 dp above the shutter's
+            // centre (over the exposure row and mode strip, within thumb reach). Above everything else. Dec 26 (user):
+            // 58, not stock's 67: the feet of the mode names showed under it (they end about 64 dp above the centre).
             Box(
-                Modifier.fillMaxWidth().height(shutterCenter - 67.dp * s).padding(horizontal = 10.dp),
+                Modifier.fillMaxWidth().height(shutterCenter - 58.dp * s).padding(horizontal = 10.dp),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 androidx.compose.animation.AnimatedVisibility(
