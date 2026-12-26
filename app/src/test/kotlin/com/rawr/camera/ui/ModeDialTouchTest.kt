@@ -66,7 +66,7 @@ class ModeDialTouchTest {
             val bitmap = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
             v.draw(Canvas(bitmap))
             val out = File("build/reports/ui-shots").apply { mkdirs() }
-            File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File(out, "$name.jpg").outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
         }
     }
 
@@ -221,8 +221,9 @@ class ModeDialTouchTest {
         }
         compose.onNodeWithTag("cell0").performTouchInput {
             down(center)
-            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
         }
+        // Time passes with touches only, unless it is moved on by hand.
+        compose.mainClock.advanceTimeBy(900)
         shot("panel-lifted")
         compose.onNodeWithTag("cell0").performTouchInput {
             repeat(10) { advanceEventTime(20); moveBy(Offset(width / 10f, height / 10f)) }

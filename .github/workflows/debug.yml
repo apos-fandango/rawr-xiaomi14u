@@ -70,14 +70,14 @@ jobs:
         id: unit-tests
         run: ./gradlew :app:testDebugUnitTest || ./gradlew :app:testDebugUnitTest
 
-      # Pictures the UI tests draw (mode dial, plates, My panel), to look at before trying the APK.
-      - uses: actions/upload-artifact@v7
+      # Pictures the UI tests draw (mode dial, plates, My panel), in the log: to look at before trying the APK.
+      - name: UI pictures
         if: always()
-        with:
-          name: ui-shots
-          path: app/build/reports/ui-shots/
-          if-no-files-found: ignore
-          retention-days: 7
+        run: |
+          for f in app/build/reports/ui-shots/*.jpg; do
+            [ -f "$f" ] && echo "SHOT $(basename "$f") $(base64 -w0 "$f")"
+          done
+          true
 
       # Saved once, after tests that passed (so a half-fetched set is never kept).
       - name: Save Robolectric jars
