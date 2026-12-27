@@ -1339,6 +1339,10 @@ internal fun X14uCaptureLayout(
     // ISO ("MODE|wb|shutterId,isoId"), and a mode not visited yet enters on A instead of taking the current mode.
     val lockedNow = "${state.exposureControl.requestedShutterId},${state.exposureControl.requestedIsoId}"
     val pendingLocked = remember { mutableStateOf<Triple<ExposureMode, String, String>?>(null) }
+    // Dec 27 (user: Photo's +3 EV followed into Astro): the EV too, each mode's own; one not visited yet starts at 0.
+    // Only while the app runs (it opens at EV 0, as before). "evId,tenths": the meter's, and full manual's render EV.
+    val evMemory = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val pendingEv = remember { mutableStateOf<Pair<String, Int>?>(null) }
     // Dec 25: the shift comes back in the mode the app opens in too (read before this screen writes its own entry).
     val startShift = remember {
         memoryOf(modeMemory.value)[uiMode]?.split('|')?.getOrNull(1)?.split(',')
@@ -1390,6 +1394,9 @@ internal fun X14uCaptureLayout(
         pendingLocked.value = parts?.getOrNull(2)?.split(',')
             ?.takeIf { it.size == 2 && target != null && (chosen == null || chosen == parts.getOrNull(0)) }
             ?.let { Triple(target!!, it[0], it[1]) }
+        val ev = memoryOf(evMemory.value)[uiMode]?.split(',')
+        pendingEv.value = ev?.getOrNull(0).orEmpty() to
+            (if (target == ExposureMode.Manual) ev?.getOrNull(1)?.toIntOrNull() ?: 0 else 0)
         val wb = parts?.getOrNull(1)?.split(',')
         val wbMode = wb?.getOrNull(0)?.let { name -> WhiteBalanceMode.entries.firstOrNull { it.name == name } }
         val temp = wb?.getOrNull(1)?.toIntOrNull()
@@ -1671,6 +1678,31 @@ internal fun X14uCaptureLayout(
         presetActions.apply(item.id)
         val c = item.camera
         pendingPreset = if (c.exposure == null && c.whiteBalance == null && c.lens == null) null else c
+    }
+    // Each mode's own EV (see evMemory): kept while the mode runs, put back once its camera offers the value; full
+    // manual's once the camera reports M (it is held at 0 in the other modes).
+    val renderEvNow = if (lookEngine && CaptureTransitions.evAdjustsRenderExposure(state)) state.renderExposureTenths else 0
+    androidx.compose.runtime.SideEffect {
+        if (lastMode == uiMode && pendingEv.value == null)
+            evMemory.value = (memoryOf(evMemory.value) + (uiMode to "${state.exposureControl.requestedEvId},$renderEvNow"))
+                .entries.joinToString(";") { "${it.key}=${it.value}" }
+    }
+    LaunchedEffect(pendingEv.value, state.exposureControl.mode, state.capabilities.ev) {
+        val (saved, tenths) = pendingEv.value ?: return@LaunchedEffect
+        val evId = saved.ifEmpty { state.capabilities.ev.zeroEvCandidateId() }
+        if (state.capabilities.ev.candidate(evId) == null) return@LaunchedEffect
+        if (state.exposureControl.requestedEvId != evId) dispatch(SetExposureCandidate(ExposureParameter.Ev, evId))
+        if (lookEngine && tenths != 0) {
+            if (!CaptureTransitions.evAdjustsRenderExposure(state)) return@LaunchedEffect
+            if (state.renderExposureTenths != tenths) dispatch(SetRenderExposureTenths(tenths))
+        }
+        pendingEv.value = null
+    }
+    LaunchedEffect(pendingEv.value) {
+        if (pendingEv.value != null) {
+            kotlinx.coroutines.delay(3_000L)
+            pendingEv.value = null
+        }
     }
     // Long-press on the AF target opens the focus cell.
     LaunchedEffect(state.focus.selectorOpen) {
