@@ -255,7 +255,7 @@ void SceneMotionFeed::offer(monitoring::MotionPicture&& picture, std::int64_t bo
     shared_->offeredNs = bootNs();
     shared_->pixelsPerRadian = pixelsPerRadian;
     shared_->zoom = zoom;
-    shared_->boostEv = shown > 0.0 && logExposure > 0.0 ? float(std::clamp(shown - logExposure, 0.0, 4.0)) : 0.0f;
+    shared_->boostEv = shown > 0.0 && logExposure > 0.0 ? float(std::clamp(shown - logExposure, 0.0, double(color::rawr_ae::Controller::kMaxResidualEv))) : 0.0f;
     shared_->fresh = true;
     if (shared_->running) {
         if (shared_->looper) ALooper_wake(shared_->looper);

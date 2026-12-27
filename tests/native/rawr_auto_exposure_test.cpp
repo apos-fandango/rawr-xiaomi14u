@@ -624,6 +624,33 @@ int main() {
         assert(near(after.request.logExposure(), before.request.logExposure(), 0.03));
         assert(maxAbsDelta(sim.preview, at, sim.preview.size()) < 0.05);
     }
+    // X14U (Dec 27): DCG in the dark (ISO 800 at most, Digital Gain +4 EV and DCG's 2): a faster shutter at 3.8 EV of gain
+    // stays as bright in the viewfinder; the gain shown ended at 4 EV and the picture dropped by 1.8.
+    {
+        assert(Controller::kMaxResidualEv == 6.0f);  // tonemap::kMaxAePostGain, 64x
+        for (const float headroom : {0.0f, 1.0f}) {
+            Sim sim;
+            sim.settings.headroomEv = headroom;
+            sim.settings.limits.isoMin = 50;
+            sim.settings.limits.isoMax = sim.settings.limits.isoAnalogMax = 800;
+            sim.settings.limits.shutterStartNs = 30'000'000;
+            sim.settings.limits.shutterMaxNs = 33'333'333;
+            sim.settings.limits.maxDigitalGainEv = 6.0f;
+            sim.settings.flickerPeriodNs = 10'000'000;
+            double key = kDayKey - 5.0;
+            for (int i = 0; i < 40; ++i) {
+                sim.run({key, key - 1.0}, 2.0);
+                if (sim.ae.last()->request.digitalGainEv >= 3.8f) break;
+                key -= 0.25;
+            }
+            assert(sim.ae.last()->request.digitalGainEv >= 3.8f && sim.ae.last()->request.digitalGainEv < 4.1f);
+            const std::size_t at = sim.preview.size();
+            sim.settings.balanceEv = 2.0f;
+            sim.run({key, key - 1.0}, 0.5);
+            assert(sim.ae.last()->request.shutterNs < 9'000'000);
+            assert(maxAbsDelta(sim.preview, at, sim.preview.size()) < 0.05);
+        }
+    }
     // X14U: Motion's balance never darkens the photo, at any light, and reaches Fastest while there is ISO or gain left.
     {
         SolveRequest r;  // the 3x at 50 Hz

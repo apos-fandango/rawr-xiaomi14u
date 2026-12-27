@@ -175,7 +175,8 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
                                                    : context.shutterMaxNs;
     settings.limits = ae::Limits{context.isoMin,       context.isoMax, context.isoAnalogMax,
                                  context.shutterMinNs, shutterMax,     std::min(context.shutterStartNs, shutterMax),
-                                 context.config.maxDigitalGainEv};
+                                 // Not more than can be shown (Digital Gain "Maximum").
+                                 std::min(context.config.maxDigitalGainEv, ae::Controller::kMaxResidualEv)};
     // X14U (Dec 25): BALANCE > Motion: Balanced while the scene is still, up to two stops faster while something moves.
     if (settings.mode == ae::Mode::Auto && !context.video && motionFeed_.wanted()) {
         motionFeed_.noteShutter(exposure->shutterNs);

@@ -560,7 +560,7 @@ class Controller {
         if (!m) return std::nullopt;
         // Clamp the desire to what the sensor (+ digital cap) can deliver, so
         // the viewfinder never has to show an exposure the photo cannot get.
-        const auto reachable = solve(requestFor(m->desiredLogExposure - headroom, s)).logExposure() + headroom;
+        const auto reachable = solve(reachRequest(m->desiredLogExposure, headroom, s)).logExposure() + headroom;
         const double target = filter_.update(reachable, f.timestampNs, fp);
         Step step{solve(requestFor(target - headroom, s)), target, *m, headroom};
         steady(step, s);
@@ -579,7 +579,7 @@ class Controller {
         }
         const double headroom = double(last_->headroomEv);
         const double wanted = held_->target + double(userEv - held_->userEv);
-        const double target = solve(requestFor(wanted - headroom, s)).logExposure() + headroom;
+        const double target = solve(reachRequest(wanted, headroom, s)).logExposure() + headroom;
         // The held target itself when it can still be reached: solving rounds it by a hair each time.
         filter_.snap(std::abs(target - wanted) < kRequestDeadbandEv ? wanted : target);
         Step step{solve(requestFor(filter_.value() - headroom, s)), filter_.value(), last_->metered, last_->headroomEv};
@@ -616,7 +616,10 @@ class Controller {
     [[nodiscard]] bool primed() const noexcept { return filter_.primed(); }
     void reset() noexcept { *this = Controller{}; }
 
-    static constexpr float kMinResidualEv = -2.0f, kMaxResidualEv = 4.0f;
+    // The most gain a frame can be shown with: the render's own end (tonemap kMaxAePostGain, 64x). X14U (Dec 27, user: the
+    // viewfinder jumped between two brightnesses in dark DCG scenes): 4 here, while the exposure counted on up to 6 in DCG
+    // (Digital Gain +4 EV and DCG's 2): past 4 the picture came out darker, 1.8 EV with Motion's faster shutter.
+    static constexpr float kMinResidualEv = -2.0f, kMaxResidualEv = 6.0f;
     static constexpr double kRequestDeadbandEv = 1.0 / 48.0;
     static constexpr int kHoldWaitFrames = 45;
 
@@ -643,6 +646,12 @@ class Controller {
             step.request.underexposed == last_->request.underexposed)
             step.request = last_->request;
         lastBalanceEv_ = s.balanceEv;
+    }
+    // What can be reached with [headroom] on top of the digital gain: together no more than a frame can be shown with.
+    static SolveRequest reachRequest(double logExposure, double headroom, const Settings& s) noexcept {
+        SolveRequest r = requestFor(logExposure - headroom, s);
+        r.limits.maxDigitalGainEv = std::min(r.limits.maxDigitalGainEv, float(double(kMaxResidualEv) - headroom));
+        return r;
     }
     static SolveRequest requestFor(double logExposure, const Settings& s) noexcept {
         SolveRequest r;

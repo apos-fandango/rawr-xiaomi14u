@@ -146,7 +146,7 @@ class SceneMotion {
 
     void prepare(const std::uint8_t* luma, int stride, int step, float boostEv, Picture& p) {
         small_.resize(std::size_t(w_) * h_);
-        const float boost = std::exp2(std::clamp(boostEv, 0.0f, 4.0f) / 2.2f);  // the levels are light to the power 1 / 2.2
+        const float boost = std::exp2(std::clamp(boostEv, 0.0f, 6.0f) / 2.2f);  // the levels are light to the power 1 / 2.2
         for (int y = 0; y < h_; ++y)
             for (int x = 0; x < w_; ++x) small_[std::size_t(y) * w_ + x] = luma[std::size_t(y * step) * stride + x * step];
         if (boost > 1.02f)
