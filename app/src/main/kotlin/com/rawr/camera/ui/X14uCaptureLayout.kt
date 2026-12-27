@@ -1931,7 +1931,7 @@ internal fun X14uCaptureLayout(
     val halfHold = remember { X14uHalfHold() }
     val focusModeNow by rememberUpdatedState(state.focus.mode)
     val toolsNav = remember { X14uToolsNav() }
-    LaunchedEffect(toolsOpen) { toolsNav.focus = 0 }
+    LaunchedEffect(toolsOpen) { toolsNav.reset() }
     var gripShown by remember { mutableStateOf<Triple<String?, X14uPanel?, String?>?>(null) }
     val gripStripsOpen = presetsOpen || (filmOpen && cardStripAvailable)
     val gripAnyMenu = selected != null || panel != null || toolsOpen || cropOpen || timedOpen || gripStripsOpen
@@ -2231,10 +2231,11 @@ internal fun X14uCaptureLayout(
                 panel = X14uPanel.Look
                 panelKey = panelMemory.keyFor("look.$lookTab")
             }
-            com.rawr.camera.settings.model.GripButton.OpenTools -> openTools(!toolsOpen)
+            com.rawr.camera.settings.model.GripButton.OpenTools -> { toolsNav.openedByGrip = !toolsOpen; openTools(!toolsOpen) }
             com.rawr.camera.settings.model.GripButton.OpenMyPanel -> {
                 val shown = toolsOpen && MyPanelSettings.page == MyPanelSettings.Page.Mine
                 MyPanelSettings.select(MyPanelSettings.Page.Mine)
+                toolsNav.openedByGrip = !shown
                 openTools(!shown)
             }
             com.rawr.camera.settings.model.GripButton.Nothing -> Unit

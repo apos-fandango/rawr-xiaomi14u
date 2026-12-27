@@ -213,7 +213,7 @@ object HelpEntries {
             "Twelve settings of your choice on one page: swipe down on the picture (or tap the arrow at the top), then MY PANEL. Each shows its value, in peach when it is changed. Tap one to change it: On / Off switches at once, more choices open in its row.",
             "Hold a setting and it jiggles: drag it to another place, where the two change places, or tap its pencil to choose what goes there. A tap anywhere else on the panel lets it settle. In the list, settings already on the panel are in peach; picking one swaps the two. Leave empty clears the place, and a + adds a setting again. Reset panel puts back the first twelve.",
             "They are the same settings as in AE, DETAIL, LOOK, Tools, the lens options and Settings, so a value is the same everywhere. One that doesn't apply in a mode shows –.",
-            "With the grip and Navigate menus on, the lever moves the ring and the dial changes the ringed setting. Open My panel is one of the jobs for the Rec button, its hold and the half press."
+            "With the grip and Navigate menus on, the lever moves the ring and the dial changes the ringed setting. The ring appears once you use the grip, and goes when you touch the panel. Open My panel is one of the jobs for the Rec button, its hold and the half press."
         ), "Swipe down on the picture, then MY PANEL.", listOf("my panel", "custom panel", "quick settings", "super control panel", "favourites", "favorites", "customise", "customize")),
         e("rulers", HelpTopic.Controls, "Rulers and the A button", listOf("CONTROLS"), listOf(
             "Values are set on rulers: drag to change, tap the value cell to open it. On shutter and ISO, A lit means auto; tap it to lock the running value."

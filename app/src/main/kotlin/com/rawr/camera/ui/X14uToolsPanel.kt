@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -159,11 +162,18 @@ private class X14uTile(
 
 /**
  * X14U (Nov 29): the grip moving through the tools panel. The panel fills in its tiles and open choice row each
- * time it draws; the capture screen moves [focus] (a ring on that tile while [active]) and taps or picks.
+ * time it draws; the capture screen moves [focus] and taps or picks. Dec 27 (user: the first tile always looked
+ * selected): the ring ([ring]) waits for the grip. Its first lever step, dial click or Rec press only shows it, so
+ * nothing changes on a tile that wasn't marked; a finger on the panel puts it away again.
  */
 internal class X14uToolsNav {
     var active by androidx.compose.runtime.mutableStateOf(false)
     var focus by androidx.compose.runtime.mutableIntStateOf(0)
+    private var shown by androidx.compose.runtime.mutableStateOf(false)
+    /** The ring is on the tile at [focus]. */
+    val ring: Boolean get() = active && shown
+    /** The grip itself is opening the panel: the ring is there from the start. */
+    var openedByGrip = false
     internal var taps: List<() -> Unit> = emptyList()
     internal var choiceCount = 0
     internal var choiceSelected = -1
@@ -171,14 +181,27 @@ internal class X14uToolsNav {
     /** My panel: each tile's setting, changed by so many choices (the dial); empty on the Tools page. */
     internal var steps: List<(Int) -> Unit> = emptyList()
 
-    fun move(dir: Int) {
-        if (taps.isNotEmpty()) focus = (focus + dir).mod(taps.size)
+    /** The panel opened or closed: from the first tile again. */
+    fun reset() {
+        focus = 0
+        shown = openedByGrip
+        openedByGrip = false
     }
-    fun tap() { taps.getOrNull(focus)?.invoke() }
+    fun hide() { shown = false }
+    /** Shows the ring if it isn't there yet; true if that was all this input does. */
+    private fun appeared(): Boolean {
+        if (shown) return false
+        shown = true
+        return true
+    }
+    fun move(dir: Int) {
+        if (!appeared() && taps.isNotEmpty()) focus = (focus + dir).mod(taps.size)
+    }
+    fun tap() { if (!appeared()) taps.getOrNull(focus)?.invoke() }
     /** The dial on My panel: the ringed setting itself; false where the dial moves the ring (Tools). */
     fun stepValue(by: Int): Boolean {
         val step = steps.getOrNull(focus) ?: return false
-        step(by)
+        if (!appeared()) step(by)
         return true
     }
     /** The open choice row one step on (picked at once, the row stays open). */
@@ -396,8 +419,8 @@ internal fun X14uToolsPanel(
     val live = entries.indices.filter { entries[it]?.enabled == true }
     nav?.taps = if (!mine) tiles.map { it.onTap } else if (editSlot != null) emptyList() else live.map { i -> { tapEntry(i) } }
     nav?.steps = if (!mine || editSlot != null) emptyList() else live.map { i -> { by: Int -> entries[i]?.step(by) ?: Unit } }
-    val navSlot = if (mine && nav?.active == true && live.isNotEmpty()) live[nav.focus.coerceIn(0, live.lastIndex)] else -1
-    val navFocusKey = if (nav?.active == true) tiles.getOrNull(nav.focus.coerceIn(0, (tiles.size - 1).coerceAtLeast(0)))?.key else null
+    val navSlot = if (mine && nav?.ring == true && live.isNotEmpty()) live[nav.focus.coerceIn(0, live.lastIndex)] else -1
+    val navFocusKey = if (nav?.ring == true) tiles.getOrNull(nav.focus.coerceIn(0, (tiles.size - 1).coerceAtLeast(0)))?.key else null
     val shape = RoundedCornerShape(14.dp)
     // Classic / Bronze (Nov 19): smoked glass in a thin metal rim, engraved grooves between the tiles, the open
     // tile's choices in a recessed window as the rulers. Minimal: the plain dark sheet.
@@ -421,6 +444,12 @@ internal fun X14uToolsPanel(
         modifier
             // Classic / Bronze: the content inside the 3 dp rim, so the grip's ring has the same gap on every side.
             .then(if (classic) Modifier.classicPanel().padding(3.dp) else Modifier.background(Color(0xF2282421), shape))
+            .pointerInput(nav) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    nav?.hide()
+                }
+            }
             .pointerInput(Unit) { detectTapGestures { move.stop() } }
             .pointerInput(Unit) {
                 var travel = 0f
