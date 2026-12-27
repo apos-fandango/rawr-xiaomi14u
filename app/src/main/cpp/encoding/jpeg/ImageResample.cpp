@@ -149,4 +149,17 @@ std::vector<std::uint8_t> resizeRgba8Lanczos3(const std::uint8_t* src, std::uint
     return out;
 }
 
+std::vector<std::uint8_t> cropRgba8Planes(const std::uint8_t* src, std::size_t srcBytes, std::uint32_t srcW,
+                                          std::uint32_t srcH, std::uint32_t x, std::uint32_t y, std::uint32_t w,
+                                          std::uint32_t h) {
+    const std::size_t plane = std::size_t(srcW) * srcH * 4u;
+    if (!src || !plane || !w || !h || x > srcW || w > srcW - x || y > srcH || h > srcH - y) return {};
+    const std::size_t planes = srcBytes / plane, row = std::size_t(w) * 4u;
+    std::vector<std::uint8_t> out(planes * h * row);
+    for (std::size_t p = 0; p < planes; ++p)
+        for (std::uint32_t r = 0; r < h; ++r)
+            std::memcpy(out.data() + (p * h + r) * row, src + p * plane + (std::size_t(y + r) * srcW + x) * 4u, row);
+    return out;
+}
+
 }  // namespace rawrcam::encoding::jpeg

@@ -470,10 +470,15 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
     const auto* mapPixels = static_cast<const unsigned char*>(mapRgba8);
     const bool hasCaptureColor =
         context.fittedGainMap ? context.fittedGainMap->captureColor : mapBytes == mapRequired * 2u;
+    // A map fitted on the GPU has its colour already in it and comes back as one plane, though captureColor is set
+    // (RenderResources: readbackHeight). The second plane is there only when the bytes say so. Asking captureColor
+    // instead read a whole plane past the buffer in every zoomed or cropped photo, and crashed when nothing was mapped
+    // there (user's log, Dec 26 21:39, 35 mm).
+    const bool hasColorPlane = mapBytes == mapRequired * 2u;
     const int mapQuality = hasCaptureColor ? 95 : std::clamp(context.ultraHdr.gainmapQuality, 1, 100);
     try {
-        worker_ = std::thread([this, requestId, pixels, width, height, mapPixels, mapWidth, mapHeight, mapQuality,
-                               hasCaptureColor, context = std::move(context)]() mutable {
+        worker_ = std::thread([this, requestId, pixels, width, height, mapPixels, mapBytes, mapWidth, mapHeight, mapQuality,
+                               hasColorPlane, context = std::move(context)]() mutable {
             ::setpriority(PRIO_PROCESS, 0, 10);
             JpegWriteCompletion done{};
             done.requestId = requestId;
@@ -490,26 +495,15 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
             const auto unzoomed = aspectCrop(width, height, context.cropAspect);
             noteDigitalZoom(context);
             if (const auto crop = stillCrop(width, height, context.cropZoom, context.cropAspect); !crop.full(width, height)) {
-                const auto copyRect = [](const unsigned char* src, std::uint32_t srcW, std::uint32_t x, std::uint32_t y,
-                                         std::uint32_t w, std::uint32_t h, unsigned char* dst) {
-                    for (std::uint32_t row = 0; row < h; ++row)
-                        std::memcpy(dst + std::size_t(row) * w * 4u, src + (std::size_t(y + row) * srcW + x) * 4u,
-                                    std::size_t(w) * 4u);
-                };
-                croppedBase.resize(std::size_t(crop.width) * crop.height * 4u);
-                copyRect(pixels, width, crop.x, crop.y, crop.width, crop.height, croppedBase.data());
+                croppedBase = cropRgba8Planes(pixels, std::size_t(width) * height * 4u, width, height, crop.x, crop.y,
+                                              crop.width, crop.height);
                 const auto mx = std::uint32_t(std::uint64_t(crop.x) * mapWidth / width);
                 const auto my = std::uint32_t(std::uint64_t(crop.y) * mapHeight / height);
                 const auto mw = std::clamp<std::uint32_t>(std::uint32_t(std::uint64_t(crop.width) * mapWidth / width), 1u,
                                                           mapWidth - mx);
                 const auto mh = std::clamp<std::uint32_t>(std::uint32_t(std::uint64_t(crop.height) * mapHeight / height),
                                                           1u, mapHeight - my);
-                const std::size_t plane = std::size_t(mw) * mh * 4u;
-                croppedMap.resize(plane * (hasCaptureColor ? 2u : 1u));
-                copyRect(mapPixels, mapWidth, mx, my, mw, mh, croppedMap.data());
-                if (hasCaptureColor)
-                    copyRect(mapPixels + std::size_t(mapWidth) * mapHeight * 4u, mapWidth, mx, my, mw, mh,
-                             croppedMap.data() + plane);
+                croppedMap = cropRgba8Planes(mapPixels, mapBytes, mapWidth, mapHeight, mx, my, mw, mh);
                 pixels = croppedBase.data();
                 width = crop.width;
                 height = crop.height;
@@ -526,7 +520,7 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                                                     unzoomed.height, true);
                     std::vector<unsigned char> map = resizeRgba8Lanczos3(mapPixels, mapWidth, mapHeight,
                                                                          std::size_t(mapWidth) * 4u, tw, th, false);
-                    if (hasCaptureColor) {
+                    if (hasColorPlane) {
                         auto colour = resizePackedNearest(mapPixels + std::size_t(mapWidth) * mapHeight * 4u, mapWidth,
                                                           mapHeight, tw, th);
                         map.insert(map.end(), colour.begin(), colour.end());
@@ -558,13 +552,13 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                 auto base = resizeRgba8Lanczos3(pixels, width, height, std::size_t(width) * 4u, tw, th, true);
                 std::vector<unsigned char> map = resizeRgba8Lanczos3(mapPixels, mapWidth, mapHeight,
                                                                      std::size_t(mapWidth) * 4u, mw, mh, false);
-                if (hasCaptureColor) {
+                if (hasColorPlane) {
                     auto colour = resizePackedNearest(mapPixels + std::size_t(mapWidth) * mapHeight * 4u, mapWidth,
                                                       mapHeight, mw, mh);
                     map.insert(map.end(), colour.begin(), colour.end());
                 }
                 if (base.size() == std::size_t(tw) * th * 4u &&
-                    map.size() == std::size_t(mw) * mh * 4u * (hasCaptureColor ? 2u : 1u)) {
+                    map.size() == std::size_t(mw) * mh * 4u * (hasColorPlane ? 2u : 1u)) {
                     context.halfAreaFromWidth = width;
                     context.halfAreaFromHeight = height;
                     croppedBase = std::move(base);
@@ -648,7 +642,7 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
                          mapEncodePixels = fittedMap.data();
                          context.ultraHdr.gainMapMaxLog2 = fittedMax;
                          context.ultraHdr.hdrCapacityMaxLog2 = fittedMax;
-                         if (hasCaptureColor) {
+                         if (hasColorPlane) {
                              const auto* chromaticity = mapPixels + size_t(mapWidth) * mapHeight * 4;
                              colorRestored = restoreHighlightColor(
                                  fittedMap, chromaticity, mapWidth, mapHeight, pixels, width, height,

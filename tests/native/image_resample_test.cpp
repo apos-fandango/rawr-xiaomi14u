@@ -74,7 +74,27 @@ void check(int w, int h, int dw, int dh, bool linear) {
 }
 }  // namespace
 
+// The gain map's cut (Dec 27): a map fitted on the GPU is one plane, an unfitted one two (gains, then colour). Each buffer
+// is exactly its own size, so a read past its end shows under the address sanitizer.
+void checkPlanes() {
+    using rawrcam::encoding::jpeg::cropRgba8Planes;
+    constexpr std::uint32_t w = 40, h = 30, x = 6, y = 4, cw = 26, ch = 20;
+    for (const std::size_t planes : {1, 2}) {
+        std::vector<std::uint8_t> src(planes * w * h * 4u);
+        for (std::size_t i = 0; i < src.size(); ++i) src[i] = std::uint8_t(i * 31u + i / 251u);
+        const auto out = cropRgba8Planes(src.data(), src.size(), w, h, x, y, cw, ch);
+        assert(out.size() == planes * cw * ch * 4u);
+        for (std::size_t p = 0; p < planes; ++p)
+            for (std::uint32_t r = 0; r < ch; ++r)
+                for (std::uint32_t c = 0; c < cw * 4u; ++c)
+                    assert(out[(p * ch + r) * cw * 4u + c] == src[((p * h + y + r) * w + x) * 4u + c]);
+        assert(cropRgba8Planes(src.data(), src.size(), w, h, 20, 4, cw, ch).empty());
+    }
+    assert(cropRgba8Planes(nullptr, 0, w, h, x, y, cw, ch).empty());
+}
+
 int main() {
+    checkPlanes();
     for (const bool linear : {true, false}) {
         check(1, 1, 5, 7, linear);
         check(3, 2, 90, 70, linear);
