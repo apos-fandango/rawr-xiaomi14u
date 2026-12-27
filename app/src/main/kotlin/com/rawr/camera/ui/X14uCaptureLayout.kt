@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -437,6 +439,7 @@ private object X14uGeometry {
     val reference = 841.dp
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun X14uCaptureLayout(
     state: CaptureUiState,
@@ -495,12 +498,13 @@ internal fun X14uCaptureLayout(
     var pictureTurned by remember { mutableStateOf(isVideo) }
     LaunchedEffect(isVideo) {
         if (pictureTurned != isVideo) {
-            kotlinx.coroutines.delay(250L)  // no cover came
+            kotlinx.coroutines.delay(1_000L)  // no cover came
             pictureTurned = isVideo
         }
     }
     val pictureVideo = if (preview.nativeContent) pictureTurned else isVideo
-    val videoAspect = if (pictureVideo) state.videoCrop.sizes().second.let { it.width.toFloat() / it.height } else 4f / 3f
+    val morph = remember { PictureMorph() }
+    val videoAspect = state.videoCrop.sizes().second.let { it.width.toFloat() / it.height }
     // Video: the status bar hides so the picture can run to the top of the screen, like stock.
     val hostView = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(isVideo) {
@@ -518,8 +522,13 @@ internal fun X14uCaptureLayout(
         onDispose { bars?.show(statusBars) }
     }
     // With the status bar hidden, keep the controls clear of the camera cut-out.
-    val cutoutTop = if (isVideo) WindowInsets.displayCutout
-        .asPaddingValues().calculateTopPadding() else 0.dp
+    val insetDensity = androidx.compose.ui.platform.LocalDensity.current
+    val cutoutTop = if (!isVideo) 0.dp else with(insetDensity) {
+        videoTopRoom(
+            WindowInsets.displayCutout.getTop(this), WindowInsets.statusBarsIgnoringVisibility.getTop(this),
+            WindowInsets.statusBars.getTop(this)
+        ).toDp()
+    }
     // Luma scopes only on X14U: a saved RGB histogram / waveform becomes its luma version.
     LaunchedEffect(state.activeScopes, state.waveformMode) {
         val luma = lumaScopeMode(state.waveformMode)
@@ -2468,9 +2477,18 @@ internal fun X14uCaptureLayout(
             maxOf(12.dp, (layoutWidth - videoRect.width) / 2 + 22.dp + 6.dp) else 12.dp
         Box(Modifier.fillMaxSize()) {
             val density = androidx.compose.ui.platform.LocalDensity.current
-            val classicPlan = if (!classic) null else {
-                val picSize = if (pictureVideo) videoRect else frame
-                val picTop = if (pictureVideo) videoTop else top
+            with(density) {
+                fun at(y: androidx.compose.ui.unit.Dp, size: DpSize): androidx.compose.ui.geometry.Rect {
+                    val left = ((layoutWidth - size.width) / 2).toPx()
+                    return androidx.compose.ui.geometry.Rect(left, y.toPx(), left + size.width.toPx(), (y + size.height).toPx())
+                }
+                morph.photo = at(top, frame)
+                morph.video = at(videoTop, videoRect)
+                morph.surfaceVideo = pictureVideo
+            }
+            fun bodyPlan(video: Boolean) = if (!classic) null else {
+                val picSize = if (video) videoRect else frame
+                val picTop = if (video) videoTop else top
                 with(density) {
                     val left = ((layoutWidth - picSize.width) / 2).toPx()
                     val picture = androidx.compose.ui.geometry.Rect(left, picTop.toPx(), left + picSize.width.toPx(), (picTop + picSize.height).toPx())
@@ -2486,6 +2504,7 @@ internal fun X14uCaptureLayout(
                     )
                 }
             }
+            val classicPlan = bodyPlan(pictureVideo)
             classicPlan?.let { X14uClassicBody(it, Modifier.fillMaxSize()) }
             CaptureViewfinder(
                 state = state,
@@ -2501,6 +2520,7 @@ internal fun X14uCaptureLayout(
                 slotFrame = frame,
                 slotOffsetY = if (pictureVideo) top - videoTop else 0.dp,
                 onModeCovered = { pictureTurned = latestState.captureMode == CaptureMode.Video },
+                morph = morph,
                 // Video: below the top bar; photo: just inside the frame. The sound meter sits on the histogram's
                 // top edge as the phone is held (Settings → Video can turn it off).
                 // Recipe editor: the picture starts above the screen's top edge; the histogram clears the curved corner.
@@ -2563,10 +2583,12 @@ internal fun X14uCaptureLayout(
                 }
             )
             // Classic video: the plates the picture runs under turn to smoked glass over it.
-            if (pictureVideo) classicPlan?.let { X14uClassicGlass(it, Modifier.fillMaxSize()) }
+            // While the picture grows or shrinks between the two, only where it is.
+            if (pictureVideo || morph.running) bodyPlan(true)?.let { X14uClassicGlass(it, morph.clip.fillMaxSize()) }
             // Video: the corner marks sit on the picture's own corners, all four (the open control steps in from the
             // bottom ones instead: slotInset).
-            if (pictureVideo) FrameBrackets(Modifier.align(Alignment.TopCenter).offset(y = videoTop).size(videoRect))
+            if (morph.running) FrameBrackets(morph.placeInLayout)
+            else if (pictureVideo) FrameBrackets(Modifier.align(Alignment.TopCenter).offset(y = videoTop).size(videoRect))
 
             // Recipe editor: the picture moved and runs edge to edge (no brackets, scopes or badges over it).
             if (!filmFull) Box(Modifier.align(Alignment.TopCenter).offset(y = top).size(frame)) {
@@ -2578,7 +2600,7 @@ internal fun X14uCaptureLayout(
                         X14uTrailsLive(it, portrait = true, Modifier.fillMaxSize())
                     }
                 }
-                if (!pictureVideo) FrameBrackets(Modifier.fillMaxSize())
+                if (!pictureVideo && !morph.running) FrameBrackets(Modifier.fillMaxSize())
                 val tools = LocalCaptureExtras.current.tools
                 if (!isVideo && !pano) X14uAspectMask(tools.photoAspect, Modifier.fillMaxSize())
                 if (pano) X14uPanoOverlay(

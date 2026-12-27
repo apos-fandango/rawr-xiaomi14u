@@ -37,6 +37,7 @@ import com.rawr.camera.architecture.ToggleMonitorPanel
 import com.rawr.camera.architecture.ToggleWhiteBalancePanel
 import com.rawr.camera.model.*
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun CaptureViewfinder(
@@ -93,7 +94,9 @@ internal fun CaptureViewfinder(
     /** X14U (Dec 26): METER is on Spot (tapping the focus box or the AE circle puts the circle back in the middle). */
     spotMeter: Boolean = false,
     /** X14U (Dec 27): Photo <-> Video: the last picture covers the viewfinder, its frame may take the new shape. */
-    onModeCovered: () -> Unit = {}
+    onModeCovered: () -> Unit = {},
+    /** X14U (Dec 27): Photo <-> Video: the blurred picture grows or shrinks between the two frames. */
+    morph: PictureMorph? = null
 ) {
     val haptics = LocalCaptureHaptics.current
     val latestViewfinderTap by rememberUpdatedState(onViewfinderTap)
@@ -111,7 +114,7 @@ internal fun CaptureViewfinder(
         contentAlignment = Alignment.Center
     ) {
         preview.content(Modifier.matchParentSize())
-        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, state.captureMode == CaptureMode.Video, state.videoFps, preview, onModeCovered, Modifier.matchParentSize())
+        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, state.captureMode == CaptureMode.Video, state.videoFps, preview, onModeCovered, morph, Modifier.matchParentSize())
         if (!preview.nativeContent) {
             MonitoringOverlay(state.armedOverlays, state.falseColorManual, Modifier.matchParentSize())
         }
@@ -431,8 +434,9 @@ private fun Offset.toNormalized(size: androidx.compose.ui.unit.IntSize) = Normal
  * - Lens switch (tap, zoom lever, pinch across lenses; the lens id changes, so not DCG / 50 MP / aperture): the old
  *   lens's last picture, blurred, until the frames have stopped (the camera restarting) and 4 new ones arrived.
  * - Photo <-> Video (Dec 27, user: "there is a transition and a flash"), where the lens runs another session for video:
- *   the same. A lens that keeps running lets go after 0.4 s. The viewfinder changes shape there: the picture keeps its
- *   own, cut to the new frame ([blurRect]).
+ *   the same, blurred more. A lens that keeps running lets go after 0.4 s. The viewfinder changes shape there: the
+ *   blurred picture grows or shrinks to the new frame ([PictureMorph]), as in the stock app. Growing it keeps its own
+ *   shape, cut to the frame ([blurRect]): what video shows. Shrinking it is squeezed into the frame.
  * - Another frame rate in Video (Dec 27, user: "has a jump at start"): the 1x runs another session at 24 fps, and at 60;
  *   its picture stood still for 0.9 s and jumped to the new one. Covered once the frames have stopped, not when
  *   the camera keeps running.
@@ -448,7 +452,7 @@ private object ViewfinderBlurMemory {
 }
 
 @Composable
-private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, preview: CapturePreview, onModeCovered: () -> Unit, modifier: Modifier) {
+private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, preview: CapturePreview, onModeCovered: () -> Unit, morph: PictureMorph?, modifier: Modifier) {
     val covered by rememberUpdatedState(onModeCovered)
     var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -457,17 +461,27 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, pre
     var shotShape by remember { mutableStateOf(0f) }
     // Read while composing the change, before the new frame is laid out.
     val shapeBefore = remember(isVideo) { shape[0] }
+    var strong by remember { mutableStateOf(false) }  // Photo <-> Video: the picture changes more under it
+    val fill = if (isClassicStyle()) ClassicColors.Metal else Color.Black
     val shown = remember { arrayOf<Triple<String?, Boolean, Int>?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val on = remember { com.rawr.camera.integration.DebugProps.int("debug.rawr.lens_blur", 1) != 0 }
     // Settled: (after a stall when asked) [need] new frames on the exposure that stays, or [BlurWait]'s limits.
-    suspend fun settleAndFade(waitForStall: Boolean, stallWithinMs: Long = 700L, need: Long = 8L, fadeMs: Int = 220) {
-        val wait = BlurWait(android.os.SystemClock.uptimeMillis(), preview.framesShown(), waitForStall, stallWithinMs, need)
-        do kotlinx.coroutines.delay(16L)
-        while (!wait.over(android.os.SystemClock.uptimeMillis(), preview.framesShown(), preview.framesSettled()))
+    // [meanwhile] runs beside the wait, and the fade waits for it too.
+    suspend fun settleAndFade(
+        waitForStall: Boolean, stallWithinMs: Long = 700L, need: Long = 8L, fadeMs: Int = 220,
+        meanwhile: (suspend () -> Unit)? = null
+    ) {
+        kotlinx.coroutines.coroutineScope {
+            meanwhile?.let { launch { it() } }
+            val wait = BlurWait(android.os.SystemClock.uptimeMillis(), preview.framesShown(), waitForStall, stallWithinMs, need)
+            do kotlinx.coroutines.delay(16L)
+            while (!wait.over(android.os.SystemClock.uptimeMillis(), preview.framesShown(), preview.framesSettled()))
+        }
         alpha.animateTo(0f, androidx.compose.animation.core.tween(fadeMs))
         shot = null
+        morph?.end()
     }
     // App start / wake: show the kept picture, blurred, until the camera has settled.
     var wakes by remember { mutableStateOf(0) }
@@ -498,6 +512,7 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, pre
             runCatching { android.graphics.BitmapFactory.decodeFile(ViewfinderBlurMemory.file(context).path) }.getOrNull()
         } ?: return@LaunchedEffect
         shotShape = 0f
+        strong = false
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
         settleAndFade(waitForStall = false)
@@ -508,7 +523,12 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, pre
         if (before == null || !on) { covered(); return@LaunchedEffect }
         val rateOnly = before.first == lensId && before.second == isVideo
         val alreadyCovered = shot != null
-        if (rateOnly) covered()  // a mode change this one interrupts may not have said so
+        val turned = before.second != isVideo
+        if (!turned) {
+            // A mode change this one interrupts may not have said so.
+            covered()
+            morph?.end()
+        }
         if (rateOnly && !alreadyCovered) {
             if (!isVideo) return@LaunchedEffect
             val stop = StopWatch(android.os.SystemClock.uptimeMillis(), preview.framesShown())
@@ -520,12 +540,12 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, pre
             if (!stopped) return@LaunchedEffect
         }
         val modeOnly = before.first == lensId
-        val turned = before.second != isVideo
         val got = kotlinx.coroutines.CompletableDeferred<android.graphics.Bitmap?>()
         preview.snapshot { got.complete(it) }
         val bitmap = kotlinx.coroutines.withTimeoutOrNull(150L) { got.await() }
-        if (bitmap == null) { shot = null; covered(); return@LaunchedEffect }
-        shotShape = if (turned) shapeBefore else 0f
+        if (bitmap == null) { shot = null; covered(); morph?.end(); return@LaunchedEffect }
+        shotShape = if (turned && (isVideo || morph == null)) shapeBefore else 0f
+        strong = turned
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
         if (rateOnly) {
@@ -533,20 +553,35 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, pre
             settleAndFade(waitForStall = alreadyCovered, need = 4L, fadeMs = 160)
             return@LaunchedEffect
         }
-        if (turned) {
+        // Dec 27 (user: "feels slow"): these start on the exposure carried over, so 4 frames do, and a shorter fade.
+        settleAndFade(waitForStall = true, stallWithinMs = if (modeOnly) 400L else 700L, need = 4L, fadeMs = 160, meanwhile = if (!turned) null else ({
             // On the screen first, then the frame turns: the running picture must not be stretched into the new shape.
             repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-            covered()
-        }
-        // Dec 27 (user: "feels slow"): these start on the exposure carried over, so 4 frames do, and a shorter fade.
-        settleAndFade(waitForStall = true, stallWithinMs = if (modeOnly) 400L else 700L, need = 4L, fadeMs = 160)
+            if (morph == null) covered()
+            else {
+                // The surface turns while the blurred picture covers both frames.
+                if (!isVideo) {
+                    morph.hold()
+                    covered()
+                }
+                morph.run(isVideo)
+                if (isVideo) covered()
+                // A camera that keeps running draws into the new size first.
+                val drawn = preview.framesShown()
+                kotlinx.coroutines.withTimeoutOrNull(250L) { while (preview.framesShown() < drawn + 3) kotlinx.coroutines.delay(16L) }
+                morph.uncover()
+            }
+        }))
     }
     Box(modifier.onSizeChanged { if (it.height > 0) shape[0] = it.width.toFloat() / it.height }) {
         shot?.let { picture ->
+            // The surface never shows beside a picture that is narrower for the moment.
+            if (morph?.covering == true) androidx.compose.foundation.Canvas(Modifier.matchParentSize()) { drawRect(fill) }
             androidx.compose.foundation.Canvas(
                 Modifier.matchParentSize()
+                    .then(if (morph?.running == true) morph.place else Modifier)
                     .graphicsLayer { this.alpha = alpha.value }
-                    .blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
+                    .blur(if (strong) 40.dp else 24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
             ) {
                 val r = blurRect(size.width, size.height, shotShape)
                 clipRect {
