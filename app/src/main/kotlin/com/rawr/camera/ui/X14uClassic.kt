@@ -46,7 +46,7 @@ internal object ClassicColors {
     /**
      * Bronze (Nov 18, the user's third style): the same body in bronze metal and brown leather, engraved silver
      * lettering on the knobs (the accent while on), amber as its own accent (red read too dark on bronze; any accent
-     * can be chosen in Settings), the shutter's red ring. Set by CaptureScreen.
+     * can be chosen in Settings), the shutter's red ring. Set by CaptureColors.follow.
      */
     var bronze by mutableStateOf(false)
 

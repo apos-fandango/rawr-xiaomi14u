@@ -10,8 +10,19 @@ internal object CaptureColors {
     val Background = Color(0xFF020202)
     val Surface = Color(0xFF080808)
     val Panel = Color(0xFF101010)
-    /** X14U: the Classic style is on (set by the capture screen; state, so what reads the accent recomposes). */
+    /** X14U: the Classic style is on (Bronze too); state, so what reads the accent recomposes. Set by [follow]. */
     var classic by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
+    /**
+     * The style whose own colours are in use. The capture screen follows its style, and so does Settings → Control Style:
+     * the capture screen rests behind it, so "Style default" showed the previous style's accent there (user, Dec 27).
+     */
+    fun follow(style: com.rawr.camera.model.ControlSurfaceStyle) {
+        ClassicColors.bronze = style == com.rawr.camera.model.ControlSurfaceStyle.Bronze
+        classic = ClassicColors.bronze || style == com.rawr.camera.model.ControlSurfaceStyle.Classic
+    }
+
     private val Coral = Color(0xFFE06A61)
     /** The accent chosen in Settings (Control Style → Accent), else the style's own: coral, Classic orange, Bronze amber. */
     val Accent: Color get() = com.rawr.camera.settings.model.AccentSettings.choice.argb?.let { Color(it) }
@@ -23,7 +34,7 @@ internal object CaptureColors {
     val GlassTop = Color(0xFF171A1C).copy(alpha = .42f)
     val GlassMiddle = Color(0xFF090B0D).copy(alpha = .76f)
     val GlassBottom = Color(0xFF020304).copy(alpha = .88f)
-    val GlassBorderActive = Accent.copy(alpha = .30f)
+    val GlassBorderActive: Color get() = Accent.copy(alpha = .30f)
     val ViewfinderPanel = Color(0xFF07090B).copy(alpha = .66f)
 
     val Line = Color.White.copy(alpha = .085f)
