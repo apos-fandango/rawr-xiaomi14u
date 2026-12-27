@@ -55,11 +55,11 @@ class RawSettingsTest {
             var state by remember { mutableStateOf(SettingsFixtures.initialState()) }
             CaptureTheme {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    content(state) { action ->
+                    content(state, SettingsDispatch { action ->
                         sent += action
                         if (action is SetHotPixelStrength) state = state.copy(values = state.values.copy(hotPixelStrength = action.strength))
                         if (action is SetHotPixelCleanup) state = state.copy(values = state.values.copy(hotPixelCleanup = action.enabled))
-                    }
+                    })
                 }
             }
         }
