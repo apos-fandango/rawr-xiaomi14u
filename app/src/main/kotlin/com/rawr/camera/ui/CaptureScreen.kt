@@ -41,8 +41,10 @@ fun CaptureScreen(
     onToggleVideoRecording: () -> Unit = {}
 ) {
     val haptics = rememberCaptureHaptics()
-    // X14U: the Classic style's accent (orange) everywhere the accent is read.
-    androidx.compose.runtime.SideEffect { CaptureColors.follow(state.controlSurfaceStyle) }
+    // X14U: the body's metal and leather (the accent has its own place, AccentSettings).
+    androidx.compose.runtime.SideEffect {
+        ClassicColors.bronze = state.controlSurfaceStyle == com.rawr.camera.model.ControlSurfaceStyle.Bronze
+    }
     // X14U Classic: every label engraved into the metal: a fine light edge under each letter, where the cut catches
     // the light (texts with their own style, e.g. the viewfinder's drop shadow, keep it).
     val classicStyle = state.controlSurfaceStyle == com.rawr.camera.model.ControlSurfaceStyle.Classic ||

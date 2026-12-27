@@ -30,6 +30,7 @@ import com.rawr.camera.settings.ui.AndroidLensHardware
 import com.rawr.camera.settings.ui.SettingsRoute
 import com.rawr.camera.storage.PickFile
 import com.rawr.camera.storage.launchPicker
+import com.rawr.camera.ui.CaptureTheme
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -126,18 +127,20 @@ class SettingsActivity : ComponentActivity() {
             }
         }
         setContent {
-            SettingsRoute(
-                viewModel.controller,
-                onExitSettings = ::returnToCapture,
-                onImportLut = ::pickLut,
-                onImportGpuDriver = ::pickGpuDriver,
-                onPickSaveDirectory = ::pickSaveDirectory,
-                onExportDiagnosticsBundle = { launchFolderPicker(diagnosticsFolderPicker) },
-                onExportBackup = ::chooseExportSections,
-                onImportBackup = { launchFolderPicker(backupImportFolderPicker) },
-                onRequestSaveNotificationPermission = ::requestSaveNotificationPermission,
-                lensHardware = lensHardware
-            )
+            CaptureTheme {
+                SettingsRoute(
+                    viewModel.controller,
+                    onExitSettings = ::returnToCapture,
+                    onImportLut = ::pickLut,
+                    onImportGpuDriver = ::pickGpuDriver,
+                    onPickSaveDirectory = ::pickSaveDirectory,
+                    onExportDiagnosticsBundle = { launchFolderPicker(diagnosticsFolderPicker) },
+                    onExportBackup = ::chooseExportSections,
+                    onImportBackup = { launchFolderPicker(backupImportFolderPicker) },
+                    onRequestSaveNotificationPermission = ::requestSaveNotificationPermission,
+                    lensHardware = lensHardware
+                )
+            }
         }
     }
 

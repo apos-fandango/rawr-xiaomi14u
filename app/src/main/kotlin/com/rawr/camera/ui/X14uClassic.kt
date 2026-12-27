@@ -46,14 +46,10 @@ internal object ClassicColors {
     /**
      * Bronze (Nov 18, the user's third style): the same body in bronze metal and brown leather, engraved silver
      * lettering on the knobs (the accent while on), amber as its own accent (red read too dark on bronze; any accent
-     * can be chosen in Settings), the shutter's red ring. Set by CaptureColors.follow.
+     * can be chosen in Settings), the shutter's red ring. Set by CaptureScreen.
      */
     var bronze by mutableStateOf(false)
 
-    /** The mockup's orange (selected values, lit mode); replaces the coral accent in this style. */
-    val Accent: Color get() = if (bronze) BronzeAccent else ClassicAccent
-    val ClassicAccent = Color(0xFFE8763E)
-    val BronzeAccent = Color(0xFFFFC846)
     /** Top bar labels: warm, like engraving filled with copper paint (pale gold on bronze). */
     val Copper: Color get() = if (bronze) Color(0xFFE6C898) else Color(0xFFC08A62)
     val Engraved: Color get() = if (bronze) Color(0xFFF0E4D0) else Color(0xFFD9D2C7)

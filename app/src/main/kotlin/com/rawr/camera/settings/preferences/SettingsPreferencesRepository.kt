@@ -1383,6 +1383,8 @@ object SettingsPreferencesStore {
                 emitAll(repository.values)
             }, repository::save, scope,
             onChanged = { values ->
+                // X14U: the accent "Style default" stands for (menu and capture screen read it there).
+                com.rawr.camera.settings.model.AccentSettings.setStyle(values.controlSurfaceStyle)
                 // Tagging OFF must gate new admissions before persistence or flow delivery.
                 com.rawr.camera.location.CameraLocation.get(context).setEnabled(values.locationTagging)
                 // Metadata must exist before backend consumers see a newly imported profile.

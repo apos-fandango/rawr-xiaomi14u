@@ -5,11 +5,12 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.rawr.camera.model.ControlSurfaceStyle
 
 /**
  * X14U Settings → Display → Control Style → Accent (Nov 18): the capture screen's accent colour (selected values, the
- * lit mode, active buttons). "Style default" keeps each style's own (Minimal coral, Classic orange, Bronze amber).
- * Kept across launches; read as Compose state, so the capture screen changes at once.
+ * lit mode, active buttons). "Style default" is each style's own (Minimal coral, Classic orange, Bronze amber).
+ * Kept across launches; read as Compose state, so the capture screen and the menu change at once.
  */
 object AccentSettings {
     enum class Choice(val label: String, val argb: Long?) {
@@ -27,6 +28,24 @@ object AccentSettings {
 
     var choice by mutableStateOf(Choice.StyleDefault)
         private set
+
+    /**
+     * What "Style default" stands for: the colour of the style in the settings, one of the list above. Set where every
+     * settings change passes (SettingsPreferencesStore), so the menu has it as soon as a style is tapped; the capture
+     * screen used to set it, and the menu kept the previous style's (user, Dec 27).
+     */
+    private var styleColour by mutableStateOf(Choice.Coral)
+
+    /** The accent in use. */
+    val argb: Long get() = choice.argb ?: styleColour.argb!!
+
+    fun setStyle(style: ControlSurfaceStyle) {
+        styleColour = when (style) {
+            ControlSurfaceStyle.Classic -> Choice.Orange
+            ControlSurfaceStyle.Bronze -> Choice.Amber
+            else -> Choice.Coral
+        }
+    }
 
     fun init(context: Context) {
         if (prefs != null) return
