@@ -11,9 +11,11 @@ layout(set = 0, binding = 0, r16ui) uniform uimage2D raw;
 layout(std430, set = 0, binding = 1) buffer Count { uint concealed; } count;
 layout(push_constant) uniform P {
     float black;
-    float floorv;  // ~1.5% of the signal range: keeps noise out
+    float floorv;  // share of the signal range that keeps noise out (1.5% at Medium)
     int width;
     int height;
+    float ratio;      // X14U (Dec 27): Settings -> RAW -> Hot pixel cleanup's strength (2 at Medium)
+    float deadFloor;  // 1.5% at every strength
 } p;
 
 float at(ivec2 q) { return float(imageLoad(raw, q).x); }
@@ -28,10 +30,10 @@ void main() {
     float lo = min(min(min(l, r), min(u, d)), min(min(a, b), min(c, e))) - p.black;
     float n1 = at(q + ivec2(-1, 0)), n2 = at(q + ivec2(1, 0)), n3 = at(q + ivec2(0, -1)), n4 = at(q + ivec2(0, 1));
     bool defect = false;
-    if (v > 2.0 * max(hi, 0.0) + p.floorv) {
+    if (v > p.ratio * max(hi, 0.0) + p.floorv) {
         float adj = max(max(n1, n2), max(n3, n4)) - p.black;
-        defect = v > 2.0 * max(adj, 0.0) + p.floorv;
-    } else if (lo > 4.0 * p.floorv && v < 0.35 * lo) {
+        defect = v > p.ratio * max(adj, 0.0) + p.floorv;
+    } else if (lo > 4.0 * p.deadFloor && v < 0.35 * lo) {
         float adj = min(min(n1, n2), min(n3, n4)) - p.black;
         defect = v < 0.35 * adj;
     }

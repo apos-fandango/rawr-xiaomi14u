@@ -34,7 +34,9 @@ enum class SettingsSection(val title: String) {
     Distortion("Distortion Correction"),
     Jpeg("JPEG"),
     DisplayControls("Display & Control"),
-    Dng("DNG"),
+    /** RAW since Dec 27 (user: the capture format says RAW too); DNG before. */
+    Dng("RAW"),
+    HotPixels("Learned pixels"),
     Monitoring("Monitoring"),
     ControlStyle("Control Style"),
     Storage("Storage"),
@@ -52,6 +54,9 @@ enum class SettingsSection(val title: String) {
     // Kept only for compatibility with older persisted/navigation tests; no longer exposed.
     CameraDevice("Camera / Device")
 }
+
+/** How hard one photo is searched for hot pixels not learned yet; native level (0 = cleanup off). */
+enum class HotPixelStrength(val label: String, val level: Int) { Low("Low", 1), Medium("Medium", 2), High("High", 3) }
 
 enum class ImageToneTab(val title: String) {
     ExposureTonality("Exposure & Tonality"),
@@ -778,6 +783,9 @@ data class SettingsValues(
     val experimentalZeroCopyEnabled: Boolean = true,
     val experimentalMultiframeEnabled: Boolean = false,
     val saveBaseDng: Boolean = true,
+    /** X14U (Dec 27): Settings → RAW → Hot pixel cleanup and its strength (native develop/HotPixelRule.h). */
+    val hotPixelCleanup: Boolean = true,
+    val hotPixelStrength: HotPixelStrength = HotPixelStrength.Medium,
     val persistentEngineEnabled: Boolean = true,
     /** Experimental: render through the look engine (one baked LUT per look). Off = the current renderer. */
     val lookEngineEnabled: Boolean = false,

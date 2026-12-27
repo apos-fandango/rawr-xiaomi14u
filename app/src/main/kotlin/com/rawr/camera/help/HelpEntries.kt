@@ -297,7 +297,14 @@ object HelpEntries {
         // Processing
         e("jpeg-dng", HelpTopic.Processing, "JPEG and DNG", listOf("OUTPUT"), listOf(
             "JPEG is developed by Rawr; DNG keeps the RAW for editing elsewhere (with a preview so galleries show it). Ultra HDR JPEGs carry a gain map for HDR screens."
-        ), "Settings → JPEG; Settings → DNG.", listOf("raw", "dng", "jpeg", "ultra hdr", "format"), SettingsSection.Jpeg),
+        ), "Settings → JPEG; Settings → RAW (DNG compression, and the base frame's DNG beside a merged photo).", listOf("raw", "dng", "jpeg", "ultra hdr", "format"), SettingsSection.Jpeg),
+        e("hot-pixels", HelpTopic.Processing, "Hot pixels", listOf("RAW"), listOf(
+            "Hot pixels are photosites that always read too bright: coloured dots in dark photos. Rawr removes them from the RAW before demosaicing, while each is still one pixel, so they never spread into a blob.",
+            "Low, Medium and High set how hard one photo is searched for new ones, in its JPEG and in every frame of a merge. High can take faint stars for hot pixels: use Low for single photos of the night sky. Stars, Star trails and Long exp. clean their stacks by themselves.",
+            "Learned pixels: one that stands out alone in two photos of the same lens is remembered and fixed from then on, at every level, and in the DNG too. A single photo's DNG gets only these, so a star is never removed from it by mistake. Photos saved as RAW only teach too. To teach a lens at once: Learned pixels → Learn from the next photo, cover the lens, take one photo.",
+            "Off leaves the RAW as the sensor gave it."
+        ), "Settings → RAW → Hot pixel cleanup and Learned pixels.",
+            listOf("hot pixel", "stuck pixel", "dots", "specks", "warm", "learn", "teach", "dark frame", "raw", "dng"), SettingsSection.Dng),
         e("denoise-demosaic", HelpTopic.Processing, "Denoise, demosaic, highlights", listOf("PROCESSING"), listOf(
             "Denoise (single shots): colour noise only, measured from each photo, brightness grain and detail kept (upstream Rawr #218). Merges have their own switch, Multiframe → Chroma Denoise. Video keeps the older wavelet denoise with its sliders. Burst frames are single shots; stacks average them. Demosaic picks how colour is rebuilt from the sensor. Highlight reconstruction recovers clipped highlights."
         ), "Settings → Image → Denoise / Demosaic / Highlight Reconstruction.",

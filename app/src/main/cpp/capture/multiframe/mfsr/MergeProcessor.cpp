@@ -8,6 +8,7 @@
 #include "capture/multiframe/CpuFlowAligner.h"
 #include "capture/multiframe/MergeExposure.h"
 #include "capture/multiframe/MultiframeQueueHelpers.h"
+#include "develop/HotPixelRule.h"
 #include "diagnostics/logging/NativeLog.h"
 namespace rawrcam::capture::multiframe {
 rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
@@ -20,7 +21,10 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
     rawr::raw_merge_common::Config mergeConfig{};
     mergeConfig.cfa = static_cast<rawr::raw_merge_common::CfaPattern>(cfa);
     mergeConfig.estimateNoiseFromBurst = true;
-    mergeConfig.hotPixels = burst.referenceMetadata.hotPixelMap;
+    // Dec 27: Settings → RAW → Hot pixel cleanup: its strength for every frame's own search; off, the frames stay as shot.
+    const auto hotRule = rawrcam::develop::hotPixelRule();
+    if (hotRule.on) mergeConfig.hotPixels = burst.referenceMetadata.hotPixelMap;
+    coordinator.setDefectRule(hotRule.on, hotRule.floor, hotRule.ratio);
     auto stageSink = rawrcam::capture::multiframe::makeTraceStageSink();
     // One Rexture window holds ~72 bytes of arena per pixel. The job splits larger frames into strips of at most
     // kRextureMaxPixels; a window above it is refused, which takes the existing failure path (base frame out, capture kept).
@@ -55,9 +59,10 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
         coordinator.setRextureMovingRestore(moving);
         // debug.rawr.hot.mean 0 turns off the warm pixels found on the burst's mean (Paulo's switch name), for A/B.
         value[0] = '\0';
-        const bool warmMean = !(__system_property_get("debug.rawr.hot.mean", value) > 0 && value[0] == '0');
+        const bool warmMean = hotRule.on && !(__system_property_get("debug.rawr.hot.mean", value) > 0 && value[0] == '0');
         coordinator.setWarmPixelMean(warmMean);
-        LOGI("REXTURE_SWITCHES rx_even=%d rx_moving=%d hot_mean=%d", grainEven, moving ? 1 : 0, warmMean ? 1 : 0);
+        LOGI("REXTURE_SWITCHES rx_even=%d rx_moving=%d hot_mean=%d hot=%d floor=%.3f ratio=%.1f", grainEven, moving ? 1 : 0,
+             warmMean ? 1 : 0, hotRule.on ? 1 : 0, double(hotRule.floor), double(hotRule.ratio));
     }
     coordinator.setRextureFullDetailStep(tuning.rextureDetailRestore == 2u);
     std::optional<std::uint32_t> firstLongFrame;

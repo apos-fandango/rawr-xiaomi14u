@@ -24,6 +24,7 @@
 
 #include "capture/multiframe/MergeExposure.h"
 #include "develop/HotPixelMemory.h"
+#include "develop/HotPixelRule.h"
 #include <rawr/astro_stack/AstroStack.h>
 #include "capture/multiframe/MergeArenaEstimate.h"
 #include "capture/multiframe/MultiframeDescription.h"
@@ -568,6 +569,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         bool addLearned = true;
         char value[PROP_VALUE_MAX] = {};
         if (__system_property_get("debug.rawr.merge_learned_hot", value) > 0 && value[0] == '0') addLearned = false;
+        if (!rawrcam::develop::hotPixelRule().on) addLearned = false;  // Settings → RAW → Hot pixel cleanup off
         const auto& camera = job->referenceMetadata.cameraContext;
         if (addLearned && camera) {
             const std::string mapKey = camera->lensId.empty() ? camera->cameraId : camera->lensId;
@@ -593,7 +595,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         const auto& camera = job->referenceMetadata.cameraContext;
         return !camera ? std::string() : (camera->lensId.empty() ? camera->cameraId : camera->lensId);
     }();
-    const auto knownWarm = warmKey.empty() ? std::vector<std::int32_t>{}
+    const auto knownWarm = warmKey.empty() || !rawrcam::develop::hotPixelRule().on ? std::vector<std::int32_t>{}
                                            : rawrcam::develop::HotPixelMemory::knownWarm(warmKey, ctx.rawWidth, ctx.rawHeight);
     std::vector<std::int32_t> foundWarm;
     try {

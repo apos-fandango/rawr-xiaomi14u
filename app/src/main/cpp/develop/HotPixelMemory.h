@@ -32,14 +32,15 @@ std::vector<std::int32_t> known(const std::string& cameraId, std::uint32_t width
 // photosites, which no single-photo rule finds) are counted per lens and RAW size in their own file
 // (<lens>_<W>x<H>.warm, same format), one sighting per merge. Sites seen in [minHits] merges are hidden in single
 // photos and their DNGs (filled from the same-colour ring 4 pixels out: concealClustersInPackedRaw16) and in later
-// merges, also where that burst's mean misses them. Settings → Hot pixels shows and forgets them with the lens's map.
+// merges, also where that burst's mean misses them. Settings → RAW → Learned pixels shows and forgets them with the lens's map.
 void learnWarm(const std::string& cameraId, std::uint32_t width, std::uint32_t height,
                const std::vector<std::int32_t>& sites);
 std::vector<std::int32_t> knownWarm(const std::string& cameraId, std::uint32_t width, std::uint32_t height,
                                     int minHits = 2);
 
-// Dec 11, Settings → Hot pixels "Learn from the next photo": the flag file the app writes, and the result it reads.
+// Dec 11, Settings → RAW → Learned pixels "Learn from the next photo": the flag file the app writes, and the result it reads.
 std::string teachFlagPath(const std::string& filesDir);
+bool teachArmed(const std::string& filesDir);
 std::string teachResultPath(const std::string& filesDir);
 
 }  // namespace rawrcam::develop::HotPixelMemory

@@ -24,6 +24,7 @@ void check(VkResult r, const char* what) {
 struct DefectPatchPc {
     float black, floorv;
     std::int32_t width, height;
+    float ratio, deadFloor;
 };
 struct DefectListPc {
     std::int32_t count, width, height, first, radius;
@@ -104,7 +105,7 @@ void AndroidBurstCoordinator::destroyHostBuffers() noexcept {
 void AndroidBurstCoordinator::recordDefectPatch(const BurstFrame& frame) {
     const auto& n = frame.parameters.normalization;
     const float black = .25f * (n.blackByPhase[0] + n.blackByPhase[1] + n.blackByPhase[2] + n.blackByPhase[3]);
-    if (!frame.raw.view || !(n.whiteLevel > black) || !defectCount_.buffer) return;
+    if (!defectOn_ || !frame.raw.view || !(n.whiteLevel > black) || !defectCount_.buffer) return;
     // X14U (Dec 20, user: a 3x 50 MP Rexture merge kept thousands of hot pixels): the learned list first (the rule
     // below only sees photosites that stand out in this one frame: 635 of 7699 there).
     // (Dec 21) Then the warm clusters found on the burst's mean, filled from 4 pixels out.
@@ -120,7 +121,8 @@ void AndroidBurstCoordinator::recordDefectPatch(const BurstFrame& frame) {
     };
     list(0u, learned, 2);
     list(learned, defectListCount_ - learned, 4);
-    DefectPatchPc pc{black, .015f * (n.whiteLevel - black), std::int32_t(width_), std::int32_t(height_)};
+    DefectPatchPc pc{black, defectFloor_ * (n.whiteLevel - black), std::int32_t(width_), std::int32_t(height_),
+                     defectRatio_, .015f * (n.whiteLevel - black)};
     executor_.record(command_, ShaderId::RxDefectPatch,
                      {{ImageBinding{0u, frame.raw.view, VK_IMAGE_LAYOUT_GENERAL}}, {BufferBinding{1u, defectCount_.buffer}}},
                      &pc, sizeof(pc), (width_ + 15u) / 16u, (height_ + 15u) / 16u);

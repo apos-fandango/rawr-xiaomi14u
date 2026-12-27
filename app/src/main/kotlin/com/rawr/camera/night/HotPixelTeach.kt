@@ -8,7 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Dec 11 (user): Settings → Hot pixels. The learned maps (written by the native HotPixelMemory, one file per lens and
+ * Dec 11 (user): Settings → RAW → Learned pixels. The learned maps (written by the native HotPixelMemory, one file per lens and
  * RAW size in files/hot_pixels) with Forget, and "Learn from the next photo": a flag file the next single photo reads.
  * That photo, if dark (a covered lens), counts every stand-out pixel as confirmed at once and writes teach_result
  * ("ok <lens> <n>" or "bright <lens> 0"), which the camera shows as a short message.

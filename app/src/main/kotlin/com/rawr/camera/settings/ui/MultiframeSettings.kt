@@ -20,14 +20,6 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
                 checked = enabled
             ) { dispatch.invoke(SetExperimentalMultiframeEnabled(it)) }
         }
-        SettingsGroup {
-            SettingsSwitchRow(
-                title = "Save Base DNG",
-                checked = state.values.saveBaseDng,
-                supportingText = "Also saves the unmerged base frame as a DNG: a fallback if the merge ghosts.",
-                enabled = enabled && state.values.dngEnabled
-            ) { dispatch.invoke(SetSaveBaseDng(it)) }
-        }
         SettingsGroup(
             title = "Merge Algorithm",
             description = "Both merge the burst onto its sharpest frame. HDR+ Quality: cleaner, moving subjects stay sharp. Rexture: more detail on still scenes; above ~56 MP, DNG only."

@@ -291,7 +291,9 @@ internal fun ImageSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
                 onCheckedChange = { dispatch.invoke(SetFilmSimEnabled(it)) }
             )
         }
-        SettingsGroup(title = "Enhancement") {
+        // Dec 27 (user, after a mod Adam Muhammad posted): one long Enhancement list before. What touches the RAW itself
+        // is under Settings → RAW.
+        SettingsGroup(title = "Detail") {
             // X14U (Nov 29): demosaic, sharpening, defringe and false colour are lens settings where a lens sets its
             // own (Lens settings → Overrides); these rows are the value for every other lens.
             val perLens = com.rawr.camera.settings.model.lensDetailSummary(v)
@@ -317,20 +319,6 @@ internal fun ImageSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
             )
             SettingDivider()
             SettingsRow(
-                title = "Highlight reconstruction",
-                value = photoVideoSummary(v.photoHighlightEnabled, v.videoHighlightEnabled),
-                testTag = SettingsTestTags.row("Image", "highlight_reconstruction"),
-                onClick = { dispatch.invoke(OpenSection(SettingsSection.HighlightReconstruction)) }
-            )
-            SettingDivider()
-            SettingsRow(
-                title = "Defringe",
-                value = photoVideoSummary(v.photoDefringeEnabled, v.videoDefringeEnabled),
-                testTag = SettingsTestTags.row("Image", "defringe"),
-                onClick = { dispatch.invoke(OpenSection(SettingsSection.Defringe)) }
-            )
-            SettingDivider()
-            SettingsRow(
                 title = "Denoise",
                 value = photoVideoSummary(v.photoDenoise is DenoiseConfig.Wavelet, v.videoDenoiseEnabled),
                 testTag = SettingsTestTags.row("Image", "denoise"),
@@ -340,17 +328,33 @@ internal fun ImageSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
             CaptureSharpeningRows(state, dispatch)
             SettingDivider()
             SettingsRow(
-                title = "Distortion correction",
-                value = photoVideoSummary(v.distortionCorrectionEnabled, v.videoDistortionCorrectionEnabled),
-                testTag = SettingsTestTags.row("Image", "distortion"),
-                onClick = { dispatch.invoke(OpenSection(SettingsSection.Distortion)) }
+                title = "Defringe",
+                value = photoVideoSummary(v.photoDefringeEnabled, v.videoDefringeEnabled),
+                testTag = SettingsTestTags.row("Image", "defringe"),
+                onClick = { dispatch.invoke(OpenSection(SettingsSection.Defringe)) }
             )
-            SettingDivider()
+        }
+        SettingsGroup(title = "Optics") {
             SettingsRow(
                 title = "Lens shading",
                 value = photoVideoSummary(v.photoLensShadingEnabled, v.videoLensShadingEnabled),
                 testTag = SettingsTestTags.row("Image", "lens_shading"),
                 onClick = { dispatch.invoke(OpenSection(SettingsSection.LensShading)) }
+            )
+            SettingDivider()
+            SettingsRow(
+                title = "Distortion correction",
+                value = photoVideoSummary(v.distortionCorrectionEnabled, v.videoDistortionCorrectionEnabled),
+                testTag = SettingsTestTags.row("Image", "distortion"),
+                onClick = { dispatch.invoke(OpenSection(SettingsSection.Distortion)) }
+            )
+        }
+        SettingsGroup(title = "Highlights") {
+            SettingsRow(
+                title = "Highlight reconstruction",
+                value = photoVideoSummary(v.photoHighlightEnabled, v.videoHighlightEnabled),
+                testTag = SettingsTestTags.row("Image", "highlight_reconstruction"),
+                onClick = { dispatch.invoke(OpenSection(SettingsSection.HighlightReconstruction)) }
             )
         }
     }
@@ -470,7 +474,6 @@ internal fun LensShadingSettings(state: SettingsUiState, dispatch: SettingsDispa
                 onVideoChange = { dispatch.invoke(SetVideoLensShadingEnabled(it)) }
             )
         }
-        HotPixelSettings()
     }
 }
 

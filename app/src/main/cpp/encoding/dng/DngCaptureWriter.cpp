@@ -125,6 +125,9 @@ void learnHotPixels(const rawrcam::imaging::RawSnapshot& frame) {
     if (!m.cameraContext || !m.hotPixelMap.empty() || frame.raw16.empty() ||
         frame.width * sizeof(uint16_t) != frame.packedRowStrideBytes)
         return;
+    if (!rawrcam::develop::hotPixelRule().on &&
+        !rawrcam::develop::HotPixelMemory::teachArmed(rawrcam::develop::HotPixelMemory::filesDir()))
+        return;
     static std::mutex one;
     std::lock_guard<std::mutex> lock(one);
     try {

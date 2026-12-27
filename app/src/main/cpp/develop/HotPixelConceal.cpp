@@ -70,7 +70,8 @@ std::size_t concealClustersInPackedRaw16(std::vector<uint8_t>& raw16, uint32_t w
 }
 
 std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height,
-                                                  float blackLevel, float whiteLevel, std::size_t maxPoints) noexcept {
+                                                  float blackLevel, float whiteLevel, const HotPixelRule& rule,
+                                                  std::size_t maxPoints) noexcept {
     std::vector<int32_t> out;
     if (width < 8 || height < 8 || raw16.size() != std::size_t(width) * height * sizeof(uint16_t) ||
         !(whiteLevel > blackLevel))
@@ -79,7 +80,9 @@ std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& ra
         const auto* px = reinterpret_cast<const uint16_t*>(raw16.data());
         const float range = whiteLevel - blackLevel;
         // Floor in signal units: ~1.5% of the range (about 15 codes at 10 bits) keeps noise out.
-        const float floorv = 0.015f * range;
+        const float floorv = rule.floor * range;
+        const float deadFloor = 0.015f * range;
+        const float ratio = std::max(rule.ratio, 1.0f), below = 1.0f / ratio;
         const unsigned threads = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));
         std::vector<std::vector<int32_t>> found(threads);
         const uint32_t rows = height - 4;
@@ -99,10 +102,10 @@ std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& ra
                         const uint16_t* n[8] = {r + x - 2, r + x + 2, r + x - 2 * w, r + x + 2 * w,
                                                 r + x - 2 * w - 2, r + x - 2 * w + 2, r + x + 2 * w - 2, r + x + 2 * w + 2};
                         bool defect = false;
-                        // Hot: v > 2 * max(hi, 0) + floor, i.e. every neighbour (black subtracted) below (v - floor) / 2,
+                        // Hot: v > ratio * max(hi, 0) + floor, i.e. every neighbour (black subtracted) below (v - floor) / ratio,
                         // and v above floor (for hi < 0).
                         if (v > floorv) {
-                            const float limit = 0.5f * (v - floorv) + blackLevel;
+                            const float limit = below * (v - floorv) + blackLevel;
                             bool hot = true;
                             for (const uint16_t* k : n)
                                 if (float(*k) >= limit) {
@@ -113,13 +116,13 @@ std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& ra
                                 // The adjacent (other colour) pixels must not carry the peak too.
                                 const float a = std::max(std::max(float(r[x - 1]), float(r[x + 1])),
                                                          std::max(float(r[x - w]), float(r[x + w]))) - blackLevel;
-                                if (v > 2.0f * std::max(a, 0.0f) + floorv) defect = true;
+                                if (v > ratio * std::max(a, 0.0f) + floorv) defect = true;
                                 else goto next;  // hot test passed, so the dead test is skipped (as before)
                             }
                         }
                         {
                             // Dead: lo > 4 floor and v < 0.35 lo: every neighbour above both.
-                            const float need = std::max(4.0f * floorv, v / 0.35f) + blackLevel;
+                            const float need = std::max(4.0f * deadFloor, v / 0.35f) + blackLevel;
                             bool dead = !defect;
                             if (dead)
                                 for (const uint16_t* k : n)
@@ -156,7 +159,7 @@ std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& ra
 }
 
 std::vector<int32_t> findPairedHotPixels(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height, float black,
-                                         float white) noexcept {
+                                         float white, const HotPixelRule& rule) noexcept {
     // Paulo Gonçalves (utalpt/rawr, xiaomi-17u, 14f81de2 / cdbb1376 / 858a54f4): the same test, rows split over threads
     // (Dec 10: 200 ms per single photo with it single-threaded beside the other finders).
     std::vector<int32_t> out;
@@ -165,7 +168,7 @@ std::vector<int32_t> findPairedHotPixels(const std::vector<uint8_t>& raw16, uint
     try {
         const auto* px = reinterpret_cast<const uint16_t*>(raw16.data());
         const float scale = std::max(1.0f, (white - black) / 959.0f);
-        const float minLevel = 20.0f * scale;
+        const float minLevel = std::max(20.0f * scale, rule.floor * (white - black));
         const float floorLevel = 2.0f * scale;
         const int32_t w = static_cast<int32_t>(width), h = static_cast<int32_t>(height);
         const unsigned threads = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));

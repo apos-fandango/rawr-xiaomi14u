@@ -560,6 +560,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                 p[Keys.dngCompressionId]?.takeIf { it == "dng.uncompressed" || it == "dng.lossless" }
                     ?: d.dngCompressionId,
             saveBaseDng = p[Keys.saveBaseDng] ?: true,
+            hotPixelCleanup = p[Keys.hotPixelCleanup] ?: d.hotPixelCleanup,
+            hotPixelStrength = enumOrDefault(p[Keys.hotPixelStrength], d.hotPixelStrength),
             gridMode = enumOrDefault(p[Keys.gridMode], d.gridMode),
             showDcpQuickSelect = p[Keys.showDcpQuickSelect] ?: d.showDcpQuickSelect,
             armedOverlays = decodeArmedOverlays(p, d.armedOverlays),
@@ -827,6 +829,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.dngEnabled] = v.dngEnabled || !v.jpegEnabled
         p[Keys.dngCompressionId] = v.dngCompressionId
         p[Keys.saveBaseDng] = v.saveBaseDng
+        p[Keys.hotPixelCleanup] = v.hotPixelCleanup
+        p[Keys.hotPixelStrength] = v.hotPixelStrength.name
         p[Keys.gridMode] = v.gridMode.name
         p[Keys.showDcpQuickSelect] = v.showDcpQuickSelect
         // Blank (not absent) = all off, so a non-empty default can't come back.
@@ -1172,6 +1176,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val dngEnabled = booleanPreferencesKey("capture_dng_enabled")
         val dngCompressionId = stringPreferencesKey("capture_dng_compression_id")
         val saveBaseDng = booleanPreferencesKey("capture_save_base_dng")
+        val hotPixelCleanup = booleanPreferencesKey("x14u_hot_pixel_cleanup")
+        val hotPixelStrength = stringPreferencesKey("x14u_hot_pixel_strength")
         val gridMode = stringPreferencesKey("capture_grid_mode")
         val showDcpQuickSelect = booleanPreferencesKey("capture_show_dcp_quick_select")
         val overlayMode = stringPreferencesKey("capture_overlay_mode")

@@ -176,6 +176,13 @@ class AndroidBurstCoordinator final {
     void setRextureFullDetailStep(bool on) noexcept { rextureFullDetailStep_ = on; }
     // Rexture moving-texture restore (raw_merge_rexture_gpu::Config::movingRestore) for the next run(); on by default.
     void setRextureMovingRestore(bool on) noexcept { rextureMovingRestore_ = on; }
+    // X14U (Dec 27): the next run()'s search for hot pixels in each frame (rx_defect_patch.comp): over [ratio] times every
+    // neighbour plus [floor] of the signal range. Off: the frames are merged as captured, whatever list was given.
+    void setDefectRule(bool on, float floor, float ratio) noexcept {
+        defectOn_ = on;
+        defectFloor_ = floor;
+        defectRatio_ = ratio;
+    }
     // X14U (Dec 21): warm pixels found on the burst's mean (debug.rawr.hot.mean 0 turns it off, for A/B).
     void setWarmPixelMean(bool on) noexcept { warmMean_ = on; }
     // X14U (Dec 21): warm-cluster sites learned from earlier merges of this lens and size ([x0, y0, ...], coordinates of the
@@ -296,6 +303,8 @@ class AndroidBurstCoordinator final {
     HostBuffer effectiveFrames_{};
     // X14U: count of defects hidden this run (GPU -> host).
     HostBuffer defectCount_{};
+    bool defectOn_ = true;
+    float defectFloor_ = .015f, defectRatio_ = 2.0f;
     // X14U (Dec 20): learned hot pixels in hotPixels_ that recordDefectPatch hides first (Rexture runs; 0 otherwise).
     std::uint32_t defectListCount_ = 0;
     // X14U (Dec 21): the learned list plus the warm pixels found on the burst's mean, uploaded to hotPixels_ for

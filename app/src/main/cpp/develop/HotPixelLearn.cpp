@@ -15,7 +15,7 @@ std::vector<int32_t> learnHotPixelsFromPhoto(const std::string& filesDir, const 
                                              const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height, float black,
                                              float white, const std::vector<int32_t>& candidates,
                                              const std::function<void(const std::string&)>& emit) {
-    // Dec 11, Settings → Hot pixels "Learn from the next photo": a covered-lens photo counts its stand-outs as
+    // Dec 11, Settings → RAW → Learned pixels "Learn from the next photo": a covered-lens photo counts its stand-outs as
     // confirmed at once. Only a dark frame (mean under 2% of the range above black); a lit one is refused, so
     // stars and lamps are never taught.
     int weight = 1;

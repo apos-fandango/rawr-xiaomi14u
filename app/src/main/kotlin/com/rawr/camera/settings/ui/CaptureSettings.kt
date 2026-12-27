@@ -375,17 +375,6 @@ internal fun JpegSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
 }
 
 @Composable
-internal fun DngSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
-    SettingsPageContainer {
-        SettingsGroup(
-            description = "Lossless writes compressed DNGs at roughly half the size. Uncompressed keeps the legacy byte layout."
-        ) {
-            SelectorDropdownRow(state, ChoiceSelectorKind.DngCompression, dispatch, title = "Compression")
-        }
-    }
-}
-
-@Composable
 private fun <T> RawrAeChoice(
     title: String,
     values: List<T>,

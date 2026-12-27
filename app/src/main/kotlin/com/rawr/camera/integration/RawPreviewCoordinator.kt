@@ -54,6 +54,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
     fun setLlfIdleSkip(on: Boolean) = native.setLlfIdleSkip(if (on) 1 else 0)
     fun setWhiteBalanceShift(mg: Int, ab: Int, held: Boolean) = native.setWhiteBalanceShift(mg, ab, held)
     fun gpuMemoryMb(): Int = native.gpuMemoryMb()
+    fun setHotPixelLevel(level: Int) = native.setHotPixelLevel(level)
     fun lookHistogram(): FloatArray = if (nativeHandle != 0L) native.lookHistogram(nativeHandle) else FloatArray(0)
     fun setNightProbeActive(on: Boolean) {
         if (nativeHandle != 0L) native.setNightProbeActive(nativeHandle, on)

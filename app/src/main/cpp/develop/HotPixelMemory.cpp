@@ -188,6 +188,7 @@ std::vector<std::int32_t> knownWarm(const std::string& cameraId, std::uint32_t w
 }
 
 std::string teachFlagPath(const std::string& filesDir) { return filesDir + "/hot_pixels/teach"; }
+bool teachArmed(const std::string& filesDir) { return !filesDir.empty() && fileExists(teachFlagPath(filesDir)); }
 std::string teachResultPath(const std::string& filesDir) { return filesDir + "/hot_pixels/teach_result"; }
 
 }  // namespace rawrcam::develop::HotPixelMemory

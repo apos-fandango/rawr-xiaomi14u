@@ -2614,7 +2614,7 @@ internal fun X14uCaptureLayout(
                                 com.rawr.camera.night.NightPlanner.parseShutterLabel(state.exposureApplied.shutter?.displayLabel),
                                 state.exposureApplied.iso?.displayLabel?.filter { it.isDigit() }?.toIntOrNull())
                         } else null,
-                        // Dec 11: Settings → Hot pixels "Learn from the next photo" is armed.
+                        // Dec 11: Settings → RAW → Learned pixels "Learn from the next photo" is armed.
                         if (com.rawr.camera.night.HotPixelTeach.armed && !isVideo) HOT_PIXEL_TEACH_LINE else null
                     )
                     // Night (Dec 4, user): one line at the top left as held: STEADY first when still, the plan to its

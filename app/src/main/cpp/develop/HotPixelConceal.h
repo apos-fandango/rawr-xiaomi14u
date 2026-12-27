@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "develop/HotPixelRule.h"
+
 namespace rawrcam::develop {
 
 // Median-conceals listed hot pixels in a tightly-packed RAW16 image.
@@ -25,16 +27,18 @@ std::size_t concealClustersInPackedRaw16(std::vector<uint8_t>& raw16, uint32_t w
 // (hot) or below (dead) all 8 same-colour neighbours at distance 2 whose 4 adjacent other-colour pixels don't
 // share the peak (a real point of light spreads into them). Returns [x0,y0,...] for concealHotPixelsInPackedRaw16,
 // at most maxPoints (none past that: the frame is not a defect pattern).
+// [rule] (Dec 27): Settings → RAW → Hot pixel cleanup's strength, for the hot side; dead pixels keep the 1.5 % floor.
 std::vector<int32_t> detectHotPixelsInPackedRaw16(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height,
-                                                  float blackLevel, float whiteLevel,
+                                                  float blackLevel, float whiteLevel, const HotPixelRule& rule = {},
                                                   std::size_t maxPoints = 200000) noexcept;
 
 // Dec 10 (ported from Paulo's Rawr 17U fork, findIsolatedHotPixels, after Tom's 1/4 s ISO 800 report): a pixel at least
 // 20 10-bit steps over black with every same-colour neighbour (distance 2) and every adjacent pixel under a third of it,
 // except one adjacent pixel of another colour that may be lit up to as bright (a defect pair: both are returned).
 // On the user's covered-lens 3.2x DNGs it repairs pairs ours misses (leftovers 119 -> 52 with both). [x0, y0, ...].
+// [rule] raises the least brightness to its floor (Low); the third of the peak stays.
 std::vector<int32_t> findPairedHotPixels(const std::vector<uint8_t>& raw16, uint32_t width, uint32_t height, float black,
-                                         float white) noexcept;
+                                         float white, const HotPixelRule& rule = {}) noexcept;
 
 // Dec 10: candidates for the learned map (HotPixelMemory): a pixel over the median of its 8 same-colour neighbours by
 // more than max(10 robust sigmas of that difference, 2% of the range), with every adjacent pixel of another colour

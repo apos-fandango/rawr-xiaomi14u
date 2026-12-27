@@ -68,7 +68,10 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
         std::vector<int32_t> detectedHot;
         // X14U (Dec 21): warm-pixel clusters learned from this lens's merges (HotPixelMemory::knownWarm), filled from 4 pixels out.
         std::vector<int32_t> warmHot;
-        const bool detect = captured.metadata.hotPixelMap.empty() && !captured.raw16.empty() &&
+        // Dec 27: Settings → RAW → Hot pixel cleanup. Off: nothing is searched or fixed, but an armed Learn still learns.
+        const auto rule = develop::hotPixelRule();
+        const bool detect = (rule.on || develop::HotPixelMemory::teachArmed(filesDir_)) &&
+                            captured.metadata.hotPixelMap.empty() && !captured.raw16.empty() &&
                             captured.width * sizeof(uint16_t) == captured.packedRowStrideBytes;
         if (detect) {
             const auto begin = std::chrono::steady_clock::now();
@@ -79,13 +82,13 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
             // (the same photosite standing out alone in two different photos), per camera and RAW size.
             // Dec 15 (user's 3x 50 MP log: 849 ms): the three full-frame searches run side by side.
             auto pairedTask = std::async(std::launch::async, [&] {
-                return develop::findPairedHotPixels(captured.raw16, captured.width, captured.height, black, white);
+                return develop::findPairedHotPixels(captured.raw16, captured.width, captured.height, black, white, rule);
             });
             auto candidatesTask = std::async(std::launch::async, [&] {
                 return develop::findStandoutCandidates(captured.raw16, captured.width, captured.height, black, white);
             });
             detectedHot = develop::detectHotPixelsInPackedRaw16(captured.raw16, captured.width, captured.height, black,
-                                                                white);
+                                                                white, rule);
             const std::size_t own = detectedHot.size() / 2;
             const auto paired = pairedTask.get();
             const auto candidates = candidatesTask.get();
@@ -105,7 +108,7 @@ bool SingleFrameCaptureDevelop::start(const std::shared_ptr<const rawrcam::imagi
                                     .count()));
         }
         const auto& hotMap = detectedHot.empty() ? captured.metadata.hotPixelMap : detectedHot;
-        if ((!hotMap.empty() || !warmHot.empty()) && !captured.raw16.empty()) {
+        if (rule.on && (!hotMap.empty() || !warmHot.empty()) && !captured.raw16.empty()) {
             auto concealed = std::make_shared<std::vector<uint8_t>>(captured.raw16);
             std::size_t fixed =
                 develop::concealHotPixelsInPackedRaw16(*concealed, captured.width, captured.height, hotMap);

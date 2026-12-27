@@ -159,6 +159,20 @@ class SettingsModelTest {
         assertEquals(0, writes)
     }
 
+    @Test fun hotPixelCleanupAndLearnedPixels() {
+        val controller = PersistentSettingsController()
+        assertEquals(true, controller.state.value.values.hotPixelCleanup)
+        assertEquals(HotPixelStrength.Medium, controller.state.value.values.hotPixelStrength)
+        controller.dispatch(SetHotPixelStrength(HotPixelStrength.Low))
+        controller.dispatch(SetHotPixelCleanup(false))
+        assertEquals(false, controller.state.value.values.hotPixelCleanup)
+        assertEquals(HotPixelStrength.Low, controller.state.value.values.hotPixelStrength)
+        assertEquals("RAW", SettingsSection.Dng.title)
+        assertEquals("None yet", com.rawr.camera.settings.ui.learnedPixelSummary(listOf("1x" to 0)))
+        assertEquals("1x 3,204 · 3x 2,981",
+            com.rawr.camera.settings.ui.learnedPixelSummary(listOf("1x" to 3204, "3x" to 1120, "3x" to 1861)))
+    }
+
     @Test fun dngCompressionSelectorReturnsToDngSection() {
         val controller = PersistentSettingsController()
         controller.dispatch(OpenSection(SettingsSection.Dng))

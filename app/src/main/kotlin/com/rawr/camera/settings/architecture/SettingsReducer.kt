@@ -106,6 +106,10 @@ object SettingsReducer {
             )
         }
 
+        SettingsSection.HotPixels -> {
+            SettingsDestination.Section(SettingsSection.Dng)
+        }
+
         SettingsSection.Jpeg -> {
             SettingsDestination.Home
         }

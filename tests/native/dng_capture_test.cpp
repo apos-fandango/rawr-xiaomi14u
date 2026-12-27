@@ -176,6 +176,11 @@ int main() {
         const auto* out = reinterpret_cast<const uint16_t*>(params->pixelData);
         if (out[2 * 8 + 4] > 1000 || out[0] != 200) return 123;
         if (px[2 * 8 + 4] != 60000) return 124;  // the captured frame keeps its bytes
+        // Dec 27: Settings → RAW → Hot pixel cleanup off: the RAW stays as captured.
+        rawrcam::develop::gHotPixelLevel = 0;
+        params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, capture, &error);
+        rawrcam::develop::gHotPixelLevel = 2;
+        if (!params || params->dngHotPixelsFixed != 0) return 126;
         // Forget (Settings deletes the file): no longer fixed.
         std::remove((std::string(dir) + "/hot_pixels/main_8x6.bin").c_str());
         params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, capture, &error);
@@ -222,6 +227,13 @@ int main() {
         if (learn() != std::vector<int32_t>{50, 40} || answer() != "ok main 1\n") return 134;  // covered: at once
         if (!dev::isRunFrameName("RAWR_TRAILS_20261217_232809_001.dng") || dev::isRunFrameName("RAWR_20261227_091600_123.dng"))
             return 135;
+        // The strengths: 5 % of the range alone on black is hot at every one; 2.5 % from Medium on; 1.2 % at High only.
+        fill(64);
+        const auto finds = [&](int level, float share) {
+            px[40 * W + 50] = uint16_t(64 + share * (16383 - 64));
+            return dev::detectHotPixelsInPackedRaw16(raw, W, H, 64.f, 16383.f, dev::hotPixelRuleOf(level)).size() == 2;
+        };
+        if (!finds(1, .05f) || finds(1, .025f) || !finds(2, .025f) || finds(2, .012f) || !finds(3, .012f)) return 136;
         std::cout << "DNG_ONLY_HOT_PIXEL_LEARN_PASS\n";
     }
 

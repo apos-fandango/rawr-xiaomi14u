@@ -84,6 +84,10 @@ internal fun SettingsSectionContent(
             DngSettings(state, dispatch)
         }
 
+        SettingsSection.HotPixels -> {
+            LearnedPixelSettings()
+        }
+
         SettingsSection.DisplayControls -> {
             DisplayControlsSettings(state, dispatch)
         }

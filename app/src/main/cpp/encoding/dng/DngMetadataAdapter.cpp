@@ -532,6 +532,7 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         char value[PROP_VALUE_MAX] = {};
         if (__system_property_get("debug.rawr.dng_fix_hot", value) > 0 && value[0] == '0') fixHot = false;
 #endif
+        if (!rawrcam::develop::hotPixelRule().on) fixHot = false;  // Dec 27: Settings → RAW → Hot pixel cleanup off
         const auto& camera = *frame.metadata.cameraContext;
         const std::string mapKey = camera.lensId.empty() ? camera.cameraId : camera.lensId;
         const auto learned =

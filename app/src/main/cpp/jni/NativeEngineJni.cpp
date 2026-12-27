@@ -1,3 +1,4 @@
+#include "develop/HotPixelRule.h"
 #include "pipeline/ViewfinderFrameCounter.h"
 #include "pipeline/BracketPreview.h"
 #include "geometry/HorizonLock.h"
@@ -417,6 +418,11 @@ extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_integration_NativePreview
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setLlfIdleSkip(JNIEnv*, jobject,
                                                                                                      jint mode) {
     rawrcam::pipeline::gLlfIdleSkipOverride.store(static_cast<int>(mode), std::memory_order_relaxed);
+}
+// X14U (Dec 27): Settings → RAW → Hot pixel cleanup (0 off, 1 low, 2 medium, 3 high; develop/HotPixelRule.h).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setHotPixelLevel(JNIEnv*, jobject,
+                                                                                                        jint level) {
+    rawrcam::develop::gHotPixelLevel.store(static_cast<int>(level), std::memory_order_relaxed);
 }
 // X14U (Dec 25): the shift on top of auto white balance (process-wide; see CameraWhiteBalanceControls.h).
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setWhiteBalanceShift(
