@@ -94,7 +94,9 @@ class PrecaptureRing final {
         const auto& geometry = metadata.cameraContext->geometry;
         if (geometry.rawBufferWidth == 0 || geometry.rawBufferHeight == 0) return false;
         // A camera switch: the old camera's frames go.
-        if (generation_ != metadata.cameraContext->cameraContextGeneration) {
+        // (Dec 27: and the ones from before its colour profile changed in place.)
+        if (generation_ != metadata.cameraContext->cameraContextGeneration ||
+            (!ring_.empty() && ring_.back().frame->metadata.cameraContext != metadata.cameraContext)) {
             if (!ring_.empty()) ++stats_.generationDrops;
             while (!ring_.empty()) dropOldestLocked();
             generation_ = metadata.cameraContext->cameraContextGeneration;

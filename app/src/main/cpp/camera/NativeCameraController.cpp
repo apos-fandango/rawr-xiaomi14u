@@ -35,6 +35,7 @@
 #include "camera/CameraDeviceSession.h"
 #include "camera/CameraFocusControls.h"
 #include "camera/CameraProfileJson.h"
+#include "camera/LiveRoute.h"
 #include "camera/CameraRequestPipeline.h"
 #include "camera/CameraResultProcessor.h"
 #include "camera/CameraStartLadder.h"
@@ -394,8 +395,15 @@ struct NativeCameraController::Impl final : CameraEventSink {
         // X14U (Dec 2, aperture probe): routes that differ only in request-scope key values (the 1x's camera-0
         // apertures: f/1.63 / f/2.8 / f/4 send com.xiaomi.lens.aperture per request) change in place: the new keys go
         // on the repeating request, no new session. `adb shell setprop debug.rawr.aperture_live 0` restarts as before.
-        if (before && after && systemProperty("debug.rawr.aperture_live") != "0" && sameExceptRequestKeys(*before, *after) &&
-            deviceSession.hasSession() && deviceSession.request()) {
+        // Dec 27: likewise the colour profile and the exposure limits (LiveRoute.h): Photo <-> Video on every lens but
+        // the 1x without DCG. `adb shell setprop debug.rawr.profile_live 0` restarts as before.
+        const bool keysOnly = before && after && systemProperty("debug.rawr.aperture_live") != "0" &&
+                              sameExceptRequestKeys(*before, *after);
+        const bool sameSession = keysOnly || (before && after && sessionRoute && !deviceSession.hasCaptureStream() &&
+                                              systemProperty("debug.rawr.profile_live") != "0" &&
+                                              runsOnSession(*before, *after, sessionRoute->stream,
+                                                            deviceSession.rawStreams()));
+        if (sameSession && deviceSession.hasSession() && deviceSession.request()) {
             const auto started = std::chrono::steady_clock::now();
             const bool updated = deviceSession.updateRequestKeys(after->vendorKeys, after->cameraId,
                                                                  [this](const std::string& m) { diag(m); });
@@ -404,7 +412,12 @@ struct NativeCameraController::Impl final : CameraEventSink {
             // stop are ignored for a moment.
             const double fOld = requestApertureOf(*before), fNew = requestApertureOf(*after);
             if (updated && fNew > 0.0) sessionApertureF = fNew;  // X14U: the seed's f-number follows a live change
-            if (updated) sessionRoute = *after;
+            if (updated) {
+                const auto running = sessionRoute ? sessionRoute->stream : geometry::RawStreamOption{};
+                sessionRoute = *after;
+                sessionRoute->stream = running;
+                if (!keysOnly) applyLiveRouteLocked();
+            }
             if (updated && control.rawrAeActive && fOld > 0.0 && fNew > 0.0 && control.rawrAeSensitivity > 0 &&
                 control.rawrAeExposureTimeNs > 0) {
                 const double ratio = (fNew / fOld) * (fNew / fOld);
@@ -444,6 +457,29 @@ struct NativeCameraController::Impl final : CameraEventSink {
         active = true;
         startLocked(lock);
         return true;
+    }
+
+    // The running session goes on with [sessionRoute]'s colour profile and exposure limits.
+    void applyLiveRouteLocked() {
+        deviceSession.updateColour(*sessionRoute, [this](const std::string& m) { diag(m); });
+        auto& caps = control.capabilities;
+        caps.wbDisplayCalibration = deviceSession.cameraContext()->color;
+        const auto limits = deviceSession.initialControls(*sessionRoute).capabilities;
+        const int32_t wantedIso = control.requestedExtendedSensitivity > 0 ? control.requestedExtendedSensitivity
+                                                                          : control.requestedSensitivity;
+        caps.extendedExposure = limits.extendedExposure;
+        caps.sensitivityMax = limits.sensitivityMax;
+        caps.exposureTimeMaxNs = limits.exposureTimeMaxNs;
+        caps.maxFrameDurationNs = limits.maxFrameDurationNs;
+        // As a restart does (startLocked): what the user set stays, within the new range.
+        control.requestedExposureTimeNs =
+            std::clamp(control.requestedExposureTimeNs, caps.exposureTimeMinNs, caps.exposureTimeMaxNs);
+        control.requestedSensitivity = std::clamp(wantedIso, caps.sensitivityMin, caps.sensitivityMax);
+        control.requestedExtendedSensitivity =
+            wantedIso > caps.sensitivityMax ? std::min(wantedIso, extendedSensitivityMaxLocked()) : 0;
+        diag("CAMERA_PROFILE_LIVE_ROUTE lensId=" + lensId + " dcp=" +
+             (deviceSession.cameraContext()->dcpProfile ? "1" : "0") + " isoMax=" + std::to_string(caps.sensitivityMax) +
+             " shutterMaxNs=" + std::to_string(caps.exposureTimeMaxNs));
     }
 
     std::optional<LensRoute> selectedRouteLocked() const {

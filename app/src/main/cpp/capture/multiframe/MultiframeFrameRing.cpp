@@ -130,9 +130,14 @@ std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames) {
     // ISO probe) can be dropped: they are not at the preview exposure.
     out.snapshot = ring_->snapshot(requested + 8u);
     out.refs = out.snapshot ? out.snapshot->refs() : std::vector<rawr::zsl_ring::RawImageRef>{};
+    // X14U (Dec 27): nor frames from before the lens's colour profile changed in place (Photo <-> Video): the photo
+    // takes its colour from the middle frame.
+    const auto newest = out.refs.empty() ? metadata_.end() : metadata_.find(out.refs.back().frameId);
+    const auto context = newest == metadata_.end() ? nullptr : newest->second.cameraContext;
     for (auto it = out.refs.begin(); it != out.refs.end();) {
         const auto meta = metadata_.find(it->frameId);
-        if (meta != metadata_.end() && meta->second.optimizedStillRequestId.value_or(0) != 0) {
+        if (meta != metadata_.end() &&
+            (meta->second.optimizedStillRequestId.value_or(0) != 0 || meta->second.cameraContext != context)) {
             out.snapshot->release(it->frameId);
             it = out.refs.erase(it);
         } else {

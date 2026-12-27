@@ -10,6 +10,7 @@
 
 #include "camera/CameraProfileJson.h"
 #include "camera/CameraRouting.h"
+#include "camera/LiveRoute.h"
 #include "geometry/RawGeometry.h"
 
 using rawrcam::geometry::isSupportedRawGeometry;
@@ -31,6 +32,62 @@ void testGeometryGate() {
     assert(!isSupportedRawGeometry(4080, 3065));   // odd height
     assert(!isSupportedRawGeometry(640, 480));     // below multiframe minimum
     assert(!isSupportedRawGeometry(16386, 4096));  // above maxImageDimension2D
+}
+
+// X14U (Dec 27): what the 1x runs as (diagnostics of that day): [dcp] and long exposures in Photo, neither in Video.
+void testRoutesTheRunningSessionTakesOver() {
+    using rawrcam::camera::LensRoute;
+    using rawrcam::camera::runsOnSession;
+    const auto lens = [](const std::string& raw, bool dcg, bool photo, const std::string& f = "1.63") {
+        const std::string json =
+            R"({"id":"","schema":2,"lenses":[{"id":"1x","camera":{"id":"0","physical":"2"},"streams":{"raw":{)" + raw +
+            R"(}},"vendorKeys":[{"tag":"com.xiaomi.lens.aperture","type":"float","scope":"request","values":[)" + f +
+            R"(],"enabled":true})" +
+            (dcg ? R"(,{"tag":"org.codeaurora.qcamera3.sensor_meta_data.current_mode","type":"int32","scope":"request","values":[7],"enabled":true})"
+                 : "") +
+            R"(],"image":{"levels":)" +
+            (dcg ? R"({"static":true,"black":[1024,1024,1024,1024],"white":16383})"
+                 : R"({"static":false,"black":[0,0,0,0],"white":0})") +
+            (photo ? R"(,"exposure":{"extended":true,"isoMax":0,"shutterMaxNs":120000000000},"dcp":{"path":"/no/a.dcp"})"
+                   : R"(,"exposure":{"extended":false,"isoMax":0,"shutterMaxNs":0})") +
+            "}}]}";
+        std::string error;
+        const auto parsed = rawrcam::camera::parseCameraProfile(json, &error);
+        assert(parsed && parsed->lenses.size() == 1);
+        return parsed->lenses[0];
+    };
+    const std::vector<RawStreamOption> main = {{RawPixelFormat::Raw16, 4096, 3072},
+                                               {RawPixelFormat::Raw16, 4096, 2304},
+                                               {RawPixelFormat::Raw10, 4096, 3072}};
+    const std::string largest16 = R"("format":"RAW16","width":0,"height":0)";
+    const std::string full16 = R"("format":"RAW16","width":4096,"height":3072)";
+    const std::string wide16 = R"("format":"RAW16","width":4096,"height":2304)";
+    const std::string largest10 = R"("format":"RAW10","width":0,"height":0)";
+    const RawStreamOption running16{RawPixelFormat::Raw16, 4096, 3072};
+    const RawStreamOption running10{RawPixelFormat::Raw10, 4096, 3072};
+    // DCG: Photo and Video on one stream, both ways, whatever the aperture.
+    const LensRoute photo = lens(largest16, true, true), video = lens(full16, true, false);
+    assert(photo.exposure.extended && !photo.dcpPath.empty());
+    assert(runsOnSession(photo, video, running16, main));
+    assert(runsOnSession(video, photo, running16, main));
+    assert(runsOnSession(photo, lens(full16, true, false, "4.0"), running16, main));
+    // Without it Video runs the 16:9 14-bit stream; DCG on or off is another sensor mode.
+    assert(!runsOnSession(lens(largest10, false, true), lens(wide16, false, false), running10, main));
+    assert(!runsOnSession(lens(largest10, false, true), photo, running10, main));
+    assert(!runsOnSession(lens(largest16, false, true), photo, running16, main));
+    // The same request can come out as another stream than the one that runs.
+    assert(!runsOnSession(photo, video, {RawPixelFormat::Raw16, 4096, 2304}, main));
+    // Another companion, session key or camera: a restart.
+    LensRoute other = video;
+    other.physicalCameraId = "3";
+    assert(!runsOnSession(photo, other, running16, main));
+    other = video;
+    other.vendorKeys.push_back({"vendor.mode", rawrcam::camera::CameraKeySetting::Type::Int32,
+                                rawrcam::camera::CameraKeySetting::Scope::Session, {1}});
+    assert(!runsOnSession(photo, other, running16, main));
+    other = video;
+    other.disableCompanion = true;
+    assert(!runsOnSession(photo, other, running16, main));
 }
 
 void testNegotiation() {
@@ -536,6 +593,7 @@ int main() {
     assert(!rawrcam::camera::parseCameraProfile(R"({"lenses":[{"id":"a","cameraId":"0","mirror":"invalid"}]})"));
     testGeometryGate();
     testNegotiation();
+    testRoutesTheRunningSessionTakesOver();
     testOppoPhotoStreams();
     testEmbeddedProfiles();
     testProfileMatching();

@@ -115,6 +115,11 @@ class CameraDeviceSession final {
     // stills, without a new session (the lens's aperture key between camera-0 stops). True when every key was set;
     // the caller resubmits the repeating request.
     bool updateRequestKeys(const std::vector<CameraKeySetting>& keys, const std::string& cameraId, const Diagnostic&);
+    // X14U (Dec 27, LiveRoute.h): the RAW streams the running lens lists, and its colour profile changed in place: the
+    // frames from now on carry a new context (same generation), the ones on their way keep theirs. Under the
+    // controller's lock, like everything that reads the context.
+    const std::vector<geometry::RawStreamOption>& rawStreams() const noexcept { return rawStreams_; }
+    void updateColour(const LensRoute& route, const Diagnostic&);
     // Integer value of a vendor result tag, looked up by name once per open
     // camera; nullopt when the camera or this result lacks it.
     std::optional<int64_t> vendorResultValue(const ACameraMetadata* result, const std::string& name);
@@ -182,6 +187,10 @@ class CameraDeviceSession final {
     bool probe50RawOnlyStill_ = false;  // probe value 2: stills target the RAW only
     CameraSessionCallbackContext* sessionContext_ = nullptr;
     CameraDeviceCallbackContext* deviceContext_ = nullptr;
+    // The colour of [cameraContext_]: the lens profile's .dcp, else the camera's own.
+    void applyColour(metadata::CameraContextMetadata& context, const LensRoute& route, const Diagnostic&) const;
+    std::vector<geometry::RawStreamOption> rawStreams_;
+    metadata::StaticColorCalibration cameraColour_{};  // without a .dcp
     metadata::CameraContextMetadataPtr cameraContext_;
     std::optional<LevelOverride> staticLevels_, captureStaticLevels_;
     bool sessionKeysApplied_ = false;

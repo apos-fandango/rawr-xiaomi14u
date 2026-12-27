@@ -215,13 +215,14 @@ std::optional<LensRoute> CameraDeviceSession::select(const LensRoute& requested,
         sensorChars = nullptr;
     };
 
+    rawStreams_ = rawOutputStreams(sensorChars);
     // An unlisted (vendor full-size) stream is configured as the profile says; the HAL decides at configure time.
     const auto negotiated =
         requested.highResLive && requested.preferredStream.width && requested.preferredStream.height
             ? std::optional<geometry::RawStreamOption>(geometry::RawStreamOption{requested.preferredStream.format,
                                                                                 requested.preferredStream.width,
                                                                                 requested.preferredStream.height})
-            : geometry::negotiateRawStream(rawOutputStreams(sensorChars), requested.preferredStream);
+            : geometry::negotiateRawStream(rawStreams_, requested.preferredStream);
     if (!negotiated) {
         releaseSensorChars();
         ACameraMetadata_free(chars);
@@ -329,15 +330,8 @@ std::optional<LensRoute> CameraDeviceSession::select(const LensRoute& requested,
         if (!borrowed)
             diag("CAMERA_COLOR_PLACEHOLDER_UNRESOLVED cameraId=" + route.cameraId + " lens=" + route.lensId);
     }
-    if (route.dcp) {
-        if (auto calibration = color::dcpColorCalibration(*route.dcp)) {
-            parsed->color = *calibration;
-            parsed->dcpProfile = route.dcp;
-            diag("DCP_PROFILE_APPLY lens=" + route.lensId + " " + color::describe(*route.dcp));
-        }
-    } else if (!route.dcpPath.empty()) {
-        diag("DCP_PROFILE_SKIP lens=" + route.lensId + " error=" + route.dcpError);
-    }
+    cameraColour_ = parsed->color;
+    applyColour(*parsed, route, diag);
     if (route.colourOrder && int32_t(*route.colourOrder) != parsed->camera2Cfa) {
         // The black pattern is per sensor position: undo the reported order, apply the profile's.
         const auto pattern = geometry::reorderRggbByCode(parsed->baselineBlackLevelPhysicalRggb, parsed->camera2Cfa);
@@ -582,6 +576,28 @@ bool CameraDeviceSession::updateRequestKeys(const std::vector<CameraKeySetting>&
     resultKeysCameraId_ = cameraId;
     resultKeysPending_ = !resultKeys_.empty();
     return true;
+}
+
+void CameraDeviceSession::applyColour(metadata::CameraContextMetadata& context, const LensRoute& route,
+                                      const Diagnostic& diag) const {
+    context.color = cameraColour_;
+    context.dcpProfile = nullptr;
+    if (route.dcp) {
+        if (auto calibration = color::dcpColorCalibration(*route.dcp)) {
+            context.color = *calibration;
+            context.dcpProfile = route.dcp;
+            diag("DCP_PROFILE_APPLY lens=" + route.lensId + " " + color::describe(*route.dcp));
+        }
+    } else if (!route.dcpPath.empty()) {
+        diag("DCP_PROFILE_SKIP lens=" + route.lensId + " error=" + route.dcpError);
+    }
+}
+
+void CameraDeviceSession::updateColour(const LensRoute& route, const Diagnostic& diag) {
+    if (!cameraContext_) return;
+    auto next = std::make_shared<metadata::CameraContextMetadata>(*cameraContext_);
+    applyColour(*next, route, diag);
+    cameraContext_ = std::move(next);
 }
 
 bool CameraDeviceSession::detachCompanionTarget(const Diagnostic& diag) {
