@@ -111,7 +111,7 @@ internal fun CaptureViewfinder(
         contentAlignment = Alignment.Center
     ) {
         preview.content(Modifier.matchParentSize())
-        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, state.captureMode == CaptureMode.Video, preview, onModeCovered, Modifier.matchParentSize())
+        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, state.captureMode == CaptureMode.Video, state.videoFps, preview, onModeCovered, Modifier.matchParentSize())
         if (!preview.nativeContent) {
             MonitoringOverlay(state.armedOverlays, state.falseColorManual, Modifier.matchParentSize())
         }
@@ -433,6 +433,9 @@ private fun Offset.toNormalized(size: androidx.compose.ui.unit.IntSize) = Normal
  * - Photo <-> Video (Dec 27, user: "there is a transition and a flash"), where the lens runs another session for video:
  *   the same. A lens that keeps running lets go after 0.4 s. The viewfinder changes shape there: the picture keeps its
  *   own, cut to the new frame ([blurRect]).
+ * - Another frame rate in Video (Dec 27, user: "has a jump at start"): the 1x runs another session at 24 fps, and at 60;
+ *   its picture stood still for 0.9 s and jumped to the new one. Covered once the frames have stopped, not when
+ *   the camera keeps running.
  * - App start and wake: the picture from when the app last went to the background (kept on disk for a cold start),
  *   blurred, until 8 frames have arrived since.
  * "Arrived" counts only frames on the exposure that stays (Dec 27, user: the blur is there "to allow the camera to
@@ -445,7 +448,7 @@ private object ViewfinderBlurMemory {
 }
 
 @Composable
-private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePreview, onModeCovered: () -> Unit, modifier: Modifier) {
+private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, preview: CapturePreview, onModeCovered: () -> Unit, modifier: Modifier) {
     val covered by rememberUpdatedState(onModeCovered)
     var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -454,7 +457,7 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
     var shotShape by remember { mutableStateOf(0f) }
     // Read while composing the change, before the new frame is laid out.
     val shapeBefore = remember(isVideo) { shape[0] }
-    val shown = remember { arrayOf<Pair<String?, Boolean>?>(null) }
+    val shown = remember { arrayOf<Triple<String?, Boolean, Int>?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val on = remember { com.rawr.camera.integration.DebugProps.int("debug.rawr.lens_blur", 1) != 0 }
@@ -499,10 +502,23 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
         alpha.snapTo(1f)
         settleAndFade(waitForStall = false)
     }
-    LaunchedEffect(lensId, isVideo) {
+    LaunchedEffect(lensId, isVideo, videoFps) {
         val before = shown[0]
-        shown[0] = lensId to isVideo
+        shown[0] = Triple(lensId, isVideo, videoFps)
         if (before == null || !on) { covered(); return@LaunchedEffect }
+        val rateOnly = before.first == lensId && before.second == isVideo
+        val alreadyCovered = shot != null
+        if (rateOnly) covered()  // a mode change this one interrupts may not have said so
+        if (rateOnly && !alreadyCovered) {
+            if (!isVideo) return@LaunchedEffect
+            val stop = StopWatch(android.os.SystemClock.uptimeMillis(), preview.framesShown())
+            var stopped: Boolean?
+            do {
+                kotlinx.coroutines.delay(16L)
+                stopped = stop.stopped(android.os.SystemClock.uptimeMillis(), preview.framesShown())
+            } while (stopped == null)
+            if (!stopped) return@LaunchedEffect
+        }
         val modeOnly = before.first == lensId
         val turned = before.second != isVideo
         val got = kotlinx.coroutines.CompletableDeferred<android.graphics.Bitmap?>()
@@ -512,6 +528,11 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
         shotShape = if (turned) shapeBefore else 0f
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
+        if (rateOnly) {
+            // Behind an earlier change's blur the old session may still run.
+            settleAndFade(waitForStall = alreadyCovered, need = 4L, fadeMs = 160)
+            return@LaunchedEffect
+        }
         if (turned) {
             // On the screen first, then the frame turns: the running picture must not be stretched into the new shape.
             repeat(2) { androidx.compose.runtime.withFrameNanos { } }
@@ -576,6 +597,26 @@ internal class BlurWait(
     companion object {
         const val AFTER_FRAMES_MS = 1_000L
         const val LIMIT_MS = 2_500L
+    }
+}
+
+/** Do the camera's frames stop (a restart)? true: for [STOP_MS]; false: not within [WITHIN_MS]; null: not known yet. */
+internal class StopWatch(private val start: Long, frames: Long) {
+    private var last = frames
+    private var lastChange = start
+
+    fun stopped(now: Long, frames: Long): Boolean? {
+        if (frames != last) { last = frames; lastChange = now }
+        return when {
+            now - lastChange >= STOP_MS -> true
+            now - start >= WITHIN_MS -> false
+            else -> null
+        }
+    }
+
+    companion object {
+        const val STOP_MS = 120L
+        const val WITHIN_MS = 700L
     }
 }
 

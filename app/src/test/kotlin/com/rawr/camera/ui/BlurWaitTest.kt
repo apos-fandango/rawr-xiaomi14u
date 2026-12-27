@@ -44,4 +44,18 @@ class BlurWaitTest {
     fun letsGoWhenPhotoToVideoDoesNotRestart() {
         assertEquals(400L, letsGo(BlurWait(0L, 100L, true, 400L), Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE))
     }
+
+    /** Another frame rate: what [StopWatch] says, and when, with frames every 42 ms (24 fps) up to [until]. */
+    private fun rateChange(until: Long): Pair<Boolean, Long> {
+        val watch = StopWatch(0L, 0L)
+        for (t in 16L..5_000L step 16L) watch.stopped(t, minOf(t, until) / 42L)?.let { return it to t }
+        error("never")
+    }
+
+    @Test
+    fun aRateChangeIsCoveredOnlyWhenTheCameraRestarts() {
+        val (stopped, at) = rateChange(until = 210L)
+        assertTrue(stopped && at in 210L + StopWatch.STOP_MS..210L + StopWatch.STOP_MS + 32L, "$at")
+        assertEquals(false, rateChange(until = Long.MAX_VALUE).first)
+    }
 }
