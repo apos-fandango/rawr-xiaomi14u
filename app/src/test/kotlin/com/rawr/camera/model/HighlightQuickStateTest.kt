@@ -18,7 +18,7 @@ class HighlightQuickStateTest {
     private val base = SettingsFixtures.initialState().values.copy(videoProfiles = "", videoFps = 30)
     private val photo = base.copy(captureModeId = "photo", photoHighlightEnabled = true)
     private fun video(size: VideoCropSize): SettingsValues = base.copy(captureModeId = "video", videoHighlightEnabled = true,
-        videoHighlightMethod = 1, videoResolutionId = VideoCrop.fromId(base.videoResolutionId).copy(size = size).id)
+        videoHighlightMethod = 1, videoResolutionId = VideoCrop(size).persistedId())
 
     private val SettingsValues.hl get() = toViewfinderQuickState().highlight
 
