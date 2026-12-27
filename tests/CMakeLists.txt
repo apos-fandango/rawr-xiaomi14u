@@ -88,6 +88,8 @@ rawr_test(image_resample_test
   "${RAWR_ROOT}/app/src/main/cpp/encoding/jpeg/ImageResample.cpp")
 rawr_test(rawr_ae_seed_test
   "${RAWR_ROOT}/tests/native/rawr_ae_seed_test.cpp")
+rawr_test(scene_meter_color_test
+  "${RAWR_ROOT}/tests/native/scene_meter_color_test.cpp")
 rawr_test(lens_switch_zoom_test
   "${RAWR_ROOT}/tests/native/lens_switch_zoom_test.cpp")
 rawr_test(scene_motion_test

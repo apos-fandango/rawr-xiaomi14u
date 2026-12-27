@@ -13,6 +13,7 @@
 #include "color/ColorMath.h"
 #include "color/ColorCalibration.h"
 #include "color/FilmExposure.h"
+#include "color/SceneMeterColor.h"
 #include "diagnostics/probes/PipelineDiagnostics.h"
 #include "diagnostics/probes/RawIntegrityProbe.h"
 #include "diagnostics/probes/RawIntegrityProbePolicy.h"
@@ -785,23 +786,12 @@ void RawDevelopRecorder::recordSceneExposure(VkCommandBuffer command, uint32_t f
                                              uint32_t width, uint32_t height, const std::array<float, 9>& sensorToSrgb,
                                              const std::array<float, 4>& wb,
                                              const std::array<float, 4>& spot, uint32_t weighting,
-                                             const std::array<float, 4>& focus) const {
-    // Luma row = AP1 luma . camera->AP1 (column-major), the same working
-    // space the render applies its gain in. White is the WB ceiling.
-    constexpr std::array<float, 3> ap1Luma{0.2722287168f, 0.6740817658f, 0.0536895174f};
-    const auto cameraToAp1 = composeCameraToAp1(sensorToSrgb);
-    std::array<float, 3> lumaRow{};
-    for (size_t c = 0; c < 3; ++c)
-        for (size_t r = 0; r < 3; ++r) lumaRow[c] += ap1Luma[r] * cameraToAp1[c * 3 + r];
-    const std::array<float, 3> ceilings{wb[0], 0.5f * (wb[1] + wb[2]), wb[3]};
-    float whiteLuma = 0.0f;
-    for (size_t c = 0; c < 3; ++c) whiteLuma += lumaRow[c] * ceilings[c];
-    // X14U (Dec 22): the tone editor's histograms are of AP1 R, G, B, the space the look's curves work in.
-    std::array<float, 9> display{};
-    for (size_t r = 0; r < 3; ++r)
-        for (size_t c = 0; c < 3; ++c) display[r * 3 + c] = cameraToAp1[c * 3 + r];
-    monitor_.recordSceneExposure(command, frameSlot, view, width, height, lumaRow, 0.9f * whiteLuma, spot, weighting,
-                                 ceilings, focus, display);
+                                             const std::array<float, 4>& focus, bool balanced) const {
+    // The luma row works in the space the render applies its gain in; white is the WB ceiling. X14U (Dec 22): the tone
+    // editor's histograms are of AP1 R, G, B, the space the look's curves work in.
+    const auto color = rawrcam::color::sceneMeterColor(composeCameraToAp1(sensorToSrgb), wb, balanced);
+    monitor_.recordSceneExposure(command, frameSlot, view, width, height, color.luma, 0.9f * color.whiteLuma, spot,
+                                 weighting, color.ceilings, focus, color.display);
 }
 
 void RawDevelopRecorder::recordVideoScopes(VkCommandBuffer command, uint32_t slot, VkImageView view, VkImage image,
