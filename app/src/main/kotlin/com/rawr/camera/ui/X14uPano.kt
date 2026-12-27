@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -308,7 +307,8 @@ internal fun rememberPanoMotion(active: Boolean): () -> FloatArray? {
     val context = LocalContext.current
     val latest = remember { arrayOfNulls<FloatArray>(1) }
     var attempt by remember { mutableIntStateOf(0) }
-    DisposableEffect(active, attempt) {
+    // Only while the capture screen shows (Dec 27: it ran on behind a dark screen).
+    androidx.lifecycle.compose.LifecycleStartEffect(active, attempt) {
         val manager = context.getSystemService(SensorManager::class.java)
         val sensor = manager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
             ?: manager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
@@ -328,7 +328,7 @@ internal fun rememberPanoMotion(active: Boolean): () -> FloatArray? {
             val registered = sensor != null && manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
             android.util.Log.i("RawrPano", "PANO_MOTION registered=$registered sensor=${sensor?.name} attempt=$attempt")
         }
-        onDispose {
+        onStopOrDispose {
             manager?.unregisterListener(listener)
             latest[0] = null
         }
@@ -454,6 +454,7 @@ internal fun X14uPanoOverlay(
         var noAimLogged = false
         while (true) {
             kotlinx.coroutines.delay(50L)
+            com.rawr.camera.integration.AppVisibility.awaitVisible()
             val ref = set.reference
             val now = motion()
             if (set.frames != shotsSeen) {

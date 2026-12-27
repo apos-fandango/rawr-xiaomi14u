@@ -202,7 +202,7 @@ object HelpEntries {
             listOf("spot", "spot metering", "metering", "ae circle", "meter", "exposure point")),
         e("presets", HelpTopic.Controls, "Presets", listOf("PRESETS"), listOf(
             "Saved capture setups (P0 is the baseline). Tap the preset plate to open the strip; apply, reorder, or save the current settings, leaving groups (such as Lens) out. With Rextone looks on, Look holds the whole look, its film too. A * means the current settings differ from the preset.",
-            "Photo (with Burst and Pano), Video, Long exposure and Astro each keep their own EV while the app runs. EV is saved with Exposure, in full manual too. Applying a preset sets its EV in place of the one set before; the two are never added. P0 goes back to A, EV 0 and auto white balance, unless you have saved your own exposure and white balance into it with Update.",
+            "Photo (with Burst and Pano), Video and Long exposure each keep their own EV while the app runs. Astro has none: Stars and Star trails set the exposure themselves and show its shutter and ISO. EV is saved with Exposure, in full manual too. Applying a preset sets its EV in place of the one set before; the two are never added. P0 goes back to A, EV 0 and auto white balance, unless you have saved your own exposure and white balance into it with Update.",
             "The preset and look plates are under the shutter, with a gear between them that opens Settings."
         ), null, listOf("preset", "gear", "save settings", "p0", "p1", "recall")),
         e("tools", HelpTopic.Controls, "Tools panel", listOf("CONTROLS"), listOf(

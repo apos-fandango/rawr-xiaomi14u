@@ -31,7 +31,9 @@ class NativeCaptureScreenController(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val foregroundToken: () -> Any?,
     /** X14U Burst: a run (with its pre-capture frames) was handed to saving. */
-    private val onBurstFinished: (BurstRun) -> Unit = {}
+    private val onBurstFinished: (BurstRun) -> Unit = {},
+    /** No accepted photo is being taken or saved, and none holds the camera (its polling frees it). */
+    private val stillsIdle: () -> Boolean = { true }
 ) : CaptureScreenController {
     private val mutableState =
         MutableStateFlow(
@@ -107,6 +109,7 @@ class NativeCaptureScreenController(
                 // so the shutter ring start/end is shown promptly.
                 delay(if (state.value.bracketHoldActive || state.value.restoringPreview ||
                     state.value.longExposure.active) 33 else 100)
+                restOffScreen()
             }
         }
         scope.launch {
@@ -115,8 +118,20 @@ class NativeCaptureScreenController(
                 // A finished capture is only published when this loop sees it: poll fast while one is in flight
                 // (the 100 ms idle period added 50 ms on average to every capture), slowly otherwise.
                 delay(if (state.value.pendingCaptures.any { !it.terminal }) 15 else 100)
+                restOffScreen()
             }
         }
+    }
+
+    /**
+     * Dec 27: both loops above ran all night behind a dark screen. With no Rawr screen showing they stop, 5 s after
+     * the last photo is saved and the camera let go, and go on when a screen is back.
+     */
+    private suspend fun restOffScreen() {
+        fun atWork() = nightJob?.isActive == true || state.value.pendingCaptures.any { !it.terminal } || !stillsIdle()
+        if (AppVisibility.visible.value || atWork()) return
+        kotlinx.coroutines.withTimeoutOrNull(5_000L) { AppVisibility.awaitVisible() }
+        if (!atWork()) AppVisibility.awaitVisible()
     }
 
     override fun dispatch(action: CaptureAction) {
@@ -681,6 +696,7 @@ class NativeCaptureScreenController(
             var under = 0
             while (true) {
                 delay(250L)
+                AppVisibility.awaitVisible()
                 if (nightJob?.isActive == true || com.rawr.camera.night.NightRun.run.value != null) {
                     over = 0; under = 0
                     continue

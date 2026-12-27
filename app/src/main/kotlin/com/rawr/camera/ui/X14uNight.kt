@@ -252,13 +252,14 @@ private fun NightCell(value: String, label: String, orientation: com.rawr.camera
 internal fun rememberNightSteady(enabled: Boolean): androidx.compose.runtime.State<Boolean> {
     val context = androidx.compose.ui.platform.LocalContext.current
     val steady = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    androidx.compose.runtime.DisposableEffect(enabled) {
+    // Only while the capture screen shows: the gyro ran on behind a dark screen in Astro and Long exp. (Dec 27).
+    androidx.lifecycle.compose.LifecycleStartEffect(enabled) {
         val manager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
         val gyro = manager?.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE)
         if (!enabled || manager == null || gyro == null) {
             steady.value = enabled
             com.rawr.camera.night.NightMotion.update(com.rawr.camera.night.NightMotion.Reading(enabled, null))
-            return@DisposableEffect onDispose { }
+            return@LifecycleStartEffect onStopOrDispose { }
         }
         var stillSinceNs = 0L
         var shake = -1.0
@@ -287,7 +288,7 @@ internal fun rememberNightSteady(enabled: Boolean): androidx.compose.runtime.Sta
             override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
         }
         manager.registerListener(listener, gyro, android.hardware.SensorManager.SENSOR_DELAY_GAME)
-        onDispose {
+        onStopOrDispose {
             manager.unregisterListener(listener)
             steady.value = false
         }
@@ -309,6 +310,7 @@ internal fun rememberPhoneTemperature(): androidx.compose.runtime.State<Float?> 
             temp.value = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
                 ?.takeIf { it != Int.MIN_VALUE }?.let { it / 10f }
             kotlinx.coroutines.delay(5_000L)
+            com.rawr.camera.integration.AppVisibility.awaitVisible()
         }
     }
     return temp

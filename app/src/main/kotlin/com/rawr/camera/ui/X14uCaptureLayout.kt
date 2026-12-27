@@ -245,6 +245,7 @@ private fun NightIconChip(kind: String) {
     }
 }
 private const val NIGHT_SS_KEY = "night_ss"
+private const val NIGHT_ISO_KEY = "night_iso"
 private const val NIGHT_VF_KEY = "night_vf"
 private fun nightShutterLabel(s: Double): String =
     if (s >= 1.0) "${s.roundToInt()}″" else "1/${(1.0 / s).roundToInt()}"
@@ -1394,7 +1395,8 @@ internal fun X14uCaptureLayout(
         pendingLocked.value = parts?.getOrNull(2)?.split(',')
             ?.takeIf { it.size == 2 && target != null && (chosen == null || chosen == parts.getOrNull(0)) }
             ?.let { Triple(target!!, it[0], it[1]) }
-        val ev = memoryOf(evMemory.value)[uiMode]?.split(',')
+        // Astro has no EV of its own to change: always 0 there.
+        val ev = memoryOf(evMemory.value)[uiMode]?.split(',')?.takeIf { uiMode != "night" }
         pendingEv.value = ev?.getOrNull(0).orEmpty() to
             (if (target == ExposureMode.Manual) ev?.getOrNull(1)?.toIntOrNull() ?: 0 else 0)
         val wb = parts?.getOrNull(1)?.split(',')
@@ -1558,7 +1560,7 @@ internal fun X14uCaptureLayout(
     }
     // The camera part matches what is set now (anything this mode can't take counts as matching).
     val presetCameraMatches: (com.rawr.camera.settings.model.PresetCamera) -> Boolean = match@{ c ->
-        c.exposure?.let { e ->
+        c.exposure?.takeIf { uiMode != "night" }?.let { e ->
             val mode = ExposureMode.entries.firstOrNull { it.name == e.mode }
             if (mode != null && mode in state.capabilities.supportedExposureModes) {
                 val ec = state.exposureControl
@@ -1632,7 +1634,8 @@ internal fun X14uCaptureLayout(
         }
         // Exposure values are the running camera's: wait for its first result after a lens switch.
         if (state.exposureApplied.shutter == null) return@LaunchedEffect
-        c.exposure?.let { e ->
+        // Astro sets its own exposure: a preset brings it the look and the rest.
+        c.exposure?.takeIf { uiMode != "night" }?.let { e ->
             val mode = ExposureMode.entries.firstOrNull { it.name == e.mode } ?: return@let
             if (mode !in state.capabilities.supportedExposureModes) return@let
             if (mode != state.exposureControl.mode) {
@@ -1666,7 +1669,7 @@ internal fun X14uCaptureLayout(
                 wbMode != state.whiteBalanceMode -> dispatch(SetWhiteBalanceMode(wbMode))
             }
         }
-        val renderEv = c.exposure?.renderEvTenths
+        val renderEv = c.exposure?.takeIf { uiMode != "night" }?.renderEvTenths
         if (renderEv != null && state.exposureControl.mode == ExposureMode.Manual) {
             // After the preset's look and film reached the screen (with film on, EV is the meter and stays at 0).
             kotlinx.coroutines.delay(150L)
@@ -1738,11 +1741,12 @@ internal fun X14uCaptureLayout(
                 // (the focusing viewfinder's speed, sky plans). The aperture is always wide open (f/1.63), so no F.
                 // Dec 23 (user, Astro rethink): F shows the star focus asked with a ★ and opens the loupe and ruler;
                 // VF became VIEW: STAR VIEW AUTO / ON / OFF, with the star view's speed beside its name.
+                // Dec 27 (user): no EV: it changed nothing in a sky photo. The plan's ISO in its place, locked too.
                 val byKey = all.associateBy { it.key }
                 val view = com.rawr.camera.night.NightSettings.starView
                 listOfNotNull(
-                    byKey["ev"],
                     nightShot?.let { X14uCell(NIGHT_SS_KEY, nightShutterLabel(it.frameShutterS), "SHUTTER", locked = true) },
+                    nightShot?.let { X14uCell(NIGHT_ISO_KEY, "${it.iso}", "ISO", locked = true) },
                     if (astroLock) byKey["af"]?.copy(value = nightFocusLabel(nightAskedD), label = "★ FOCUS", auto = false,
                         muted = !astroFocusOk() && !loupeOpen)
                     else byKey["af"],
@@ -1766,7 +1770,7 @@ internal fun X14uCaptureLayout(
                     X14uEditor.Message("f/2 while 50 MP is on")
                 else if (key == "wb" && night && !motionFamily) nightWbEditor(state, dispatch, wbTint, { wbTint = !wbTint })
                 else if (key == "af" && astroLock) nightFocusRuler(state, nightAskedD, setNightFocus)
-                else if (key == NIGHT_SS_KEY) X14uEditor.Message(
+                else if (key == NIGHT_SS_KEY || key == NIGHT_ISO_KEY) X14uEditor.Message(
                     "${nightShot?.plan?.label ?: "Astro"} sets its frames: ${nightShot?.let { nightShutterLabel(it.frameShutterS) } ?: "–"} at ISO ${nightShot?.iso ?: "–"}, ${if (com.rawr.camera.night.NightPlanner.isSkyTele(state.selectedLensId)) "f/1.8" else "f/1.63"}")
                 else if (key == NIGHT_VF_KEY) {
                     // STAR VIEW (Dec 23): AUTO / ON / OFF, then the star view's frame time (not for OFF).
@@ -2072,6 +2076,8 @@ internal fun X14uCaptureLayout(
             com.rawr.camera.settings.model.GripTarget.Zoom -> {
                 val k = if (key == "zoom") ZOOM_KEY else key
                 val editor = when {
+                    // Stars and Star trails set the exposure themselves.
+                    night && !motionFamily && (k == "ev" || k == "ss" || k == "iso") -> null
                     panoLocked || (recordingLock && (k == ZOOM_KEY || (k == "f" && !apertureLive))) -> null
                     k == ZOOM_KEY -> if (zoomOn) zoomRuler(zoom, zoomChain, setZoom) else null
                     k == "af" && astroLock -> nightFocusRuler(state, nightAskedD, setNightFocus)

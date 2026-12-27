@@ -103,6 +103,7 @@ import com.rawr.camera.ui.PresetsUi
  * Processing controls not yet integrated remain application/UI concerns.
  */
 class CaptureViewModel(application: Application) : AndroidViewModel(application) {
+    init { com.rawr.camera.integration.AppVisibility.init(application) }
     val previewCoordinator = RawPreviewCoordinator(application)
     private val settingsDefaults = SettingsCatalog.initialState().values
     private val settingsEditor = SettingsPreferencesStore.editor(application, settingsDefaults)
@@ -1064,6 +1065,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             requestStillCapture = stillCaptureCoordinator::capture,
             foregroundToken = foreground::token,
             pollStillCompletion = stillCaptureCoordinator::pollCompletion,
+            stillsIdle = stillCaptureCoordinator::idle,
             onToneScrubbed = { parameter, value -> persistQuickTone(parameter, value) },
             onRenderExposureScrubbed = ::persistRenderExposure,
             onAgxControl = ::persistAgxControl,
@@ -1445,6 +1447,9 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 val crop = if (!stab || horizonCrop >= 1.99f) horizonCrop else horizonCrop * h.stabilize.crop
                 // Back lenses: about 23 mm equivalent at 1x over a 4:3 frame's width (only used without a profile).
                 HorizonConfig(degrees, crop, rec, front, h.follow, stab, h.stabilize.seconds, factor * .665f)
+            }.combine(com.rawr.camera.integration.AppVisibility.visible) { c, visible ->
+                // The gyro (200 times a second) and gravity sensors rest with the screen (Dec 27).
+                if (visible || c.recording) c else c.copy(degrees = 0, stabilize = false)
             }.distinctUntilChanged().collect { c ->
                 horizonSensor.configure(c.degrees, c.crop, recording = c.recording, front = c.front,
                     followSeconds = c.followSeconds)

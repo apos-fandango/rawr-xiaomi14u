@@ -109,6 +109,10 @@ class StillCaptureCoordinator(
         if (accepted) acceptedCameraLeases += 1 else preview.endStillCapture()
     }
 
+    /** Nothing taken is still being saved, and no still keeps the camera open. */
+    @Synchronized
+    fun idle(): Boolean = activeCaptures.get() == 0 && pressCameraLeases == 0 && acceptedCameraLeases == 0
+
     /** Polled: once no accepted still needs the camera, its leases go back and the session may close. */
     private fun releaseIdleCameraLeases() {
         // The native query takes the session lock; never hold this monitor (the shutter's) across it.
