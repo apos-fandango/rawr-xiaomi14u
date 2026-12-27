@@ -2,16 +2,14 @@ package com.rawr.camera.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.rawr.camera.registerComposeTestActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,32 +31,31 @@ class PictureMorphTest {
 
     @Test fun growsToTheVideoFrameAndShrinksBack() {
         val morph = PictureMorph().also { it.photo = photo; it.video = video }
-        var toVideo by mutableStateOf<Boolean?>(null)
-        var at = Rect.Zero
+        lateinit var scope: CoroutineScope
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            LaunchedEffect(toVideo) { toVideo?.let { morph.run(it) } }
-            Box(Modifier.size(400.dp, 700.dp)) {
-                Box(morph.placeInLayout) { Box(Modifier.matchParentSize().onGloballyPositioned { at = morph.rect }) }
-            }
+            scope = rememberCoroutineScope()
+            Box(Modifier.size(400.dp, 700.dp)) { Box(morph.placeInLayout) }
         }
         compose.mainClock.advanceTimeBy(50)
         assertEquals(photo, morph.rect)
-        toVideo = true
+        // Not through a state: one written here isn't seen by the composition while the clock stands still.
+        scope.launch { morph.run(true) }
         compose.mainClock.advanceTimeBy(160)
         assertTrue(morph.running && morph.covering)
-        assertTrue(at.height > photo.height + 5 && at.height < video.height - 5, "$at")
-        assertTrue(at.top < photo.top && at.bottom > photo.bottom, "$at")
+        val growing = morph.rect
+        assertTrue(growing.height > photo.height + 5 && growing.height < video.height - 5, "$growing")
+        assertTrue(growing.top < photo.top && growing.bottom > photo.bottom, "$growing")
         compose.mainClock.advanceTimeBy(400)
         assertEquals(video, morph.rect)
         morph.surfaceVideo = true
         morph.end()
-        compose.mainClock.advanceTimeBy(50)
         assertFalse(morph.running || morph.covering)
         assertEquals(video, morph.rect)
-        toVideo = false
+        scope.launch { morph.run(false) }
         compose.mainClock.advanceTimeBy(160)
-        assertTrue(at.height < video.height - 5 && at.height > photo.height + 5, "$at")
+        val shrinking = morph.rect
+        assertTrue(shrinking.height < video.height - 5 && shrinking.height > photo.height + 5, "$shrinking")
         compose.mainClock.advanceTimeBy(400)
         assertEquals(photo, morph.rect)
     }
