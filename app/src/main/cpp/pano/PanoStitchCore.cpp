@@ -884,14 +884,13 @@ cv::Rect largestBox(const cv::Mat& valid, double maxWide, double maxTall, double
 
 /** [sphere]: the composed spherical canvas, on its side ([origin] its top-left in warp pixels, [scale] the warper's
  *  scale). Returns the crop of its transverse Mercator re-projection (still on its side), or empty if unsuitable. */
-cv::Mat mercatorCrop(const cv::Mat& sphere, cv::Point origin, double scale, double gap) {
+cv::Mat mercatorCrop(const cv::Mat& sphere, const cv::Mat& covered, cv::Point origin, double scale, double gap,
+                     cv::Mat& coveredOut) {
     // Where the picture is, small.
     const double f = std::min(1.0, 500.0 / std::max(sphere.cols, sphere.rows));
-    cv::Mat grey, small;
-    cv::cvtColor(sphere, grey, cv::COLOR_BGR2GRAY);
-    cv::resize(grey, small, cv::Size(), f, f, cv::INTER_AREA);
-    grey.release();
-    cv::Mat have = small > 2;
+    cv::Mat small;
+    cv::resize(covered, small, cv::Size(), f, f, cv::INTER_AREA);
+    cv::Mat have = small > 127;
     cv::erode(have, have, cv::Mat(), cv::Point(-1, -1), 1);
     // The set's middle: the centre of the picture on the sphere.
     const cv::Moments mo = cv::moments(have, true);
@@ -957,6 +956,7 @@ cv::Mat mercatorCrop(const cv::Mat& sphere, cv::Point origin, double scale, doub
     });
     cv::Mat result;
     cv::remap(sphere, result, fx, fy, cv::INTER_LANCZOS4, cv::BORDER_CONSTANT, cv::Scalar::all(0));
+    cv::remap(covered, coveredOut, fx, fy, cv::INTER_NEAREST, cv::BORDER_CONSTANT, cv::Scalar(0));
     PANO_LOG("PANO_MERCATOR box=%dx%d of %dx%d small, out=%dx%d, gaps allowed %.0f%%", box.width, box.height,
              ms.width, ms.height, out.width, out.height, gap * 100.0);
     return result;
@@ -1676,14 +1676,17 @@ StitchResult stitchDetailed(StitchInput& in) {
     wideWeights.clear();
 
     cv::Mat pano(canvas.size(), CV_8UC3, cv::Scalar::all(0));
+    cv::Mat covered(canvas.size(), CV_8U, cv::Scalar(0));
     cv::parallel_for_(cv::Range(0, canvas.height), [&](const cv::Range& range) {
         for (int y = range.start; y < range.end; ++y) {
             const auto* al = accLow.ptr<cv::Vec3f>(y);
             const float* aw = accW.ptr<float>(y);
             const auto* ah = accHigh.ptr<cv::Vec3s>(y);
             auto* out = pano.ptr<cv::Vec3b>(y);
+            auto* has = covered.ptr<uchar>(y);
             for (int x = 0; x < canvas.width; ++x) {
                 if (aw[x] <= 1e-6f) continue;
+                has[x] = 255;
                 const float inv = 1.0f / aw[x];
                 for (int ch = 0; ch < 3; ++ch) out[x][ch] = cv::saturate_cast<uchar>(al[x][ch] * inv + ah[x][ch]);
             }
@@ -1695,16 +1698,22 @@ StitchResult stitchDetailed(StitchInput& in) {
 #ifndef __ANDROID__
         if (std::getenv("PANO_NO_MERCATOR")) mercator = false;  // desktop test
 #endif
-        cv::Mat m = mercator ? mercatorCrop(pano, canvas.tl(), warpScale * compose, in.fillEdges ? 0.04 : 0.0)
+        cv::Mat mCovered;
+        cv::Mat m = mercator ? mercatorCrop(pano, covered, canvas.tl(), warpScale * compose, in.fillEdges ? 0.04 : 0.0, mCovered)
                              : cv::Mat();
         if (!m.empty()) {
             pano = m;
+            covered = mCovered;
             result.projection = 5;
         }
     }
     // The sphere on its side: the set's up is on the right; turn it upright.
-    if (transverse) cv::rotate(pano, pano, cv::ROTATE_90_COUNTERCLOCKWISE);
+    if (transverse) {
+        cv::rotate(pano, pano, cv::ROTATE_90_COUNTERCLOCKWISE);
+        cv::rotate(covered, covered, cv::ROTATE_90_COUNTERCLOCKWISE);
+    }
     result.pano = pano;
+    result.covered = covered;
     result.framesUsed = n;
     result.how = method + ", Lanczos warp, two-band blend" +
                  (compose < 1.0 ? ", composed at " + std::to_string(int(compose * 100.0 + 0.5)) + "%" : std::string());

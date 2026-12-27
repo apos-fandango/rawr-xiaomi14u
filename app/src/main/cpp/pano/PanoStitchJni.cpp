@@ -53,15 +53,23 @@ bool writeAll(int fd, const std::vector<uchar>& data) {
     return true;
 }
 
-// Largest-ish rectangle inside the stitched area: shrink the bounding box from whichever side still touches the
-// empty (black) border most, on a small copy of the mask.
-cv::Rect innerRect(const cv::Mat& pano) {
-    cv::Mat gray;
+// Where the classic Stitcher's panorama has picture (255): all but the black that reaches in from its border. Black
+// inside the picture stays picture (Dec 27, user: a dark TV and a black sock were taken for gaps and mirrored over).
+cv::Mat coveredFromBorder(const cv::Mat& pano) {
+    cv::Mat gray, black;
     cv::cvtColor(pano, gray, cv::COLOR_BGR2GRAY);
-    const double scale = std::min(1.0, 1200.0 / std::max(gray.cols, gray.rows));
+    cv::copyMakeBorder(gray <= 2, black, 1, 1, 1, 1, cv::BORDER_CONSTANT, cv::Scalar(255));
+    cv::floodFill(black, cv::Point(0, 0), cv::Scalar(128));
+    return black(cv::Rect(1, 1, pano.cols, pano.rows)) != 128;
+}
+
+// Largest-ish rectangle inside the stitched area: shrink the bounding box from whichever side still touches the
+// empty border most, on a small copy of the mask ([covered]: 255 where a frame covers the panorama).
+cv::Rect innerRect(const cv::Mat& pano, const cv::Mat& covered) {
+    const double scale = std::min(1.0, 1200.0 / std::max(pano.cols, pano.rows));
     cv::Mat small;
-    cv::resize(gray, small, cv::Size(), scale, scale, cv::INTER_AREA);
-    cv::Mat mask = small > 2;
+    cv::resize(covered, small, cv::Size(), scale, scale, cv::INTER_AREA);
+    cv::Mat mask = small > 254;
     cv::erode(mask, mask, cv::Mat(), cv::Point(-1, -1), 2);
     cv::Rect r = cv::boundingRect(mask);
     if (r.width < 8 || r.height < 8) return {0, 0, pano.cols, pano.rows};
@@ -94,17 +102,15 @@ cv::Rect innerRect(const cv::Mat& pano) {
 // a blur. [filled] gets the filled share of the result.
 constexpr double kFillGap = 0.04;
 
-cv::Mat fillEdges(const cv::Mat& pano, double& filled) {
+cv::Mat fillEdges(const cv::Mat& pano, const cv::Mat& covered, double& filled) {
     filled = 0.0;
-    cv::Mat gray;
-    cv::cvtColor(pano, gray, cv::COLOR_BGR2GRAY);
-    const double scale = std::min(1.0, 1200.0 / std::max(gray.cols, gray.rows));
+    const double scale = std::min(1.0, 1200.0 / std::max(pano.cols, pano.rows));
     cv::Mat small;
-    cv::resize(gray, small, cv::Size(), scale, scale, cv::INTER_AREA);
-    cv::Mat mask = small > 2;
+    cv::resize(covered, small, cv::Size(), scale, scale, cv::INTER_AREA);
+    cv::Mat mask = small > 254;
     cv::erode(mask, mask, cv::Mat(), cv::Point(-1, -1), 2);
     cv::Rect r = cv::boundingRect(mask);
-    if (r.width < 8 || r.height < 8) return pano(innerRect(pano)).clone();
+    if (r.width < 8 || r.height < 8) return pano(innerRect(pano, covered)).clone();
     cv::Mat sum;
     cv::integral(mask / 255, sum, CV_32S);
     auto missing = [&](const cv::Rect& q) {
@@ -129,10 +135,9 @@ cv::Mat fillEdges(const cv::Mat& pano, double& filled) {
     cv::Rect full(int(std::ceil(r.x * inv)), int(std::ceil(r.y * inv)), int(std::floor(r.width * inv)),
                   int(std::floor(r.height * inv)));
     full &= cv::Rect(0, 0, pano.cols, pano.rows);
-    if (full.width < pano.cols / 4 || full.height < pano.rows / 4) return pano(innerRect(pano)).clone();
+    if (full.width < pano.cols / 4 || full.height < pano.rows / 4) return pano(innerRect(pano, covered)).clone();
     cv::Mat out = pano(full).clone();
-    cv::Mat valid = gray(full) > 2;
-    gray.release();
+    cv::Mat valid = covered(full).clone();
     cv::erode(valid, valid, cv::Mat(), cv::Point(-1, -1), 3);
     const int gaps = int(valid.total()) - cv::countNonZero(valid);
     if (gaps == 0) return out;
@@ -328,6 +333,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
             // classic OpenCV stitcher only if it fails (or with setprop debug.rawr.pano_stitch classic).
             std::string detailedHow;
             cv::Mat detailedPano;
+            cv::Mat covered;  // where detailedPano has picture
             size_t detailedFrames = 0;
             if (!classicOnly && frames.size() == encoded.size()) {
                 rawrpano::StitchInput input;
@@ -343,6 +349,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                     auto r = rawrpano::stitchDetailed(input);
                     if (r.error.empty() && !r.pano.empty()) {
                         detailedPano = r.pano;
+                        covered = r.covered;
                         detailedHow = r.how;
                         detailedFrames = size_t(r.framesUsed);
                         // Spherical when the set was too tall / wide for the projection picked.
@@ -465,8 +472,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_pano_PanoStitcherNativ
                 const int fullW = pano.cols, fullH = pano.rows;
                 // crop: 0 none, 1 the largest rectangle that is all picture, 2 wider with the edges filled.
                 double filled = 0.0;
-                if (crop == 1) pano = pano(innerRect(pano)).clone();
-                else if (crop == 2) pano = fillEdges(pano, filled);
+                if (crop != 0 && covered.empty()) covered = coveredFromBorder(pano);
+                if (crop == 1) pano = pano(innerRect(pano, covered)).clone();
+                else if (crop == 2) pano = fillEdges(pano, covered, filled);
                 char filledText[48] = "";
                 if (filled > 0.0) std::snprintf(filledText, sizeof filledText, ", edges filled (%.1f%%)", filled * 100.0);
                 std::vector<uchar> jpeg;

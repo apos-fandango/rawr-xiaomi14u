@@ -34,6 +34,8 @@ struct StitchInput {
 
 struct StitchResult {
     cv::Mat pano;
+    /** CV_8U, 255 where a frame covers [pano]: black in the picture (a dark TV) isn't the same as no picture. */
+    cv::Mat covered;
     /** How it was made (for the EXIF), on success. */
     std::string how;
     /** Why it failed ("" on success). */

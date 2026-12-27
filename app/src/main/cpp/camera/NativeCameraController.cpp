@@ -45,6 +45,7 @@
 #include "camera/StillFocus.h"
 #include "camera/StillExposureGuard.h"
 #include "camera/ViewfinderExposure.h"
+#include "color/RawrAutoExposure.h"
 #include "geometry/OrientationTransform.h"
 #include "metadata/MetadataDiagnostics.h"
 
@@ -2188,6 +2189,18 @@ struct NativeCameraController::Impl final : CameraEventSink {
                     diag("CAMERA_SENSITIVITY_COORDINATE_SEED retainedRequest=" +
                          std::to_string(control.requestedSensitivity) + " reported=" +
                          std::to_string(*control.appliedSensitivity) + " reportedPerRequest=unavailable sensorModeKeys=on");
+                }
+                // rawr AE's digital gain comes along: without it M started up to 4 EV darker in DCG (ISO 800 alone),
+                // and with it a pano set, a timed burst or an M chosen in low light.
+                const double gainEv = control.rawrAeActive ? double(rawrAeDigitalGainEv.load(std::memory_order_relaxed)) : 0.0;
+                const int32_t wanted =
+                    rawrcam::color::rawr_ae::takeoverIso(control.requestedSensitivity, gainEv, extendedSensitivityMaxLocked());
+                if (wanted != control.requestedSensitivity) {
+                    control.requestedSensitivity = std::min(wanted, control.capabilities.sensitivityMax);
+                    control.requestedExtendedSensitivity = wanted > control.capabilities.sensitivityMax ? wanted : 0;
+                    diag("CAMERA_SENSITIVITY_TAKEOVER gainEv=" + std::to_string(gainEv) +
+                         " request=" + std::to_string(control.requestedSensitivity) +
+                         " extended=" + std::to_string(control.requestedExtendedSensitivity));
                 }
             }
         }

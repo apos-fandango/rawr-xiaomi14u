@@ -548,13 +548,14 @@ internal fun X14uClassicBody(plan: ClassicBodyPlan, modifier: Modifier) {
             val right = stops.reversed().map { (d, c) -> (1f - d * SIDE_SHADING * dpx / size.width).coerceIn(.5f, 1f) to c }
             return Brush.horizontalGradient(*(left + right).toTypedArray())
         }
-        val roll = sides(listOf(0f to Color.Transparent, 4f to Color.Transparent, 8f to Color.White.copy(alpha = .12f),
-            12f to Color.White.copy(alpha = .2f), 17f to Color.White.copy(alpha = .08f), 27f to Color.Transparent))
+        // Dec 27 (user: too bright at the curved edge): both at half their strength.
+        val roll = sides(listOf(0f to Color.Transparent, 4f to Color.Transparent, 8f to Color.White.copy(alpha = .06f),
+            12f to Color.White.copy(alpha = .1f), 17f to Color.White.copy(alpha = .04f), 27f to Color.Transparent))
         for (r in listOfNotNull(plan.topBar, plan.bezel, plan.readouts, plan.band)) {
             drawRect(roll, Offset(0f, r.start), Size(size.width, r.endInclusive - r.start))
         }
         fun gray(v: Float) = Color(v, v, v)
-        drawRect(sides(listOf(0f to gray(0f), 3f to gray(.15f), 10f to gray(.42f), 22f to gray(.2f), 44f to gray(0f))),
+        drawRect(sides(listOf(0f to gray(0f), 3f to gray(.08f), 10f to gray(.22f), 22f to gray(.1f), 44f to gray(0f))),
             Offset(0f, plan.topBar.start), Size(size.width, size.height - plan.topBar.start), blendMode = BlendMode.ColorDodge)
         drawRect(sides(listOf(0f to Color.Black.copy(alpha = .6f), 3f to Color.Transparent)),
             Offset(0f, plan.topBar.start), Size(size.width, size.height - plan.topBar.start))

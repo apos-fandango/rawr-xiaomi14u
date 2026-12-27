@@ -80,6 +80,15 @@ struct Solution {
     }
 };
 
+// X14U (Dec 27, user: a pano in low light came out black): the ISO M and I start from when they take over from rawr
+// AE: the sensor's with AE's digital gain on it, as far as the ruler goes ([extendedMax]), so the picture stays as
+// bright as it was. Past the sensor's highest ISO the ruler itself is digital gain.
+[[nodiscard]] inline std::int32_t takeoverIso(std::int32_t sensorIso, double digitalGainEv, std::int32_t extendedMax) noexcept {
+    if (sensorIso <= 0 || !(digitalGainEv > 0.0)) return sensorIso;
+    const double iso = double(sensorIso) * std::exp2(std::min(digitalGainEv, 16.0));
+    return std::int32_t(std::lround(std::min(iso, double(std::max(sensorIso, extendedMax)))));
+}
+
 inline constexpr double kCapRampEv = 4.0;
 
 inline std::int64_t snapToFlicker(double shutterNs, std::int64_t periodNs, std::int64_t minNs,

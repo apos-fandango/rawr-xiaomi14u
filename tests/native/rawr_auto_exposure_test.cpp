@@ -642,6 +642,15 @@ int main() {
             if (iso < 1000.0) assert(ev == 2.0f);
         }
     }
+    // X14U (Dec 27): M and I take over with rawr AE's digital gain on the ISO (a pano in DCG shot at a bare 800).
+    {
+        assert(takeoverIso(800, 2.0, 12800) == 3200);
+        assert(takeoverIso(3200, 0.54, 12800) == 4653);
+        assert(takeoverIso(800, 6.0, 12800) == 12800);   // the ruler's end
+        assert(takeoverIso(400, 0.0, 12800) == 400);     // no gain: as before
+        assert(takeoverIso(800, 2.0, 800) == 800);       // Digital Gain off
+        assert(takeoverIso(0, 2.0, 12800) == 0);
+    }
     std::puts("rawr_auto_exposure_test ok");
     return 0;
 }

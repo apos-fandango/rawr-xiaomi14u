@@ -162,7 +162,8 @@ internal fun X14uPresetPlate(
                 if (classic) Modifier.drawBehind { drawMetalPlate(Offset.Zero, size, ClassicColors.metal(0x2A)) }
                 else Modifier.background(fill)
             )
-            .border(if (accent) 1.5.dp else 1.dp, if (accent) CaptureColors.Accent else Color.White.copy(alpha = .2f), shape)
+            // Dec 27 (user: tone it down): a thin, half-strength accent line; the label alone carries the full colour.
+            .border(1.dp, if (accent) CaptureColors.Accent.copy(alpha = .5f) else Color.White.copy(alpha = .2f), shape)
             .then(
                 if (onDoubleTap == null && onLongPress == null) Modifier.clickable(enabled = enabled, onClick = onTap)
                 // X14U (Dec 21, user: taps registered at random): keyed on what can change the gestures, not on the

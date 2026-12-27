@@ -3882,6 +3882,7 @@ private fun RowScope.X14uOptionToggles(
                 fontWeight = FontWeight.Medium,
                 fontSize = dpText(13f),
                 maxLines = 1,
+                softWrap = false,
                 color = color,
                 modifier = Modifier
                     .captureClickable(shape = RoundedCornerShape(8.dp), enabled = available && enabled, role = Role.Switch) {
@@ -3897,7 +3898,9 @@ private fun RowScope.X14uOptionToggles(
                         }
                     }
                     .semantics { contentDescription = "$name ${if (half) "25 MP" else if (on) "on" else "off"}" }
-                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                    // Video: beside a narrow picture (2.39, XPan) a third of the bar's half is all it has (Dec 27, user:
+                    // "DC").
+                    .padding(horizontal = if (video) 1.dp else 6.dp, vertical = 10.dp)
                     // Off is just greyed (no strike line).
                     .uprightInLandscape(orientation)
             )
