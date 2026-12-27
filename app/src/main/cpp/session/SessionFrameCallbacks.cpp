@@ -15,6 +15,7 @@
 #include "camera/NativeCameraController.h"
 #include "color/AutoKeyExposure.h"
 #include "image_scopes/types.h"
+#include "pipeline/ViewfinderFrameCounter.h"
 #include "session/SessionEngine.h"
 #include "tonemap/TonemapMath.h"
 
@@ -136,6 +137,16 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     std::lock_guard<std::mutex> lock(rawrAeMutex_);
     // A different camera (lens switch, session rebuild) starts over from its first frame.
     const std::uint64_t generation = metadata.cameraContext ? metadata.cameraContext->cameraContextGeneration : 0;
+    // X14U (Dec 27): does this frame run the exposure that stays (gViewfinderFramesSettled)?
+    if (!context.expected) {
+        rawrcam::pipeline::gViewfinderFramesSettled.fetch_add(1, std::memory_order_relaxed);
+    } else if (context.engaged && generation == rawrAeCameraGeneration_ && metadata.aeMode == 0 && rawrAe_.primed() &&
+               rawrAe_.last()) {
+        const auto& request = rawrAe_.last()->request;
+        if (const auto e = rawrFrameExposure(metadata, context.reportedPerRequest);
+            e && std::abs(e->logExposure() - std::log2(double(request.shutterNs) * double(request.iso))) < 0.3)
+            rawrcam::pipeline::gViewfinderFramesSettled.fetch_add(1, std::memory_order_relaxed);
+    }
     if (!context.engaged || generation != rawrAeCameraGeneration_) {
         if (rawrAe_.primed()) rawrAe_.reset();
         motionFeed_.restart();

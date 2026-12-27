@@ -99,7 +99,8 @@ fun CaptureRoute(
             onStarPeak = { on, d -> previewCoordinator.setStarPeak(on, d) },
             starPeak = { previewCoordinator.starPeakSnapshot() },
             snapshot = { deliver -> copyPreview(surfaceView[0], deliver) },
-            framesShown = { previewCoordinator.viewfinderFrames() }
+            framesShown = { previewCoordinator.viewfinderFrames() },
+            framesSettled = { previewCoordinator.viewfinderFramesSettled() }
         )
     }
     DeviceOrientationEffect(

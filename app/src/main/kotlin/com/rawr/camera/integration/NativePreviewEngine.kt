@@ -89,6 +89,8 @@ class NativePreviewEngine {
     external fun setLookHistogramActive(handle: Long, on: Boolean)
     /** X14U power readout (Dec 22): viewfinder frames finished so far, for the whole process. */
     external fun viewfinderFrames(): Long
+    /** X14U (Dec 27): those of them on the exposure that stays (Rawr's own, once it has taken over from the camera's). */
+    external fun viewfinderFramesSettled(): Long
     /** X14U (Dec 22): the power card's Local tone idle skip switch: -1 follows debug.rawr.llf_idle, 0 off, 1 on. */
     external fun setLlfIdleSkip(mode: Int)
     /** X14U (Dec 27): Settings → RAW → Hot pixel cleanup: 0 off, 1 low, 2 medium, 3 high. */

@@ -22,5 +22,7 @@ data class CapturePreview(
     /** A copy of what the viewfinder shows now (half size), or null; delivered on the main thread. */
     val snapshot: ((android.graphics.Bitmap?) -> Unit) -> Unit = { it(null) },
     /** X14U (Dec 24): viewfinder frames shown so far (the lens switch blur waits for the new lens's frames). */
-    val framesShown: () -> Long = { 0L }
+    val framesShown: () -> Long = { 0L },
+    /** X14U (Dec 27): those of them on the exposure that stays (after a camera start: Rawr's own has taken over). */
+    val framesSettled: () -> Long = { 0L }
 )

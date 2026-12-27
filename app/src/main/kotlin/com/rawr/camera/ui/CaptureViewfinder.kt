@@ -433,7 +433,9 @@ private fun Offset.toNormalized(size: androidx.compose.ui.unit.IntSize) = Normal
  *   own, cut to the new frame ([blurRect]).
  * - App start and wake: the picture from when the app last went to the background (kept on disk for a cold start),
  *   blurred, until 8 frames have arrived since.
- * Never longer than 1.2 s (1.5 s at start); then a 220 ms fade. `adb shell setprop debug.rawr.lens_blur 0` = off.
+ * "Arrived" counts only frames on the exposure that stays (Dec 27, user: the blur is there "to allow the camera to
+ * settle first"): a session starts on the camera's own AE and Rawr's, which is brighter, takes over about 0.4 s later.
+ * Not longer than [BlurWait] allows; then a 220 ms fade. `adb shell setprop debug.rawr.lens_blur 0` = off.
  */
 private object ViewfinderBlurMemory {
     @Volatile var last: android.graphics.Bitmap? = null
@@ -453,28 +455,11 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val on = remember { com.rawr.camera.integration.DebugProps.int("debug.rawr.lens_blur", 1) != 0 }
-    // Settled: (after a stall when asked) 8 new frames, or the cap.
-    suspend fun settleAndFade(waitForStall: Boolean, capMs: Long, stallWithinMs: Long = 700L) {
-        val start = android.os.SystemClock.uptimeMillis()
-        var last = preview.framesShown()
-        var lastChange = start
-        var counting = !waitForStall
-        var from = last
-        while (true) {
-            kotlinx.coroutines.delay(16L)
-            val now = android.os.SystemClock.uptimeMillis()
-            val frames = preview.framesShown()
-            if (frames != last) { last = frames; lastChange = now }
-            if (!counting && now - lastChange >= 120L) { counting = true; from = frames }
-            // No stall: the camera went on running (or restarted faster than that).
-            if (!counting && now - start >= stallWithinMs) {
-                if (stallWithinMs < 700L) break
-                counting = true
-                from = frames
-            }
-            if (counting && frames - from >= 8L) break
-            if (now - start >= capMs) break
-        }
+    // Settled: (after a stall when asked) 8 new frames on the exposure that stays, or [BlurWait]'s limits.
+    suspend fun settleAndFade(waitForStall: Boolean, stallWithinMs: Long = 700L) {
+        val wait = BlurWait(android.os.SystemClock.uptimeMillis(), preview.framesShown(), waitForStall, stallWithinMs)
+        do kotlinx.coroutines.delay(16L)
+        while (!wait.over(android.os.SystemClock.uptimeMillis(), preview.framesShown(), preview.framesSettled()))
         alpha.animateTo(0f, androidx.compose.animation.core.tween(220))
         shot = null
     }
@@ -509,7 +494,7 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
         shotShape = 0f
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
-        settleAndFade(waitForStall = false, capMs = 1_500L)
+        settleAndFade(waitForStall = false)
     }
     LaunchedEffect(lensId, isVideo) {
         val before = shown[0]
@@ -524,7 +509,7 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
         shotShape = if (turned) shapeBefore else 0f
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
-        settleAndFade(waitForStall = true, capMs = 1_200L, stallWithinMs = if (modeOnly) 400L else 700L)
+        settleAndFade(waitForStall = true, stallWithinMs = if (modeOnly) 400L else 700L)
     }
     Box(modifier.onSizeChanged { if (it.height > 0) shape[0] = it.width.toFloat() / it.height }) {
         shot?.let { picture ->
@@ -543,6 +528,44 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
                 }
             }
         }
+    }
+}
+
+/**
+ * How long the blur stays over a camera start: until 8 frames on the exposure that stays have arrived, but not more than
+ * [AFTER_FRAMES_MS] after the new session's first frame (a scene that keeps changing, a very dark one) nor [LIMIT_MS] in
+ * all. [waitForStall]: the old session is still running; its frames don't count, and when it goes on for [stallWithinMs]
+ * nothing restarted.
+ */
+internal class BlurWait(
+    private val start: Long, frames: Long, waitForStall: Boolean, private val stallWithinMs: Long = 700L
+) {
+    private var last = frames
+    private var lastChange = start
+    private var counting = !waitForStall
+    private var firstNew = 0L
+    private var settledFrom = -1L
+
+    fun over(now: Long, frames: Long, settled: Long): Boolean {
+        val fresh = frames != last
+        if (fresh) { last = frames; lastChange = now }
+        if (!counting) {
+            val stalled = now - lastChange >= 120L
+            if (!stalled && now - start < stallWithinMs) return false
+            // No stall: the camera went on running (or restarted faster than that).
+            if (!stalled && stallWithinMs < 700L) return true
+            counting = true
+            settledFrom = settled
+            return false
+        }
+        if (settledFrom < 0L) settledFrom = settled
+        if (fresh && firstNew == 0L) firstNew = now
+        return settled - settledFrom >= 8L || (firstNew > 0L && now - firstNew >= AFTER_FRAMES_MS) || now - start >= LIMIT_MS
+    }
+
+    companion object {
+        const val AFTER_FRAMES_MS = 1_000L
+        const val LIMIT_MS = 2_500L
     }
 }
 

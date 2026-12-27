@@ -262,6 +262,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
     int64_t lastRawrAeExposureNs = 0;
     int32_t lastRawrAeSensitivity = 0;
     int64_t lastRawrAeMs = 0;     // when rawr AE last ran
+    bool startCovered = false;    // the next start is behind the viewfinder's blur (app start, back to the app, lens change)
+    bool rawrAeTakeover = false;  // this session: the camera's exposure first (takeOverCameraAeLocked); nothing covers it
     double rawrAeSeedShownLog = 0.0;  // the carried-over exposure as shown, log2(ns x ISO), while rawrAeSeeded
     std::atomic<bool> cameraAeRunning{false};  // the latest frame ran the camera's own AE
     // Last mains flicker Camera2 detected (1 = 50 Hz, 2 = 60 Hz); sticky,
@@ -288,6 +290,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (active == value) return;
         active = value;
         if (active) {
+            startCovered = true;
             startLocked(lock);
             return;
         }
@@ -336,6 +339,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         active = true;
         diag("CAMERA_LENS_SWITCH_RESTART lensId=" + lensId +
              " generation=" + std::to_string(deviceSession.generation()));
+        startCovered = true;
         startLocked(lock);
         return true;
     }
@@ -1300,6 +1304,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         sensitivityStartup.reset();
         rawrAePending.store(0, std::memory_order_relaxed);
         rawrAeHoldUntilMs = 0;
+        rawrAeTakeover = !std::exchange(startCovered, false);
         cameraAeRunning.store(false, std::memory_order_relaxed);
         focusControls.reset(control);
         starting = true;
@@ -1420,7 +1425,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         // Same camera too (user: "at camera start" — a restart of the same lens began 40 ms where rawr AE ran 30 ms).
         // Dec 27 (user: a flash choosing Video, and maybe on returning to the app): every start where the last exposure
         // still fits, in A, S and I; 0.5x <-> 1x are one camera here and were left out. DCG on / off, 50 MP, the first
-        // start and coming back to the app start on the camera's own AE, which meters the light there is; takeOverCameraAeLocked keeps those from jumping.
+        // start and coming back to the app start on the camera's own AE, which meters the light there is.
         const bool seedRoute = previousRoute && canCarryExposure(*previousRoute, route) && lastRawrAeMs > 0 &&
                                monotonicMs() - lastRawrAeMs <= kCarryExposureMs;
         if (seedRoute && systemProperty("debug.rawr.ae_seed") != "0" &&
@@ -2530,6 +2535,9 @@ struct NativeCameraController::Impl final : CameraEventSink {
     bool rawrAeEligibleLocked() const {
         const bool coordinateKnown =
             results.sensitivityReportedPerRequest().has_value() || !deviceSession.sensorModeOverridden();
+        return rawrAeExpectedLocked() && coordinateKnown && deviceSession.request() && deviceSession.session();
+    }
+    bool rawrAeExpectedLocked() const {
         const bool rawrMode = control.exposureMode == ExposureControlMode::Auto ||
                               control.exposureMode == ExposureControlMode::ShutterPriority ||
                               control.exposureMode == ExposureControlMode::IsoPriority;
@@ -2537,13 +2545,12 @@ struct NativeCameraController::Impl final : CameraEventSink {
         // 0.5x / 3x viewfinders pumped).
         const bool flashAe = control.flashMode == 1 || control.flashMode == 2;
         return rawrAeConfig.enabled && rawrMode && !flashAe &&
-               control.capabilities.manualExposureSupported && control.capabilities.sensitivityMax > 0 &&
-               coordinateKnown &&
-               deviceSession.request() && deviceSession.session();
+               control.capabilities.manualExposureSupported && control.capabilities.sensitivityMax > 0;
     }
     void publishRawrAeContextLocked(bool engaged) {
         NativeCameraController::RawrAeContext c;
         c.engaged = engaged;
+        c.expected = rawrAeExpectedLocked();
         c.config = rawrAeConfig;
         // DCG (Dec 24, user: option 1): the digital gain limit is 2 EV higher, so DCG photos reach today's brightness
         // (800 + 4 EV at the default +2) now that rawr AE knows the real 800 instead of the camera quietly capping it.
@@ -2633,9 +2640,11 @@ struct NativeCameraController::Impl final : CameraEventSink {
         return {caps.sensitivityMin, caps.sensitivityMax, caps.exposureTimeMinNs, longest};
     }
     // X14U (Dec 27): the camera's own AE has been running and rawr AE has its first pair. Its AE goes off at the very
-    // exposure it runs; rawr AE's own follows a moment later (RawrAeSeed.h). `debug.rawr.ae_takeover 0` = at once.
+    // exposure it runs; rawr AE's own follows a moment later (RawrAeSeed.h). Only where the restart shows (DCG, 50 MP,
+    // aperture): behind the blur rawr AE takes over at once, and the blur waits for it (gViewfinderFramesSettled).
+    // `debug.rawr.ae_takeover 0` = always at once.
     bool takeOverCameraAeLocked() {
-        if (control.rawrAeActive || !cameraAeRunning.load(std::memory_order_relaxed) ||
+        if (!rawrAeTakeover || control.rawrAeActive || !cameraAeRunning.load(std::memory_order_relaxed) ||
             systemProperty("debug.rawr.ae_takeover") == "0")
             return false;
         const auto pair = takeoverPair(control.appliedExposureTimeNs.value_or(0), control.appliedSensitivity.value_or(0),

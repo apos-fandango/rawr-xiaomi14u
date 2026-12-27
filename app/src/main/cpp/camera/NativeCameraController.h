@@ -154,6 +154,8 @@ class NativeCameraController {
         // X14U: the session of this camera generation started on a carried-over exposure (0 = none); until rawr AE has
         // metered it, its frames are shown at this log2(shutter ns x ISO).
         uint64_t seedGeneration = 0;
+        // X14U: rawr AE runs in this mode, or will once the session has started (engaged = it does now).
+        bool expected = false;
         double seedShownLog = 0.0;
     };
     void setRawrAeConfig(const RawrAeConfig& config);
