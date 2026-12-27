@@ -306,7 +306,8 @@ object HelpEntries {
         ), "Settings → RAW → Hot pixel cleanup and Learned pixels.",
             listOf("hot pixel", "stuck pixel", "dots", "specks", "warm", "learn", "teach", "dark frame", "raw", "dng"), SettingsSection.Dng),
         e("denoise-demosaic", HelpTopic.Processing, "Denoise, demosaic, highlights", listOf("PROCESSING"), listOf(
-            "Denoise (single shots): colour noise only, measured from each photo, brightness grain and detail kept (upstream Rawr #218). Merges have their own switch, Multiframe → Chroma Denoise. Video keeps the older wavelet denoise with its sliders. Burst frames are single shots; stacks average them. Demosaic picks how colour is rebuilt from the sensor. Highlight reconstruction recovers clipped highlights."
+            "Denoise (single shots): colour noise only, measured from each photo, brightness grain and detail kept (upstream Rawr #218). Merges have their own switch, Multiframe → Chroma Denoise. Video keeps the older wavelet denoise with its sliders. Burst frames are single shots; stacks average them. Demosaic picks how colour is rebuilt from the sensor. Highlight reconstruction recovers clipped highlights.",
+            "The HL button has its METHOD and COMPRESSION. Propagation takes the colour from around the blown area. Inpaint Opposed rebuilds it from the channels that aren't blown and can be compressed: higher keeps more in the brights, 0 leaves them white. Video runs it in the modes whose real-time profile has it: 1080p at first, 4K and Open Gate only if you switch it on there."
         ), "Settings → Image → Denoise / Demosaic / Highlight Reconstruction.",
             listOf("noise reduction", "demosaic", "amaze", "rcd", "highlight reconstruction"), SettingsSection.Image),
         e("fine-detail", HelpTopic.Processing, "Fine detail sharpening (experimental)", listOf("PROCESSING"), listOf(

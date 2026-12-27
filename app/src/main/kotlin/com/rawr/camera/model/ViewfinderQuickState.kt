@@ -5,6 +5,9 @@ import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.effectivePicks
 import com.rawr.camera.settings.model.lockedRows
 import com.rawr.camera.settings.model.overrideLens
+import com.rawr.camera.video.VideoProfileFeature
+import com.rawr.camera.video.videoProfileAllows
+import com.rawr.camera.video.videoProfileMode
 
 /** Highlight reconstruction as the viewfinder rail presents it: off, or one of the two methods. */
 enum class HighlightQuickMode { Off, Propagation, Opposed }
@@ -14,8 +17,13 @@ data class HighlightQuickState(
     val mode: HighlightQuickMode = HighlightQuickMode.Off,
     val threshold: Float = HIGHLIGHT_THRESHOLD_DEFAULT,
     val compression: Float = PHOTO_HIGHLIGHT_COMPRESSION_DEFAULT,
-    val compressionDefault: Float = PHOTO_HIGHLIGHT_COMPRESSION_DEFAULT
-)
+    val compressionDefault: Float = PHOTO_HIGHLIGHT_COMPRESSION_DEFAULT,
+    /** The video mode ("4K·30") whose real-time profile leaves highlight reconstruction out; null where it can run. */
+    val offAt: String? = null
+) {
+    /** Only Inpaint Opposed has compression. */
+    val hasCompression: Boolean get() = offAt == null && mode == HighlightQuickMode.Opposed
+}
 
 data class DcpQuickState(
     val lensId: String,
@@ -133,7 +141,8 @@ internal fun SettingsValues.toViewfinderQuickState(
             },
             threshold = if (isVideo) videoHighlightThreshold else photoHighlightThreshold,
             compression = if (isVideo) videoHighlightCompression else photoHighlightCompression,
-            compressionDefault = compressionDefault
+            compressionDefault = compressionDefault,
+            offAt = if (isVideo && !videoProfileAllows(VideoProfileFeature.Highlight)) videoProfileMode().chip else null
         )
     )
 }

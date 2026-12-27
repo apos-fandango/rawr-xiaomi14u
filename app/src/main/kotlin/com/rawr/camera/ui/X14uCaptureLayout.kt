@@ -1841,10 +1841,12 @@ internal fun X14uCaptureLayout(
                 "HL" -> {
                     val hl = quick.highlight
                     cells = listOf(
-                        X14uCell("hl.method", listOf("Off", "Propagation", "Opposed")[hl.mode.ordinal], "METHOD",
-                            changed = hl.mode != HighlightQuickMode.Off),
+                        // Dec 27 (user): what can't act here says so: a video mode without it in its profile, and
+                        // COMPRESSION with Propagation, which has none.
+                        X14uCell("hl.method", if (hl.offAt != null) "Off" else listOf("Off", "Propagation", "Opposed")[hl.mode.ordinal],
+                            "METHOD", changed = hl.offAt == null && hl.mode != HighlightQuickMode.Off, muted = hl.offAt != null),
                         X14uCell("hl.compression", hl.compression.roundToInt().toString(), "COMPRESSION",
-                            changed = hl.compression != hl.compressionDefault, enabled = hl.mode != HighlightQuickMode.Off)
+                            changed = hl.compression != hl.compressionDefault, enabled = hl.hasCompression)
                     )
                     editorFor = { key -> highlightEditor(key, quick, onQuickEvent) }
                 }
@@ -5002,7 +5004,9 @@ private fun nightFocusRuler(state: CaptureUiState, askedD: Float, onFocus: (Floa
 
 private fun highlightEditor(key: String, quick: ViewfinderQuickState, onQuickEvent: (CaptureQuickEvent) -> Unit): X14uEditor {
     val hl = quick.highlight
-    return if (key == "hl.method") {
+    return if (hl.offAt != null) {
+        X14uEditor.Message("Off at ${hl.offAt}: Settings > Real-time profiles")
+    } else if (key == "hl.method") {
         X14uEditor.Chips(listOf("Off", "Propagation", "Inpaint Opposed"), hl.mode.ordinal, enabled = !quick.locked) { i ->
             onQuickEvent(CaptureQuickEvent.SetHighlightMode(HighlightQuickMode.entries[i]))
         }
@@ -5014,7 +5018,7 @@ private fun highlightEditor(key: String, quick: ViewfinderQuickState, onQuickEve
             label = { i -> if (i % 10 == 0) "${i * 5}" else null },
             major = { i -> i % 5 == 0 },
             spacing = 9.dp,
-            enabled = hl.mode != HighlightQuickMode.Off && !quick.locked,
+            enabled = hl.hasCompression && !quick.locked,
             onReset = { onQuickEvent(CaptureQuickEvent.SetHighlightCompression(hl.compressionDefault)) },
             onIndex = { new, _ -> onQuickEvent(CaptureQuickEvent.SetHighlightCompression(new * 5f)) }
         )
