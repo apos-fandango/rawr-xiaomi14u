@@ -44,6 +44,7 @@ import com.rawr.camera.settings.architecture.withFilmNumeric
 import com.rawr.camera.settings.architecture.withFilmPreset
 import com.rawr.camera.settings.model.FilmSimSpecs
 import com.rawr.camera.settings.model.SettingsCatalog
+import com.rawr.camera.settings.model.withAstroLook
 import com.rawr.camera.settings.model.withRenderProfile
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.isFilmPresetModified
@@ -73,6 +74,7 @@ import com.rawr.camera.video.videoProfileAllows
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import com.rawr.camera.settings.model.isLookModified
 import kotlinx.coroutines.flow.StateFlow
@@ -168,6 +170,9 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     fun setNight(on: Boolean) {
         nightFlow.value = on
     }
+    /** Stars or Star trails (Long exposure shares the Night switch). */
+    private fun skyMode(): Boolean =
+        nightFlow.value && com.rawr.camera.night.NightSettings.family.value == com.rawr.camera.night.NightFamily.Sky
 
     /** X14U Burst mode (stills run as Photo, one frame each, no merge). Not kept across restarts, like Pano. */
     private val burstFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -571,7 +576,9 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             // Compared as stored, so an in-memory difference that doesn't survive saving (a rounding) isn't a change.
             // X14U (Nov 26): film is optional in a preset and has its own strip, so a film change doesn't mark it.
             val changed = presetSnap(active, v)?.let { snap ->
-                val merged = v.withPresetGroups(snap, active.groups - com.rawr.camera.settings.model.PresetGroup.Film)
+                // Astro's own look (Dec 27) doesn't mark the preset either.
+                val merged = v.withPresetGroups(snap, active.groups - com.rawr.camera.settings.model.PresetGroup.Film -
+                    (if (v.astroLook.on) setOf(com.rawr.camera.settings.model.PresetGroup.Look) else emptySet()))
                 merged != v && presetCodec.encode(merged) != presetCodec.encode(v)
             } ?: false
             PresetsUi(
@@ -820,9 +827,14 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 val list = v.presetList().toMutableList()
                 val i = list.indexOfFirst { it.id == id }
                 if (i < 0) return@update v
-                val (saved, back) = encodeForPreset(v, list[i].groups)
-                list[i] = list[i].copy(settings = saved, camera = camera.only(list[i].groups),
-                    lutStrengths = presetLutStrengths(list[i].groups))
+                // Updated in Astro, a preset keeps its look and exposure (Dec 27): Astro's are its own.
+                val look = setOf(com.rawr.camera.settings.model.PresetGroup.Look, com.rawr.camera.settings.model.PresetGroup.Film)
+                val kept = if (v.astroLook.on) presetSnap(list[i], v)?.let { v.withPresetGroups(it, list[i].groups intersect look) } else null
+                val (saved, back) = if (kept == null) encodeForPreset(v, list[i].groups)
+                    else encodeForPreset(kept, list[i].groups).first to encodeForPreset(v, list[i].groups - look).second
+                list[i] = list[i].copy(settings = saved, camera = camera.only(list[i].groups)
+                    .let { if (skyMode()) it.copy(exposure = list[i].camera.exposure) else it },
+                    lutStrengths = if (kept == null) presetLutStrengths(list[i].groups) else list[i].lutStrengths)
                 back.copy(capturePresets = list, activePresetId = id)
             }
         }
@@ -1386,6 +1398,20 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                         }
                     }
                 }
+        }
+        // Dec 27 (user): Astro has a look of its own. The settings say whose look is in use, so this also puts it right
+        // after a restart, a restored backup, or Rextone switched on in Astro.
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(nightFlow, com.rawr.camera.night.NightSettings.family,
+                settingsEditor.values.map { it.lookEngineEnabled to it.astroLook.on }.distinctUntilChanged()
+            ) { _, _, (looks, on) -> Triple(skyMode(), looks, on) }.distinctUntilChanged().collectLatest { (sky, looks, on) ->
+                if (sky == on || (sky && !looks)) return@collectLatest
+                kotlinx.coroutines.delay(30L)  // Astro and Long exp. set two switches one after the other
+                discardedLookTweak.value = null  // the other look's: UNDO must not bring it here
+                val next = settingsEditor.update { it.withAstroLook(sky) }.withLensOverrides()
+                controller.dispatch(SyncToneControls.fromImageTone(next.activeImageTone()))
+                android.util.Log.i("RawrNight", "NIGHT_LOOK astro=$sky look=${next.activeLookId}")
+            }
         }
         // Night STAR TRAILS (Dec 18, user): the format is locked at RAW + JPEG (the result photo gets both; the run's
         // frames are DNG whatever the format); the format chosen before comes back after.

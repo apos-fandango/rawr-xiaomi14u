@@ -787,6 +787,8 @@ data class SettingsValues(
     val lookLibrary: LookLibrary = LookLibrary(),
     /** The library look [look] was taken from; [look] differing from it is a tweak ([isLookModified]). */
     val activeLookId: String? = null,
+    /** X14U (Dec 27): Astro's own look and the other modes', whichever isn't in use; see [withAstroLook]. */
+    val astroLook: AstroLook = AstroLook(),
     /** X14U (Dec 21): the film recipes have been made into film looks (once; see X14uFilmLooks.kt). */
     val filmLooksMade: Boolean = false,
     /** Rextone's reference pictures, the same for every look (local to this phone, see [LookReference]). */
