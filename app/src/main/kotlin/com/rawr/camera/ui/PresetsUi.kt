@@ -13,7 +13,9 @@ data class PresetItem(
     val groups: Set<PresetGroup>,
     val camera: PresetCamera,
     /** A short line per settings group for the details sheet. */
-    val summary: Map<PresetGroup, String> = emptyMap()
+    val summary: Map<PresetGroup, String> = emptyMap(),
+    /** The parts listed for it, held or not (Rextone on: no film beside the look, see presetGroupsShown). */
+    val shown: List<PresetGroup> = PresetGroup.entries
 ) {
     val isBaseline: Boolean get() = id == CapturePreset.BASELINE_ID
 }
@@ -25,7 +27,9 @@ data class PresetsUi(
     /** The active preset's settings (look, film, processing, AE options) differ from the live ones. */
     val settingsChanged: Boolean = false,
     /** The live settings in the same short form as [PresetItem.summary] (save sheet). */
-    val current: Map<PresetGroup, String> = emptyMap()
+    val current: Map<PresetGroup, String> = emptyMap(),
+    /** The parts a new preset can hold (save sheet). */
+    val saveGroups: List<PresetGroup> = PresetGroup.entries
 ) {
     val active: PresetItem? get() = items.firstOrNull { it.id == activeId }
     val full: Boolean get() = items.size >= CapturePreset.MAX_PRESETS

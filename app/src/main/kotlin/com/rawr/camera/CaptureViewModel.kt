@@ -90,6 +90,8 @@ import com.rawr.camera.settings.model.withPresetGroups
 import com.rawr.camera.settings.model.withBaselineDefaults
 import com.rawr.camera.settings.model.withRenderEvFrom
 import com.rawr.camera.settings.model.presetSummary
+import com.rawr.camera.settings.model.withFilmOfLook
+import com.rawr.camera.settings.model.leavingOut
 import com.rawr.camera.ui.PresetActions
 import com.rawr.camera.ui.PresetItem
 import com.rawr.camera.ui.PresetsUi
@@ -579,13 +581,15 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                             .let { if (p.isBaseline) it.withBaselineDefaults() else it },
                         summary = presetSnap(p, v)?.let { snap ->
                             p.groups.associateWith { snap.presetSummary(it) }.filterValues { it.isNotEmpty() }
-                        }.orEmpty()
+                        }.orEmpty(),
+                        shown = com.rawr.camera.settings.model.presetGroupsShown(v.lookEngineEnabled, p.groups)
                     )
                 },
                 activeId = active.id,
                 settingsChanged = changed,
                 current = com.rawr.camera.settings.model.PresetGroup.entries
-                    .associateWith { v.presetSummary(it) }.filterValues { it.isNotEmpty() }
+                    .associateWith { v.presetSummary(it) }.filterValues { it.isNotEmpty() },
+                saveGroups = com.rawr.camera.settings.model.presetGroupsShown(v.lookEngineEnabled)
             )
         }
         .flowOn(Dispatchers.Default)
@@ -793,16 +797,17 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
 
         override fun save(name: String, groups: Set<com.rawr.camera.settings.model.PresetGroup>,
             camera: com.rawr.camera.settings.model.PresetCamera) {
-            if (groups.isEmpty()) return
             settingsEditor.update { v ->
+                val held = groups.withFilmOfLook(v.lookEngineEnabled)
+                if (held.isEmpty()) return@update v
                 val list = v.presetList()
                 if (list.size >= com.rawr.camera.settings.model.CapturePreset.MAX_PRESETS) return@update v
                 val id = "p" + java.util.UUID.randomUUID().toString().take(8)
-                val (saved, back) = encodeForPreset(v, groups)
+                val (saved, back) = encodeForPreset(v, held)
                 back.copy(
                     capturePresets = list + com.rawr.camera.settings.model.CapturePreset(
                         id, name.trim().take(com.rawr.camera.settings.model.CapturePreset.MAX_NAME).ifEmpty { "P${list.size}" },
-                        groups, saved, camera.only(groups), presetLutStrengths(groups)
+                        held, saved, camera.only(held), presetLutStrengths(held)
                     ),
                     activePresetId = id
                 )
@@ -828,10 +833,10 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             null
         }
 
-        override fun removeGroup(id: String, group: com.rawr.camera.settings.model.PresetGroup) = editPresets { _, list ->
+        override fun removeGroup(id: String, group: com.rawr.camera.settings.model.PresetGroup) = editPresets { v, list ->
             val i = list.indexOfFirst { it.id == id }
-            if (i >= 0 && !list[i].isBaseline && group in list[i].groups && list[i].groups.size > 1) {
-                val groups = list[i].groups - group
+            val groups = if (i >= 0) list[i].groups.leavingOut(group, v.lookEngineEnabled) else emptySet()
+            if (i >= 0 && !list[i].isBaseline && group in list[i].groups && groups.isNotEmpty()) {
                 list[i] = list[i].copy(groups = groups, camera = list[i].camera.only(groups))
             }
             null

@@ -2981,6 +2981,7 @@ internal fun X14uCaptureLayout(
                         label = "P${presetsUi.items.size}",
                         current = presetCameraNow(),
                         summary = presetsUi.current,
+                        parts = presetsUi.saveGroups,
                         onSave = { name, groups ->
                             presetActions.save(name, groups, presetCameraNow())
                             presetSheet = null

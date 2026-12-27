@@ -209,6 +209,31 @@ class ModeDialTouchTest {
         other(X14uMode.Pano, "Pano", "Tap, then turn the phone")
     }
 
+    /** A preset's details with Rextone on: five tiles, the last one across. */
+    @Test fun aPresetsDetailsWithoutFilm() {
+        val style = mutableStateOf(ControlSurfaceStyle.Basic)
+        val held = com.rawr.camera.settings.model.PresetGroup.entries.toSet() - com.rawr.camera.settings.model.PresetGroup.Lens
+        val item = PresetItem("p2", "P2", "Olympus Indoors", held, com.rawr.camera.settings.model.PresetCamera(),
+            mapOf(com.rawr.camera.settings.model.PresetGroup.Look to "F3 Portra 400 Natural",
+                com.rawr.camera.settings.model.PresetGroup.Processing to "HDR+ on · 16 frames · Rexturation"),
+            com.rawr.camera.settings.model.presetGroupsShown(true, held))
+        val left = mutableListOf<com.rawr.camera.settings.model.PresetGroup>()
+        compose.setContent {
+            Stage(style.value) {
+                X14uPresetDetailsSheet(item, active = true, full = false, onUpdate = {}, onRename = {}, onRemoveGroup = { left += it },
+                    onDuplicate = {}, onDelete = {}, onRestoreDefaults = {}, onClose = {}, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        compose.onNodeWithText("Film recipe").assertDoesNotExist()
+        compose.onNodeWithText("HDR+ on · 16 frames · Rexturation").assertIsDisplayed()
+        shot("preset-Basic")
+        compose.runOnIdle { style.value = ControlSurfaceStyle.Classic }
+        shot("preset-Classic")
+        compose.onNodeWithText("Look").performClick()
+        compose.onNodeWithText("Leave out").performClick()
+        compose.runOnIdle { assertEquals(listOf(com.rawr.camera.settings.model.PresetGroup.Look), left.toList()) }
+    }
+
     /** Classic's and Bronze's body around the larger picture: the metal's light band beside it, in one line down. */
     @Test fun theBodyAroundThePicture() {
         val on = mutableStateOf(true)

@@ -419,7 +419,7 @@ internal fun X14uPresetStrip(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp, end = 6.dp))
                             Spacer(Modifier.weight(1f))
                             Row(Modifier.padding(start = 9.dp, bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                PRESET_GROUP_ORDER.filter { it in item.groups }.forEach { g ->
+                                PRESET_GROUP_ORDER.filter { it in item.groups && it in item.shown }.forEach { g ->
                                     androidx.compose.material3.Icon(presetGroupIcon(g), contentDescription = null,
                                         tint = if (selected) accent else engraved.copy(alpha = .55f), modifier = Modifier.size(14.dp))
                                 }
@@ -444,14 +444,6 @@ internal fun presetGroupIcon(group: PresetGroup): androidx.compose.ui.graphics.v
     PresetGroup.WhiteBalance -> com.rawr.camera.ui.icons.Icons.Outlined.Thermostat
     PresetGroup.Lens -> X14uIcons.CameraSwitch
 }
-
-/** Two short lines for a card: the first two groups it holds, look and film first. */
-private fun presetCardLines(item: PresetItem): List<String> =
-    listOf(PresetGroup.Look, PresetGroup.Film, PresetGroup.Exposure, PresetGroup.Processing, PresetGroup.WhiteBalance, PresetGroup.Lens)
-        .filter { it in item.groups }
-        .map { presetGroupText(it, item.camera, item.summary) }
-        .filter { it != "—" }
-        .take(2)
 
 @Composable
 internal fun NameField(value: String, onValue: (String) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
@@ -505,6 +497,8 @@ internal fun X14uPresetSaveSheet(
     label: String,
     current: PresetCamera,
     summary: Map<PresetGroup, String>,
+    /** The parts to choose from. */
+    parts: List<PresetGroup>,
     onSave: (name: String, groups: Set<PresetGroup>) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -515,8 +509,9 @@ internal fun X14uPresetSaveSheet(
     // back to 1x). Tick it for a preset that should pick a lens.
     mutableStateOf(setOf(PresetGroup.Exposure, PresetGroup.Look, PresetGroup.Film))
     }
-    val all = PresetGroup.entries
-    val save = { if (groups.isNotEmpty()) onSave(name, groups) }
+    val all = parts
+    val chosen = groups.any { it in all }
+    val save = { if (chosen) onSave(name, groups) }
     X14uSheet("SAVE PRESET", onClose, modifier.testTag("x14u_preset_save_sheet")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, fontFamily = PresetMono, fontSize = dpText(14f), color = CaptureColors.Accent)
@@ -529,12 +524,13 @@ internal fun X14uPresetSaveSheet(
             isOn = { all[it] in groups },
             title = { all[it].label },
             subtitle = { presetGroupText(all[it], current, summary) },
-            onTap = { i -> groups = if (all[i] in groups) groups - all[i] else groups + all[i] }
+            onTap = { i -> groups = if (all[i] in groups) groups - all[i] else groups + all[i] },
+            fillLast = true
         )
         X14uSheetDivider()
         X14uSegments(
             labels = listOf("Cancel", "Save"), selected = null, emphasis = 1,
-            enabled = { it == 0 || groups.isNotEmpty() },
+            enabled = { it == 0 || chosen },
             onSelect = { if (it == 0) onClose() else save() }
         )
     }
@@ -566,7 +562,7 @@ internal fun X14uPresetDetailsSheet(
     var confirm by remember(item.id) { mutableStateOf(false) }
     var confirmReplace by remember(item.id) { mutableStateOf(false) }
     var dropGroup by remember(item.id) { mutableStateOf<PresetGroup?>(null) }
-    val all = PresetGroup.entries
+    val all = item.shown
     X14uSheet(item.name, onClose, modifier.testTag("x14u_preset_details"), lead = item.label) {
         if (renaming) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -578,11 +574,12 @@ internal fun X14uPresetDetailsSheet(
             isOn = { false },
             title = { all[it].label },
             subtitle = { if (all[it] in item.groups) presetGroupText(all[it], item.camera, item.summary) else "not included" },
-            onTap = if (item.isBaseline || item.groups.size < 2) null else { i ->
+            onTap = if (item.isBaseline || all.count { it in item.groups } < 2) null else { i ->
                 if (all[i] in item.groups) dropGroup = all[i]
             },
             dim = { all[it] !in item.groups },
-            icon = { presetGroupIcon(all[it]) }
+            icon = { presetGroupIcon(all[it]) },
+            fillLast = true
         )
         X14uSheetDivider()
         when {

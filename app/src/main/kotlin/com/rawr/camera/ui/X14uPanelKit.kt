@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -145,7 +146,9 @@ internal fun X14uTiles(
     onTap: ((Int) -> Unit)?,
     dim: (Int) -> Boolean = { false },
     /** X14U (Dec 2): an icon above the title (a preset's groups, as on its card). */
-    icon: ((Int) -> androidx.compose.ui.graphics.vector.ImageVector?)? = null
+    icon: ((Int) -> androidx.compose.ui.graphics.vector.ImageVector?)? = null,
+    /** Tiles left over in the last row share its whole width (no gap at its end). */
+    fillLast: Boolean = false
 ) {
     val accent = CaptureColors.Accent
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,6 +159,8 @@ internal fun X14uTiles(
                     val faint = dim(i)
                     Column(
                         Modifier.weight(1f)
+                            // The press effect stays inside the round corners (Dec 27).
+                            .clip(RoundedCornerShape(12.dp))
                             .background(X14uPanelStyle.Track, RoundedCornerShape(12.dp))
                             .border(1.dp, if (on) accent else Color.White.copy(alpha = .12f), RoundedCornerShape(12.dp))
                             .then(if (onTap != null) Modifier.clickable { onTap(i) } else Modifier)
@@ -176,7 +181,7 @@ internal fun X14uTiles(
                         }
                     }
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                if (!fillLast) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

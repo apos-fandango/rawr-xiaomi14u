@@ -257,6 +257,27 @@ val BASELINE_WHITE_BALANCE = PresetWhiteBalance(WhiteBalanceMode.Auto.name, Whit
 fun PresetCamera.withBaselineDefaults(): PresetCamera =
     copy(exposure = exposure ?: BASELINE_EXPOSURE, whiteBalance = whiteBalance ?: BASELINE_WHITE_BALANCE)
 
+/**
+ * Dec 27 (user: "is the film recipe tile redundant?"): with Rextone on, a look brings its film, so Look stands for both
+ * wherever a preset's parts are listed ([held]: the preset's groups; null when saving a new one). Film shows by itself
+ * only in a preset that holds film without a look: there it still gives the look in use its film.
+ */
+fun presetGroupsShown(lookEngine: Boolean, held: Set<PresetGroup>? = null): List<PresetGroup> =
+    PresetGroup.entries.filter {
+        it != PresetGroup.Film || !lookEngine || (held != null && PresetGroup.Film in held && PresetGroup.Look !in held)
+    }
+
+/** The groups a new preset holds for the parts chosen: with Rextone on, film goes with the look. */
+fun Set<PresetGroup>.withFilmOfLook(lookEngine: Boolean): Set<PresetGroup> = when {
+    !lookEngine -> this
+    PresetGroup.Look in this -> this + PresetGroup.Film
+    else -> this - PresetGroup.Film
+}
+
+/** Leaves [group] out; with Rextone on, the look takes its film along. */
+fun Set<PresetGroup>.leavingOut(group: PresetGroup, lookEngine: Boolean): Set<PresetGroup> =
+    if (lookEngine && group == PresetGroup.Look) this - PresetGroup.Look - PresetGroup.Film else this - group
+
 /** One line per group for the preset's details. */
 fun SettingsValues.presetSummary(group: PresetGroup): String = when (group) {
     PresetGroup.Exposure -> if (rawrAe.enabled) "Rawr AE" else "Device AE"
