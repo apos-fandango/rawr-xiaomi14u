@@ -1,3 +1,4 @@
+#include "camera/RawrAeSeed.h"
 #include "camera/ShotHandover.h"
 #include "camera/NativeCameraController.h"
 #include "video/VideoRate.h"
@@ -255,7 +256,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // the previous lens (kept until the new lens's first solved pair). Guarded by mutex.
     double sessionApertureF = 0.0;
     bool rawrAeSeeded = false;
-    std::string sessionRouteDescription;  // X14U: same route = same ISO coordinate (a same-camera restart may seed)
+    std::optional<LensRoute> sessionRoute;  // X14U: for the ISO scale (a same-camera restart may seed, sameIsoScale)
     // X14U: rawr AE's last solved pair (it goes inactive when a session stops, before the restart that seeds from it).
     int64_t lastRawrAeExposureNs = 0;
     int32_t lastRawrAeSensitivity = 0;
@@ -385,7 +386,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             // stop are ignored for a moment.
             const double fOld = requestApertureOf(*before), fNew = requestApertureOf(*after);
             if (updated && fNew > 0.0) sessionApertureF = fNew;  // X14U: the seed's f-number follows a live change
-            if (updated) sessionRouteDescription = describeRoute(*after);
+            if (updated) sessionRoute = *after;
             if (updated && control.rawrAeActive && fOld > 0.0 && fNew > 0.0 && control.rawrAeSensitivity > 0 &&
                 control.rawrAeExposureTimeNs > 0) {
                 const double ratio = (fNew / fOld) * (fNew / fOld);
@@ -1308,8 +1309,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         }
         const LensRoute& route = *selected;
         const double previousApertureF = sessionApertureF;
-        const std::string previousRouteDescription = sessionRouteDescription;
-        sessionRouteDescription = describeRoute(route);
+        const std::optional<LensRoute> previousRoute = std::exchange(sessionRoute, route);
         sessionApertureF = requestApertureOf(route);
         if (sessionApertureF <= 0.0)
             if (const auto& ctx = deviceSession.cameraContext(); ctx && !ctx->availableApertures.empty())
@@ -1411,9 +1411,9 @@ struct NativeCameraController::Impl final : CameraEventSink {
         // the shutter never longer than before (so the lens's slowest-shutter choice holds), the camera's limits.
         rawrAeSeeded = false;
         // Same camera too (user: "at camera start" — a restart of the same lens began 40 ms where rawr AE ran 30 ms),
-        // but only on the very same route: another sensor mode (50 MP, DCG keys) counts ISO differently.
-        const bool seedRoute = !sameCameraRestart || (!previousRouteDescription.empty() &&
-                                                      previousRouteDescription == sessionRouteDescription);
+        // where both sessions count ISO the same. Photo and Video on the 1x do (user, Dec 27: a flash 0.4 s after
+        // choosing Video, 1/100 ISO 1484 against rawr AE's 1/30 ISO 447); DCG on / off and 50 MP may not.
+        const bool seedRoute = !sameCameraRestart || (previousRoute && sameIsoScale(*previousRoute, route));
         if (seedRoute && systemProperty("debug.rawr.ae_seed") != "0" &&
             lastRawrAeExposureNs > 0 && lastRawrAeSensitivity > 0 && rawrAeConfig.enabled &&
             control.exposureMode == ExposureControlMode::Auto && control.capabilities.manualExposureSupported &&
@@ -1422,13 +1422,12 @@ struct NativeCameraController::Impl final : CameraEventSink {
             const auto& caps = control.capabilities;
             const double gainEv = std::clamp<double>(rawrAeDigitalGainEv.load(std::memory_order_relaxed), 0.0, 4.0);
             const double ratio = (sessionApertureF / previousApertureF) * (sessionApertureF / previousApertureF);
-            const double wantIso = double(lastRawrAeSensitivity) * ratio * std::exp2(gainEv);
-            const int32_t iso = int32_t(std::clamp<double>(std::llround(wantIso), std::max(1, caps.sensitivityMin),
-                                                           std::max(caps.sensitivityMin, caps.sensitivityMax)));
-            const int64_t longest = std::min<int64_t>(lastRawrAeExposureNs, kViewfinderShutterMaxNs);
-            const int64_t shutter = std::clamp<int64_t>(
-                int64_t(double(lastRawrAeExposureNs) * (wantIso / double(iso))),
-                std::max<int64_t>(1, caps.exposureTimeMinNs), std::max<int64_t>(longest, caps.exposureTimeMinNs));
+            const int videoFps = cadencePolicy.videoMode() ? cadencePolicy.videoFps() : 0;
+            const int64_t longest = videoFps > 0 ? std::min<int64_t>(1'000'000'000LL / videoFps, kViewfinderShutterMaxNs)
+                                                 : kViewfinderShutterMaxNs;
+            const auto [shutter, iso] =
+                seedRawrAe({lastRawrAeExposureNs, lastRawrAeSensitivity}, ratio, gainEv,
+                           {caps.sensitivityMin, caps.sensitivityMax, caps.exposureTimeMinNs, longest});
             control.rawrAeActive = true;
             control.rawrAeExposureTimeNs = shutter;
             control.rawrAeSensitivity = iso;
