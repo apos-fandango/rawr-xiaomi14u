@@ -8,6 +8,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "video/EncoderRamp.h"
 #include "video/HevcFrameType.h"
 #include "video/MovMuxer.h"
+#include "video/VideoStartGate.h"
 
 namespace rawrcam::video {
 
@@ -82,6 +84,21 @@ private:
     void configureVideo();
     void configureAudio();
     void drainVideo() noexcept;
+    // From Paulo Gonçalves' Rawr 17U: the take's first frames, held until VideoStartGate decides where the file begins.
+    struct HeldVideo {
+        std::vector<uint8_t> bytes;
+        AMediaCodecBufferInfo info{};
+        int64_t bootPtsUs = 0, arrivedNs = 0;
+    };
+    struct HeldAudio {
+        std::vector<uint8_t> bytes;
+        int64_t ptsUs = 0;  // from originBootUs_
+    };
+    void addVideo(const uint8_t* data, size_t capacity, const AMediaCodecBufferInfo& info, int64_t bootPtsUs);
+    void writeVideoFrame(const uint8_t* data, size_t capacity, const AMediaCodecBufferInfo& info, int64_t bootPtsUs,
+                         int64_t arrivedNs);
+    void openStart(bool fromLast);
+    void writeAudioLocked(const uint8_t* data, size_t size, int64_t ptsUs);
     void onAudioBlock(const AudioInput::Block& block);
     void finishAudio() noexcept;
     void drainAudio(bool untilEos);
@@ -114,6 +131,13 @@ private:
     std::atomic<bool> stopRequested_{false};
     bool started_ = false;
     mutable std::mutex muxerMutex_;
+    std::optional<VideoStartGate> startGate_;  // video thread
+    std::vector<HeldVideo> heldVideo_;         // video thread
+    size_t heldVideoBytes_ = 0;
+    std::vector<HeldAudio> heldAudio_;  // muxerMutex_
+    bool holdingAudio_ = false;         // muxerMutex_
+    // muxerMutex_: the file's time 0, its first frame (from originBootUs_). Sound before it is left out.
+    int64_t fileStartUs_ = 0;
     mutable std::mutex statsMutex_;
     std::string failure_;
     std::string metadataStatus_ = "pending";

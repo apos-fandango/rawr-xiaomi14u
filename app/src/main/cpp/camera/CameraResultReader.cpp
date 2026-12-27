@@ -31,6 +31,10 @@ CameraRequestObservation readCameraRequestObservation(const CameraRequest* reque
     if (requestCopy->get(ACAMERA_CONTROL_AF_MODE, &value) == ACAMERA_OK && value.data.u8 &&
         value.count >= 1)
         observation.afMode = value.data.u8[0];
+    value = {};
+    if (requestCopy->get(ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, &value) == ACAMERA_OK && value.data.i32 &&
+        value.count >= 2)
+        observation.targetFpsMax = value.data.i32[1];
     void* userContext = nullptr;
     if (requestCopy->userContext(&userContext) == ACAMERA_OK && userContext) {
         observation.provenance = *static_cast<const CameraRequestProvenance*>(userContext);

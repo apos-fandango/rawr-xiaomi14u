@@ -195,6 +195,13 @@ void NativeAvRecorder::start() {
         configureAudio();
         started_ = true;
         audioRunning_.store(true);
+        // `adb shell setprop debug.rawr.video_steady_start 0` writes from the first frame, gaps and all.
+        char steady[PROP_VALUE_MAX] = {};
+        if (!(__system_property_get("debug.rawr.video_steady_start", steady) > 0 && steady[0] == '0')) {
+            startGate_.emplace(settings_.fps);
+            std::lock_guard<std::mutex> lock(muxerMutex_);
+            holdingAudio_ = true;
+        }
         videoThread_ = std::thread([this] { drainVideo(); });
         audioInput_->setSink({[this](const AudioInput::Block& block) { onAudioBlock(block); },
                               [this](const std::string& error) { setFailure(error); }});
@@ -289,12 +296,158 @@ void NativeAvRecorder::writeSample(Track track, const uint8_t* data, size_t capa
     const uint8_t* bytes = data + sample.offset;
     if (track == Track::Video) {
         if (!muxer_->hasVideo()) throw std::runtime_error("HEVC sample before output format");
-        muxer_->writeVideo(bytes, static_cast<size_t>(sample.size), sample.presentationTimeUs,
+        muxer_->writeVideo(bytes, static_cast<size_t>(sample.size),
+                           std::max<int64_t>(0, sample.presentationTimeUs - fileStartUs_),
                            (sample.flags & AMEDIACODEC_BUFFER_FLAG_KEY_FRAME) != 0);
     } else {
         if (!muxer_->hasAudio()) throw std::runtime_error("AAC sample before output format");
-        muxer_->writeAudio(bytes, static_cast<size_t>(sample.size), sample.presentationTimeUs);
+        writeAudioLocked(bytes, static_cast<size_t>(sample.size), sample.presentationTimeUs);
     }
+}
+
+// VideoStartGate (from Paulo Gonçalves' Rawr 17U). The frames wait in memory (up to 96 MB) until the file's beginning is known.
+void NativeAvRecorder::addVideo(const uint8_t* data, size_t capacity, const AMediaCodecBufferInfo& info,
+                                int64_t bootPtsUs) {
+    const int64_t arrivedNs = bootNs();
+    if (!startGate_) {
+        writeVideoFrame(data, capacity, info, bootPtsUs, arrivedNs);
+        return;
+    }
+    if (!data || info.offset < 0 || static_cast<size_t>(info.offset) + static_cast<size_t>(info.size) > capacity)
+        throw std::runtime_error("encoded buffer bounds invalid");
+    HeldVideo frame;
+    frame.bytes.assign(data + info.offset, data + info.offset + info.size);
+    frame.info = info;
+    frame.info.offset = 0;
+    frame.bootPtsUs = bootPtsUs;
+    frame.arrivedNs = arrivedNs;
+    heldVideoBytes_ += frame.bytes.size();
+    heldVideo_.push_back(std::move(frame));
+    const auto step = startGate_->add(bootPtsUs, (info.flags & AMEDIACODEC_BUFFER_FLAG_KEY_FRAME) != 0);
+    if (step == VideoStartGate::Step::WriteFromThis) {
+        // Stopping already: there may be no sound after this frame, so nothing is dropped.
+        openStart(audioRunning_.load());
+    } else if (step == VideoStartGate::Step::WriteAll || heldVideoBytes_ > (96u << 20)) {
+        openStart(false);
+    } else if (step == VideoStartGate::Step::AskKeyFrame) {
+        AMediaFormat* request = AMediaFormat_new();
+        AMediaFormat_setInt32(request, "request-sync", 0);
+        const media_status_t asked = AMediaCodec_setParameters(videoCodec_, request);
+        AMediaFormat_delete(request);
+        if (asked != AMEDIA_OK)
+            __android_log_print(ANDROID_LOG_WARN, kTag, "VIDEO_STEADY_START key frame refused status=%d", int(asked));
+    }
+}
+
+// Ends the wait: the held frames are written, all of them or only the last; the sound follows the same beginning.
+void NativeAvRecorder::openStart(bool fromLast) {
+    if (!startGate_) return;
+    const int64_t missed = startGate_->missedFrames();
+    const int64_t firstUs = startGate_->firstUs();
+    startGate_.reset();
+    std::vector<HeldVideo> frames = std::move(heldVideo_);
+    heldVideo_.clear();
+    heldVideoBytes_ = 0;
+    const size_t from = fromLast && !frames.empty() ? frames.size() - 1 : 0;
+    const int64_t movedUs = frames.empty() ? 0 : frames[from].bootPtsUs - firstUs;
+    if (!frames.empty()) {
+        const int64_t startUs = std::max<int64_t>(0, frames[from].bootPtsUs - originBootUs_);
+        std::lock_guard<std::mutex> lock(muxerMutex_);
+        // Stopped before any sound after the first frame: the clip keeps what it has.
+        const bool sound = audioRunning_.load() ||
+                           std::any_of(heldAudio_.begin(), heldAudio_.end(),
+                                       [&](const HeldAudio& packet) { return packet.ptsUs >= startUs; });
+        if (sound) fileStartUs_ = startUs;
+    }
+    for (size_t i = from; i < frames.size(); ++i)
+        writeVideoFrame(frames[i].bytes.data(), frames[i].bytes.size(), frames[i].info, frames[i].bootPtsUs,
+                        frames[i].arrivedNs);
+    size_t soundDropped = 0;
+    int64_t firstSoundUs = -1;
+    {
+        std::lock_guard<std::mutex> lock(muxerMutex_);
+        holdingAudio_ = false;
+        for (const auto& packet : heldAudio_) {
+            if (packet.ptsUs < fileStartUs_) {
+                ++soundDropped;
+                continue;
+            }
+            if (firstSoundUs < 0) firstSoundUs = packet.ptsUs;
+            writeAudioLocked(packet.bytes.data(), packet.bytes.size(), packet.ptsUs);
+        }
+        heldAudio_.clear();
+        heldAudio_.shrink_to_fit();
+    }
+    if (soundDropped > 0) {
+        std::lock_guard<std::mutex> lock(statsMutex_);
+        firstAudioPtsUs_ = firstSoundUs >= 0 ? firstSoundUs + originBootUs_ : -1;
+    }
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "VIDEO_STEADY_START moved=%d movedMs=%.0f cameraMissed=%lld heldFrames=%zu droppedFrames=%zu "
+                        "droppedSound=%zu",
+                        from > 0 ? 1 : 0, double(movedUs) / 1000.0, static_cast<long long>(missed), frames.size(), from,
+                        soundDropped);
+}
+
+void NativeAvRecorder::writeAudioLocked(const uint8_t* data, size_t size, int64_t ptsUs) {
+    if (holdingAudio_) {
+        heldAudio_.push_back({std::vector<uint8_t>(data, data + size), ptsUs});
+        return;
+    }
+    if (ptsUs < fileStartUs_) return;
+    muxer_->writeAudio(data, size, ptsUs - fileStartUs_);
+}
+
+void NativeAvRecorder::writeVideoFrame(const uint8_t* data, size_t capacity, const AMediaCodecBufferInfo& info,
+                                       int64_t bootPtsUs, int64_t arrivedNs) {
+    // Quantize to the selected fps grid so one short delta (startup
+    // burst, catch-up, jitter, B-frame reorder) cannot produce a
+    // bogus MediaInfo max (e.g. 200fps on a 24fps recording).
+    // Gaps survive as multiples of the frame duration.
+    int64_t snappedPtsUs = bootPtsUs;
+    if (firstVideoPtsUs_ >= 0 && settings_.fps > 0) {
+        const int64_t frameDurUs = 1'000'000LL / settings_.fps;
+        const int64_t slots = static_cast<int64_t>(std::llround(
+            static_cast<double>(bootPtsUs - firstVideoPtsUs_) / static_cast<double>(frameDurUs)));
+        snappedPtsUs = firstVideoPtsUs_ + std::max<int64_t>(0, slots) * frameDurUs;
+        if (lastSnappedVideoPtsUs_ >= 0 && snappedPtsUs <= lastSnappedVideoPtsUs_)
+            snappedPtsUs = lastSnappedVideoPtsUs_ + frameDurUs;
+    }
+    writeSample(Track::Video, data, capacity, info, snappedPtsUs);
+    const auto frameType = frameTypes_.classify(data + info.offset, static_cast<size_t>(info.size));
+    std::lock_guard<std::mutex> lock(statsMutex_);
+    if (frameType != HevcFrameTypeParser::Type::Unknown) {
+        const int slot = frameType == HevcFrameTypeParser::Type::I   ? 0
+                         : frameType == HevcFrameTypeParser::Type::P ? 1
+                                                                     : 2;
+        ++frameTypeCount_[slot];
+        frameTypeBytes_[slot] += static_cast<uint64_t>(info.size);
+        if (slot == 0) {
+            if (frameTypeCount_[0] > 1) lastGopFrames_ = framesSinceI_;
+            framesSinceI_ = 0;
+        }
+    }
+    ++framesSinceI_;
+    if (lastVideoPtsUs_ >= 0 && bootPtsUs > lastVideoPtsUs_) {
+        const int64_t deltaUs = bootPtsUs - lastVideoPtsUs_;
+        const int64_t missed = static_cast<int64_t>(std::llround(static_cast<double>(deltaUs) *
+                                                                 settings_.fps / 1'000'000.0)) -
+                               1;
+        if (missed > 0) encodedFrameGaps_ += static_cast<uint64_t>(missed);
+    }
+    if (firstVideoPtsUs_ < 0) {
+        firstVideoPtsUs_ = bootPtsUs;
+        snappedPtsUs = bootPtsUs;
+    }
+    lastVideoPtsUs_ = bootPtsUs;
+    lastSnappedVideoPtsUs_ = snappedPtsUs;
+    recentVideoPtsUs_.push_back(snappedPtsUs);
+    while (recentVideoPtsUs_.size() > 2 && recentVideoPtsUs_.front() < snappedPtsUs - 5'000'000)
+        recentVideoPtsUs_.pop_front();
+    const double latency = std::max(0.0, (arrivedNs / 1'000.0 - bootPtsUs) / 1'000.0);
+    encoderLatencyMs_ = encodedFrames_ == 0 ? latency : encoderLatencyMs_ * 0.9 + latency * 0.1;
+    encoderLatencyPeak_.add(arrivedNs, latency);
+    ++encodedFrames_;
 }
 
 void NativeAvRecorder::drainVideo() noexcept {
@@ -329,55 +482,8 @@ void NativeAvRecorder::drainVideo() noexcept {
                     const uint8_t* data =
                         AMediaCodec_getOutputBuffer(videoCodec_, static_cast<size_t>(index), &capacity);
                     const int64_t bootPtsUs = info.presentationTimeUs + monotonicToBootUs_;
-                    // Quantize to the selected fps grid so one short delta (startup
-                    // burst, catch-up, jitter, B-frame reorder) cannot produce a
-                    // bogus MediaInfo max (e.g. 200fps on a 24fps recording).
-                    // Gaps survive as multiples of the frame duration.
-                    int64_t snappedPtsUs = bootPtsUs;
-                    if (firstVideoPtsUs_ >= 0 && settings_.fps > 0) {
-                        const int64_t frameDurUs = 1'000'000LL / settings_.fps;
-                        const int64_t slots = static_cast<int64_t>(std::llround(
-                            static_cast<double>(bootPtsUs - firstVideoPtsUs_) / static_cast<double>(frameDurUs)));
-                        snappedPtsUs = firstVideoPtsUs_ + std::max<int64_t>(0, slots) * frameDurUs;
-                        if (lastSnappedVideoPtsUs_ >= 0 && snappedPtsUs <= lastSnappedVideoPtsUs_)
-                            snappedPtsUs = lastSnappedVideoPtsUs_ + frameDurUs;
-                    }
-                    writeSample(Track::Video, data, capacity, info, snappedPtsUs);
                     if (!outputRamp_.add(StartRamp::monotonicNs(), true, 0.0)) outputRamp_.log("VIDEO_ENC_OUTPUT", false);
-                    const auto frameType = frameTypes_.classify(data + info.offset, static_cast<size_t>(info.size));
-                    std::lock_guard<std::mutex> lock(statsMutex_);
-                    if (frameType != HevcFrameTypeParser::Type::Unknown) {
-                        const int slot = frameType == HevcFrameTypeParser::Type::I   ? 0
-                                         : frameType == HevcFrameTypeParser::Type::P ? 1
-                                                                                     : 2;
-                        ++frameTypeCount_[slot];
-                        frameTypeBytes_[slot] += static_cast<uint64_t>(info.size);
-                        if (slot == 0) {
-                            if (frameTypeCount_[0] > 1) lastGopFrames_ = framesSinceI_;
-                            framesSinceI_ = 0;
-                        }
-                    }
-                    ++framesSinceI_;
-                    if (lastVideoPtsUs_ >= 0 && bootPtsUs > lastVideoPtsUs_) {
-                        const int64_t deltaUs = bootPtsUs - lastVideoPtsUs_;
-                        const int64_t missed = static_cast<int64_t>(std::llround(static_cast<double>(deltaUs) *
-                                                                                 settings_.fps / 1'000'000.0)) -
-                                               1;
-                        if (missed > 0) encodedFrameGaps_ += static_cast<uint64_t>(missed);
-                    }
-                    if (firstVideoPtsUs_ < 0) {
-                        firstVideoPtsUs_ = bootPtsUs;
-                        snappedPtsUs = bootPtsUs;
-                    }
-                    lastVideoPtsUs_ = bootPtsUs;
-                    lastSnappedVideoPtsUs_ = snappedPtsUs;
-                    recentVideoPtsUs_.push_back(snappedPtsUs);
-                    while (recentVideoPtsUs_.size() > 2 && recentVideoPtsUs_.front() < snappedPtsUs - 5'000'000)
-                        recentVideoPtsUs_.pop_front();
-                    const double latency = std::max(0.0, (bootNs() / 1'000.0 - bootPtsUs) / 1'000.0);
-                    encoderLatencyMs_ = encodedFrames_ == 0 ? latency : encoderLatencyMs_ * 0.9 + latency * 0.1;
-                    encoderLatencyPeak_.add(bootNs(), latency);
-                    ++encodedFrames_;
+                    addVideo(data, capacity, info, bootPtsUs);
                 }
             } catch (...) {
                 AMediaCodec_releaseOutputBuffer(videoCodec_, static_cast<size_t>(index), false);
@@ -386,8 +492,13 @@ void NativeAvRecorder::drainVideo() noexcept {
             requireMedia(AMediaCodec_releaseOutputBuffer(videoCodec_, static_cast<size_t>(index), false),
                          "release HEVC output");
         }
+        openStart(false);  // a take shorter than the wait
     } catch (const std::exception& error) {
         setFailure(error.what());
+        try {
+            openStart(false);  // what was held still belongs in the file
+        } catch (const std::exception&) {
+        }
     }
 }
 
@@ -480,7 +591,7 @@ void NativeAvRecorder::onAudioBlock(const AudioInput::Block& block) {
             const int64_t ptsUs = std::max<int64_t>(0, block.firstFrameBootNs / 1'000 - originBootUs_);
             {
                 std::lock_guard<std::mutex> lock(muxerMutex_);
-                muxer_->writeAudio(bytes, size, ptsUs);
+                writeAudioLocked(bytes, size, ptsUs);
             }
             std::lock_guard<std::mutex> lock(statsMutex_);
             if (firstAudioPtsUs_ < 0) firstAudioPtsUs_ = block.firstFrameBootNs / 1'000;

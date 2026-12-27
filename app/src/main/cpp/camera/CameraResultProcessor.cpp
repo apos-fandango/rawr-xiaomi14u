@@ -109,6 +109,7 @@ CameraResultActions CameraResultProcessor::process(const CameraRequest* requestC
     if (frame) {
         frame->requestedExposureTimeNs = requestObservation.exposureTimeNs;
         frame->requestedSensitivity = requestObservation.sensitivity;
+        frame->beforeTakeRate = control.recordingFps > 0 && requestObservation.targetFpsMax.value_or(0) > control.recordingFps;
         if (provenance && provenance->optimizedStillRequestId != 0) {
             frame->optimizedStillRequestId = provenance->optimizedStillRequestId;
             frame->stillKeepsExposure = provenance->keepsOwnExposure;

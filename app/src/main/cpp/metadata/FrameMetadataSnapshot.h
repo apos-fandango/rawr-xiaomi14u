@@ -102,6 +102,8 @@ struct FrameMetadataSnapshot {
     // coordinate.
     std::optional<int64_t> requestedExposureTimeNs;
     std::optional<int32_t> requestedSensitivity;
+    // Asked for at a higher frame rate than the take that is on (Dec 27): from before the camera's restart for that rate.
+    bool beforeTakeRate = false;
     // Non-zero only for the tagged one-shot request issued for this app capture.
     std::optional<uint64_t> optimizedStillRequestId;
     // X14U bracket (Dec 13): this tagged still keeps its own exposure (no brightness match to the viewfinder).

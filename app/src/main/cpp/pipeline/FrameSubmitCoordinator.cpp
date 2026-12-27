@@ -309,8 +309,13 @@ std::optional<FrameSubmitCoordinator::AcquiredSubmit> FrameSubmitCoordinator::ac
     std::optional<uint32_t> videoIndex;
     // Frames captured before the encoder swapchain existed predate the
     // recording; stamping them would put PTS before the file's start.
-    const bool preRoll = videoOutput_ && videoOutput_->ready() && videoOutput_->stampsPresentTime() &&
-                         encoderTimestampNs(metadata, params.timestampNs) < videoOutput_->startedAtNs();
+    // X14U (Dec 27, user's 24 fps take: two frames, then 0.25 s without any): so do the frames from before the camera's
+    // restart for the take's rate, for at most kRateRestartNs.
+    constexpr int64_t kRateRestartNs = 700'000'000;
+    const int64_t sinceStartNs = videoOutput_ && videoOutput_->ready() && videoOutput_->stampsPresentTime()
+                                     ? encoderTimestampNs(metadata, params.timestampNs) - videoOutput_->startedAtNs()
+                                     : kRateRestartNs;
+    const bool preRoll = sinceStartNs < 0 || (metadata.beforeTakeRate && sinceStartNs < kRateRestartNs);
     if (videoOutput_ && videoOutput_->ready() && config_.diagnosticMode == 0u && !preRoll) {
         if (videoOutput_->extent().width <= config_.rawWidth && videoOutput_->extent().height <= config_.rawHeight) {
             uint32_t index = 0;

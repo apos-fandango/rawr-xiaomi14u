@@ -112,6 +112,8 @@ rawr_test(camera_interaction_policy_test
   "${RAWR_ROOT}/app/src/main/cpp/geometry/LensDistortion.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/camera/CameraRouting.cpp")
 add_test(NAME camera_interaction_policy_test_snapshot COMMAND "${UV_EXECUTABLE}" run --no-project --cache-dir "${RAWR_ROOT}/tmp/uv-cache" "${CMAKE_CURRENT_SOURCE_DIR}/native/camera_interaction_policy_test_snapshot.py" "$<TARGET_FILE:camera_interaction_policy_test>")
+rawr_test(video_start_gate_test
+  "${RAWR_ROOT}/tests/native/video_start_gate_test.cpp")
 rawr_test(sensitivity_scale_test
   "${RAWR_ROOT}/tests/native/sensitivity_scale_test.cpp")
 rawr_test(camera_result_state_test
