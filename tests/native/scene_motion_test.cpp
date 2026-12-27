@@ -269,6 +269,23 @@ int main() {
             m.speed = 0.3f;
             assert(s.update(m, now, 1.0e6, 50, 6400, 1) == 0.0f);
         }
+        // Near darkness (user, Dec 27, DCG at ISO 11400 with gain to 51200): it stays on Balanced; ISO 12800 at most.
+        const auto at = [&](MotionShutter& shutter, double iso) {
+            float ev = 0.0f;
+            for (int i = 0; i < 6; ++i, now += 66'000'000) {
+                m.seq++;
+                m.speed = 0.3f;
+                ev = shutter.update(m, now, 33.3e6, iso, 51200, 1);
+            }
+            return ev;
+        };
+        MotionShutter dark, dim, fair;
+        assert(at(dark, 11400) == 0.0f);
+        assert(at(fair, 3000) == 2.0f);
+        assert(at(dim, 6300) == 1.0f);
+        assert(at(dim, 6600) == 1.0f && at(dim, 6300) == 1.0f);  // the light wavers: kept
+        assert(at(dim, 11400) < 0.5f);
+        assert(at(dim, 14000) == 0.0f);
     }
     std::puts("scene_motion_test ok");
     return 0;

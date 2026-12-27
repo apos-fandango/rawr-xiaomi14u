@@ -505,6 +505,10 @@ class MotionShutter {
     static constexpr std::int64_t kFollowEndNs = 200'000'000;
     static constexpr std::int64_t kFramingNs = 400'000'000;    // framing keeps what was there, this long at most
 
+    // The highest ISO it goes to, digital gain included (user, Dec 27, a near dark room in DCG: ISO 11000 went to 45000 and
+    // back at every small movement): past it a faster shutter costs more than the blur. Darker scenes stay on Balanced.
+    static constexpr double kIsoTop = 12'800.0;
+
     void reset() noexcept { *this = MotionShutter{}; }
 
     // baseShutterNs / baseIso: what Balanced would use now; isoTop: the highest ISO there is, digital gain included
@@ -543,9 +547,12 @@ class MotionShutter {
         if (recent && speed_ > 0.0f && baseShutterNs > 0.0)
             want = float(std::log2(double(speed_) * std::max(1.0f, zoom) * baseShutterNs * 1e-9 / double(kBlurWidths)));
         want = std::clamp(std::ceil(want - 0.25f), 0.0f, kMaxEv);  // whole stops: fewer changes to look at
-        const float room = baseIso > 0.0 && isoTop > baseIso ? float(std::log2(isoTop / baseIso)) : 0.0f;
+        const auto roomTo = [&](double top) { return baseIso > 0.0 && top > baseIso ? float(std::log2(top / baseIso)) : 0.0f; };
+        const float room = roomTo(std::min(isoTop, kIsoTop));
+        // A raised shutter isn't dropped by light that wavers around that limit.
+        const float keepRoom = roomTo(std::min(isoTop, kIsoTop * 1.25));
         const float capped = std::min(want, std::floor(room * 2.0f) * 0.5f);
-        if (capped >= ev_ || room < ev_) {
+        if (capped >= ev_ || keepRoom < ev_) {
             ev_ = std::min(std::max(capped, 0.0f), std::max(room, 0.0f));
             keptNs_ = nowNs;
         } else if (!recent || nowNs - keptNs_ >= kLowerNs) {
