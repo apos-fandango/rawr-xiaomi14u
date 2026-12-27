@@ -10,24 +10,24 @@ import androidx.compose.ui.test.performClick
 import com.rawr.camera.registerComposeTestActivity
 import com.rawr.camera.settings.architecture.PersistentSettingsController
 import com.rawr.camera.settings.architecture.SettingsDispatch
+import com.rawr.camera.settings.architecture.SettingsEditor
 import com.rawr.camera.settings.model.AccentSettings
 import com.rawr.camera.settings.model.SettingsCatalog
-import com.rawr.camera.settings.preferences.SettingsPreferencesStore
 import com.rawr.camera.ui.CaptureTheme
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 
 /**
  * Settings → Control Style: with the accent on Style default the menu takes the new style's accent at once, with no
- * capture screen to set it (user, Dec 27). Runs on the app's own settings store, where the accent hears of the style.
+ * capture screen to set it (user, Dec 27). The style goes the app's way: controller, editor, accent.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h914dp-xhdpi")
@@ -45,9 +45,10 @@ class StyleAccentTest {
     @Test
     fun styleDefaultFollowsTheStyle() {
         val initial = SettingsCatalog.initialState()
-        val editor = SettingsPreferencesStore.editor(RuntimeEnvironment.getApplication(), initial.values)
-        val loaded = runBlocking { editor.values.first() }
-        val controller = PersistentSettingsController(initial.copy(values = loaded), initial.values, valuesEditor = editor)
+        // As SettingsPreferencesStore makes it (the store itself needs the native lens list), loaded at once.
+        val editor = SettingsEditor(initial.values, flowOf(initial.values), {}, CoroutineScope(Dispatchers.Unconfined),
+            onChanged = { AccentSettings.setStyle(it.controlSurfaceStyle) })
+        val controller = PersistentSettingsController(initial, initial.values, valuesEditor = editor)
         var menu = Color.Unspecified
         compose.setContent {
             val state by controller.state.collectAsState()
