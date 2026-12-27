@@ -100,11 +100,7 @@ std::optional<CameraPriorityAudit> CameraResultState::observe(CameraControlState
         provenance->requestedSensitivity > state.capabilities.sensitivityMin &&
         (state.capabilities.sensitivityMax <= 0 ||
          provenance->requestedSensitivity < state.capabilities.sensitivityMax)) {
-        const double observedRatio =
-            static_cast<double>(frame.sensitivity) / static_cast<double>(provenance->requestedSensitivity);
-        if (std::isfinite(observedRatio) && observedRatio > 0.0) {
-            sensitivityRatio_ = observedRatio;
-        }
+        sensitivityScale_.observe(provenance->requestedSensitivity, frame.sensitivity);
     }
 
     if (provenance && (provenance->exposureMode == ExposureControlMode::ShutterPriority ||
@@ -127,9 +123,9 @@ std::optional<CameraPriorityAudit> CameraResultState::observe(CameraControlState
         std::optional<int32_t> expectedReportedSensitivity;
         std::optional<int32_t> sensitivityTolerance;
         if (provenance->exposureMode == ExposureControlMode::IsoPriority) {
-            if (sensitivityRatio_ && *sensitivityRatio_ > 0.0) {
+            if (const auto ratio = sensitivityScale_.ratio()) {
                 expectedReportedSensitivity = static_cast<int32_t>(
-                    std::llround(static_cast<double>(provenance->requestedSensitivity) * *sensitivityRatio_));
+                    std::llround(static_cast<double>(provenance->requestedSensitivity) * *ratio));
                 sensitivityTolerance = std::max<int32_t>(
                     2, static_cast<int32_t>(std::llround(std::abs(*expectedReportedSensitivity) * 0.02)));
                 ownedAxisMismatch = std::abs(frame.sensitivity - *expectedReportedSensitivity) > *sensitivityTolerance;
@@ -164,7 +160,7 @@ std::optional<CameraPriorityAudit> CameraResultState::observe(CameraControlState
         audit.resultFps = resultFps;
         audit.appliedExposureTimeNs = frame.exposureTimeNs;
         audit.appliedSensitivity = frame.sensitivity;
-        audit.reportedPerRequest = sensitivityRatio_;
+        audit.reportedPerRequest = sensitivityScale_.ratio();
         audit.expectedReportedSensitivity = expectedReportedSensitivity;
         audit.sensitivityTolerance = sensitivityTolerance;
         audit.priorityMismatch = priorityMismatch;

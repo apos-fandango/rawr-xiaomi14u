@@ -13,6 +13,7 @@
 #include "capture/multiframe/MergeExposure.h"
 #include "color/AePostGainCurve.h"
 #include "camera/NativeCameraController.h"
+#include "camera/SensitivityScale.h"
 #include "color/AutoKeyExposure.h"
 #include "image_scopes/types.h"
 #include "pipeline/ViewfinderFrameCounter.h"
@@ -61,8 +62,8 @@ void SessionFrameCallbacks::finalizeDetachedStill() {
 
 namespace {
 // Realized exposure (shutter ns x request-coordinate ISO) of a delivered frame.
-// AE OFF frames carry the exact request; Camera2 AE frames convert the
-// reported ISO through the learned coordinate ratio.
+// AE OFF frames carry the exact request, unless the camera reports it ran another ISO;
+// Camera2 AE frames convert the reported ISO through the learned coordinate ratio.
 struct RawrFrameExposure {
     double shutterNs = 0.0, iso = 0.0;
     [[nodiscard]] double logExposure() const { return std::log2(shutterNs * iso); }
@@ -73,11 +74,7 @@ std::optional<RawrFrameExposure> rawrFrameExposure(const rawrcam::metadata::Fram
     RawrFrameExposure e;
     e.shutterNs = double(m.exposureTimeNs > 0 ? m.exposureTimeNs : m.requestedExposureTimeNs.value_or(0));
     if (m.aeMode == kAeModeOff && m.requestedSensitivity && *m.requestedSensitivity > 0) {
-        e.iso = *m.requestedSensitivity;
-        // The HAL may deliver less than asked (past the sensor mode's real
-        // range); its report, in the request coordinate, says so.
-        if (m.sensitivity > 0 && reportedPerRequest > 0.0)
-            e.iso = std::min(e.iso, double(m.sensitivity) / reportedPerRequest * 1.02);
+        e.iso = rawrcam::camera::realizedRequestIso(double(*m.requestedSensitivity), double(m.sensitivity), reportedPerRequest);
     } else if (m.sensitivity > 0)
         e.iso = double(m.sensitivity) / (reportedPerRequest > 0.0 ? reportedPerRequest : 1.0);
     if (!(e.shutterNs > 0.0) || !(e.iso > 0.0)) return std::nullopt;
