@@ -151,6 +151,10 @@ class NativeCameraController {
         // Tap or face autofocus area (source-normalized x0,y0,x1,y1); Matrix
         // leans its key toward it.
         std::optional<std::array<float, 4>> focusArea;
+        // X14U: the session of this camera generation started on a carried-over exposure (0 = none); until rawr AE has
+        // metered it, its frames are shown at this log2(shutter ns x ISO).
+        uint64_t seedGeneration = 0;
+        double seedShownLog = 0.0;
     };
     void setRawrAeConfig(const RawrAeConfig& config);
     [[nodiscard]] RawrAeContext rawrAeContext() const;
@@ -159,7 +163,8 @@ class NativeCameraController {
     [[nodiscard]] bool exposureHeld() const noexcept;
     // X14U (Dec 24): the lens route in use reads the sensor in DCG (Xiaomi sensor mode 7).
     [[nodiscard]] bool dcgActive() const;
-    void setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv = 0.0f);
+    /** [shownEv]: how far the shown exposure is over the pair (digital gain and highlight headroom). */
+    void setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv = 0.0f, float shownEv = 0.0f);
     // X14U (Dec 26): whether auto exposure (rawr AE, or the camera's own) has arrived, for the spot ring.
     void setRawrAeSettled(bool settled) noexcept;
     [[nodiscard]] bool exposureSettled() const;

@@ -189,7 +189,9 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
                               ae::filterPolicyForSpeed(context.video ? 0 : context.config.speed));
     controller->setRawrAeSettled(rawrAe_.settled());
     if (step) {
-        controller->setRawrAeRequest(step->request.shutterNs, step->request.iso, step->request.digitalGainEv);
+        controller->setRawrAeRequest(step->request.shutterNs, step->request.iso, step->request.digitalGainEv,
+                                     float(step->targetLogExposure -
+                                           std::log2(double(step->request.shutterNs) * double(step->request.iso))));
         motionFeed_.sendRaised();
         // Dec 16: what the highlights asked for and what the sensor got, when it moves by a quarter stop.
         if (std::abs(step->headroomEv - lastLoggedHeadroomEv_) >= 0.25f) {
@@ -274,6 +276,20 @@ float SessionFrameCallbacks::postGainFor(const rawrcam::metadata::FrameMetadataS
     // A tagged one-shot still at the repeating exposure gets the same gain
     // (photo = viewfinder, digital gain included); bracket frames keep their
     // own exposure for the merge.
+    // X14U (Dec 27): the first frames of a session on a carried-over exposure, before rawr AE has metered one: shown as
+    // bright as the last session was. Without it they came up to 4 stops too dark where the ISO was at its end.
+    if (const auto* controller = engine_->cameraControls_.controller();
+        controller && metadata.aeMode == 0 && !(metadata.optimizedStillRequestId && *metadata.optimizedStillRequestId != 0)) {
+        const auto context = controller->rawrAeContext();
+        const std::uint64_t generation = metadata.cameraContext ? metadata.cameraContext->cameraContextGeneration : 0;
+        if (context.seedGeneration != 0 && context.seedGeneration == generation) {
+            std::lock_guard<std::mutex> lock(rawrAeMutex_);
+            if (const auto exposure = rawrFrameExposure(metadata, context.reportedPerRequest);
+                exposure && !(rawrAe_.primed() && rawrAeCameraGeneration_ == generation))
+                return std::clamp(float(std::exp2(context.seedShownLog - exposure->logExposure())), 1.0f / 4.0f,
+                                  tonemap::kMaxAePostGain);
+        }
+    }
     if (rawrAeEngaged()) {
         const auto* controller = engine_->cameraControls_.controller();
         const auto exposure = rawrFrameExposure(metadata, controller->rawrAeContext().reportedPerRequest);

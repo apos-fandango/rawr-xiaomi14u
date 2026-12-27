@@ -2,14 +2,23 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "camera/CameraRouting.h"
 
-// X14U: a new session starts on rawr AE's last exposure instead of the camera's own AE, whose hand-over to rawr AE
-// half a second later shows as a flash (lens switch, Dec 23; Photo to Video and back, Dec 27).
+// X14U: no flash when a camera session starts (lens switch, Dec 23; Photo to Video and back, every other start, Dec 27).
+// The camera's own AE hands over to rawr AE about 0.4 s into a session. The new shutter then reaches the picture before
+// the new ISO does (1/100 ISO 1484 to 1/30 ISO 447: 130 ms about 1.7 stops too bright). So
+//  - a session starts on rawr AE's last exposure where that still fits (canCarryExposure, seedRawrAe), or
+//  - rawr AE first takes the camera's own exposure over unchanged, and moves from there (takeoverPair).
 namespace rawrcam::camera {
+
+/** How long rawr AE's last exposure stays a good start: after a longer break the light may be another one. */
+inline constexpr std::int64_t kCarryExposureMs = 30'000;
+/** The camera's own exposure is kept this long after its AE is switched off. */
+inline constexpr std::int64_t kTakeoverHoldMs = 250;
 
 /** Do two routes of one camera count ISO the same? The same sensor-mode keys and operating mode do, whatever the stream
  * (Photo's 4:3 RAW10 against the video lens's 16:9 RAW16 on the 1x), the limits or the aperture; DCG against no DCG or
@@ -29,6 +38,11 @@ namespace rawrcam::camera {
             return o->tag == k->tag && o->scope == k->scope && o->values == k->values;
         });
     });
+}
+
+/** Another lens (its ISO is its own, by the standard), or the same one counting ISO the same. */
+[[nodiscard]] inline bool canCarryExposure(const LensRoute& from, const LensRoute& to) {
+    return from.cameraId != to.cameraId || from.physicalCameraId != to.physicalCameraId || sameIsoScale(from, to);
 }
 
 struct RawrAePair {
@@ -54,6 +68,22 @@ struct RawrAeSeedLimits {
         std::clamp<double>(double(std::llround(wantIso)), isoLow, std::max(isoLow, limits.isoMax)));
     out.shutterNs = std::clamp<std::int64_t>(std::int64_t(double(longest) * (wantIso / double(out.iso))), shutterMin,
                                              longest);
+    return out;
+}
+
+/** The pair for the camera's running exposure ([iso] as reported, [reportedPerRequest] 0 = unknown) with its AE off;
+ * nullopt when the limits can't hold it: then a jump can't be avoided. */
+[[nodiscard]] inline std::optional<RawrAePair> takeoverPair(std::int64_t shutterNs, std::int32_t iso,
+                                                            double reportedPerRequest, const RawrAeSeedLimits& limits) {
+    if (shutterNs <= 0 || iso <= 0) return std::nullopt;
+    const double wantIso = double(iso) / (reportedPerRequest > 0.0 ? reportedPerRequest : 1.0);
+    RawrAePair out;
+    out.shutterNs = std::clamp(shutterNs, std::max<std::int64_t>(1, limits.shutterMinNs),
+                               std::max(std::max<std::int64_t>(1, limits.shutterMinNs), limits.shutterMaxNs));
+    out.iso = std::int32_t(std::clamp<double>(double(std::llround(wantIso)), std::max(1, limits.isoMin),
+                                              std::max(std::max(1, limits.isoMin), limits.isoMax)));
+    const double change = std::log2(double(out.shutterNs) * out.iso) - std::log2(double(shutterNs) * wantIso);
+    if (std::abs(change) > 0.15) return std::nullopt;
     return out;
 }
 }  // namespace rawrcam::camera

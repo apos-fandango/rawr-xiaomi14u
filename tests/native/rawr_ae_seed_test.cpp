@@ -50,6 +50,12 @@ int main() {
     fullSize.opMode = 33011;
     assert(!sameIsoScale(photo, fullSize));
 
+    // The exposure carries over to another lens, also 0.5x <-> 1x (one camera, two sensors); not to DCG on the same.
+    LensRoute wide = photoDcg;
+    wide.physicalCameraId = "3";
+    assert(!sameIsoScale(photo, wide) && canCarryExposure(photo, wide) && canCarryExposure(photo, video));
+    assert(!canCarryExposure(photoDcg, photo) && !canCarryExposure(photo, fullSize));
+
     const RawrAeSeedLimits stills{50, 3200, 36'044, 200'000'000};
     const RawrAePair last{30'000'000, 410};
     // Nothing changes: the same pair.
@@ -69,5 +75,15 @@ int main() {
     // Past the top ISO the shutter stays.
     p = seedRawrAe({30'000'000, 3000}, 1.0, 1.0, stills);
     assert(p.iso == 3200 && p.shutterNs == 30'000'000);
+
+    // Taking over from the camera's AE: exactly its exposure, the ISO in the request's count.
+    auto t = takeoverPair(10'000'000, 1484, 0.0, stills);
+    assert(t && t->shutterNs == 10'000'000 && t->iso == 1484);
+    t = takeoverPair(10'000'000, 800, 0.25, stills);
+    assert(t && t->iso == 3200);
+    // Past the limits: no exact hand-over; nothing measured yet: none either.
+    assert(!takeoverPair(10'000'000, 6400, 0.0, stills));
+    assert(!takeoverPair(50'000'000, 400, 0.0, {50, 3200, 36'044, 16'666'666}));
+    assert(!takeoverPair(0, 400, 0.0, stills) && !takeoverPair(10'000'000, 0, 0.0, stills));
     std::puts("rawr_ae_seed_test ok");
 }

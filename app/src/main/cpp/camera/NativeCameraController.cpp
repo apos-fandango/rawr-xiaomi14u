@@ -250,6 +250,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     std::atomic<bool> exposureHeld{false};  // X14U (Dec 25): lock-free for the frame lane
     std::atomic<bool> rawrAeSettled{false};
     std::atomic<float> rawrAeDigitalGainEv{0.0f};
+    std::atomic<float> rawrAeShownEv{0.0f};  // X14U: the shown exposure over the pair (gain and headroom)
     std::atomic<int32_t> rawrAeRequestIso{0};  // Dec 16: the latest rawr AE request ISO  // the latest rawr AE solution's gain past the analog maximum
     int64_t rawrAeHoldUntilMs = 0;  // X14U: live aperture change (guarded by mutex)
     // X14U (Dec 23, lens switch flash): the session's f-number, and whether rawr AE's pair is a seed carried over from
@@ -260,6 +261,9 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // X14U: rawr AE's last solved pair (it goes inactive when a session stops, before the restart that seeds from it).
     int64_t lastRawrAeExposureNs = 0;
     int32_t lastRawrAeSensitivity = 0;
+    int64_t lastRawrAeMs = 0;     // when rawr AE last ran
+    double rawrAeSeedShownLog = 0.0;  // the carried-over exposure as shown, log2(ns x ISO), while rawrAeSeeded
+    std::atomic<bool> cameraAeRunning{false};  // the latest frame ran the camera's own AE
     // Last mains flicker Camera2 detected (1 = 50 Hz, 2 = 60 Hz); sticky,
     // AE OFF frames may stop reporting it.
     std::atomic<int32_t> lastSceneFlicker{0};
@@ -1294,6 +1298,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         results.reset();
         sensitivityStartup.reset();
         rawrAePending.store(0, std::memory_order_relaxed);
+        rawrAeHoldUntilMs = 0;
+        cameraAeRunning.store(false, std::memory_order_relaxed);
         focusControls.reset(control);
         starting = true;
         LensRoute requestedRoute = *requested;
@@ -1410,32 +1416,44 @@ struct NativeCameraController::Impl final : CameraEventSink {
         // ~0.6 s). Rawr AE's last pair now carries over, scaled by the f-numbers and its digital gain: ISO first,
         // the shutter never longer than before (so the lens's slowest-shutter choice holds), the camera's limits.
         rawrAeSeeded = false;
-        // Same camera too (user: "at camera start" — a restart of the same lens began 40 ms where rawr AE ran 30 ms),
-        // where both sessions count ISO the same. Photo and Video on the 1x do (user, Dec 27: a flash 0.4 s after
-        // choosing Video, 1/100 ISO 1484 against rawr AE's 1/30 ISO 447); DCG on / off and 50 MP may not.
-        const bool seedRoute = !sameCameraRestart || (previousRoute && sameIsoScale(*previousRoute, route));
+        // Same camera too (user: "at camera start" — a restart of the same lens began 40 ms where rawr AE ran 30 ms).
+        // Dec 27 (user: a flash choosing Video, and maybe on returning to the app): every start where the last exposure
+        // still fits, in A, S and I; 0.5x <-> 1x are one camera here and were left out. DCG on / off, 50 MP, the first
+        // start and a long break start on the camera's own AE; takeOverCameraAeLocked keeps those from jumping.
+        const bool seedRoute = previousRoute && canCarryExposure(*previousRoute, route) &&
+                               monotonicMs() - lastRawrAeMs <= kCarryExposureMs;
         if (seedRoute && systemProperty("debug.rawr.ae_seed") != "0" &&
             lastRawrAeExposureNs > 0 && lastRawrAeSensitivity > 0 && rawrAeConfig.enabled &&
-            control.exposureMode == ExposureControlMode::Auto && control.capabilities.manualExposureSupported &&
+            control.exposureMode != ExposureControlMode::Manual && control.capabilities.manualExposureSupported &&
             control.capabilities.sensitivityMax > 0 && previousApertureF > 0.0 && sessionApertureF > 0.0 &&
             previousControl.flashMode != 1 && previousControl.flashMode != 2) {
-            const auto& caps = control.capabilities;
             const double gainEv = std::clamp<double>(rawrAeDigitalGainEv.load(std::memory_order_relaxed), 0.0, 4.0);
             const double ratio = (sessionApertureF / previousApertureF) * (sessionApertureF / previousApertureF);
-            const int videoFps = cadencePolicy.videoMode() ? cadencePolicy.videoFps() : 0;
-            const int64_t longest = videoFps > 0 ? std::min<int64_t>(1'000'000'000LL / videoFps, kViewfinderShutterMaxNs)
-                                                 : kViewfinderShutterMaxNs;
-            const auto [shutter, iso] =
-                seedRawrAe({lastRawrAeExposureNs, lastRawrAeSensitivity}, ratio, gainEv,
-                           {caps.sensitivityMin, caps.sensitivityMax, caps.exposureTimeMinNs, longest});
+            const auto [shutter, iso] = seedRawrAe({lastRawrAeExposureNs, lastRawrAeSensitivity}, ratio, gainEv,
+                                                   rawrAeSeedLimitsLocked());
+            const double wantedLog = std::log2(double(lastRawrAeExposureNs) * lastRawrAeSensitivity * ratio);
+            const double pairLog = std::log2(double(shutter) * iso);
             control.rawrAeActive = true;
             control.rawrAeExposureTimeNs = shutter;
             control.rawrAeSensitivity = iso;
             rawrAeSeeded = true;
+            // Shown as bright as before, also what the new pair can't hold (ISO at its end, a frame's time).
+            rawrAeSeedShownLog = wantedLog + double(rawrAeShownEv.load(std::memory_order_relaxed));
+            {
+                std::lock_guard<std::mutex> published(rawrAeContextMutex);
+                rawrAePublished.seedGeneration = deviceSession.generation();
+                rawrAePublished.seedShownLog = rawrAeSeedShownLog;
+            }
             diag("CAMERA_RAWR_AE_SEED lensId=" + route.lensId + " f=" + std::to_string(previousApertureF) + "->" +
                  std::to_string(sessionApertureF) + " gainEv=" + std::to_string(gainEv) + " iso=" +
                  std::to_string(lastRawrAeSensitivity) + "->" + std::to_string(iso) + " shutterNs=" +
-                 std::to_string(lastRawrAeExposureNs) + "->" + std::to_string(shutter));
+                 std::to_string(lastRawrAeExposureNs) + "->" + std::to_string(shutter) + " shownEv=" +
+                 std::to_string(rawrAeSeedShownLog - pairLog));
+            // From here on the last pair is this lens's: a start that has to be repeated carries it over again.
+            lastRawrAeExposureNs = shutter;
+            lastRawrAeSensitivity = iso;
+            rawrAeDigitalGainEv.store(float(std::max(0.0, wantedLog + gainEv - pairLog)), std::memory_order_relaxed);
+            rawrAeShownEv.store(float(rawrAeSeedShownLog - pairLog), std::memory_order_relaxed);
         }
         control.oisEnabled = oisEnabledPreference;
         control.faceDetectionEnabled = faceDetectionPreference;
@@ -2064,6 +2082,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
              frame.aeState == ACAMERA_CONTROL_AE_STATE_LOCKED ||
              frame.aeState == ACAMERA_CONTROL_AE_STATE_FLASH_REQUIRED || frame.aeState < 0);
         lastAeState.store(frame.aeState, std::memory_order_relaxed);
+        cameraAeRunning.store(frame.aeMode > ACAMERA_CONTROL_AE_MODE_OFF, std::memory_order_relaxed);
         const bool wasReady = sensitivityStartup.finished();
         syncSensitivityCacheLocked();
         const auto decision = sensitivityStartup.observe(frame, sensitivityProbeEligibleLocked(),
@@ -2588,6 +2607,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         }
         c.userEv = float(std::clamp(control.requestedEvSteps, caps.evMinSteps, caps.evMaxSteps)) * evStepEvLocked();
         c.reportedPerRequest = results.sensitivityReportedPerRequest().value_or(0.0);
+        c.seedGeneration = rawrAeSeeded && control.rawrAeActive ? deviceSession.generation() : 0;
+        c.seedShownLog = rawrAeSeedShownLog;
         c.manualActive = control.exposureMode == ExposureControlMode::Manual;
         c.manualExposureNs = control.requestedExposureTimeNs;
         c.manualIso = control.requestedExtendedSensitivity > 0 ? control.requestedExtendedSensitivity
@@ -2601,6 +2622,33 @@ struct NativeCameraController::Impl final : CameraEventSink {
             c.focusArea = normalizedRegion(deviceSession.cameraContext()->geometry, *af);
         std::lock_guard<std::mutex> published(rawrAeContextMutex);
         rawrAePublished = c;
+    }
+    // The viewfinder's limits for a carried-over exposure: in video the frame's time, the camera's ISO range.
+    RawrAeSeedLimits rawrAeSeedLimitsLocked() const {
+        const auto& caps = control.capabilities;
+        const int videoFps = cadencePolicy.videoMode() ? cadencePolicy.videoFps() : 0;
+        const int64_t longest = videoFps > 0 ? std::min<int64_t>(1'000'000'000LL / videoFps, kViewfinderShutterMaxNs)
+                                             : kViewfinderShutterMaxNs;
+        return {caps.sensitivityMin, caps.sensitivityMax, caps.exposureTimeMinNs, longest};
+    }
+    // X14U (Dec 27): the camera's own AE has been running and rawr AE has its first pair. Its AE goes off at the very
+    // exposure it runs; rawr AE's own follows a moment later (RawrAeSeed.h). `debug.rawr.ae_takeover 0` = at once.
+    bool takeOverCameraAeLocked() {
+        if (control.rawrAeActive || !cameraAeRunning.load(std::memory_order_relaxed) ||
+            systemProperty("debug.rawr.ae_takeover") == "0")
+            return false;
+        const auto pair = takeoverPair(control.appliedExposureTimeNs.value_or(0), control.appliedSensitivity.value_or(0),
+                                       results.sensitivityReportedPerRequest().value_or(0.0), rawrAeSeedLimitsLocked());
+        if (!pair) return false;
+        control.rawrAeActive = true;
+        control.rawrAeExposureTimeNs = pair->shutterNs;
+        control.rawrAeSensitivity = pair->iso;
+        rawrAeSeeded = false;
+        rawrAeHoldUntilMs = monotonicMs() + kTakeoverHoldMs;
+        rawrAePending.store(0, std::memory_order_relaxed);
+        diag("CAMERA_RAWR_AE_TAKEOVER iso=" + std::to_string(pair->iso) + " shutterNs=" + std::to_string(pair->shutterNs));
+        submitRepeatingLocked();
+        return true;
     }
     void applyRawrAeLocked() {
         // rawr S/I appear once the session's ISO coordinate is known.
@@ -2624,7 +2672,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             // X14U: a pair seeded from the previous lens holds until this lens's first solved pair, also while the new
             // session or its ISO coordinate isn't known yet (not while rawr AE stops applying: mode, flash, switch).
             if (rawrAeSeeded && control.rawrAeActive && rawrAeConfig.enabled &&
-                control.exposureMode == ExposureControlMode::Auto && control.flashMode != 1 && control.flashMode != 2)
+                control.exposureMode != ExposureControlMode::Manual && control.flashMode != 1 && control.flashMode != 2)
                 return;
             rawrAeSeeded = false;
             if (control.rawrAeActive) {
@@ -2634,6 +2682,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
             }
             return;
         }
+        if (takeOverCameraAeLocked()) return;
+        lastRawrAeMs = monotonicMs();
         if (control.rawrAeActive && control.rawrAeExposureTimeNs == exposure && control.rawrAeSensitivity == sensitivity) {
             rawrAeSeeded = false;
             return;
@@ -2962,11 +3012,13 @@ bool NativeCameraController::exposureSettled() const {
     return state == -1 || state == ACAMERA_CONTROL_AE_STATE_CONVERGED || state == ACAMERA_CONTROL_AE_STATE_LOCKED ||
            state == ACAMERA_CONTROL_AE_STATE_FLASH_REQUIRED;
 }
-void NativeCameraController::setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv) {
+void NativeCameraController::setRawrAeRequest(int64_t exposureTimeNs, int32_t sensitivity, float digitalGainEv,
+                                              float shownEv) {
     if (exposureTimeNs <= 0 || exposureTimeNs >= (int64_t(1) << 40) || sensitivity <= 0 || sensitivity > 0xFFFFFF)
         return;
     impl_->rawrAeDigitalGainEv.store(std::isfinite(digitalGainEv) ? std::max(0.0f, digitalGainEv) : 0.0f,
                                      std::memory_order_relaxed);
+    impl_->rawrAeShownEv.store(std::isfinite(shownEv) ? shownEv : 0.0f, std::memory_order_relaxed);
     impl_->rawrAeRequestIso.store(sensitivity, std::memory_order_relaxed);
     impl_->rawrAePending.store(uint64_t(exposureTimeNs) << 24 | uint64_t(sensitivity), std::memory_order_relaxed);
 }
