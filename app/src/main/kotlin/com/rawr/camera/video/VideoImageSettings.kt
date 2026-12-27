@@ -64,3 +64,17 @@ fun SettingsValues.toVideoImageSettings(): VideoImageSettings {
         videoDistortionCorrectionEnabled && on(VideoProfileFeature.LensCorrection)
     )
 }
+
+/**
+ * What the viewfinder and an idle recorder are given (Paulo Gonçalves, utalpt/rawr xiaomi-17u, 35ee48b6). The viewfinder
+ * takes its highlight method, threshold and compression from here, and in Photo it was given Video's: Photo's own values
+ * changed the photo and not the picture on screen. In Video, Video's; a take always gets [toVideoImageSettings].
+ */
+fun SettingsValues.toViewfinderImageSettings(): VideoImageSettings = toVideoImageSettings().let {
+    if (isVideo) it else it.copy(
+        highlightEnabled = photoHighlightEnabled,
+        highlightMethod = photoHighlightMethod,
+        highlightThreshold = photoHighlightThreshold,
+        highlightCompression = photoHighlightCompression
+    )
+}

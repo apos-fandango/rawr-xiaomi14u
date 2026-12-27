@@ -5,7 +5,7 @@ import com.rawr.camera.architecture.SetControlSurfaceStyle
 import com.rawr.camera.architecture.SyncToneControls
 import com.rawr.camera.model.CaptureMode
 import com.rawr.camera.settings.model.*
-import com.rawr.camera.video.toVideoImageSettings
+import com.rawr.camera.video.toViewfinderImageSettings
 import com.rawr.camera.video.VideoProfileFeature
 import com.rawr.camera.video.videoProfileAllows
 import kotlinx.coroutines.CoroutineScope
@@ -121,7 +121,7 @@ internal class CaptureSettingsSync(
             previewCoordinator.setHighlightReconstructionEnabled(it)
         }
         syncSetting({ it.videoProfileAllows(VideoProfileFeature.Dcp) }) { previewCoordinator.setVideoProfileDcp(it) }
-        syncSetting({ it.toVideoImageSettings() }) {
+        syncSetting({ it.toViewfinderImageSettings() }) {
             previewCoordinator.setVideoImageSettings(it)
             // FCC and defringe are part of the prewarmed pipeline.
             prewarmVideo()
