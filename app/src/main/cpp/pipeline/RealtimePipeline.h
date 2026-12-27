@@ -69,6 +69,11 @@ class RealtimePipeline final : public RealtimeResources {
     bool configureGeometry(uint64_t generation, uint32_t width, uint32_t height, uint32_t cfa, uint32_t cfaBlock,
                            uint32_t cfaQuality,
                            const std::array<float, 4>& black, float white, int sensorOrientationDegrees);
+    // X14U: a new camera session with the same picture size (another lens): the GPU parts stay, only what belongs to the
+    // session starts over. False: they have to be built.
+    bool reuseForSession(uint32_t width, uint32_t height, uint32_t cfaBlock, int sensorOrientationDegrees);
+    void configureSubmission();
+    [[nodiscard]] bool bridgeNeeded() const;
     void createFrameProcessor();
     void destroyCameraResources(bool preserveHqStill = false, bool teardownFilm = true) noexcept;
     void emit(const std::string& line) const;

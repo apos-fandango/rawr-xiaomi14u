@@ -122,6 +122,8 @@ class RawAhbImporter {
     // import is unavailable so the caller can fall back to the CPU upload.
     ImportedRaw& importRaw16Buffer(AHardwareBuffer* ahb, uint32_t expectedWidth, uint32_t expectedHeight);
     void clear() noexcept;
+    // X14U: clear() for users that live on: each entry is reported to the evict listener first. GPU idle.
+    void evictAll();
     size_t size() const noexcept { return imported_.size(); }
     // Told about an entry before eviction drops it, so per-import GPU state
     // (descriptor sets) can go with it. Called on the importing thread.

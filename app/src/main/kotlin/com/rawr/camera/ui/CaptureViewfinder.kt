@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,6 +36,7 @@ import com.rawr.camera.architecture.FocusAt
 import com.rawr.camera.architecture.ToggleMonitorPanel
 import com.rawr.camera.architecture.ToggleWhiteBalancePanel
 import com.rawr.camera.model.*
+import kotlin.math.roundToInt
 
 @Composable
 internal fun CaptureViewfinder(
@@ -107,7 +109,7 @@ internal fun CaptureViewfinder(
         contentAlignment = Alignment.Center
     ) {
         preview.content(Modifier.matchParentSize())
-        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, preview, Modifier.matchParentSize())
+        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, state.captureMode == CaptureMode.Video, preview, Modifier.matchParentSize())
         if (!preview.nativeContent) {
             MonitoringOverlay(state.armedOverlays, state.falseColorManual, Modifier.matchParentSize())
         }
@@ -426,6 +428,9 @@ private fun Offset.toNormalized(size: androidx.compose.ui.unit.IntSize) = Normal
  * picture, hiding the restart and the first frames' exposure, white balance and focus settling.
  * - Lens switch (tap, zoom lever, pinch across lenses; the lens id changes, so not DCG / 50 MP / aperture): the old
  *   lens's last picture, blurred, until the frames have stopped (the camera restarting) and 8 new ones arrived.
+ * - Photo <-> Video (Dec 27, user: "there is a transition and a flash"), where the lens runs another session for video:
+ *   the same. A lens that keeps running lets go after 0.4 s. The viewfinder changes shape there: the picture keeps its
+ *   own, cut to the new frame ([blurRect]).
  * - App start and wake: the picture from when the app last went to the background (kept on disk for a cold start),
  *   blurred, until 8 frames have arrived since.
  * Never longer than 1.2 s (1.5 s at start); then a 220 ms fade. `adb shell setprop debug.rawr.lens_blur 0` = off.
@@ -436,15 +441,20 @@ private object ViewfinderBlurMemory {
 }
 
 @Composable
-private fun LensSwitchBlur(lensId: String?, preview: CapturePreview, modifier: Modifier) {
+private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePreview, modifier: Modifier) {
     var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
-    val first = remember { booleanArrayOf(true) }
+    // The viewfinder's width / height now (0 = not laid out yet), and that of the picture in [shot] (0 = the frame's).
+    val shape = remember { floatArrayOf(0f) }
+    var shotShape by remember { mutableStateOf(0f) }
+    // Read while composing the change, before the new frame is laid out.
+    val shapeBefore = remember(isVideo) { shape[0] }
+    val shown = remember { arrayOf<Pair<String?, Boolean>?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val on = remember { com.rawr.camera.integration.DebugProps.int("debug.rawr.lens_blur", 1) != 0 }
     // Settled: (after a stall when asked) 8 new frames, or the cap.
-    suspend fun settleAndFade(waitForStall: Boolean, capMs: Long) {
+    suspend fun settleAndFade(waitForStall: Boolean, capMs: Long, stallWithinMs: Long = 700L) {
         val start = android.os.SystemClock.uptimeMillis()
         var last = preview.framesShown()
         var lastChange = start
@@ -455,7 +465,13 @@ private fun LensSwitchBlur(lensId: String?, preview: CapturePreview, modifier: M
             val now = android.os.SystemClock.uptimeMillis()
             val frames = preview.framesShown()
             if (frames != last) { last = frames; lastChange = now }
-            if (!counting && (now - lastChange >= 120L || now - start >= 700L)) { counting = true; from = frames }
+            if (!counting && now - lastChange >= 120L) { counting = true; from = frames }
+            // No stall: the camera went on running (or restarted faster than that).
+            if (!counting && now - start >= stallWithinMs) {
+                if (stallWithinMs < 700L) break
+                counting = true
+                from = frames
+            }
             if (counting && frames - from >= 8L) break
             if (now - start >= capMs) break
         }
@@ -490,28 +506,54 @@ private fun LensSwitchBlur(lensId: String?, preview: CapturePreview, modifier: M
         val bitmap = ViewfinderBlurMemory.last ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { android.graphics.BitmapFactory.decodeFile(ViewfinderBlurMemory.file(context).path) }.getOrNull()
         } ?: return@LaunchedEffect
+        shotShape = 0f
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
         settleAndFade(waitForStall = false, capMs = 1_500L)
     }
-    LaunchedEffect(lensId) {
-        if (first[0]) { first[0] = false; return@LaunchedEffect }
-        if (!on) return@LaunchedEffect
+    LaunchedEffect(lensId, isVideo) {
+        val before = shown[0]
+        shown[0] = lensId to isVideo
+        if (before == null || !on) return@LaunchedEffect
+        val modeOnly = before.first == lensId
+        val turned = before.second != isVideo
         val got = kotlinx.coroutines.CompletableDeferred<android.graphics.Bitmap?>()
         preview.snapshot { got.complete(it) }
         val bitmap = kotlinx.coroutines.withTimeoutOrNull(150L) { got.await() }
         if (bitmap == null) { shot = null; return@LaunchedEffect }
+        shotShape = if (turned) shapeBefore else 0f
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
-        settleAndFade(waitForStall = true, capMs = 1_200L)
+        settleAndFade(waitForStall = true, capMs = 1_200L, stallWithinMs = if (modeOnly) 400L else 700L)
     }
-    shot?.let {
-        androidx.compose.foundation.Image(
-            it, contentDescription = null,
-            modifier = modifier
-                .graphicsLayer { this.alpha = alpha.value }
-                .blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle),
-            contentScale = androidx.compose.ui.layout.ContentScale.FillBounds
-        )
+    Box(modifier.onSizeChanged { if (it.height > 0) shape[0] = it.width.toFloat() / it.height }) {
+        shot?.let { picture ->
+            androidx.compose.foundation.Canvas(
+                Modifier.matchParentSize()
+                    .graphicsLayer { this.alpha = alpha.value }
+                    .blur(24.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
+            ) {
+                val r = blurRect(size.width, size.height, shotShape)
+                clipRect {
+                    drawImage(
+                        picture,
+                        dstOffset = androidx.compose.ui.unit.IntOffset(r.left.roundToInt(), r.top.roundToInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(r.width.roundToInt(), r.height.roundToInt())
+                    )
+                }
+            }
+        }
     }
+}
+
+/**
+ * Where a picture of [shape] (width / height; 0 = as the frame) goes in a [width] x [height] frame: all of the frame
+ * covered, the picture in its own shape, centred. The copy itself is squeezed to the frame it was read in, so it is
+ * drawn back to [shape] whatever its size in pixels.
+ */
+internal fun blurRect(width: Float, height: Float, shape: Float): androidx.compose.ui.geometry.Rect {
+    if (shape <= 0f || width <= 0f || height <= 0f) return androidx.compose.ui.geometry.Rect(0f, 0f, width, height)
+    val w = maxOf(width, height * shape)
+    val h = w / shape
+    return androidx.compose.ui.geometry.Rect((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
 }

@@ -197,6 +197,41 @@ void RealtimePipeline::setScopeDeviceRotationDegrees(int rotation) {
     scopeDeviceRotationDegrees_ = ((rotation % 360) + 360) % 360;
     realtime_.setScopeDeviceRotationDegrees(scopeDeviceRotationDegrees_);
 }
+bool RealtimePipeline::bridgeNeeded() const {
+    const bool bufferImportCapable =
+        (vulkanContext_.ahbExternalBufferFeatures() & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) != 0;
+    const uint32_t diagMode = realtime_.diagnosticMode();
+    return !realtime_.experimentalZeroCopy() || !bufferImportCapable ||
+           (capturePort_.multiframeEnabled() && (!ringDirectEnabled() || diagMode != 0u)) || diagMode == 6u ||
+           diagMode == 9u || (diagMode >= 11u && diagMode <= 16u);
+}
+void RealtimePipeline::configureSubmission() {
+    pipeline::FrameSubmitConfiguration submitConfig{
+        generation_, rawWidth_, rawHeight_, previewWidth_, previewHeight_, cfa_, cfaBlock_, cfaQuality_,
+        sensorOrientationDegrees_,
+        realtime_.diagnosticMode(), realtime_.experimentalZeroCopy(), realtime_.lensShadingCorrectionEnabled()};
+    submitConfig.rawPackedBits = rawPackedBits_;
+    realtime_.configure(submitConfig);
+    realtime_.setDisplayRotationDegrees(displayRotationDegrees_);
+    realtime_.setScopeDeviceRotationDegrees(scopeDeviceRotationDegrees_);
+}
+bool RealtimePipeline::reuseForSession(uint32_t width, uint32_t height, uint32_t cfaBlock,
+                                       int sensorOrientationDegrees) {
+    // `adb shell setprop debug.rawr.reuse_gpu 0` builds everything anew for each session, as before Dec 27.
+    char value[PROP_VALUE_MAX]{};
+    if (__system_property_get("debug.rawr.reuse_gpu", value) > 0 && value[0] == '0') return false;
+    if (!configured_ || width != rawWidth_ || height != rawHeight_ || cfaBlock != 1u || cfaBlock_ != 1u ||
+        sensorOrientationDegrees != sensorOrientationDegrees_ || realtime_.diagnosticMode() != 0u || bridgeNeeded() ||
+        !rawPreview_ || !rawAhbImporter_ || !frameProcessor_ || !dynamicRange_ || !look_.tone())
+        return false;
+    // The old camera's buffers go, with the descriptor sets that read them.
+    realtime_.resetConfiguration();
+    rawAhbImporter_->evictAll();
+    // Local tone's running statistics are the old lens's.
+    for (uint32_t i = 0; i < imaging::kRealtimeFramesInFlight; ++i) dynamicRange_->skip(i);
+    createFrameProcessor();
+    return true;
+}
 bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, uint32_t height, uint32_t cfa,
                                          uint32_t cfaBlock, uint32_t cfaQuality, const std::array<float, 4>& black, float white, int sensorOrientationDegrees) {
     bool oldResourcesDestroyed = false;
@@ -228,9 +263,24 @@ bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, ui
         SESSION_LOGI("GEOMETRY_GPU_WAIT_DONE generation=%llu", static_cast<unsigned long long>(generation));
         realtime_.releaseCompletedSlots(true);
         emit("GEOMETRY_SLOTS_RELEASED generation=" + std::to_string(generation));
+        oldResourcesDestroyed = true;  // from here on a failure takes the parts down
+        if (reuseForSession(width, height, cfaBlock, sensorOrientationDegrees)) {
+            generation_ = generation;
+            cfa_ = cfa;
+            cfaQuality_ = cfaQuality;
+            black_ = black;
+            white_ = white;
+            rawCpuCopyProbe_.configure(width, height);
+            capturePort_.configureStillSnapshot(width, height, generation);
+            configureSubmission();
+            emit("CAMERA_CONFIG_REUSED generation=" + std::to_string(generation_) + " raw=" + std::to_string(rawWidth_) +
+                 "x" + std::to_string(rawHeight_) + " cfa=" + std::to_string(cfa_));
+            SESSION_LOGI("configured generation=%llu RAW=%ux%u reused=1 CFA=%u white=%.1f black=%.1f",
+                         static_cast<unsigned long long>(generation_), rawWidth_, rawHeight_, cfa_, white_, black_[0]);
+            return true;
+        }
         destroyCameraResources(preserveHqStillAcrossReconfigure, /*teardownFilm=*/false);
         emit("GEOMETRY_RESOURCES_DESTROYED generation=" + std::to_string(generation));
-        oldResourcesDestroyed = true;
 
         generation_ = generation;
         rawWidth_ = width;
@@ -318,10 +368,7 @@ bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, ui
         const bool bufferImportCapable =
             (vulkanContext_.ahbExternalBufferFeatures() & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) != 0;
         const uint32_t diagMode = realtime_.diagnosticMode();
-        const bool bridgeNeeded = !realtime_.experimentalZeroCopy() || !bufferImportCapable ||
-                                  (capturePort_.multiframeEnabled() && (!ringDirectEnabled() || diagMode != 0u)) ||
-                                  diagMode == 6u ||
-                                  diagMode == 9u || (diagMode >= 11u && diagMode <= 16u);
+        const bool bridgeNeeded = this->bridgeNeeded();
         if (audit_) {
             audit_(std::string("FRAME_SLOTS_BRIDGE_COPY ") + (bridgeNeeded ? "retained" : "released") +
                    " bufferImportCapable=" + (bufferImportCapable ? "yes" : "no") + " multiframe=" +
@@ -407,14 +454,7 @@ bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, ui
         }
 
         configured_ = true;
-        pipeline::FrameSubmitConfiguration submitConfig{
-            generation_, rawWidth_, rawHeight_, previewWidth_, previewHeight_, cfa_, cfaBlock_, cfaQuality_,
-            sensorOrientationDegrees_,
-            realtime_.diagnosticMode(), realtime_.experimentalZeroCopy(), realtime_.lensShadingCorrectionEnabled()};
-        submitConfig.rawPackedBits = rawPackedBits_;
-        realtime_.configure(submitConfig);
-        realtime_.setDisplayRotationDegrees(displayRotationDegrees_);
-        realtime_.setScopeDeviceRotationDegrees(scopeDeviceRotationDegrees_);
+        configureSubmission();
 
         if (audit_) {
             audit_("PIPELINE_CONFIGURED generation=" + std::to_string(generation_) +

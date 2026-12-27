@@ -361,6 +361,11 @@ void RawAhbImporter::clear() noexcept {
     imported_.clear();
     lastUse_.clear();
 }
+void RawAhbImporter::evictAll() {
+    if (evictListener_)
+        for (const auto& entry : imported_) evictListener_(entry.second.raw);
+    clear();
+}
 void RawAhbImporter::touch(uintptr_t key) { lastUse_[key] = std::chrono::steady_clock::now(); }
 void RawAhbImporter::evictIdleEntry() {
     if (imported_.size() < 16u) return;
