@@ -35,21 +35,31 @@ fun SettingsRoute(
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val haptics = rememberSettingsHaptics()
-    CompositionLocalProvider(LocalSettingsHaptics provides haptics, LocalLensHardware provides lensHardware) {
-        SettingsScreen(
-            state = state,
-            dispatch = controller::dispatch,
-            onExitSettings = onExitSettings,
-            onImportLut = onImportLut,
-            onImportGpuDriver = onImportGpuDriver,
-            onPickSaveDirectory = onPickSaveDirectory,
-            onExportDiagnosticsBundle = onExportDiagnosticsBundle,
-            onExportBackup = onExportBackup,
-            onImportBackup = onImportBackup,
-            onRequestSaveNotificationPermission = onRequestSaveNotificationPermission
-        )
+    SettingsTheme(state) {
+        CompositionLocalProvider(LocalSettingsHaptics provides haptics, LocalLensHardware provides lensHardware) {
+            SettingsScreen(
+                state = state,
+                dispatch = controller::dispatch,
+                onExitSettings = onExitSettings,
+                onImportLut = onImportLut,
+                onImportGpuDriver = onImportGpuDriver,
+                onPickSaveDirectory = onPickSaveDirectory,
+                onExportDiagnosticsBundle = onExportDiagnosticsBundle,
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup,
+                onRequestSaveNotificationPermission = onRequestSaveNotificationPermission
+            )
+        }
     }
 }
+
+/** X14U: the menu in the accent of the style chosen in it, at once (not the capture screen's, which rests behind). */
+@Composable
+internal fun SettingsTheme(state: SettingsUiState, content: @Composable () -> Unit) =
+    com.rawr.camera.ui.CaptureTheme(
+        accent = com.rawr.camera.ui.CaptureColors.accentOf(state.values.controlSurfaceStyle),
+        content = content
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

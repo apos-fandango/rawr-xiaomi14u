@@ -16,7 +16,6 @@ import com.rawr.camera.settings.architecture.SettingsDispatch
 import com.rawr.camera.settings.fixtures.SettingsFixtures
 import com.rawr.camera.settings.model.AccentSettings
 import com.rawr.camera.ui.CaptureColors
-import com.rawr.camera.ui.CaptureTheme
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -44,7 +43,7 @@ class StyleAccentTest {
         var menu = Color.Unspecified
         compose.setContent {
             var state by remember { mutableStateOf(SettingsFixtures.initialState()) }
-            CaptureTheme {
+            SettingsTheme(state) {
                 menu = MaterialTheme.colorScheme.primary
                 ControlStyleSettings(state, SettingsDispatch { action ->
                     if (action is SetControlSurfaceStyle) state = state.copy(values = state.values.copy(controlSurfaceStyle = action.style))
@@ -53,6 +52,9 @@ class StyleAccentTest {
         }
         for ((name, accent) in listOf("Classic" to 0xFFE8763E, "Bronze" to 0xFFFFC846, "Minimal" to 0xFFE06A61)) {
             compose.onNodeWithText(name).performClick()
+            compose.waitForIdle()
+            // The capture screen behind still shows the style it had; the menu doesn't care.
+            compose.runOnIdle { CaptureColors.follow(ControlSurfaceStyle.Basic) }
             compose.waitForIdle()
             assertEquals(Color(accent), menu, name)
         }

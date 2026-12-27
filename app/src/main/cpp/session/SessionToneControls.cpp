@@ -101,10 +101,9 @@ void SessionEngine::setViewfinderZoom(float crop) {
     viewfinderZoom_.store(crop, std::memory_order_relaxed);
     // Mid lens switch: the new crop waits for the new camera's frames (the old lens's last frames, still being
     // developed, flashed at the new crop: 3.2x framing going up past 5x, ~7.5x coming back).
-    if (zoomSwitchFromGeneration_ != 0 && cameraSetupGeneration_ <= zoomSwitchFromGeneration_) {
-        realtime_.coordinator().setViewfinderZoomAfter(crop, zoomSwitchFromGeneration_);
+    if (const uint64_t leaving = lensSwitchZoom_.holdThrough(cameraSetupGeneration_); leaving != 0) {
+        realtime_.coordinator().setViewfinderZoomAfter(crop, leaving);
     } else {
-        zoomSwitchFromGeneration_ = 0;
         realtime_.coordinator().setViewfinderZoom(crop);
     }
     monitoringCoordinator_.scopes().setFocusZoom(crop);
@@ -113,12 +112,12 @@ void SessionEngine::setViewfinderZoom(float crop) {
 
 void SessionEngine::armZoomForLensSwitch() {
     std::lock_guard<std::mutex> lock(mu_);
-    zoomSwitchFromGeneration_ = std::max<uint64_t>(cameraSetupGeneration_, 1);
+    lensSwitchZoom_.begin(cameraSetupGeneration_);
 }
 
 void SessionEngine::disarmZoomForLensSwitch() {
     std::lock_guard<std::mutex> lock(mu_);
-    zoomSwitchFromGeneration_ = 0;
+    lensSwitchZoom_.cancel();
 }
 
 void SessionEngine::setColorMode(const std::string& mode) {

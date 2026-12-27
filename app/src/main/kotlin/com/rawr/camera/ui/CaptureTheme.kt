@@ -23,13 +23,13 @@ private fun ExposeTestTags(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun CaptureTheme(content: @Composable () -> Unit) {
+fun CaptureTheme(accent: androidx.compose.ui.graphics.Color = CaptureColors.Accent, content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme =
             darkColorScheme(
                 background = CaptureColors.Background,
                 surface = CaptureColors.Surface,
-                primary = CaptureColors.Accent,
+                primary = accent,
                 secondary = CaptureColors.AccentSoft,
                 surfaceContainerLow =
                     androidx.compose.ui.graphics

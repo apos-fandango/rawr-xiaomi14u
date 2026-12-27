@@ -197,7 +197,6 @@ private fun FalseColourLegend() {
 
 @Composable
 internal fun ControlStyleSettings(state: SettingsUiState, dispatch: SettingsDispatch) {
-    androidx.compose.runtime.SideEffect { com.rawr.camera.ui.CaptureColors.follow(state.values.controlSurfaceStyle) }
     val haptics = LocalSettingsHaptics.current
     SettingsPageContainer {
         SettingsGroup(

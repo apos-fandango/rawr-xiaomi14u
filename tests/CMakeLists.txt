@@ -86,6 +86,8 @@ rawr_test(rawr_auto_exposure_test
 rawr_test(image_resample_test
   "${RAWR_ROOT}/tests/native/image_resample_test.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/encoding/jpeg/ImageResample.cpp")
+rawr_test(lens_switch_zoom_test
+  "${RAWR_ROOT}/tests/native/lens_switch_zoom_test.cpp")
 rawr_test(scene_motion_test
   "${RAWR_ROOT}/tests/native/scene_motion_test.cpp")
 rawr_test(camera_focus_controls_test

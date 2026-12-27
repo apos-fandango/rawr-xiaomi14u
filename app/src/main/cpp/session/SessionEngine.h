@@ -38,6 +38,7 @@
 #include "pipeline/FrameSubmitCoordinator.h"
 #include "pipeline/PreviewLookController.h"
 #include "pipeline/RealtimePipeline.h"
+#include "session/LensSwitchZoom.h"
 #include "session/StarPeakSampler.h"
 #include "presentation/PresentationSurface.h"
 #include "presentation/SwapchainRenderer.h"
@@ -340,8 +341,7 @@ class SessionEngine {
     uint32_t videoCropOutWidth_ = 0;
     uint32_t videoCropOutHeight_ = 0;
     std::atomic<float> viewfinderZoom_{1.0f};
-    // X14U lens switch: the camera generation the switch leaves (0 = none pending).
-    uint64_t zoomSwitchFromGeneration_ = 0;
+    LensSwitchZoom lensSwitchZoom_;  // (mu_)
     rawrcam::diagnostics::PipelineDiagnostics pipelineDiagnostics_{
         [this](const std::string& line) { appendDiagnostic(line); }};
     capture::CaptureCoordinator capture_{

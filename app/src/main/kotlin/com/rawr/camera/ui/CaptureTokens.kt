@@ -14,10 +14,7 @@ internal object CaptureColors {
     var classic by androidx.compose.runtime.mutableStateOf(false)
         private set
 
-    /**
-     * The style whose own colours are in use. The capture screen follows its style, and so does Settings → Control Style:
-     * the capture screen rests behind it, so "Style default" showed the previous style's accent there (user, Dec 27).
-     */
+    /** The capture screen's style, whose own colours are in use there. */
     fun follow(style: com.rawr.camera.model.ControlSurfaceStyle) {
         ClassicColors.bronze = style == com.rawr.camera.model.ControlSurfaceStyle.Bronze
         classic = ClassicColors.bronze || style == com.rawr.camera.model.ControlSurfaceStyle.Classic
@@ -27,6 +24,17 @@ internal object CaptureColors {
     /** The accent chosen in Settings (Control Style → Accent), else the style's own: coral, Classic orange, Bronze amber. */
     val Accent: Color get() = com.rawr.camera.settings.model.AccentSettings.choice.argb?.let { Color(it) }
         ?: if (classic) ClassicColors.Accent else Coral
+
+    /**
+     * The same accent for a [style] read from the settings. The menu uses this: the capture screen, which sets
+     * [classic], rests behind it, so "Style default" kept the previous style's accent there (user, Dec 27).
+     */
+    fun accentOf(style: com.rawr.camera.model.ControlSurfaceStyle): Color =
+        com.rawr.camera.settings.model.AccentSettings.choice.argb?.let { Color(it) } ?: when (style) {
+            com.rawr.camera.model.ControlSurfaceStyle.Bronze -> ClassicColors.BronzeAccent
+            com.rawr.camera.model.ControlSurfaceStyle.Classic -> ClassicColors.ClassicAccent
+            else -> Coral
+        }
     val AccentSoft = Color(0xFFF2C7AA)
     val Danger = Color(0xFFFF6961)
     val Success = Color(0xFF65D17A)
