@@ -303,6 +303,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (!retireSessionLocked(lock, stopRetireTimeout(), "CAMERA_STOP")) {
             forceRetireSessionLocked(lock, "CAMERA_STOP");
         }
+        lastRawrAeMs = 0;  // left the app: the light may be another one when it comes back (RawrAeSeed.h)
         teardownCameraResourcesLocked(lock);
     }
 
@@ -1419,8 +1420,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         // Same camera too (user: "at camera start" — a restart of the same lens began 40 ms where rawr AE ran 30 ms).
         // Dec 27 (user: a flash choosing Video, and maybe on returning to the app): every start where the last exposure
         // still fits, in A, S and I; 0.5x <-> 1x are one camera here and were left out. DCG on / off, 50 MP, the first
-        // start and a long break start on the camera's own AE; takeOverCameraAeLocked keeps those from jumping.
-        const bool seedRoute = previousRoute && canCarryExposure(*previousRoute, route) &&
+        // start and coming back to the app start on the camera's own AE, which meters the light there is; takeOverCameraAeLocked keeps those from jumping.
+        const bool seedRoute = previousRoute && canCarryExposure(*previousRoute, route) && lastRawrAeMs > 0 &&
                                monotonicMs() - lastRawrAeMs <= kCarryExposureMs;
         if (seedRoute && systemProperty("debug.rawr.ae_seed") != "0" &&
             lastRawrAeExposureNs > 0 && lastRawrAeSensitivity > 0 && rawrAeConfig.enabled &&

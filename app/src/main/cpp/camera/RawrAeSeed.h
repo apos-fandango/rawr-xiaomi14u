@@ -15,8 +15,10 @@
 //  - rawr AE first takes the camera's own exposure over unchanged, and moves from there (takeoverPair).
 namespace rawrcam::camera {
 
-/** How long rawr AE's last exposure stays a good start: after a longer break the light may be another one. */
-inline constexpr std::int64_t kCarryExposureMs = 30'000;
+/** How long rawr AE's last exposure stays a good start: only while the camera restarts under the user's hands (another
+ * lens, Photo to Video). After any break the light may be another one: starts carried over up to 5.5 stops off in the
+ * logs, while the camera's own AE had measured the light by its first frame. Coming back to the app never carries over. */
+inline constexpr std::int64_t kCarryExposureMs = 3'000;
 /** The camera's own exposure is kept this long after its AE is switched off. */
 inline constexpr std::int64_t kTakeoverHoldMs = 250;
 
