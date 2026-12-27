@@ -98,6 +98,7 @@ rawrcam_module(develop
   SOURCES
     develop/SharedHighlightRuntime.cpp
     develop/HotPixelConceal.cpp
+    develop/HotPixelLearn.cpp
     develop/HotPixelMemory.cpp
     develop/DevelopContextBuilder.cpp
     develop/demosaic/AmazeStillProcessor.cpp

@@ -10,9 +10,13 @@
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
+#include "develop/HotPixelConceal.h"
+#include "develop/HotPixelLearn.h"
+#include "develop/HotPixelMemory.h"
 #include "encoding/dng/DngMetadataAdapter.h"
 #include "encoding/dng/DngThumbnail.h"
 
@@ -114,6 +118,35 @@ bool thumbnailEnabled() {
     return !(__system_property_get("debug.rawr.dng_thumb", value) > 0 && value[0] == '0');
 }
 
+// Dec 27 (user): the hot pixel search of a photo that has no JPEG to do it. One at a time: DNG-only photos are written
+// up to three side by side, and the search takes every core for a moment. Never costs the DNG.
+void learnHotPixels(const rawrcam::imaging::RawSnapshot& frame) {
+    const auto& m = frame.metadata;
+    if (!m.cameraContext || !m.hotPixelMap.empty() || frame.raw16.empty() ||
+        frame.width * sizeof(uint16_t) != frame.packedRowStrideBytes)
+        return;
+    static std::mutex one;
+    std::lock_guard<std::mutex> lock(one);
+    try {
+        const auto start = std::chrono::steady_clock::now();
+        float black = 0.0f;
+        for (const float b : m.blackLevelPhysicalRggb) black += b * 0.25f;
+        const auto& camera = *m.cameraContext;
+        const std::string mapKey = camera.lensId.empty() ? camera.cameraId : camera.lensId;
+        const auto candidates = rawrcam::develop::findStandoutCandidates(frame.raw16, frame.width, frame.height, black,
+                                                                         m.effectiveWhiteLevel);
+        const auto known = rawrcam::develop::learnHotPixelsFromPhoto(rawrcam::develop::HotPixelMemory::filesDir(), mapKey,
+                                                                     frame.raw16, frame.width, frame.height, black,
+                                                                     m.effectiveWhiteLevel, candidates);
+        __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
+                            "DNG_HOT_LEARN requestId=%llu lens=%s candidates=%zu learned=%zu ms=%.0f",
+                            static_cast<unsigned long long>(frame.requestId), mapKey.c_str(), candidates.size() / 2,
+                            known.size() / 2,
+                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    } catch (...) {
+    }
+}
+
 std::string errorText(const tinydng_error& e) {
     return e.message[0] ? std::string("tinydng: ") + e.message : std::string("tinydng_write_failed");
 }
@@ -150,6 +183,7 @@ bool DngCaptureWriter::start(std::shared_ptr<const rawrcam::imaging::RawSnapshot
             double pwriteMs = 0.0;
 #endif
             try {
+                if (context.learnHotPixels) learnHotPixels(*frame);
                 diagnostics::CaptureStageTimer metadataTiming("dng_metadata_adapt", frame->requestId);
                 std::string adaptError;
                 auto params = makeTinyDngWriteParams(*frame, context, &adaptError);

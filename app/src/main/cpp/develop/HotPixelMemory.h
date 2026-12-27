@@ -20,6 +20,7 @@ std::vector<std::int32_t> learn(const std::string& filesDir, const std::string& 
 
 // Dec 11: the files dir for [known] (set once by the session at start).
 void setFilesDir(const std::string& filesDir);
+std::string filesDir();
 
 // The sites learned so far for this camera and size (seen in at least [minHits] photos), without counting anything:
 // the DNG writer fixes them in the RAW data. Empty before setFilesDir or with no map.

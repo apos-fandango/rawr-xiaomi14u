@@ -131,6 +131,11 @@ void setFilesDir(const std::string& filesDir) {
     gFilesDir = filesDir;
 }
 
+std::string filesDir() {
+    std::lock_guard<std::mutex> lock(gMutex);
+    return gFilesDir;
+}
+
 std::vector<std::int32_t> known(const std::string& cameraId, std::uint32_t width, std::uint32_t height, int minHits) {
     std::vector<std::int32_t> out;
     std::lock_guard<std::mutex> lock(gMutex);

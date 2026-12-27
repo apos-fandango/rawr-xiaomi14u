@@ -14,6 +14,7 @@
 
 #include "capture/persistence/FrameRecipe.h"
 #include "tonemap/ColorRenderProfile.h"
+#include "develop/HotPixelLearn.h"
 #include "develop/render/DenoiseProfile.h"
 #include "encoding/jpeg/JpegPublicDescription.h"
 
@@ -29,6 +30,7 @@ bool SingleFrameCaptureOutputs::validate(const encoding::dng::DngCaptureContext&
 void SingleFrameCaptureOutputs::accept(encoding::dng::DngCaptureContext dng, JpegCaptureRequest jpeg,
                                        bool jpegRequested) {
     dng_ = std::move(dng);
+    dng_->learnHotPixels = !jpegRequested && dng_->sourceRole == "single" && !develop::isRunFrameName(dng_->displayName);
     if (jpegRequested) jpeg_ = std::move(jpeg);
 }
 void SingleFrameCaptureOutputs::resolveOutputGamut(tonemap::TonemapParams& tone, bool filmEnabled) {

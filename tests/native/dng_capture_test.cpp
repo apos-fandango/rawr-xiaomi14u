@@ -1,3 +1,5 @@
+#include "develop/HotPixelConceal.h"
+#include "develop/HotPixelLearn.h"
 #include "develop/HotPixelMemory.h"
 #include <cstdlib>
 #include <cstdio>
@@ -180,6 +182,47 @@ int main() {
         if (!params || params->dngHotPixelsFixed != 0) return 125;
         hpm::setFilesDir("");
         std::cout << "DNG_CAPTURE_LEARNED_HOT_PIXELS_PASS\n";
+    }
+
+    {
+        // Dec 27: a photo saved as DNG only teaches as the JPEG does: two photos, or one with the lens covered.
+        namespace dev = rawrcam::develop;
+        char dirTemplate[] = "/tmp/rawr_learn_XXXXXX";
+        const char* dir = mkdtemp(dirTemplate);
+        if (!dir) return 130;
+        constexpr uint32_t W = 128, H = 96;
+        std::vector<uint8_t> raw(W * H * 2);
+        auto* px = reinterpret_cast<uint16_t*>(raw.data());
+        const auto fill = [&](uint16_t level) {
+            for (size_t i = 0; i < W * H; ++i) px[i] = uint16_t(level + (i * 7919u) % 5u);
+            px[40 * W + 50] = uint16_t(level + 3000);
+        };
+        const auto learn = [&] {
+            return dev::learnHotPixelsFromPhoto(dir, "main", raw, W, H, 64.f, 16383.f,
+                                                dev::findStandoutCandidates(raw, W, H, 64.f, 16383.f));
+        };
+        fill(2000);
+        if (!learn().empty()) return 131;                             // one photo proves nothing
+        if (learn() != std::vector<int32_t>{50, 40}) return 132;      // the same site again does
+        std::remove((std::string(dir) + "/hot_pixels/main_128x96.bin").c_str());
+        const auto arm = [&] { if (FILE* f = std::fopen(dev::HotPixelMemory::teachFlagPath(dir).c_str(), "w")) std::fclose(f); };
+        const auto answer = [&] {
+            char text[64] = {};
+            if (FILE* f = std::fopen(dev::HotPixelMemory::teachResultPath(dir).c_str(), "r")) {
+                if (!std::fgets(text, sizeof(text), f)) text[0] = 0;
+                std::fclose(f);
+            }
+            return std::string(text);
+        };
+        arm();
+        if (!learn().empty() || answer() != "bright main 0\n") return 133;  // a lit photo is refused, and counts once
+        std::remove((std::string(dir) + "/hot_pixels/main_128x96.bin").c_str());
+        fill(64);
+        arm();
+        if (learn() != std::vector<int32_t>{50, 40} || answer() != "ok main 1\n") return 134;  // covered: at once
+        if (!dev::isRunFrameName("RAWR_TRAILS_20261217_232809_001.dng") || dev::isRunFrameName("RAWR_20261227_091600_123.dng"))
+            return 135;
+        std::cout << "DNG_ONLY_HOT_PIXEL_LEARN_PASS\n";
     }
 
     // Lens identity follows the physical module, not the crop or RAW pixel scale.

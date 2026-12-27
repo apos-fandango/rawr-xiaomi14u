@@ -73,6 +73,9 @@ struct DngCaptureContext {
     // reference frame's sensor profile, which describes one frame (and on some devices not even that). The
     // scale above and the sensor profile remain the fallback when the mosaic cannot be measured.
     bool measureNoiseProfile = false;
+    // Dec 27 (user): a single photo saved as DNG only: the writer looks for hot pixels to learn first (the JPEG does
+    // it otherwise), so one seen for the second time is already fixed in this file. Not persisted.
+    bool learnHotPixels = false;
     bool reconstructedGeometry = false;       // merged CFA is a synthesized output grid, not sensor-pixel geometry
     // The app's own lens-shading decision for this capture (develop setting
     // lensShadingCorrectionEnabled). It no longer gates the DNG: the stored CFA
