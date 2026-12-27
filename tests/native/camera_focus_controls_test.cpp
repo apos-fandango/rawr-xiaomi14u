@@ -307,6 +307,21 @@ void spotMeteringOwnership() {
     assert(spot.point().x == 0 && spot.point().y == 1);
 }
 
+// X14U: a session that starts for video runs at the video rate from its first request (videoMode follows later).
+void videoCadenceFromTheStart() {
+    auto state = controls();
+    state.capabilities.aeTargetFpsRanges = {{15, 30}, {30, 30}};
+    state.autoMinFps = 30;
+    assert(!cameraTargetFpsRange(state, false));
+    state.videoCadence = true;
+    assert(cameraTargetFpsRange(state, false) == (std::array<int32_t, 2>{30, 30}));
+    const auto first = cameraTargetFpsRange(state, false);
+    state.videoMode = true;
+    assert(cameraTargetFpsRange(state, false) == first);  // the first control tick changes nothing
+    state.videoPreviewFps = 24;
+    assert(!cameraTargetFpsRange(state, false));  // idle video at a fixed 24 killed the camera
+}
+
 void sharedRequestCadence() {
     auto state = controls();
     assert(cameraTargetFpsRange(state, false) == (std::array<int32_t, 2>{15, 30}));
@@ -366,5 +381,6 @@ int main() {
     smallEyeMotionAndSwitch();
     spotMeteringOwnership();
     sharedRequestCadence();
+    videoCadenceFromTheStart();
     std::cout << "CAMERA_FOCUS_CONTROLS_PASS\n";
 }

@@ -195,6 +195,9 @@ struct CameraControlState {
     // controller mutex alongside requested/applied camera state.
     bool videoMode = false;
     int videoPreviewFps = 30;
+    // X14U (Dec 27): the session starts for video, so it and its first request already run at the video rate. videoMode
+    // itself only follows with the first control tick, once the ISO calibration of the start has had its turn.
+    bool videoCadence = false;
     // X14U test switch (adb shell setprop debug.rawr.idle_fixed_fps 0, read when video mode is entered): off = idle
     // video at the auto range as on Nov 18 (the session is rebuilt at each take start / stop); on (default) = idle
     // video already at the recording rate (028214c). See CameraRequestCadence.h.

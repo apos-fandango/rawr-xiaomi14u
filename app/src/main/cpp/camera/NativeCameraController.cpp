@@ -263,6 +263,12 @@ struct NativeCameraController::Impl final : CameraEventSink {
     int32_t lastRawrAeSensitivity = 0;
     int64_t lastRawrAeMs = 0;     // when rawr AE last ran
     bool startCovered = false;    // the next start is behind the viewfinder's blur (app start, back to the app, lens change)
+    // X14U (Dec 27, user: Video to Photo takes 2-3 times longer): after a change between photo and video nothing goes to
+    // the running session until this time. The new frame rate made the camera service rebuild a session that the lens
+    // profile, a few ms later, closed anyway: closing took 1.8 s instead of 0.2. 0 = no hold.
+    static constexpr int64_t kCadenceHoldMs = 150;
+    int64_t cadenceHoldUntilMs = 0;
+    const char* cadenceRestart = nullptr;  // the change also needs a new session (60 fps), if the profile brings none
     bool rawrAeTakeover = false;  // this session: the camera's exposure first (takeOverCameraAeLocked); nothing covers it
     double rawrAeSeedShownLog = 0.0;  // the carried-over exposure as shown, log2(ns x ISO), while rawrAeSeeded
     std::atomic<bool> cameraAeRunning{false};  // the latest frame ran the camera's own AE
@@ -381,7 +387,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
         // One line per lens (logcat truncates long lines): enough to rebuild
         // the profile JSON from a diagnostics bundle or `adb logcat`.
         for (const auto& lens : profile.lenses) diag("CAMERA_PROFILE_LENS " + describeRoute(lens));
-        if (!routeChanged || !active || !preferredCameraId.empty()) return true;
+        if (!routeChanged || !active || !preferredCameraId.empty()) {
+            releaseCadenceHoldLocked(lock);
+            return true;
+        }
         // X14U (Dec 2, aperture probe): routes that differ only in request-scope key values (the 1x's camera-0
         // apertures: f/1.63 / f/2.8 / f/4 send com.xiaomi.lens.aperture per request) change in place: the new keys go
         // on the repeating request, no new session. `adb shell setprop debug.rawr.aperture_live 0` restarts as before.
@@ -421,7 +430,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
             diag(std::string("CAMERA_PROFILE_LIVE_KEYS applied=") + (sent ? "1" : "0") + " lensId=" + lensId +
                  " ms=" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
                                              std::chrono::steady_clock::now() - started).count()));
-            if (sent) return true;
+            if (sent) {
+                releaseCadenceHoldLocked(lock);
+                return true;
+            }
         }
         active = false;
         if (!retireSessionLocked(lock, std::chrono::seconds(3), "CAMERA_PROFILE_SWITCH")) {
@@ -1226,6 +1238,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     }
 
     bool submitRepeatingLocked() {
+        if (cadenceHoldUntilMs != 0) return true;  // sent by releaseCadenceHoldLocked, or by the session that starts
         if (fullSizeSequence.failed() || (fullSizeSequence.busy() && !preparingFocus)) return false;
         // X14U flash: the wanted mode rides every repeating request (kept across sessions; no flash, none).
         control.flashMode = deviceSession.cameraContext() && deviceSession.cameraContext()->hasFlashInfoAvailable &&
@@ -1244,6 +1257,23 @@ struct NativeCameraController::Impl final : CameraEventSink {
                      (trigger == CameraFocusTrigger::Start ? "start" : "cancel"));
         }
         return submitted;
+    }
+
+    // No new session came with the change between photo and video: send what was held back.
+    void releaseCadenceHoldLocked(std::unique_lock<std::mutex>& lock) {
+        if (cadenceHoldUntilMs == 0) return;
+        cadenceHoldUntilMs = 0;
+        const char* const prefix = std::exchange(cadenceRestart, nullptr);
+        if (!prefix || !active || starting) {
+            submitRepeatingLocked();
+            return;
+        }
+        diag(std::string(prefix) + " on=" + (cadencePolicy.videoMode() && cadencePolicy.videoFps() == 60 ? "1" : "0"));
+        active = false;
+        if (!retireSessionLocked(lock, kStopRetireTimeout, prefix)) forceRetireSessionLocked(lock, prefix);
+        teardownCameraResourcesLocked(lock);
+        active = true;
+        startLocked(lock);
     }
 
     // Back to the normal viewfinder request after full-size stills.
@@ -1305,6 +1335,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         rawrAePending.store(0, std::memory_order_relaxed);
         rawrAeHoldUntilMs = 0;
         rawrAeTakeover = !std::exchange(startCovered, false);
+        cadenceHoldUntilMs = 0;
+        cadenceRestart = nullptr;
         cameraAeRunning.store(false, std::memory_order_relaxed);
         focusControls.reset(control);
         starting = true;
@@ -1465,6 +1497,11 @@ struct NativeCameraController::Impl final : CameraEventSink {
         control.faceDetectionEnabled = faceDetectionPreference;
         control.requestedAntibandingMode = antibandingPreference;
         control.autoMinFps = std::clamp(autoMinFpsPreference, 5, 30);
+        // X14U (Dec 27): known before the session is made. It came with the first tick: the frame rate changed from
+        // 14..30 to 30..30 a moment into every video session, and the camera service rebuilt it (0.2 s without frames).
+        control.videoCadence = cadencePolicy.videoMode();
+        control.videoPreviewFps = cadencePolicy.videoFps();
+        control.idleAtRecordingFps = previousControl.idleAtRecordingFps;
         const auto fixedFpsSupported = [&] {
             return std::any_of(control.capabilities.aeTargetFpsRanges.begin(),
                                control.capabilities.aeTargetFpsRanges.end(), [&](const auto& range) {
@@ -2409,16 +2446,16 @@ struct NativeCameraController::Impl final : CameraEventSink {
                                       control.capabilities.exposureTimeMaxNs);
         updatePreviewFloorLocked();
         applyHeldShutterLocked();
-        submitRepeatingLocked();
-        if (wasSixty != sixty && active && !starting) {
-            diag(std::string("CAMERA_SIXTY_FPS_RESTART on=") + (sixty ? "1" : "0"));
-            active = false;
-            if (!retireSessionLocked(lock, kStopRetireTimeout, "CAMERA_SIXTY_FPS_RESTART"))
-                forceRetireSessionLocked(lock, "CAMERA_SIXTY_FPS_RESTART");
-            teardownCameraResourcesLocked(lock);
-            active = true;
-            startLocked(lock);
-            return;
+        control.videoCadence = control.videoMode;
+        const bool restart = wasSixty != sixty && active && !starting;
+        // The lens profile for the new mode follows within some 50 ms and mostly brings a new session (setProfile).
+        // `adb shell setprop debug.rawr.cadence_hold 0` = at once, as before.
+        if (active && !starting) {
+            cadenceHoldUntilMs = monotonicMs() + kCadenceHoldMs;
+            if (restart) cadenceRestart = "CAMERA_SIXTY_FPS_RESTART";
+            if (!deviceSession.session() || systemProperty("debug.rawr.cadence_hold") == "0") releaseCadenceHoldLocked(lock);
+        } else {
+            submitRepeatingLocked();
         }
         if (!video) restartForSensitivityCalibrationLocked(lock);
     }
@@ -2453,6 +2490,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
             return false;
         }
         if (recordingFpsPreference == fps) return true;
+        if (cadenceRestart) return false;  // its session comes first; the caller asks again
+        cadenceHoldUntilMs = 0;
         const int previous = recordingFpsPreference;
         const auto previousCadence = cadencePolicy;
         const auto previousExposure = control.requestedExposureTimeNs;
@@ -2663,7 +2702,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     void applyRawrAeLocked() {
         // rawr S/I appear once the session's ISO coordinate is known.
         applyAePriorityPreferenceLocked();
-        control.videoMode = cadencePolicy.videoMode();
+        control.videoMode = control.videoCadence = cadencePolicy.videoMode();
         control.videoPreviewFps = cadencePolicy.videoFps();
         const bool eligible = rawrAeEligibleLocked();
         publishRawrAeContextLocked(eligible);
@@ -2771,6 +2810,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             lock.lock();
             if (fullSizeSequence.busy() || retainFullSizeFocus) return;
         }
+        if (cadenceHoldUntilMs != 0 && monotonicMs() >= cadenceHoldUntilMs) releaseCadenceHoldLocked(lock);
         applyRawrAeLocked();
         if (!flashHoldsTapLocked() && focusControls.expireTap(control, nowMs) && deviceSession.request() &&
             deviceSession.session()) {
