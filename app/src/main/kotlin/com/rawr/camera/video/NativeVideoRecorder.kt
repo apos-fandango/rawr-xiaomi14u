@@ -278,6 +278,7 @@ class NativeVideoRecorder(private val context: Context, private val preview: Raw
         if (active == 0L) return
         var failure: Throwable? = null
         try {
+            awaitFirstFrames()
             val detached = preview.setVideoSurface(null)
             // nativeStop frees the recorder whatever happens next: never hand this handle out again.
             handle = 0L
@@ -304,6 +305,12 @@ class NativeVideoRecorder(private val context: Context, private val preview: Raw
             surface = null
         }
         if (failure != null) throw requireNotNull(failure)
+    }
+
+    /** Stopped before the take has a picture (user, Dec 27, 24 fps: the camera's restart after the start): waits for it. */
+    private fun awaitFirstFrames() {
+        val waitedMs = waitForFirstFrames({ JSONObject(preview.videoStats()).optLong("submitted") })
+        if (waitedMs > 0) android.util.Log.i("RawrVideo", "VIDEO_STOP_WAITED ms=$waitedMs")
     }
 
     private fun append(event: JSONObject) { journal?.appendText(event.toString() + "\n") }
