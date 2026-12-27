@@ -28,9 +28,9 @@ class BlurWaitTest {
     }
 
     @Test
-    fun aLensChangeOnACarriedExposureTakesEightFrames() {
-        val t = letsGo(BlurWait(0L, 100L, true), oldUntil = 96L, newFrom = 800L, settledFrom = 800L)
-        assertTrue(t in 800L + 7 * 32L..800L + 9 * 32L, "$t")
+    fun aLensChangeOnACarriedExposureTakesFourFrames() {
+        val t = letsGo(BlurWait(0L, 100L, true, need = 4L), oldUntil = 96L, newFrom = 800L, settledFrom = 800L)
+        assertTrue(t in 800L + 3 * 32L..800L + 5 * 32L, "$t")
     }
 
     @Test

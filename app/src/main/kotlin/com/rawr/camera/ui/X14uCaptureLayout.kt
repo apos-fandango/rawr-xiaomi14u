@@ -490,7 +490,17 @@ internal fun X14uCaptureLayout(
     // The selected lens's 50 MP shot is on (1x "50 mp"): its aperture is held at f/2.
     val fiftyMp = LocalCaptureExtras.current.fullSizeShot
     // X14U video crop: the viewfinder takes the recording's shape (portrait: its height over its width).
-    val videoAspect = if (isVideo) state.videoCrop.sizes().second.let { it.width.toFloat() / it.height } else 4f / 3f
+    // X14U (Dec 27, user: the stretch is still visible): the picture's frame turns once the last picture covers it, not
+    // with the mode: the running picture was stretched into the new shape until then.
+    var pictureTurned by remember { mutableStateOf(isVideo) }
+    LaunchedEffect(isVideo) {
+        if (pictureTurned != isVideo) {
+            kotlinx.coroutines.delay(250L)  // no cover came
+            pictureTurned = isVideo
+        }
+    }
+    val pictureVideo = if (preview.nativeContent) pictureTurned else isVideo
+    val videoAspect = if (pictureVideo) state.videoCrop.sizes().second.let { it.width.toFloat() / it.height } else 4f / 3f
     // Video: the status bar hides so the picture can run to the top of the screen, like stock.
     val hostView = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(isVideo) {
@@ -2459,8 +2469,8 @@ internal fun X14uCaptureLayout(
         Box(Modifier.fillMaxSize()) {
             val density = androidx.compose.ui.platform.LocalDensity.current
             val classicPlan = if (!classic) null else {
-                val picSize = if (isVideo) videoRect else frame
-                val picTop = if (isVideo) videoTop else top
+                val picSize = if (pictureVideo) videoRect else frame
+                val picTop = if (pictureVideo) videoTop else top
                 with(density) {
                     val left = ((layoutWidth - picSize.width) / 2).toPx()
                     val picture = androidx.compose.ui.geometry.Rect(left, picTop.toPx(), left + picSize.width.toPx(), (picTop + picSize.height).toPx())
@@ -2486,14 +2496,15 @@ internal fun X14uCaptureLayout(
                 modifier = if (filmFull) Modifier.align(Alignment.TopCenter).offset(y = editPicY).size(layoutWidth, editPicH)
                 else Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = if (isVideo) videoTop else top)
-                    .size(if (isVideo) videoRect else frame),
+                    .offset(y = if (pictureVideo) videoTop else top)
+                    .size(if (pictureVideo) videoRect else frame),
                 slotFrame = frame,
-                slotOffsetY = if (isVideo) top - videoTop else 0.dp,
+                slotOffsetY = if (pictureVideo) top - videoTop else 0.dp,
+                onModeCovered = { pictureTurned = latestState.captureMode == CaptureMode.Video },
                 // Video: below the top bar; photo: just inside the frame. The sound meter sits on the histogram's
                 // top edge as the phone is held (Settings → Video can turn it off).
                 // Recipe editor: the picture starts above the screen's top edge; the histogram clears the curved corner.
-                scopeTopInset = if (filmFull) -editPicY + 44.dp else if (isVideo) top + 4.dp - videoTop else 8.dp,
+                scopeTopInset = if (filmFull) -editPicY + 44.dp else if (pictureVideo) top + 4.dp - videoTop else 8.dp,
                 // Night (Dec 12, user): the histogram on the right, below the plan line (it covered the line's end).
                 // Dec 12 (user: still touching): a badge row is about 22 dp under the 8 dp corner padding.
                 // Dec 13 (user): every mode (Burst's BRACKET / TIMED badge too): 8 dp + a 26 dp row per badge row.
@@ -2552,10 +2563,10 @@ internal fun X14uCaptureLayout(
                 }
             )
             // Classic video: the plates the picture runs under turn to smoked glass over it.
-            if (isVideo) classicPlan?.let { X14uClassicGlass(it, Modifier.fillMaxSize()) }
+            if (pictureVideo) classicPlan?.let { X14uClassicGlass(it, Modifier.fillMaxSize()) }
             // Video: the corner marks sit on the picture's own corners, all four (the open control steps in from the
             // bottom ones instead: slotInset).
-            if (isVideo) FrameBrackets(Modifier.align(Alignment.TopCenter).offset(y = videoTop).size(videoRect))
+            if (pictureVideo) FrameBrackets(Modifier.align(Alignment.TopCenter).offset(y = videoTop).size(videoRect))
 
             // Recipe editor: the picture moved and runs edge to edge (no brackets, scopes or badges over it).
             if (!filmFull) Box(Modifier.align(Alignment.TopCenter).offset(y = top).size(frame)) {
@@ -2567,7 +2578,7 @@ internal fun X14uCaptureLayout(
                         X14uTrailsLive(it, portrait = true, Modifier.fillMaxSize())
                     }
                 }
-                if (!isVideo) FrameBrackets(Modifier.fillMaxSize())
+                if (!pictureVideo) FrameBrackets(Modifier.fillMaxSize())
                 val tools = LocalCaptureExtras.current.tools
                 if (!isVideo && !pano) X14uAspectMask(tools.photoAspect, Modifier.fillMaxSize())
                 if (pano) X14uPanoOverlay(

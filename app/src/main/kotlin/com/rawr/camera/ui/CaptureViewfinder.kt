@@ -91,7 +91,9 @@ internal fun CaptureViewfinder(
     /** X14U (Dec 19): a short notice in the status pill (e.g. "AF-L · AE" after a long press). */
     notice: String? = null,
     /** X14U (Dec 26): METER is on Spot (tapping the focus box or the AE circle puts the circle back in the middle). */
-    spotMeter: Boolean = false
+    spotMeter: Boolean = false,
+    /** X14U (Dec 27): Photo <-> Video: the last picture covers the viewfinder, its frame may take the new shape. */
+    onModeCovered: () -> Unit = {}
 ) {
     val haptics = LocalCaptureHaptics.current
     val latestViewfinderTap by rememberUpdatedState(onViewfinderTap)
@@ -109,7 +111,7 @@ internal fun CaptureViewfinder(
         contentAlignment = Alignment.Center
     ) {
         preview.content(Modifier.matchParentSize())
-        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, state.captureMode == CaptureMode.Video, preview, Modifier.matchParentSize())
+        if (preview.nativeContent) LensSwitchBlur(state.selectedLensId, state.captureMode == CaptureMode.Video, preview, onModeCovered, Modifier.matchParentSize())
         if (!preview.nativeContent) {
             MonitoringOverlay(state.armedOverlays, state.falseColorManual, Modifier.matchParentSize())
         }
@@ -427,7 +429,7 @@ private fun Offset.toNormalized(size: androidx.compose.ui.unit.IntSize) = Normal
  * X14U (Dec 24, user, after the stock app): the viewfinder blurs over a camera restart and fades into the settled
  * picture, hiding the restart and the first frames' exposure, white balance and focus settling.
  * - Lens switch (tap, zoom lever, pinch across lenses; the lens id changes, so not DCG / 50 MP / aperture): the old
- *   lens's last picture, blurred, until the frames have stopped (the camera restarting) and 8 new ones arrived.
+ *   lens's last picture, blurred, until the frames have stopped (the camera restarting) and 4 new ones arrived.
  * - Photo <-> Video (Dec 27, user: "there is a transition and a flash"), where the lens runs another session for video:
  *   the same. A lens that keeps running lets go after 0.4 s. The viewfinder changes shape there: the picture keeps its
  *   own, cut to the new frame ([blurRect]).
@@ -435,7 +437,7 @@ private fun Offset.toNormalized(size: androidx.compose.ui.unit.IntSize) = Normal
  *   blurred, until 8 frames have arrived since.
  * "Arrived" counts only frames on the exposure that stays (Dec 27, user: the blur is there "to allow the camera to
  * settle first"): a session starts on the camera's own AE and Rawr's, which is brighter, takes over about 0.4 s later.
- * Not longer than [BlurWait] allows; then a 220 ms fade. `adb shell setprop debug.rawr.lens_blur 0` = off.
+ * Not longer than [BlurWait] allows; then a 160 ms fade (220 at a start). `adb shell setprop debug.rawr.lens_blur 0` = off.
  */
 private object ViewfinderBlurMemory {
     @Volatile var last: android.graphics.Bitmap? = null
@@ -443,7 +445,8 @@ private object ViewfinderBlurMemory {
 }
 
 @Composable
-private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePreview, modifier: Modifier) {
+private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePreview, onModeCovered: () -> Unit, modifier: Modifier) {
+    val covered by rememberUpdatedState(onModeCovered)
     var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
     // The viewfinder's width / height now (0 = not laid out yet), and that of the picture in [shot] (0 = the frame's).
@@ -455,12 +458,12 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val on = remember { com.rawr.camera.integration.DebugProps.int("debug.rawr.lens_blur", 1) != 0 }
-    // Settled: (after a stall when asked) 8 new frames on the exposure that stays, or [BlurWait]'s limits.
-    suspend fun settleAndFade(waitForStall: Boolean, stallWithinMs: Long = 700L) {
-        val wait = BlurWait(android.os.SystemClock.uptimeMillis(), preview.framesShown(), waitForStall, stallWithinMs)
+    // Settled: (after a stall when asked) [need] new frames on the exposure that stays, or [BlurWait]'s limits.
+    suspend fun settleAndFade(waitForStall: Boolean, stallWithinMs: Long = 700L, need: Long = 8L, fadeMs: Int = 220) {
+        val wait = BlurWait(android.os.SystemClock.uptimeMillis(), preview.framesShown(), waitForStall, stallWithinMs, need)
         do kotlinx.coroutines.delay(16L)
         while (!wait.over(android.os.SystemClock.uptimeMillis(), preview.framesShown(), preview.framesSettled()))
-        alpha.animateTo(0f, androidx.compose.animation.core.tween(220))
+        alpha.animateTo(0f, androidx.compose.animation.core.tween(fadeMs))
         shot = null
     }
     // App start / wake: show the kept picture, blurred, until the camera has settled.
@@ -499,17 +502,23 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
     LaunchedEffect(lensId, isVideo) {
         val before = shown[0]
         shown[0] = lensId to isVideo
-        if (before == null || !on) return@LaunchedEffect
+        if (before == null || !on) { covered(); return@LaunchedEffect }
         val modeOnly = before.first == lensId
         val turned = before.second != isVideo
         val got = kotlinx.coroutines.CompletableDeferred<android.graphics.Bitmap?>()
         preview.snapshot { got.complete(it) }
         val bitmap = kotlinx.coroutines.withTimeoutOrNull(150L) { got.await() }
-        if (bitmap == null) { shot = null; return@LaunchedEffect }
+        if (bitmap == null) { shot = null; covered(); return@LaunchedEffect }
         shotShape = if (turned) shapeBefore else 0f
         shot = bitmap.asImageBitmap()
         alpha.snapTo(1f)
-        settleAndFade(waitForStall = true, stallWithinMs = if (modeOnly) 400L else 700L)
+        if (turned) {
+            // On the screen first, then the frame turns: the running picture must not be stretched into the new shape.
+            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+            covered()
+        }
+        // Dec 27 (user: "feels slow"): these start on the exposure carried over, so 4 frames do, and a shorter fade.
+        settleAndFade(waitForStall = true, stallWithinMs = if (modeOnly) 400L else 700L, need = 4L, fadeMs = 160)
     }
     Box(modifier.onSizeChanged { if (it.height > 0) shape[0] = it.width.toFloat() / it.height }) {
         shot?.let { picture ->
@@ -532,13 +541,14 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, preview: CapturePr
 }
 
 /**
- * How long the blur stays over a camera start: until 8 frames on the exposure that stays have arrived, but not more than
+ * How long the blur stays over a camera start: until [need] frames on the exposure that stays have arrived, but not more than
  * [AFTER_FRAMES_MS] after the new session's first frame (a scene that keeps changing, a very dark one) nor [LIMIT_MS] in
  * all. [waitForStall]: the old session is still running; its frames don't count, and when it goes on for [stallWithinMs]
  * nothing restarted.
  */
 internal class BlurWait(
-    private val start: Long, frames: Long, waitForStall: Boolean, private val stallWithinMs: Long = 700L
+    private val start: Long, frames: Long, waitForStall: Boolean, private val stallWithinMs: Long = 700L,
+    private val need: Long = 8L
 ) {
     private var last = frames
     private var lastChange = start
@@ -560,7 +570,7 @@ internal class BlurWait(
         }
         if (settledFrom < 0L) settledFrom = settled
         if (fresh && firstNew == 0L) firstNew = now
-        return settled - settledFrom >= 8L || (firstNew > 0L && now - firstNew >= AFTER_FRAMES_MS) || now - start >= LIMIT_MS
+        return settled - settledFrom >= need || (firstNew > 0L && now - firstNew >= AFTER_FRAMES_MS) || now - start >= LIMIT_MS
     }
 
     companion object {

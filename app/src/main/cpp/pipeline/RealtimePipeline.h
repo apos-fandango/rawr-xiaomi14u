@@ -75,7 +75,7 @@ class RealtimePipeline final : public RealtimeResources {
     void configureSubmission();
     [[nodiscard]] bool bridgeNeeded() const;
     void createFrameProcessor();
-    void destroyCameraResources(bool preserveHqStill = false, bool teardownFilm = true) noexcept;
+    void destroyCameraResources(bool preserveHqStill = false, bool teardownFilm = true, bool keepTone = false) noexcept;
     void emit(const std::string& line) const;
     std::string rawShaderPath_, rawCfaStateShaderPath_, filesDir_;
     vulkan::VulkanContext& vulkanContext_;

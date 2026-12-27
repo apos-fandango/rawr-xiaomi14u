@@ -48,6 +48,12 @@ namespace rawrcam::pipeline {
 namespace {
 // Wider RAW frames are vendor full-size modes (8160 px); 12 MP sensors are ~4096.
 constexpr uint32_t kFullSizeRawWidth = 6000;
+
+// `adb shell setprop debug.rawr.reuse_gpu 0` builds everything anew for each session, as before Dec 27.
+bool reuseGpuEnabled() {
+    char value[PROP_VALUE_MAX]{};
+    return !(__system_property_get("debug.rawr.reuse_gpu", value) > 0 && value[0] == '0');
+}
 }  // namespace
 
 namespace {
@@ -217,10 +223,7 @@ void RealtimePipeline::configureSubmission() {
 }
 bool RealtimePipeline::reuseForSession(uint32_t width, uint32_t height, uint32_t cfaBlock,
                                        int sensorOrientationDegrees) {
-    // `adb shell setprop debug.rawr.reuse_gpu 0` builds everything anew for each session, as before Dec 27.
-    char value[PROP_VALUE_MAX]{};
-    if (__system_property_get("debug.rawr.reuse_gpu", value) > 0 && value[0] == '0') return false;
-    if (!configured_ || width != rawWidth_ || height != rawHeight_ || cfaBlock != 1u || cfaBlock_ != 1u ||
+    if (!reuseGpuEnabled() || !configured_ || width != rawWidth_ || height != rawHeight_ || cfaBlock != 1u || cfaBlock_ != 1u ||
         sensorOrientationDegrees != sensorOrientationDegrees_ || realtime_.diagnosticMode() != 0u || bridgeNeeded() ||
         !rawPreview_ || !rawAhbImporter_ || !frameProcessor_ || !dynamicRange_ || !look_.tone())
         return false;
@@ -279,7 +282,10 @@ bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, ui
                          static_cast<unsigned long long>(generation_), rawWidth_, rawHeight_, cfa_, white_, black_[0]);
             return true;
         }
-        destroyCameraResources(preserveHqStillAcrossReconfigure, /*teardownFilm=*/false);
+        // X14U (Dec 27, user: Photo to Video feels slow): the tone engine knows no picture size (it gets its images with
+        // each frame), and building it was over half of this work, its pipelines on the first frame not counted.
+        destroyCameraResources(preserveHqStillAcrossReconfigure, /*teardownFilm=*/false,
+                               /*keepTone=*/reuseGpuEnabled() && look_.tone() != nullptr);
         emit("GEOMETRY_RESOURCES_DESTROYED generation=" + std::to_string(generation));
 
         generation_ = generation;
@@ -347,7 +353,7 @@ bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, ui
         SESSION_LOGI("RAW_PREVIEW_HIGHLIGHT_PREDICATE conditionalRendering=%d",
                      rawCreate.conditionalRendering ? 1 : 0);
 
-        look_.createTone();
+        if (!look_.tone()) look_.createTone();
         // Film engine follows the baked look stored via applyFilmSimState.
         // Recreate only when missing (arena sized for current geometry);
         // geometry shrink reuses the larger arena, growth recreates below.
@@ -484,7 +490,7 @@ bool RealtimePipeline::configureGeometry(uint64_t generation, uint32_t width, ui
         return false;
     }
 }
-void RealtimePipeline::destroyCameraResources(bool preserveHqStill, bool teardownFilm) noexcept {
+void RealtimePipeline::destroyCameraResources(bool preserveHqStill, bool teardownFilm, bool keepTone) noexcept {
     realtime_.resetConfiguration();
     if (!preserveHqStill) {
         capturePort_.resetStillProcessing();
@@ -498,7 +504,7 @@ void RealtimePipeline::destroyCameraResources(bool preserveHqStill, bool teardow
     monitoring_.reset();
     if (rawAhbImporter_) rawAhbImporter_->setEvictListener({});
     rawPreview_.reset();
-    look_.clearProcessing(teardownFilm);
+    if (!keepTone) look_.clearProcessing(teardownFilm);
     frameSlots_.destroyImages();
     realtime_.releaseCpuUpload();
     if (rawAhbImporter_) rawAhbImporter_->clear();

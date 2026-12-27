@@ -137,16 +137,21 @@ void SessionFrameCallbacks::updateRawrAe(const image_scopes::SceneExposureStatsD
     std::lock_guard<std::mutex> lock(rawrAeMutex_);
     // A different camera (lens switch, session rebuild) starts over from its first frame.
     const std::uint64_t generation = metadata.cameraContext ? metadata.cameraContext->cameraContextGeneration : 0;
-    // X14U (Dec 27): does this frame run the exposure that stays (gViewfinderFramesSettled)?
-    if (!context.expected) {
-        rawrcam::pipeline::gViewfinderFramesSettled.fetch_add(1, std::memory_order_relaxed);
-    } else if (context.engaged && generation == rawrAeCameraGeneration_ && metadata.aeMode == 0 && rawrAe_.primed() &&
-               rawrAe_.last()) {
-        const auto& request = rawrAe_.last()->request;
-        if (const auto e = rawrFrameExposure(metadata, context.reportedPerRequest);
-            e && std::abs(e->logExposure() - std::log2(double(request.shutterNs) * double(request.iso))) < 0.3)
-            rawrcam::pipeline::gViewfinderFramesSettled.fetch_add(1, std::memory_order_relaxed);
+    // X14U (Dec 27): does this frame run the exposure that stays (gViewfinderFramesSettled)? A session on a carried-over
+    // exposure never ran the camera's AE: all its frames do (postGainFor shows them at the right brightness).
+    if (generation != settledGeneration_) {
+        settledGeneration_ = generation;
+        cameraAeSeen_ = false;
     }
+    if (metadata.aeMode != 0) cameraAeSeen_ = true;
+    bool settled = !context.expected || (metadata.aeMode == 0 && !cameraAeSeen_);
+    if (!settled && context.engaged && generation == rawrAeCameraGeneration_ && metadata.aeMode == 0 && rawrAe_.primed() &&
+        rawrAe_.last()) {
+        const auto& request = rawrAe_.last()->request;
+        const auto e = rawrFrameExposure(metadata, context.reportedPerRequest);
+        settled = e && std::abs(e->logExposure() - std::log2(double(request.shutterNs) * double(request.iso))) < 0.3;
+    }
+    if (settled) rawrcam::pipeline::gViewfinderFramesSettled.fetch_add(1, std::memory_order_relaxed);
     if (!context.engaged || generation != rawrAeCameraGeneration_) {
         if (rawrAe_.primed()) rawrAe_.reset();
         motionFeed_.restart();

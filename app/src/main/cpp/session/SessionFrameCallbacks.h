@@ -141,6 +141,9 @@ class SessionFrameCallbacks final : public pipeline::FrameLifecyclePort,
     void offerMotionPicture(std::uint32_t slotIndex, const rawrcam::metadata::FrameMetadataSnapshot& metadata,
                             std::uint64_t timestampNs);
     std::uint64_t rawrAeCameraGeneration_ = 0;
+    // X14U: this session has shown frames of the camera's own AE (guarded by rawrAeMutex_).
+    std::uint64_t settledGeneration_ = 0;
+    bool cameraAeSeen_ = false;
     float lastLoggedHeadroomEv_ = -1.0f;  // Dec 16: CAMERA_RAWR_AE_HEADROOM log throttle
     bool rawrAeEngaged() const;
     void updateRawrAe(const image_scopes::SceneExposureStatsData* stats, float clipLuma,
