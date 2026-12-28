@@ -349,6 +349,7 @@ internal fun X14uModeDial(
             animate(view, to, animationSpec = tween(TURN_MS, easing = FastOutSlowInEasing)) { v, _ -> view = v }
             if (target != selectedNow) {
                 haptics.selection()
+                PictureAim.covered()
                 selectNow(item)
                 // The camera didn't take it: back to the mode it is in.
                 delay(2_500)

@@ -418,8 +418,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
                 sessionRoute->stream = running;
                 if (!keysOnly) applyLiveRouteLocked();
             }
-            if (updated && control.rawrAeActive && fOld > 0.0 && fNew > 0.0 && control.rawrAeSensitivity > 0 &&
-                control.rawrAeExposureTimeNs > 0) {
+            // Dec 28: not with the stop unchanged (Photo <-> Video in place): the hold threw the solved pair away, no new
+            // one came while the frame rate changed, and the camera's own AE ran for 0.1-0.2 s.
+            if (updated && control.rawrAeActive && fOld > 0.0 && fNew > 0.0 && std::abs(fNew - fOld) > 0.005 &&
+                control.rawrAeSensitivity > 0 && control.rawrAeExposureTimeNs > 0) {
                 const double ratio = (fNew / fOld) * (fNew / fOld);
                 const auto& caps = control.capabilities;
                 const double wantIso = double(control.rawrAeSensitivity) * ratio;
@@ -2748,6 +2750,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
             return;
         }
         const uint64_t pending = rawrAePending.load(std::memory_order_relaxed);
+        // Dec 28: nor back to the camera's AE between the hold's end and the first pair solved after it.
+        if (pending == 0 && eligible && control.rawrAeActive && monotonicMs() < rawrAeHoldUntilMs + 1'000) return;
         const auto exposure = static_cast<int64_t>(pending >> 24);
         const auto sensitivity = static_cast<int32_t>(pending & 0xFFFFFFu);
         const bool want = eligible && exposure > 0 && sensitivity > 0;

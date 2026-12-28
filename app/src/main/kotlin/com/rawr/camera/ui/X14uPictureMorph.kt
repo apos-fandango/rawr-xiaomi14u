@@ -183,13 +183,17 @@ internal object PictureAim {
         to(toVideo)
         if (video == null || shown) return change()
         scope.launch {
-            withTimeoutOrNull(WAIT_MS) { while (!shown) withFrameNanos { } }
+            covered()
             change()
         }
     }
 
-    /** The blurred picture comes on over this. */
-    const val COVER_MS = 60
+    /** Waits until the blurred picture is on the screen, where one comes: the mode's own changes must not show through. */
+    suspend fun covered() {
+        if (video == null || shown) return
+        withTimeoutOrNull(WAIT_MS) { while (video != null && !shown) withFrameNanos { } }
+    }
+
     private const val WAIT_MS = 200L
 
     /** Not taken by the camera after this: the blurred picture goes again. */

@@ -535,15 +535,19 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, pre
             early[0] = null
             shotShape = if (toVideo || morph == null) shape[0] else 0f
             strong = true
-            cover = 0f
+            // Half in one frame, whole in the next (60 ms at first, still half there when the mode changed: user, Dec 28).
+            cover = .5f
             shot = picture.asImageBitmap()
             aimed[0] = true
-            steadily(PictureAim.COVER_MS) { cover = it; true }
+            androidx.compose.runtime.withFrameNanos { }
+            cover = 1f
         } else {
             // Still up from the change before.
             aimed[0] = true
             cover = 1f
         }
+        // Drawn, not only asked for.
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
         PictureAim.shown = true
         kotlinx.coroutines.delay(PictureAim.GIVE_UP_MS)
         PictureAim.to(null)
@@ -627,14 +631,13 @@ private fun LensSwitchBlur(lensId: String?, isVideo: Boolean, videoFps: Int, pre
         // Dec 27 (user: "feels slow"): these start on the exposure carried over, so 4 frames do, and a shorter fade.
         settleAndFade(waitForStall = true, stallWithinMs = if (modeOnly) 400L else 700L, need = 4L, fadeMs = 160, meanwhile = if (!turned) null else ({
             // On the screen first, then the frame turns: the running picture must not be stretched into the new shape.
-            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+            if (!ready) repeat(2) { androidx.compose.runtime.withFrameNanos { } }
             if (morph == null) covered()
             else {
                 // The surface turns while the blurred picture covers both frames.
                 if (!isVideo) {
                     morph.hold()
                     covered()
-                    repeat(2) { androidx.compose.runtime.withFrameNanos { } }
                 }
                 morph.run(isVideo)
                 if (isVideo) covered()
