@@ -183,6 +183,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     std::condition_variable captureChanged;
     FullSizeSequence fullSizeSequence;
     bool preparingFocus = false;
+    uint64_t focusScanNoted = 0;  // focusEpoch of the scan whose end is in the log
     std::optional<float> fullSizeFocusDistance;
     bool retainFullSizeFocus = false;
     // Preview frames left with the lens held after a single full-size still.
@@ -2857,7 +2858,34 @@ struct NativeCameraController::Impl final : CameraEventSink {
             diag("CAMERA_CONTROL_REQUEST tapAfCleared reason=explicit_clear");
             submitRepeatingLocked();
         }
+        if (noteFocusScanLocked()) return;
         holdLockedFocusLocked();
+    }
+    // X14U (Dec 28, user: distant low-contrast scenes at dusk on the 3.2x): how a tap's or AF-L's scan ended goes to the
+    // log, once a scan; a failed one is tried once more over a third of the picture around the same point (the tap's
+    // own area is a tenth). True: the second scan has just been asked for, so nothing is held yet.
+    bool noteFocusScanLocked() {
+        auto& c = control;
+        if (!c.tapAfActive || c.afLockHoldDiopters || focusScanNoted == c.focusEpoch) return false;
+        if (c.focusObservedEpoch != c.focusEpoch || c.focusTriggerTimestampNs == 0 ||
+            c.focusTimestampNs <= c.focusTriggerTimestampNs) return false;
+        const bool focused = c.afState && *c.afState == ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED;
+        if (!focused && !(c.afState && *c.afState == ACAMERA_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED)) return false;
+        focusScanNoted = c.focusEpoch;
+        const bool ready = deviceSession.request() && deviceSession.session() && deviceSession.cameraContext();
+        const bool again = !focused && ready && !preparingFocus && focusControls.mayWiden(c) &&
+                           propInt("debug.rawr.af_second_try", 1) != 0;
+        diag("CAMERA_FOCUS_SCAN camera=" + c.capabilities.cameraId + " focused=" + (focused ? "1" : "0") +
+             " diopters=" + std::to_string(c.appliedFocusDistance.value_or(-1.0f)) +
+             " ms=" + std::to_string((c.focusTimestampNs - c.focusTriggerTimestampNs) / 1'000'000) +
+             " area=" + (focusControls.widened() ? "third" : "tenth") + " again=" + (again ? "1" : "0"));
+        if (!again) return false;
+        // As a new tap: the CANCEL goes out before the new START.
+        focusControls.cancelTrigger();
+        submitRepeatingLocked();
+        if (!focusControls.widen(c, deviceSession.cameraContext()->geometry)) return false;
+        submitRepeatingLocked();
+        return true;
     }
     // X14U (Nov 29): AF-L, once its scan has ended (focused or not), holds the lens at the distance it reported, with
     // AF off: on camera 0 routes the driver refocused an AUTO lock after ~3-4 s. Only where the distance readout is

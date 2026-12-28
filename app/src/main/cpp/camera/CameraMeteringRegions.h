@@ -16,6 +16,8 @@ using CameraMeteringRegion = std::array<int32_t, 5>;  // left, top, right, botto
 // Distortion correction is OFF: requests use the pre-correction array when
 // advertised, otherwise the ordinary active array. Geometry stays native.
 std::optional<CameraMeteringRegion> tapFocusRegion(const metadata::SensorGeometry& geometry, SensorPoint point);
+// X14U (Dec 28): a third of the picture each way, for a second try where the tap's own area had too little to focus on.
+std::optional<CameraMeteringRegion> wideFocusRegion(const metadata::SensorGeometry& geometry, SensorPoint point);
 std::optional<CameraMeteringRegion> faceFocusRegion(const metadata::SensorGeometry& geometry,
                                                     const FaceDetection& face);
 // A region back in the normalized coordinates its point/face came in

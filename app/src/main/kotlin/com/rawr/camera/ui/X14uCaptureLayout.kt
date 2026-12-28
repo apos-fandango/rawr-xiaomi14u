@@ -2346,7 +2346,10 @@ internal fun X14uCaptureLayout(
                     gripNavActive -> gripBack()
                     // Dec 25 (user): in Photo and Burst the half press holds what it set until it is let go.
                     gripConfig.halfPress == com.rawr.camera.settings.model.GripButton.Focus && !isVideo && !pano &&
-                        !night -> halfHold.press(state.focus.mode, state.focus.target, dispatch)
+                        !night -> halfHold.press(state.focus.mode, state.focus.target, state.focus.status, dispatch)
+                    // Dec 28: MF and AF-L stay as they are in the other modes too (Astro's star focus).
+                    gripConfig.halfPress == com.rawr.camera.settings.model.GripButton.Focus &&
+                        state.focus.mode != FocusMode.Af -> Unit
                     else -> gripRun(gripConfig.halfPress)
                 }
                 true

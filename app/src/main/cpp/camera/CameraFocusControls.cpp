@@ -45,7 +45,18 @@ std::optional<CameraTapFocusPlan> CameraFocusControls::planTap(const CameraContr
     if (!state.capabilities.tapAfSupported) return std::nullopt;
     const auto region = tapFocusRegion(geometry, point);
     if (!region) return std::nullopt;
-    return CameraTapFocusPlan{*region, state.tapAfActive || trigger_ != CameraFocusTrigger::Idle};
+    return CameraTapFocusPlan{*region, state.tapAfActive || trigger_ != CameraFocusTrigger::Idle, point};
+}
+
+bool CameraFocusControls::widen(CameraControlState& state, const metadata::SensorGeometry& geometry) {
+    if (!mayWiden(state)) return false;
+    const auto region = wideFocusRegion(geometry, tapPoint_);
+    if (!region) return false;
+    invalidateFocus(state);
+    region_ = region;
+    widened_ = true;
+    trigger_ = CameraFocusTrigger::Start;
+    return true;
 }
 
 void CameraFocusControls::acceptTap(CameraControlState& state, const CameraTapFocusPlan& plan, int64_t nowMs) {
@@ -54,6 +65,8 @@ void CameraFocusControls::acceptTap(CameraControlState& state, const CameraTapFo
     // for continuous AF steered to the tap, exactly like a tap from AF.
     if (state.focusMode == FocusControlMode::Manual) state.focusMode = FocusControlMode::Continuous;
     region_ = plan.region;
+    tapPoint_ = plan.point;
+    widened_ = false;
     state.tapAfActive = true;
     tapPolicy_.acceptedTap(state.focusMode == FocusControlMode::Continuous && !state.capabilities.tapAfHoldsUntilNextTap,
                            nowMs, faceOptions().tapHoldMs.load(std::memory_order_relaxed));
@@ -66,6 +79,7 @@ void CameraFocusControls::clearTap(CameraControlState& state, bool cancelScan) {
     // Only a tap still in play has a scan to cancel.
     cancelScan = cancelScan && (state.tapAfActive || trigger_ == CameraFocusTrigger::Start);
     state.tapAfActive = false;
+    widened_ = false;
     tapPolicy_.clear();
     faceSteering_ = false;
     // vivo-gated routes: after a tap scan, an AF cancel or dropping the tap's

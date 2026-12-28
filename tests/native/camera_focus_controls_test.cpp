@@ -125,6 +125,27 @@ void tapSequenceAndExpiry() {
     assert(!focus.planTap(state, geometry(), {0.5f, 0.5f}));
 }
 
+// X14U (Dec 28): a failed scan is tried once more over a larger area around the same point.
+void failedScanWidensOnce() {
+    CameraFocusControls focus;
+    auto state = controls();
+    assert(!focus.mayWiden(state) && !focus.widen(state, geometry()));
+    focus.acceptTap(state, *focus.planTap(state, geometry(), {0.5f, 0.5f}), 100);
+    assert(focus.finishTrigger() && focus.mayWiden(state));
+    const auto epoch = state.focusEpoch;
+    focus.cancelTrigger();
+    assert(focus.widen(state, geometry()));
+    assert(state.focusEpoch == epoch + 1 && !state.afState && state.tapAfActive && focus.widened());
+    assert(focus.request(std::nullopt).trigger == CameraFocusTrigger::Start);
+    assert(*focus.request(std::nullopt).afRegion == (CameraMeteringRegion{434, 867, 766, 1533, 1000}));
+    assert(!focus.mayWiden(state) && !focus.widen(state, geometry()));  // once
+    assert(!focus.expireTap(state, 4099) && focus.expireTap(state, 4100));  // the tap's hold time still counts from the tap
+    focus.acceptTap(state, *focus.planTap(state, geometry(), {0.2f, 0.2f}), 5000);
+    assert(focus.mayWiden(state) && !focus.widened());  // the next tap has its own second try
+    state.capabilities.tapAfHoldsUntilNextTap = true;
+    assert(!focus.mayWiden(state));
+}
+
 void lockedTapAndModeCleanup() {
     CameraFocusControls focus;
     auto state = controls();
@@ -375,6 +396,7 @@ int main() {
     tapLeavesManualFocus();
     heldTapRegionOutlivesTheTap();
     tapSequenceAndExpiry();
+    failedScanWidensOnce();
     lockedTapAndModeCleanup();
     faceHysteresisAndTapOwnership();
     eyeTargetAndFallback();

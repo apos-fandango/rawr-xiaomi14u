@@ -14,6 +14,7 @@ struct CameraMeteringRequest {
 struct CameraTapFocusPlan {
     CameraMeteringRegion region;
     bool cancelFirst;
+    SensorPoint point{};
 };
 enum class FaceFocusChange { None, Updated, Cleared };
 
@@ -28,6 +29,13 @@ class CameraFocusControls {
                                               SensorPoint point) const;
     void acceptTap(CameraControlState& state, const CameraTapFocusPlan& plan, int64_t nowMs);
     void cancelTrigger() { trigger_ = CameraFocusTrigger::Cancel; }
+    // X14U (Dec 28, user: distant low-contrast scenes at dusk on the 3.2x): a tap whose scan failed scans once more over
+    // a larger area around the same point. mayWiden first (then cancelTrigger, submitted), then widen.
+    bool mayWiden(const CameraControlState& state) const {
+        return state.tapAfActive && !widened_ && region_ && !state.capabilities.tapAfHoldsUntilNextTap;
+    }
+    bool widen(CameraControlState& state, const metadata::SensorGeometry& geometry);
+    bool widened() const { return widened_; }
     // Ends a tap; an AF cancel goes out only if a tap scan may be in play.
     void clearTap(CameraControlState& state, bool cancelScan = true);
     bool expireTap(CameraControlState& state, int64_t nowMs);
@@ -47,6 +55,8 @@ class CameraFocusControls {
     std::optional<CameraMeteringRegion> region_;
     CameraFocusTrigger trigger_ = CameraFocusTrigger::Idle;
     bool faceSteering_ = false;
+    SensorPoint tapPoint_{};
+    bool widened_ = false;
     FaceDetection lastFace_;
     size_t selectedEye_ = 0;
 };

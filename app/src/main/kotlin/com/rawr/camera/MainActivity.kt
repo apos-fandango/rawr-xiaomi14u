@@ -351,6 +351,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         started = true
+        reviewing = false
+        reviewEnd?.cancel()
+        com.rawr.camera.integration.GripUsbReader.review.returned()
         startGrip()
         if (gripAttach == null) {
             val receiver = object : android.content.BroadcastReceiver() {
@@ -470,9 +473,9 @@ class MainActivity : ComponentActivity() {
             // Dec 15 (user: the button opened a lone photo, not Google Photos): the camera "review" action first, as
             // stock cameras use, so the gallery shows the photo among the others; a plain view where nothing takes it.
             try {
-                startActivity(viewer("com.android.camera.action.REVIEW"))
+                openForReview(viewer("com.android.camera.action.REVIEW"))
             } catch (_: ActivityNotFoundException) {
-                startActivity(viewer(Intent.ACTION_VIEW))
+                openForReview(viewer(Intent.ACTION_VIEW))
             }
         } catch (_: ActivityNotFoundException) {
             // No compatible gallery/photo viewer is installed; keep the camera usable.
@@ -480,6 +483,65 @@ class MainActivity : ComponentActivity() {
             // The photo is gone (e.g. a pano frame deleted after its merge, Nov 17 crash): show the newest one instead.
             captureViewModel.refreshLatestGalleryImage()
         }
+    }
+
+    // X14U (Dec 28, user): with the photo open from the thumbnail, the grip's shutter comes back to shooting. Rawr goes on
+    // reading the grip behind the gallery (10 minutes at most), and closes what it opened, which needs no permission.
+    private var reviewing = false
+    private var reviewEnd: kotlinx.coroutines.Job? = null
+
+    @Suppress("DEPRECATION") // finishActivity needs the request code.
+    private fun openForReview(intent: Intent) {
+        startActivityForResult(intent, REVIEW_REQUEST)
+        if (!com.rawr.camera.integration.GripUsbReader.running.value) return
+        reviewing = true
+        com.rawr.camera.integration.GripUsbReader.review.start { runOnUiThread(::backFromReview) }
+        reviewEnd?.cancel()
+        reviewEnd = lifecycleScope.launch {
+            kotlinx.coroutines.delay(REVIEW_GRIP_MS)
+            letGripGo("time")
+        }
+    }
+
+    private fun backFromReview() {
+        reviewEnd?.cancel()
+        com.rawr.camera.integration.ButtonTest.note("USB: shutter pressed in the gallery, coming back")
+        finishActivity(REVIEW_REQUEST)
+        reviewEnd = lifecycleScope.launch {
+            kotlinx.coroutines.delay(500L)
+            if (started) return@launch
+            // The gallery passed the photo on to another of its screens: clear all above ours. Android allows it only
+            // while ours is under the screen in front, so it never comes up over another app.
+            com.rawr.camera.integration.ButtonTest.note("USB: still in the gallery, clearing its screens")
+            runCatching {
+                startActivity(Intent(this@MainActivity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+            kotlinx.coroutines.delay(1_500L)
+            if (!started) letGripGo("no way back")
+        }
+    }
+
+    /** The grip goes back to the system although Rawr isn't on screen again. */
+    private fun letGripGo(why: String) {
+        if (started || !reviewing) return
+        reviewing = false
+        com.rawr.camera.integration.ButtonTest.note("USB: review over ($why)")
+        com.rawr.camera.integration.GripUsbReader.stop()
+        dropGripAttach()
+    }
+
+    private fun dropGripAttach() {
+        gripAttach?.let { runCatching { unregisterReceiver(it) } }
+        gripAttach = null
+    }
+
+    override fun onDestroy() {
+        if (reviewing) {
+            com.rawr.camera.integration.GripUsbReader.stop()
+            dropGripAttach()
+        }
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -507,10 +569,12 @@ class MainActivity : ComponentActivity() {
         startGeneration++
         captureViewModel.stopPreviewAfterRecording()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // The grip goes back to the system when Rawr leaves the screen.
-        com.rawr.camera.integration.GripUsbReader.stop()
-        gripAttach?.let { runCatching { unregisterReceiver(it) } }
-        gripAttach = null
+        // The grip goes back to the system when Rawr leaves the screen; with its photo open in the gallery, not yet.
+        if (!reviewing || !com.rawr.camera.integration.GripUsbReader.running.value) {
+            reviewing = false
+            com.rawr.camera.integration.GripUsbReader.stop()
+            dropGripAttach()
+        }
         super.onStop()
     }
 
@@ -628,6 +692,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val REVIEW_REQUEST = 41
+        const val REVIEW_GRIP_MS = 10 * 60_000L
         const val EXTRA_CAMERA_ID = "camera_id"
         const val EXTRA_CAMERA_ROUTE = "camera_route"
         const val EXTRA_DIAGNOSTIC_MODE = "diagnostic_mode"

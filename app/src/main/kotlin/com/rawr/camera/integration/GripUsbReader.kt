@@ -40,6 +40,8 @@ object GripUsbReader {
     private var claimed: List<UsbInterface> = emptyList()
     private var threads: List<Thread> = emptyList()
     private var receiver: BroadcastReceiver? = null
+    /** The grip while Rawr's photo is open in the gallery: the next half or full press goes there, nothing else acts. */
+    internal val review = GripReview()
     /** Permission refused this run: the screen doesn't ask again on every start. */
     @Volatile private var refused = false
 
@@ -110,8 +112,13 @@ object GripUsbReader {
                 if (ep.direction != UsbConstants.USB_DIR_IN) continue
                 readers += Thread({
                     val buffer = ByteArray(ep.maxPacketSize.coerceAtLeast(8))
+                    var last = android.os.SystemClock.elapsedRealtime()
                     while (runningFlow.value) {
                         val n = conn.bulkTransfer(ep, buffer, buffer.size, 250)
+                        // Behind the gallery the system may stop the app for a while: then no press is heard.
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - last > 3_000L && review.away) ButtonTest.note("USB: not read for ${now - last} ms")
+                        last = now
                         if (n > 0) {
                             if (ButtonTest.enabled.value) {
                                 ButtonTest.note("USB #${intf.id} ep0x${Integer.toHexString(ep.address)}: " +
@@ -139,7 +146,7 @@ object GripUsbReader {
     /** One report: acts on new presses and dial clicks (not while the button test is open). */
     @Synchronized
     private fun handle(report: ByteArray, n: Int) {
-        val act = !ButtonTest.enabled.value
+        val act = !ButtonTest.enabled.value && !review.away
         when (report[0].toInt()) {
             1 -> if (n >= 2) {
                 val clicks = report[1].toInt() // signed: +1 / -1
@@ -169,6 +176,10 @@ object GripUsbReader {
                         i += 2
                     }
                 }
+                if (review.take(heldKeys, keys)) {
+                    heldKeys = keys
+                    return
+                }
                 if (act) for (code in keys - heldKeys) when (code) {
                     528 -> GripEvents.actions.tryEmit(GripEvents.Action.Focus)
                     212 -> GripEvents.actions.tryEmit(GripEvents.Action.Shutter)
@@ -184,6 +195,7 @@ object GripUsbReader {
 
     fun stop() {
         receiver = null
+        review.clear()
         if (!runningFlow.value) return
         runningFlow.value = false
         threads.forEach { runCatching { it.join(400) } }
