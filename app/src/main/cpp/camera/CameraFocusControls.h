@@ -39,6 +39,10 @@ class CameraFocusControls {
     // Ends a tap; an AF cancel goes out only if a tap scan may be in play.
     void clearTap(CameraControlState& state, bool cancelScan = true);
     bool expireTap(CameraControlState& state, int64_t nowMs);
+    // X14U (Dec 28), Continuous AF off: the lens stays where it is. No AF cancel (that runs continuous AF for a frame).
+    void rest(CameraControlState& state);
+    // Continuous AF has the lens again (switched on, or Video).
+    void leaveRest(CameraControlState& state);
     bool finishTrigger();
     FaceFocusChange steerFaces(CameraControlState& state, const metadata::SensorGeometry* geometry,
                                bool requestReady);

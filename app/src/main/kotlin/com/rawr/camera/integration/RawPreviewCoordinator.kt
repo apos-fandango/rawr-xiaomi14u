@@ -379,7 +379,8 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
 
     fun setVideoProfileDcp(on: Boolean) = native.setVideoProfileDcp(on)
     fun setCarryWhiteBalance(on: Boolean) = native.setCarryWhiteBalance(on)
-    fun setFaceOptions(focus: Boolean, exposure: Boolean, tapHoldMs: Int) = native.setFaceOptions(focus, exposure, tapHoldMs)
+    fun setFaceOptions(focus: Boolean, exposure: Boolean, tapHoldMs: Int, continuousAf: Boolean) =
+        native.setFaceOptions(focus, exposure, tapHoldMs, continuousAf)
     fun setViewfinderHold(on: Boolean) = native.setViewfinderHold(on)
     fun heldNewFrames(): Long = native.heldNewFrames()
     fun heldNewFullSizeFrames(): Long = native.heldNewFullSizeFrames()

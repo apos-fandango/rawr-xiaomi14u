@@ -13,6 +13,9 @@ struct FaceOptions {
     // X14U (Nov 29): how long a tap's focus holds in continuous AF before AF goes back to faces / the whole frame
     // (Settings → Capture → Tap focus holds for); 0 = until the next tap (offered only with Focus on faces off).
     std::atomic<int> tapHoldMs{4000};
+    // X14U (Dec 28, user: "in my olympus i have continue focus off"): Settings -> Capture -> Continuous AF. Off: in the
+    // photo modes the lens stays where it last focused (CameraControlState::singleAf).
+    std::atomic<bool> continuousAf{true};
 };
 
 inline FaceOptions& faceOptions() {

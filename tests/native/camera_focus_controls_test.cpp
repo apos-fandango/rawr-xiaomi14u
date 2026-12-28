@@ -6,6 +6,7 @@
 #include "camera/CameraFocusControls.h"
 #include "camera/CameraRequestProvenance.h"
 #include "camera/CameraResultState.h"
+#include "camera/StillFocus.h"
 
 using namespace rawrcam::camera;
 
@@ -144,6 +145,62 @@ void failedScanWidensOnce() {
     assert(focus.mayWiden(state) && !focus.widened());  // the next tap has its own second try
     state.capabilities.tapAfHoldsUntilNextTap = true;
     assert(!focus.mayWiden(state));
+}
+
+// X14U (Dec 28): Continuous AF off: after a tap, the half press (AF-L and back) or a retap the lens rests.
+void singleFocusRests() {
+    CameraFocusControls focus;
+    auto state = controls();
+    state.singleAf = true;
+    // Nothing focused yet: continuous AF still runs, and AF-L and back is the plain way.
+    focus.clearTap(state);
+    assert(!state.focusRests);
+    // A tap, its hold time over: rests, no cancel, the observation and a held distance stay.
+    focus.acceptTap(state, *focus.planTap(state, geometry(), {0.5f, 0.5f}), 100);
+    assert(focus.finishTrigger() && state.tapAfActive && !state.focusRests);
+    state.afState = uint8_t(4);
+    state.focusTriggerTimestampNs = 7;
+    state.afLockHoldDiopters = 1.5f;
+    const auto epoch = state.focusEpoch;
+    assert(focus.expireTap(state, 4100));
+    const auto rests = [&] {
+        return !state.tapAfActive && state.focusRests && state.focusMode == FocusControlMode::Continuous &&
+               state.focusEpoch == epoch && state.afState == uint8_t(4) && state.afLockHoldDiopters == 1.5f &&
+               focus.request(std::nullopt).trigger == CameraFocusTrigger::Idle && !focus.request(std::nullopt).afRegion;
+    };
+    assert(rests());
+    // Locked in place and let go again: the lens is told nothing.
+    assert(focus.requestMode(state, FocusControlMode::LockedAuto, 1));
+    assert(state.tapAfActive && !state.focusRests && state.focusEpoch == epoch && state.afLockHoldDiopters == 1.5f);
+    assert(focus.request(std::nullopt).trigger == CameraFocusTrigger::Idle);
+    assert(focus.requestMode(state, FocusControlMode::Continuous, 2) && rests());
+    focus.clearTap(state);
+    assert(rests());
+    // A failed still keeps it.
+    invalidateFocusKeepingAfLock(state);
+    assert(state.focusRests && state.afLockHoldDiopters == 1.5f && state.afState == uint8_t(4));
+    // The next half press scans anew (after an ordered cancel), and letting go before it ends lets the scan finish.
+    assert(focus.requestMode(state, FocusControlMode::LockedAuto, 3));
+    const auto next = focus.planTap(state, geometry(), {0.2f, 0.2f});
+    assert(next && next->cancelFirst);
+    focus.acceptTap(state, *next, 5000);
+    assert(!state.afLockHoldDiopters && !state.focusRests);
+    assert(focus.request(std::nullopt).trigger == CameraFocusTrigger::Start);
+    assert(focus.requestMode(state, FocusControlMode::Continuous, 4) && state.focusRests);
+    assert(focus.request(std::nullopt).trigger == CameraFocusTrigger::Start);
+    focus.finishTrigger();
+    // MF and back: continuous AF focuses once again.
+    assert(focus.requestMode(state, FocusControlMode::Manual, 5) && !state.focusRests);
+    assert(focus.requestMode(state, FocusControlMode::Continuous, 6) && !state.focusRests);
+    // Faces don't steer; continuous AF back on (or Video) lets the lens go.
+    focus.rest(state);
+    state.faceDetectionEnabled = true;
+    state.faceDetections = {FaceDetection{0.4f, 0.4f, 0.2f, 0.2f, 80}};
+    const auto g = geometry();
+    assert(focus.steerFaces(state, &g, true) == FaceFocusChange::None && !focus.request(std::nullopt).afRegion);
+    state.singleAf = false;
+    focus.leaveRest(state);
+    assert(!state.focusRests && focus.request(std::nullopt).trigger == CameraFocusTrigger::Cancel);
 }
 
 void lockedTapAndModeCleanup() {
@@ -397,6 +454,7 @@ int main() {
     heldTapRegionOutlivesTheTap();
     tapSequenceAndExpiry();
     failedScanWidensOnce();
+    singleFocusRests();
     lockedTapAndModeCleanup();
     faceHysteresisAndTapOwnership();
     eyeTargetAndFallback();

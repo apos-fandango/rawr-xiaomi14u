@@ -75,6 +75,15 @@ internal fun CaptureSettings(state: SettingsUiState, dispatch: SettingsDispatch)
             SettingDivider()
             // X14U: faces steer focus / exposure unless a point is tapped (FaceSettings).
             val faces by com.rawr.camera.settings.model.FaceSettings.values.collectAsState()
+            // Dec 28 (user: his Olympus works with continuous AF off).
+            SettingsSwitchRow(
+                title = "Continuous AF",
+                checked = faces.continuous,
+                supportingText = if (faces.continuous) "Focus follows the picture by itself"
+                    else "Focuses on a tap or half press, then stays; Video always follows",
+                testTag = SettingsTestTags.row("Capture", "continuous_af")
+            ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(continuous = it)) }
+            SettingDivider()
             // Upstream #239 (Ed): off asks the camera for no face statistics (no face boxes, no face / eye steering).
             SettingsSwitchRow(
                 title = "Face Detection",
@@ -88,7 +97,8 @@ internal fun CaptureSettings(state: SettingsUiState, dispatch: SettingsDispatch)
                 title = "Focus on Faces",
                 checked = faces.focus,
                 enabled = state.values.faceDetectionEnabled,
-                supportingText = "Continuous AF follows the main face (its eye when seen); a tap takes over"
+                supportingText = if (faces.continuous) "Continuous AF follows the main face (its eye when seen); a tap takes over"
+                    else "With Continuous AF off, only in Video"
             ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(focus = it)) }
             SettingDivider()
             SettingsSwitchRow(
@@ -104,7 +114,8 @@ internal fun CaptureSettings(state: SettingsUiState, dispatch: SettingsDispatch)
                 selected = faces.effectiveTapHoldMs,
                 values = com.rawr.camera.settings.model.FaceSettings.TAP_HOLDS.filter { it != 0 || !faces.focus },
                 label = { if (it == 0) "Until next tap" else "${it / 1000} s" },
-                supportingText = if (faces.effectiveTapHoldMs == 0) "Until another tap, or a focus mode or lens change"
+                supportingText = if (!faces.continuous) "The half press leaves a tap's focus alone this long"
+                    else if (faces.effectiveTapHoldMs == 0) "Until another tap, or a focus mode or lens change"
                     else if (faces.focus) "Then AF goes back to the face" else "Then AF goes back to the whole frame"
             ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(tapHoldMs = it)) }
             SettingDivider()

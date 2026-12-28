@@ -116,7 +116,8 @@ std::string SessionEngine::faceDetectionsDisplaySnapshot() {
     if (!cameraControls_.controller()) return "[]";
     const auto controls = cameraControls_.controller()->controlState();
     const auto& faces = controls.faceDetections;
-    const bool faceAf = controls.focusMode == camera::FocusControlMode::Continuous && !controls.tapAfActive;
+    const bool faceAf = controls.focusMode == camera::FocusControlMode::Continuous && !controls.tapAfActive &&
+                        !controls.singleAf;
     if (faces.empty()) return "[]";
     std::lock_guard<std::mutex> lock(mu_);
     if (!realtime_.configured() || !swapchainRenderer_.ready()) return "[]";

@@ -167,7 +167,8 @@ internal class TimedRun {
             if (state.exposureControl.mode != ExposureMode.Manual) dispatch(SetExposureMode(ExposureMode.Manual))
             list += "AE"
         }
-        // Focus "Each shot" leaves AF running (MF stays MF either way).
+        // Focus "Each shot" leaves AF running (MF stays MF either way), also with Continuous AF off.
+        if (!settings.lockFocus) com.rawr.camera.settings.model.FaceSettings.run { update(values.value.copy(runFocuses = true)) }
         if (settings.lockFocus && state.focus.mode == FocusMode.Af) dispatch(SetFocusMode(FocusMode.AfLock))
         if (settings.lockFocus || state.focus.mode != FocusMode.Af) list += "AF"
         if (state.whiteBalanceMode != WhiteBalanceMode.ManualTempTint && state.capabilities.manualWhiteBalanceSupported) {
@@ -206,6 +207,7 @@ internal class TimedRun {
         saved = null
         running = false
         com.rawr.camera.burst.TripodHold.release()
+        com.rawr.camera.settings.model.FaceSettings.run { if (values.value.runFocuses) update(values.value.copy(runFocuses = false)) }
         locks = emptyList()
         TimedBurstSettings.runSingleFrame = false
         TimedBurstSettings.runFormat = null

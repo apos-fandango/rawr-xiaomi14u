@@ -27,6 +27,10 @@ inline void invalidateFocusKeepingAfLock(CameraControlState& state) {
     const auto held = state.afLockHoldDiopters;
     invalidateFocus(state);
     if (held && state.focusMode == FocusControlMode::LockedAuto) state.afLockHoldDiopters = held;
+    if (held && state.focusRests) {
+        state.afLockHoldDiopters = held;
+        state.afState = uint8_t(4);  // FOCUSED_LOCKED: with AF off no result brings it back
+    }
 }
 inline bool stillFocusReady(const CameraControlState& state, int64_t nowMs) {
     if (!state.capabilities.manualFocusSupported) return state.capabilities.minimumFocusDistance == 0;  // fixed lens

@@ -43,7 +43,7 @@ class NativePreviewEngine {
      * X14U: continuous AF follows the main face / exposure is set for it (Settings → Capture), and how long a tap's
      * focus holds in continuous AF (ms; 0 = until the next tap).
      */
-    external fun setFaceOptions(focus: Boolean, exposure: Boolean, tapHoldMs: Int)
+    external fun setFaceOptions(focus: Boolean, exposure: Boolean, tapHoldMs: Int, continuousAf: Boolean)
 
     /** X14U 50 MP shot: hold the viewfinder on its last frame (frames are developed, not shown). */
     external fun setViewfinderHold(on: Boolean)

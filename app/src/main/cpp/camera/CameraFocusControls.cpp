@@ -11,6 +11,7 @@ namespace rawrcam::camera {
 void CameraFocusControls::reset(CameraControlState& state) {
     *this = CameraFocusControls{};
     state.tapAfActive = false;
+    state.focusRests = false;
 }
 
 bool CameraFocusControls::requestMode(CameraControlState& state, FocusControlMode mode, uint64_t requestId) {
@@ -22,6 +23,18 @@ bool CameraFocusControls::requestMode(CameraControlState& state, FocusControlMod
         std::isfinite(*state.appliedFocusDistance)) {
         state.requestedManualFocusNormalized =
             std::clamp(1.0f - *state.appliedFocusDistance / state.capabilities.minimumFocusDistance, 0.0f, 1.0f);
+    }
+    // Continuous AF off: between AF and AF-L nothing is sent to the lens, whichever way (the half press and its end).
+    if (state.singleAf && mode != FocusControlMode::Manual &&
+        (state.tapAfActive || state.focusRests || state.focusMode == FocusControlMode::LockedAuto)) {
+        if (mode == FocusControlMode::LockedAuto) {
+            state.tapAfActive = state.tapAfActive || state.focusRests;
+            state.focusRests = false;
+            tapPolicy_.clear();
+        }
+        state.focusMode = mode;
+        if (mode == FocusControlMode::Continuous) rest(state);
+        return true;
     }
     state.focusMode = mode;
     clearTap(state);
@@ -45,7 +58,8 @@ std::optional<CameraTapFocusPlan> CameraFocusControls::planTap(const CameraContr
     if (!state.capabilities.tapAfSupported) return std::nullopt;
     const auto region = tapFocusRegion(geometry, point);
     if (!region) return std::nullopt;
-    return CameraTapFocusPlan{*region, state.tapAfActive || trigger_ != CameraFocusTrigger::Idle, point};
+    return CameraTapFocusPlan{*region, state.tapAfActive || state.focusRests || trigger_ != CameraFocusTrigger::Idle,
+                              point};
 }
 
 bool CameraFocusControls::widen(CameraControlState& state, const metadata::SensorGeometry& geometry) {
@@ -67,6 +81,7 @@ void CameraFocusControls::acceptTap(CameraControlState& state, const CameraTapFo
     region_ = plan.region;
     tapPoint_ = plan.point;
     widened_ = false;
+    state.focusRests = false;
     state.tapAfActive = true;
     tapPolicy_.acceptedTap(state.focusMode == FocusControlMode::Continuous && !state.capabilities.tapAfHoldsUntilNextTap,
                            nowMs, faceOptions().tapHoldMs.load(std::memory_order_relaxed));
@@ -74,7 +89,30 @@ void CameraFocusControls::acceptTap(CameraControlState& state, const CameraTapFo
     trigger_ = CameraFocusTrigger::Start;
 }
 
+void CameraFocusControls::rest(CameraControlState& state) {
+    state.tapAfActive = false;
+    state.focusRests = true;
+    widened_ = false;
+    tapPolicy_.clear();
+    faceSteering_ = false;
+    // As in clearTap: these routes keep a tap's region.
+    if (!state.capabilities.tapAfHoldsUntilNextTap) region_.reset();
+}
+
+void CameraFocusControls::leaveRest(CameraControlState& state) {
+    if (!state.focusRests) return;
+    invalidateFocus(state);
+    state.focusRests = false;
+    trigger_ = state.capabilities.tapAfHoldsUntilNextTap ? CameraFocusTrigger::Idle : CameraFocusTrigger::Cancel;
+}
+
 void CameraFocusControls::clearTap(CameraControlState& state, bool cancelScan) {
+    if (state.singleAf && state.focusMode == FocusControlMode::Continuous &&
+        (state.tapAfActive || state.focusRests)) {
+        rest(state);
+        return;
+    }
+    state.focusRests = false;
     invalidateFocus(state);
     // Only a tap still in play has a scan to cancel.
     cancelScan = cancelScan && (state.tapAfActive || trigger_ == CameraFocusTrigger::Start);
@@ -111,7 +149,12 @@ FaceFocusChange CameraFocusControls::steerFaces(CameraControlState& state,
         face.afTarget = false;
         face.afEye.reset();
     }
-    if (state.focusMode != FocusControlMode::Continuous || state.tapAfActive ||
+    if (state.singleAf && faceSteering_ && !state.tapAfActive) {
+        faceSteering_ = false;
+        region_.reset();
+        return FaceFocusChange::Cleared;
+    }
+    if (state.focusMode != FocusControlMode::Continuous || state.tapAfActive || state.singleAf ||
         !state.faceDetectionEnabled || !state.capabilities.faceDetectSupported || !state.capabilities.faceAfSteering ||
         !faceOptions().focus.load(std::memory_order_relaxed) ||
         state.capabilities.maxAfRegions <= 0 || !geometry || !requestReady) {

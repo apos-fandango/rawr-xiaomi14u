@@ -132,8 +132,12 @@ object HelpEntries {
         e("remember-settings", HelpTopic.Lenses, "Remember last settings", listOf("SETTINGS"), listOf(
             "On by default: each mode's aperture, exposure mode and white balance come back after a restart. Off: every mode starts at f/2, Photo on A."
         ), "Settings → Capture.", listOf("restart", "startup", "keep settings"), SettingsSection.Capture),
+        e("continuous-af", HelpTopic.Lenses, "Continuous AF", listOf("FOCUS"), listOf(
+            "On (the default): focus follows the picture by itself. Off: the lens moves only when you ask, with a tap, the grip's half press or a long press, and then stays there, also after you let go and after the photo. The next half press or tap focuses again.",
+            "With it off, opening Rawr, changing the lens and leaving manual focus still focus once by themselves. The shutter doesn't focus first: the photo is taken with focus where it is. Focus on Faces rests. Video, and a timed run set to focus for each shot, always use continuous AF."
+        ), "Settings → Capture → Continuous AF.", listOf("s-af", "c-af", "single af", "autofocus", "one shot", "half press", "full-time af", "refocus"), SettingsSection.Capture),
         e("tap-focus-hold", HelpTopic.Lenses, "Tap focus hold", listOf("FOCUS"), listOf(
-            "After a tap, focus stays where it landed for the time you set, like AF-L.",
+            "After a tap, focus stays where it landed for the time you set, like AF-L. With Continuous AF off it stays anyway; the time is then how long the half press keeps the tap's focus before it focuses again.",
             "The focus point itself is kept when its box fades: the grip's half press and AF-L focus there. Tap the box to put the point back in the middle."
         ), "Settings → Capture → \"Tap focus holds for\".", listOf("af lock", "focus lock", "tap to focus"), SettingsSection.Capture),
         e("faces", HelpTopic.Lenses, "Faces", listOf("FOCUS"), listOf(
@@ -186,7 +190,7 @@ object HelpEntries {
             SettingsSection.Monitoring),
         e("focus-lock", HelpTopic.Controls, "Focus lock (AF-L)", listOf("FOCUS"), listOf(
             "Long-press the picture to focus there and lock it. The square turns green with an L and stays there, also through a trip to Settings. In A the same press meters from that spot; drag the AE circle to meter somewhere else while focus stays locked.",
-            "A tap on the green square unlocks it (back to continuous AF). A tap elsewhere unlocks and focuses there. A on the focus ruler locks where the lens is now, without a new focus search, and in AF-L goes back to AF. A pulsing orange square means focus isn't locked yet."
+            "A tap on the green square unlocks it (back to continuous AF; with Continuous AF off the lens stays where it is). A tap elsewhere unlocks and focuses there. A on the focus ruler locks where the lens is now, without a new focus search, and in AF-L goes back to AF. A pulsing orange square means focus isn't locked yet."
         ), null, listOf("af-l", "af lock", "focus lock", "lock focus", "long press", "hold focus", "tripod")),
         e("exposure-menu", HelpTopic.Controls, "Exposure menu: AE, low light, detail", listOf("EXPOSURE"), listOf(
             "The ± button beside the lenses opens three tabs. AE: Rawr or the device's AE, FACES, METER, BALANCE and DR (dynamic range: Off, Low, Medium, Strong, Local; how far shadows are lifted once AE has kept the highlights). LOW LIGHT: how Rawr AE behaves in the dark (NIGHT, SLOWEST, GAIN). DETAIL: SHARPEN (Off to Sharpest), FINE (the fine detail method) and NOISE (photo denoise; in Video the video denoise).",
