@@ -473,7 +473,8 @@ RawDevelopRecordResult RawDevelopRecorder::record(const RawDevelopRecordInput& i
     // Look engine: the look's Dynamic Range stage (dehaze + local Laplacian) in fusion's place, on the same two
     // images, applied with the slot's previous frame's plan (stills plan from the image itself).
     if (tonemap_.lookEngine()) {
-        const auto look = lookDynamicRange_ ? lookDynamicRange_() : std::nullopt;
+        auto look = lookDynamicRange_ ? lookDynamicRange_() : std::nullopt;
+        if (look) look->hold = tonemap_integration::gViewfinderKeepBrightAreas.load(std::memory_order_relaxed);
         if (dynamicRange_ && in.diagnosticMode == 0u && look && look->active()) {
             develop::rendered::DynamicRangeTargets targets{};
             targets.width = in.previewWidth;

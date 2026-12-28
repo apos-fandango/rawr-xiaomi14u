@@ -365,6 +365,92 @@ DehazeResult runDehaze(Gpu& g, const std::vector<std::uint16_t>& halfs, int w, i
     return out;
 }
 
+// X14U: keep bright areas (HighlightHold.h). A dark room with a lit patch over white, both textured.
+void holdChecks(Gpu& g) {
+    const int w = 640, h = 480;
+    const auto inPatch = [&](int x, int y) { return x >= 460 && x < 600 && y >= 120 && y < 330; };  // 9.6 %
+    const auto scene = [&](float room, float patch) {
+        std::vector<float> rgba(std::size_t(w) * h * 4, 1.0f);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float grain = 0.2f * std::sin(0.9f * float(x)) * std::sin(0.7f * float(y));
+                const float v = std::exp2((inPatch(x, y) ? patch : room - (y > 380 ? 2.0f : 0.0f)) + grain);
+                for (int c = 0; c < 3; ++c) rgba[(std::size_t(y) * w + x) * 4 + c] = v;
+            }
+        return toHalfs(rgba);
+    };
+    struct Area { double level = 0, spread = 0; };
+    const auto area = [&](const std::vector<std::uint16_t>& in, const std::vector<float>& gain, int x0, int y0, int x1, int y1) {
+        double s = 0, q = 0;
+        int n = 0;
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x, ++n) {
+                const std::size_t i = std::size_t(y) * w + x;
+                const double v = std::log2(vktest::halfToFloat(in[i * 4])) + (gain.empty() ? 0.0 : std::log2(gain[i]));
+                s += v;
+                q += v * v;
+            }
+        s /= n;
+        return Area{s, std::sqrt(std::max(0.0, q / n - s * s))};
+    };
+    LlfParams p{};
+    p.target = 12.0f;  // Local tone itself has nothing to do
+    p.hold = true;
+    p.clipEv = 4.8f;
+    for (const bool fp16 : {true, false}) {
+        LlfConfig cfg{};
+        cfg.baseLevel = 2;
+        cfg.halfPyramid = fp16;
+        const auto in = scene(-3.5f, 1.9f);
+        const auto out = run(g, in, w, h, p, cfg, kRec2020Luma);
+        const auto patch0 = area(in, {}, 480, 140, 580, 310), patch1 = area(in, out.gain, 480, 140, 580, 310);
+        const auto room0 = area(in, {}, 20, 20, 300, 360), room1 = area(in, out.gain, 20, 20, 300, 360);
+        const auto edge0 = area(in, {}, 440, 140, 456, 310), edge1 = area(in, out.gain, 440, 140, 456, 310);
+        std::printf("hold (%s): patch %.2f -> %.2f, texture %.3f -> %.3f; room %.3f -> %.3f; beside the patch %.3f -> %.3f\n",
+                    fp16 ? "fp16" : "fp32", patch0.level, patch1.level, patch0.spread, patch1.spread, room0.level, room1.level,
+                    edge0.level, edge1.level);
+        CHECK(patch1.level < 0.1 && patch1.level > -0.8);
+        CHECK(patch1.spread > 0.85 * patch0.spread);
+        CHECK(std::abs(room1.level - room0.level) < 0.08);
+        CHECK(std::abs(edge1.level - edge0.level) < 0.15);  // no halo
+    }
+    {   // It comes and goes with the area, without a step: the patch grows a pixel column at a time.
+        float last = 0.0f, worst = 0.0f;
+        for (int k = 0; k <= 200; ++k) {
+            HoldHistogram hist{};
+            hist.share[31] = 0.0001f * float(k);  // up to 2 % just under two stops over
+            hist.share[4] = 1.0f - hist.share[31];
+            const float amount = highlightHold(hist, 4.8f).amount;
+            CHECK(amount >= last - 1e-5f);
+            worst = std::max(worst, amount - last);
+            last = amount;
+        }
+        std::printf("hold by area: up to %.3f, largest step for 0.01 %% of the picture %.4f\n", last, worst);
+        CHECK(last > 0.6f && worst < 0.03f);
+        HoldHistogram lamp{};
+        lamp.share[4] = 0.97f;
+        lamp.share[31] = 0.02f;
+        lamp.share[60] = 0.01f;  // a lamp far over: stays white, what it lights comes back
+        const auto hold = highlightHold(lamp, 6.0f);
+        std::printf("hold with a lamp: +1.9 to %.2f, +5.5 to %.2f\n", 1.9f + holdChange(1.9f, hold.knee, hold.amount),
+                    5.5f + holdChange(5.5f, hold.knee, hold.amount));
+        CHECK(1.9f + holdChange(1.9f, hold.knee, hold.amount) < 0.0f);
+        CHECK(5.5f + holdChange(5.5f, hold.knee, hold.amount) > 0.0f);
+    }
+    const auto off = [&](const char* what, const std::vector<std::uint16_t>& in, const LlfParams& q) {
+        const auto out = run(g, in, w, h, q, {}, kRec2020Luma);
+        std::printf("hold off, %s: amount %.3f\n", what, out.plan.hold.amount);
+        CHECK(llfPlanIsIdentity(out.plan));
+    };
+    off("a patch half a stop over", scene(-3.5f, 0.5f), p);
+    LlfParams clipped = p;
+    clipped.clipEv = 1.9f;
+    off("a patch the sensor clipped", scene(-3.5f, 1.9f), clipped);
+    LlfParams without = p;
+    without.hold = false;
+    off("the switch off", scene(-3.5f, 1.9f), without);
+}
+
 int builtIn(Gpu& g) {
     // Dark textured half (-6 stops), bright half (+3).
     const int w = 300, h = 200;
@@ -406,6 +492,7 @@ int builtIn(Gpu& g) {
     const double in = mean(200, 290, false) - mean(10, 100, false), out = mean(200, 290, true) - mean(10, 100, true);
     std::printf("step %.2f -> %.2f stops (range %.2f, beta %.2f)\n", in, out, r.stats.baseRange, r.plan.beta);
     CHECK(out < in - 2.0);
+    holdChecks(g);
     std::puts("local_laplacian_vulkan_test OK");
     return 0;
 }
@@ -434,7 +521,10 @@ int main(int argc, char** argv) {
         else if (a == "--highlights") params.highlights = std::stof(next());
         else if (a == "--detail") params.detail = std::stof(next());
         else if (a == "--sigma") params.sigma = std::stof(next());
-        else if (a == "--base") config.baseLevel = std::uint32_t(std::atoi(next().c_str()));
+        else if (a == "--hold") {
+            params.hold = true;
+            params.clipEv = std::stof(next());
+        } else if (a == "--base") config.baseLevel = std::uint32_t(std::atoi(next().c_str()));
         else if (a == "--fp32") config.halfPyramid = false;
         else if (a == "--eps") config.guideEps = std::stof(next());
         else if (a == "--dehaze") {
@@ -522,6 +612,8 @@ int main(int argc, char** argv) {
     const auto own = run(g, halfs, w, h, params, config, luma, nullptr, dehaze);
     std::printf("gpu stats: lo %.4f hi %.4f range %.4f | plan K %u lo %.4f delta %.4f beta %.4f\n", own.stats.lo,
                 own.stats.hi, own.stats.baseRange, own.plan.anchors, own.plan.lo, own.plan.delta, own.plan.beta);
+    std::printf("hold: over a stop %.4f of the picture, amount %.3f shift %.4f\n", holdShareAbove(own.stats.bright, kHoldOver),
+                own.plan.hold.amount, own.plan.hold.shift);
     if (!dump.empty()) {
         std::ofstream o(dump, std::ios::binary);
         o.write(reinterpret_cast<const char*>(own.gain.data()), std::streamsize(own.gain.size() * 4));

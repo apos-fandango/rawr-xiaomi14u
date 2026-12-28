@@ -31,7 +31,12 @@ namespace rawrcam::develop::rendered {
 // One resolution for viewfinder, video and stills: the filter on Gaussian level 2 (1/4 per axis) and the
 // guided upsample, so the viewfinder matches the photo.
 rawr::local_tone::LlfConfig dynamicRangeConfig() noexcept;
-rawr::local_tone::LlfParams llfParams(const tonemap_integration::LookDynamicRange& dr) noexcept;
+rawr::local_tone::LlfParams llfParams(const tonemap_integration::LookDynamicRange& dr,
+                                      const std::array<float, 3>& luma) noexcept;
+// X14U: the settings without "keep bright areas" where the render's gain leaves it nothing to do (at most the stop over
+// white exposure itself allows): no analysis for it then.
+tonemap_integration::LookDynamicRange holdWhereUseful(tonemap_integration::LookDynamicRange dr,
+                                                      const std::array<float, 3>& luma) noexcept;
 rawr::local_tone::DehazeParams dehazeParams(const tonemap_integration::LookDynamicRange& dr) noexcept;
 // Stored camera RGB -> the luminance the filter works on (AP1 Y, as rendered).
 std::array<float, 3> dynamicRangeLuma(const std::array<float, 9>& cameraToAp1ColumnMajor, float renderGain) noexcept;

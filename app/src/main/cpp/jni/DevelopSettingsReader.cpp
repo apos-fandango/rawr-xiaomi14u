@@ -93,6 +93,7 @@ std::optional<rawrcam::tonemap_integration::LookSpec> readLook(Json& recipe) {
     spec.controls = rawrcam::tonemap_integration::parseLookControls(recipe.text("lookControls"));
     spec.lookLutId = recipe.text("lookLut");
     if (spec.lookLutId == "null") spec.lookLutId.clear();
+    spec.keepBrightAreas = recipe.flag("keepBrightAreas", false);  // photos from before it: as they were
     return spec;
 }
 develop::DevelopSettings readRendererDevelopSettings(Json& json) {

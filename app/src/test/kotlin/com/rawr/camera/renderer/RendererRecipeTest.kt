@@ -40,6 +40,19 @@ class RendererRecipeTest {
         assertEquals(LocalToneTuning(1f, 4f, 7, true), RendererRecipe.decode(resolved, library).localToneTuning)
     }
 
+    @Test fun keepBrightAreasTravelsWithThePhotoAndOlderOnesStayAsTheyWere() {
+        val library = SettingsCatalog.initialState().values
+        val looks = library.copy(lookEngineEnabled = true)
+        val photo = com.rawr.camera.integration.CaptureRecipe.encode(looks)
+        assertTrue(RendererRecipe.decode(photo, library).keepBrightAreas)
+        assertTrue(RendererRecipe.decode(RendererRecipe.encode(RendererRecipe.decode(photo, library)), library).keepBrightAreas)
+        assertFalse(RendererRecipe.decode(com.rawr.camera.integration.CaptureRecipe.encode(
+            looks.withoutKeepBrightAreasIf(true)), library).keepBrightAreas)
+        val older = org.json.JSONObject(photo).apply { remove("keepBrightAreas") }.toString()
+        assertFalse(RendererRecipe.decode(older, library).keepBrightAreas)
+        assertFalse(RendererRecipe.neutral(library).keepBrightAreas)
+    }
+
     @Test fun localTuningBoundsRejectNonFiniteAndOutOfRangeSettings() {
         assertEquals(LocalToneTuning(2f, 5f, 6, false), LocalToneTuning(Float.NaN, Float.POSITIVE_INFINITY, -1).sanitized())
         assertEquals(LocalToneTuning(.5f, 5f, 8, true), LocalToneTuning(-4f, 100f, 99, true).sanitized())

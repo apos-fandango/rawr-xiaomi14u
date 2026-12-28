@@ -40,6 +40,18 @@ internal fun HighlightReconstructionGroup(state: SettingsUiState, dispatch: Sett
             onThreshold = { dispatch.invoke(SetPhotoHighlightThreshold(it)) },
             onCompression = { dispatch.invoke(SetPhotoHighlightCompression(it)) }
         )
+        SettingDivider()
+        // X14U (Dec 28, user: a lit patch in a dark room came out white).
+        SettingsSwitchRow(
+            title = "Keep bright areas",
+            checked = v.keepBrightAreas && v.lookEngineEnabled,
+            value = if (v.lookEngineEnabled) "In dark scenes" else "Needs Rextone looks",
+            supportingText = "Photos in the dark are brightened after the sensor, which can turn a lit spot white while the " +
+                "RAW still holds it. On brings such spots back down with their detail and leaves the rest as bright. For " +
+                "Photo mode and its viewfinder. Lamps, and what the sensor itself clipped, stay white.",
+            enabled = v.lookEngineEnabled,
+            testTag = SettingsTestTags.row("Highlight Reconstruction", "keep_bright_areas")
+        ) { dispatch.invoke(SetKeepBrightAreas(it)) }
     }
     SettingsGroup(title = "Video") {
         HighlightMethodOptions(

@@ -786,6 +786,8 @@ data class SettingsValues(
     /** X14U (Dec 27): Settings → RAW → Hot pixel cleanup and its strength (native develop/HotPixelRule.h). */
     val hotPixelCleanup: Boolean = true,
     val hotPixelStrength: HotPixelStrength = HotPixelStrength.Medium,
+    /** X14U (Dec 28): Settings → Image → Highlight Reconstruction → Keep bright areas (native local_tone/HighlightHold.h). */
+    val keepBrightAreas: Boolean = true,
     val persistentEngineEnabled: Boolean = true,
     /** Experimental: render through the look engine (one baked LUT per look). Off = the current renderer. */
     val lookEngineEnabled: Boolean = false,
@@ -966,6 +968,9 @@ data class SettingsValues(
         isVideo -> videoColorRenderProfile
         else -> colorRenderProfile
     }
+    /** Keep bright areas is for Photo: the other modes shoot sets, stacks and merges whose frames must stay alike. */
+    fun withoutKeepBrightAreasIf(otherMode: Boolean): SettingsValues =
+        if (otherMode && keepBrightAreas) copy(keepBrightAreas = false) else this
     fun regularLutProfileId(): String? = when {
         lookEngineEnabled -> effectiveLook().let {
             if (it.tonemap == LookTonemap.TechnicalLut && it.missingLutIds(userLutProfiles.map { p -> p.id }).isEmpty()) it.technicalLutId else null

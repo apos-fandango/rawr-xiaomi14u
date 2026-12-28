@@ -18,10 +18,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.rawr.camera.registerComposeTestActivity
 import com.rawr.camera.settings.architecture.OpenSection
 import com.rawr.camera.settings.architecture.SetHotPixelCleanup
 import com.rawr.camera.settings.architecture.SetHotPixelStrength
+import com.rawr.camera.settings.architecture.SetKeepBrightAreas
 import com.rawr.camera.settings.architecture.SettingsAction
 import com.rawr.camera.settings.architecture.SettingsDispatch
 import com.rawr.camera.settings.fixtures.SettingsFixtures
@@ -96,6 +98,25 @@ class RawSettingsTest {
         compose.onNodeWithTag("hot_pixels_none").assertExists()
         compose.onNodeWithTag("hot_pixels_learn").assertExists()
         shot("settings-learned")
+    }
+
+    @Test fun keepBrightAreas() {
+        page { state, dispatch -> HighlightReconstructionSettings(state, dispatch) }
+        val row = SettingsTestTags.row("Highlight Reconstruction", "keep_bright_areas")
+        compose.onNodeWithTag(row).performScrollTo()
+        compose.onNodeWithText("Needs Rextone looks").assertExists()
+        compose.onNodeWithTag(row).performClick()
+        compose.runOnIdle { assertEquals(emptyList<SettingsAction>(), sent.toList()) }
+    }
+
+    @Test fun keepBrightAreasWithLooks() {
+        page { state, dispatch -> HighlightReconstructionSettings(
+            state.copy(values = state.values.copy(lookEngineEnabled = true)), dispatch) }
+        val row = SettingsTestTags.row("Highlight Reconstruction", "keep_bright_areas")
+        compose.onNodeWithTag(row).performScrollTo()
+        shot("settings-highlights")
+        compose.onNodeWithTag(row).performClick()
+        compose.runOnIdle { assertEquals(listOf<SettingsAction>(SetKeepBrightAreas(false)), sent.toList()) }
     }
 
     @Test fun imagePage() {

@@ -562,6 +562,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             saveBaseDng = p[Keys.saveBaseDng] ?: true,
             hotPixelCleanup = p[Keys.hotPixelCleanup] ?: d.hotPixelCleanup,
             hotPixelStrength = enumOrDefault(p[Keys.hotPixelStrength], d.hotPixelStrength),
+            keepBrightAreas = p[Keys.keepBrightAreas] ?: d.keepBrightAreas,
             gridMode = enumOrDefault(p[Keys.gridMode], d.gridMode),
             showDcpQuickSelect = p[Keys.showDcpQuickSelect] ?: d.showDcpQuickSelect,
             armedOverlays = decodeArmedOverlays(p, d.armedOverlays),
@@ -831,6 +832,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.saveBaseDng] = v.saveBaseDng
         p[Keys.hotPixelCleanup] = v.hotPixelCleanup
         p[Keys.hotPixelStrength] = v.hotPixelStrength.name
+        p[Keys.keepBrightAreas] = v.keepBrightAreas
         p[Keys.gridMode] = v.gridMode.name
         p[Keys.showDcpQuickSelect] = v.showDcpQuickSelect
         // Blank (not absent) = all off, so a non-empty default can't come back.
@@ -1178,6 +1180,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val saveBaseDng = booleanPreferencesKey("capture_save_base_dng")
         val hotPixelCleanup = booleanPreferencesKey("x14u_hot_pixel_cleanup")
         val hotPixelStrength = stringPreferencesKey("x14u_hot_pixel_strength")
+        val keepBrightAreas = booleanPreferencesKey("x14u_keep_bright_areas")
         val gridMode = stringPreferencesKey("capture_grid_mode")
         val showDcpQuickSelect = booleanPreferencesKey("capture_show_dcp_quick_select")
         val overlayMode = stringPreferencesKey("capture_overlay_mode")

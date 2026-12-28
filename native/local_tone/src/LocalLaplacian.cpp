@@ -43,8 +43,9 @@ struct Push {
     std::uint32_t histBins, base, r1, r1Prev, dhzW, dhzH;
     float dhzStrength;
     float luma[4];
+    float holdKnee, holdAmount, holdShift, holdPad;  // X14U: HighlightHold.h
 };
-static_assert(sizeof(Push) == 112, "local laplacian push layout");
+static_assert(sizeof(Push) == 128, "local laplacian push layout");
 
 // Mirrors LlfLevel.
 struct Level {
@@ -481,6 +482,15 @@ LlfStats LocalLaplacianProcessor::readStats(std::uint32_t slotIndex) const {
     };
     out.lo = quantile(0.001);
     out.hi = quantile(0.999);
+    for (std::size_t i = 0; i < HoldHistogram::kBins; ++i) {
+        const auto bin = [](std::size_t k) {
+            return std::uint32_t((HoldHistogram::kFirst + float(k) * HoldHistogram::kStep - kHistLo) * kHistScale);
+        };
+        const std::uint32_t end = i + 1 == HoldHistogram::kBins ? kHistBins : bin(i + 1);
+        std::uint64_t count = 0;
+        for (std::uint32_t b = bin(i); b < end; ++b) count += hist[b];
+        out.bright.share[i] = float(double(count) / double(samples));
+    }
     const auto& rl = slot.levels[slot.rangeLevel];
     const auto* g = reinterpret_cast<const float*>(hist + kHistBins);
     std::vector<float> v(g, g + std::size_t(rl.w) * rl.h);
@@ -494,7 +504,8 @@ LlfStats LocalLaplacianProcessor::readStats(std::uint32_t slotIndex) const {
 bool LocalLaplacianProcessor::recordApply(const LlfApplyInfo& info) {
     const auto& pl = info.plan;
     if (!info.commandBuffer || !info.target.view || !info.target.image || pl.anchors < 2 || pl.anchors > 64 ||
-        !(pl.delta > 0.0f) || !std::isfinite(pl.lo + pl.delta + pl.sigma + pl.bright + pl.dark + pl.detail) ||
+        !(pl.delta > 0.0f) || !std::isfinite(pl.lo + pl.delta + pl.sigma + pl.bright + pl.dark + pl.detail + pl.hold.knee + pl.hold.amount +
+                                              pl.hold.shift) ||
         !(pl.sigma > 0.0f))
         return false;
     auto& d = *impl_;
@@ -521,6 +532,9 @@ bool LocalLaplacianProcessor::recordApply(const LlfApplyInfo& info) {
     p.bright = pl.bright;
     p.dark = pl.dark;
     p.detail = pl.detail;
+    p.holdKnee = pl.hold.knee;
+    p.holdAmount = pl.hold.amount;
+    p.holdShift = pl.hold.shift;
     p.eps = d.config.guideEps;
     setDehaze(p, info.dehaze);
     p.flags = info.debugGain ? kFlagDebug : 0u;

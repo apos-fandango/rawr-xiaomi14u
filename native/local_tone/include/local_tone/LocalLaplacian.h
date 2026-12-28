@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "local_tone/ExposureFusion.h"  // ImageRef
+#include "local_tone/HighlightHold.h"
 #include "rawr/vk/GpuContext.h"
 
 // Local Laplacian "Dynamic Range" stage: a per-pixel gain applied in place to a
@@ -57,6 +58,9 @@ struct LlfParams {
     float shadows = 0.0f, highlights = 0.0f;  // flatten the bright-surround / dark-surround tail
     float detail = 0.0f;                      // mid-tone detail bump
     float sigma = 1.3219281f;                 // log2(2.5): Paris et al. tone-mapping sigma_r
+    // X14U: keep bright areas (HighlightHold.h); clipEv: log2 luminance at which the sensor clips.
+    bool hold = false;
+    float clipEv = 0.0f;
 };
 inline bool llfNeutral(const LlfParams& p) noexcept {
     return !p.autoRange && p.shadows == 0.0f && p.highlights == 0.0f && p.detail == 0.0f;
@@ -69,6 +73,7 @@ inline bool llfNeutral(const LlfParams& p) noexcept {
 struct LlfStats {
     float lo = 0.0f, hi = 0.0f, baseRange = 0.0f;
     bool valid = false;
+    HoldHistogram bright{};  // X14U: the bright end's histogram (HighlightHold.h)
 };
 
 // Temporal smoothing of the statistics for the frame-by-frame paths (viewfinder, video). The plan is a function
@@ -104,17 +109,21 @@ class LlfStatsFilter final {
             lo_ = raw.lo;
             hi_ = raw.hi;
             range_ = range;
+            bright_ = raw.bright;
         } else {
             const float a = 1.0f - std::exp(-std::clamp(dtSeconds, 0.0f, 1.0f) / config_.timeConstant);
             lo_ += a * (raw.lo - lo_);
             hi_ += a * (raw.hi - hi_);
             range_ += a * (range - range_);
+            for (std::size_t i = 0; i < HoldHistogram::kBins; ++i)
+                bright_.share[i] += a * (raw.bright.share[i] - bright_.share[i]);
         }
         valid_ = true;
         LlfStats out = raw;
         out.lo = lo_;
         out.hi = hi_;
         out.baseRange = std::exp2(range_);
+        out.bright = bright_;
         return out;
     }
 
@@ -122,6 +131,7 @@ class LlfStatsFilter final {
     LlfSmoothing config_;
     bool valid_ = false;
     float lo_ = 0.0f, hi_ = 0.0f, range_ = 0.0f;
+    HoldHistogram bright_{};
 };
 
 // Anchor placement (Aubry et al. 2014) + remap curve parameters (vkdt llap
@@ -130,6 +140,7 @@ struct LlfPlan {
     float lo = 0.0f, delta = 1.0f;
     std::uint32_t anchors = 0;  // K, 8..64
     float sigma = 1.3219281f, bright = 1.0f, dark = 1.0f, detail = 0.0f, beta = 1.0f;
+    HighlightHold hold{};
 };
 inline LlfPlan llfPlan(const LlfStats& s, const LlfParams& p) noexcept {
     LlfPlan out{};
@@ -145,6 +156,7 @@ inline LlfPlan llfPlan(const LlfStats& s, const LlfParams& p) noexcept {
     out.detail = p.detail / 100.0f;
     out.bright = std::max(0.0f, beta * (1.0f - p.shadows / 100.0f));
     out.dark = std::max(0.0f, beta * (1.0f + p.highlights / 100.0f));
+    if (p.hold) out.hold = highlightHold(s.bright, p.clipEv);
     return out;
 }
 
@@ -154,7 +166,7 @@ inline LlfPlan llfPlan(const LlfStats& s, const LlfParams& p) noexcept {
 // result. The tolerance keeps a skip-to-filter switch within 0.001 EV for regions 10 stops from their surround.
 inline bool llfPlanIsIdentity(const LlfPlan& p) noexcept {
     constexpr float kTol = 1e-4f;
-    return p.detail == 0.0f && p.beta >= 1.0f - kTol && std::abs(p.bright - 1.0f) <= kTol &&
+    return p.hold.amount <= 1e-3f && p.detail == 0.0f && p.beta >= 1.0f - kTol && std::abs(p.bright - 1.0f) <= kTol &&
            std::abs(p.dark - 1.0f) <= kTol;
 }
 

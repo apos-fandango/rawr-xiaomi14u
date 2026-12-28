@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
     float target = 9.0f, dhzStrength = 0.15f, dhzDistance = 0.2f;
     float shot = 0, read = 0, shift = 0, ramp = 0, oscAmp = 0, oscPeriod = 30, smooth = 0, fps = 30;
     bool stat = false, csv = false, fixedPlan = false;
+    float hold = 0;  // X14U: --hold CLIP: keep bright areas, the sensor clipping CLIP stops over white (the frames hold the gain)
     LlfPlan frozen{};
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -88,6 +89,7 @@ int main(int argc, char** argv) {
         else if (a == "--smooth") smooth = std::stof(next());
         else if (a == "--fps") fps = std::stof(next());
         else if (a == "--csv") csv = true;
+        else if (a == "--hold") hold = std::stof(next());
         else if (a == "--fixed-plan") fixedPlan = true;  // the exact path keeps frame 0's plan: content motion only
         else { std::fprintf(stderr, "unknown argument %s\n", a.c_str()); return 2; }
     }
@@ -148,6 +150,8 @@ int main(int argc, char** argv) {
     auto& dhz = *dhzOwner;
     LlfParams params{};
     params.target = target;
+    params.hold = hold > 0;
+    params.clipEv = hold;
     LlfSmoothing smoothing{};
     smoothing.timeConstant = smooth;
     LlfStatsFilter filter(smoothing);
@@ -216,7 +220,7 @@ int main(int argc, char** argv) {
     };
 
     std::vector<Series> gainSeries(kGx * kGy), errSeries(kGx * kGy), exactSeries(kGx * kGy);
-    Series sLo, sHi, sRange, sBeta, sDelta, sA, sDmax, sTmin, sErrMean;
+    Series sHold, sLo, sHi, sRange, sBeta, sDelta, sA, sDmax, sTmin, sErrMean;
     std::mt19937 rng(12345);
     std::normal_distribution<float> gauss(0.0f, 1.0f);
     std::vector<bool> analysed(nrt, false);
@@ -339,6 +343,7 @@ int main(int argc, char** argv) {
             sHi.add(raw.hi);
             sRange.add(std::log2(std::max(raw.baseRange, 1e-3f)));
             sBeta.add(plan.beta);
+            sHold.add(plan.hold.amount);
             sDelta.add(plan.delta);
             sA.add(std::log2(std::max(dstat.airlight[0], 1e-6f)));
             sDmax.add(dstat.distanceMax);
@@ -358,6 +363,7 @@ int main(int argc, char** argv) {
     sHi.report("hi (99.9%)", 0);
     sRange.report("log2 base range", 0);
     sBeta.report("beta applied", 0);
+    if (hold > 0) sHold.report("hold amount applied", 0);
     sDelta.report("anchor spacing delta", 0);
     sA.report("log2 airlight A", 0);
     sDmax.report("distance_max (nats)", 0);

@@ -310,6 +310,12 @@ object HelpEntries {
             "The HL button has its METHOD and COMPRESSION. Propagation takes the colour from around the blown area. Inpaint Opposed rebuilds it from the channels that aren't blown and can be compressed: higher keeps more in the brights, 0 leaves them white. Video runs it in the modes whose real-time profile has it: 1080p at first, 4K and Open Gate only if you switch it on there."
         ), "Settings → Image → Denoise / Demosaic / Highlight Reconstruction.",
             listOf("noise reduction", "demosaic", "amaze", "rcd", "highlight reconstruction"), SettingsSection.Image),
+        e("keep-bright-areas", HelpTopic.Processing, "Keep bright areas", listOf("PROCESSING"), listOf(
+            "In a dark scene Rawr brightens the photo after the sensor. A lit spot in it, sun on a floor or a wall by a lamp, can turn white that way although the RAW still holds it. Keep bright areas brings such spots back down with their detail, and leaves the rest of the picture as bright as it was. The exposure and the RAW don't change.",
+            "It works by itself, only where a lit area would end up more than a stop over white. Daylight photos stay as they are, lamps stay white, and what the sensor itself clipped can't come back.",
+            "It is for Photo mode and its viewfinder, and needs Rextone looks. Video, Pano, Burst, Astro and Long exp. don't use it. Rawr's DNG editor has the switch too, under Highlight recovery."
+        ), "Settings → Image → Highlight Reconstruction → Keep bright areas.",
+            listOf("highlights", "blown", "white", "bright", "dark room", "lit", "clipped", "local tone"), SettingsSection.HighlightReconstruction),
         e("fine-detail", HelpTopic.Processing, "Fine detail sharpening (experimental)", listOf("PROCESSING"), listOf(
             "A different capture sharpening (upstream Rawr #223): it lifts fine texture only where it stands above the photo's own measured noise, so flat areas and grain aren't sharpened. It replaces the usual capture sharpening at the same Low … Sharpest level. JPEG only; DNGs are not changed. Photos made with it say so in their JPEG description, so you can compare. The DNG editor has its own Fine detail switch under Capture sharpening."
         ), "Settings → Experimental → Fine Detail Sharpening; level: Capture Sharpening.",

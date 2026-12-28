@@ -306,6 +306,9 @@ void recordDynamicRange(RenderResources& resources, RenderCommandSession& comman
          " distance=" + std::to_string(dr.dehazeDistance) + " lo=" + std::to_string(r.stats.lo) +
          " hi=" + std::to_string(r.stats.hi) + " baseRange=" + std::to_string(r.stats.baseRange) +
          " beta=" + std::to_string(r.plan.beta) + " anchors=" + std::to_string(r.plan.anchors) +
+         " hold=" + (dr.hold ? std::to_string(r.plan.hold.amount) : std::string("off")) +
+         " gainEv=" + std::to_string(std::log2(std::max(luma[0] + luma[1] + luma[2], 1e-6f))) +
+         " overStop=" + std::to_string(rawr::local_tone::holdShareAbove(r.stats.bright, rawr::local_tone::kHoldOver)) +
          " targets=" + (targets.second.view ? "2" : "1") + " dehazed=" + (r.dehaze ? "1" : "0") +
           " recorded=" + (r.applied ? "1" : "0") + " identity=" + (r.identity ? "1" : "0") + " scratchBytes=" + std::to_string(stage.deviceBytes()) +
          " dims=" + std::to_string(rendered.width) + "x" + std::to_string(rendered.height) +

@@ -24,6 +24,7 @@ internal fun reduceAppSettings(
 
     is SetSaveBaseDng -> state.withValues(state.values.copy(saveBaseDng = action.enabled))
     is SetHotPixelCleanup -> state.withValues(state.values.copy(hotPixelCleanup = action.enabled))
+    is SetKeepBrightAreas -> state.withValues(state.values.copy(keepBrightAreas = action.enabled))
     is SetHotPixelStrength -> state.withValues(state.values.copy(hotPixelStrength = action.strength))
 
     is SetExperimentalMultiframeEnabled -> {

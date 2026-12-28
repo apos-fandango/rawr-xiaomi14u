@@ -31,8 +31,8 @@ vec4 row(int yy, out vec2 u12) {
     float u3 = xin.w ? LLF_FINE(s, r + uint(xl + 3)) : u1;
     u12 = vec2(u1, u2);
     float my = M[s.my + uint(yy)];
-    return my * (hk.x * llfCurve(vec4(u0) - g0) + hk.y * llfCurve(vec4(u1) - g0) + hk.z * llfCurve(vec4(u2) - g0) +
-                 hk.w * llfCurve(vec4(u3) - g0));
+    return my * (hk.x * llfRemap(vec4(u0), g0) + hk.y * llfRemap(vec4(u1), g0) + hk.z * llfRemap(vec4(u2), g0) +
+                 hk.w * llfRemap(vec4(u3), g0));
 }
 
 void baseTerms(int yy, vec2 u12, uint a0, bool store) {

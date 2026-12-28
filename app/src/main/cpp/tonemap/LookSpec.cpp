@@ -203,6 +203,7 @@ LookDynamicRange decodeDynamicRange(const LookSpec& spec) {
     out.detail = at(spec, c::kDrDetail, 0.f, -100.f, 100.f);
     out.dehazeStrength = at(spec, c::kDehazeStrength, 0.f, 0.f, 1.f);
     out.dehazeDistance = at(spec, c::kDehazeDistance, c::kDefaultDehazeDistance, 0.f, 1.f);
+    out.hold = spec.keepBrightAreas;
     return out;
 }
 

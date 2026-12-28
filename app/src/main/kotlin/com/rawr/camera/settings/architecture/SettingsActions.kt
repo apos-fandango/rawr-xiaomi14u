@@ -139,6 +139,7 @@ data class SetExperimentalZeroCopyEnabled(val enabled: Boolean) : SettingsApplic
 
 data class SetSaveBaseDng(val enabled: Boolean) : SettingsApplicationAction
 data class SetHotPixelCleanup(val enabled: Boolean) : SettingsApplicationAction
+data class SetKeepBrightAreas(val enabled: Boolean) : SettingsApplicationAction
 data class SetHotPixelStrength(val strength: com.rawr.camera.settings.model.HotPixelStrength) : SettingsApplicationAction
 
 data class SetExperimentalMultiframeEnabled(val enabled: Boolean) : SettingsApplicationAction

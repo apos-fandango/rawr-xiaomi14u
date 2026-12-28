@@ -387,6 +387,8 @@ internal object RendererRecipe {
                 com.rawr.camera.settings.model.LookSettings.fromRecipe(
                     j.optString("lookControls"), j.optString("lookLut"), profile, selected)
             else null,
+            // Photos from before "Keep bright areas" carry no key: rendered as they were.
+            keepBrightAreas = j.optBoolean("keepBrightAreas", false),
             photoDenoise = DenoiseConfig.fromLegacy(
                 enabled = j.optBoolean("denoiseEnabled", false),
                 waveletStrength = j.optDouble("denoiseStrength", 1.0).toFloat(),
@@ -401,6 +403,6 @@ internal object RendererRecipe {
     fun neutral(library: SettingsValues): SettingsValues = SettingsCatalog.initialState().values.copy(
         userLutProfiles = library.userLutProfiles, filmPresets = library.filmPresets, agxLooks = library.agxLooks,
         selectedUserLutProfileId = null, filmSimEnabled = false, rawrBaseTone = ProfileTone.Neutral,
-        photoLensShadingEnabled = true, distortionCorrectionEnabled = true,
+        photoLensShadingEnabled = true, distortionCorrectionEnabled = true, keepBrightAreas = false,
         saveLocationId = library.saveLocationId)
 }

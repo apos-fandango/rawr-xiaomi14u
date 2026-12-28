@@ -1063,7 +1063,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                         )
                         else -> s
                     }
-                }
+                }.withoutKeepBrightAreasIf(burstFlow.value || panoFlow.value || nightFlow.value)
             },
             onJpegPublished = ::onJpegPublished,
             onDngPublished = ::refreshLatestGalleryImage,
@@ -1125,7 +1125,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
                 val shots = if (burst && !timed.enabled) values.copy(experimentalMultiframeEnabled = false)
                     else if (night) values.copy(experimentalMultiframeEnabled = true) else values
                 // Pano, Burst and Night shoot 12 MP frames: a "50 mp" pick from Photo is off there (its aperture lock too).
-                if (burst || pano || night) shots.copy(lensProfiles = shots.lensProfiles?.withRunAsRowsOff()) else shots
+                if (burst || pano || night) shots.copy(lensProfiles = shots.lensProfiles?.withRunAsRowsOff(), keepBrightAreas = false)
+                else shots
             },
             { latestSettings }, previewCoordinator, controller,
             { com.rawr.camera.integration.MainsRegion.current(application) }

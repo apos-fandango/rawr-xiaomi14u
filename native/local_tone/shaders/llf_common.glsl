@@ -29,6 +29,7 @@ layout(push_constant) uniform LlfPush {
     uint dhzW, dhzH;  // dehaze small copy (Dehaze.h), when dhzStrength > 0
     float dhzStrength;
     vec4 luma;      // RGB -> Y weights; w: dehaze stored -> estimate scale
+    float holdKnee, holdAmount, holdShift, holdPad;  // X14U: keep bright areas (HighlightHold.h)
 } pc;
 
 struct LlfLevel {
@@ -118,6 +119,20 @@ vec4 llfCurve(vec4 c) {
     return v;
 }
 
+// X14U: keep bright areas. holdChange() of HighlightHold.h: how far a level x comes down.
+vec4 llfHold(vec4 x) {
+    vec4 d = max(x - pc.holdKnee, vec4(0.0));
+    return -pc.holdAmount * d * d / (d + 0.5);
+}
+// The remap of a pixel u for anchors g (anchor-relative): the curve above, and what lies above the knee brought down.
+// Steps smaller than about half a stop count as texture and stay (the soft shrink of c), edges follow the level.
+vec4 llfRemap(vec4 u, vec4 g) {
+    vec4 c = u - g;
+    vec4 v = llfCurve(c);
+    if (pc.holdAmount > 0.0) v += llfHold(g + c * abs(c) / (abs(c) + 0.5)) - llfHold(g);
+    return v;
+}
+
 const uint LLF_DEBUG = 1u, LLF_COARSE_G = 2u, LLF_PREV = 4u, LLF_BASE_STORE = 8u, LLF_TARGET2 = 16u;
 
 // R offset of level l: base + 1 alternates between two copies.
@@ -159,7 +174,7 @@ vec4 llfUpR(LlfLevel c, uint r, ivec2 p) {
 float llfBaseTerm(float u, uint a0, LlfLevel c, uint r, ivec2 p) {
     vec4 w = llfWeightsAt(u, a0);
     if (!any(notEqual(w, vec4(0.0)))) return 0.0;
-    return dot(w, llfCurve(vec4(u) - llfAnchorsAt(a0)) - llfUpR(c, r, p));
+    return dot(w, llfRemap(vec4(u), llfAnchorsAt(a0)) - llfUpR(c, r, p));
 }
 // Coarse output level: the input's residual (Gaussian top) or an already collapsed accumulator level.
 float llfUpOut(LlfLevel c, ivec2 p) {
@@ -169,6 +184,8 @@ float llfUpOut(LlfLevel c, ivec2 p) {
     if ((pc.flags & LLF_COARSE_G) != 0u) {
         r0 = 0.75 * G[c.g + i00] + 0.25 * G[c.g + i10];
         r1 = 0.75 * G[c.g + i01] + 0.25 * G[c.g + i11];
+        r0 += pc.holdShift;  // the residual is the picture's mean level
+        r1 += pc.holdShift;
     } else {
         r0 = 0.75 * A[c.a + i00] + 0.25 * A[c.a + i10];
         r1 = 0.75 * A[c.a + i01] + 0.25 * A[c.a + i11];

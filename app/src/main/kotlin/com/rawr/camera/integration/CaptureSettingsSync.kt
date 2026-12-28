@@ -136,6 +136,8 @@ internal class CaptureSettingsSync(
         }
         // X14U (Dec 27): Settings → RAW → Hot pixel cleanup, process-wide (single photos, merges, DNGs).
         syncSetting({ if (it.hotPixelCleanup) it.hotPixelStrength.level else 0 }) { previewCoordinator.setHotPixelLevel(it) }
+        // X14U (Dec 28): Keep bright areas, Photo only (Pano, Burst, Astro and Long exp. come here with it off).
+        syncSetting({ it.keepBrightAreas && !it.isVideo }) { previewCoordinator.setKeepBrightAreas(it) }
         syncSetting({ it.persistentEngineEnabled }) { previewCoordinator.setPersistentEngineEnabled(it) }
         // The look first, so enabling the engine builds it with the current look (native keeps it while off).
         syncSetting({ it.effectiveLookForMode().let { l -> l.toControls().toList() to l.lookLutId.orEmpty() } }) { (controls, id) ->

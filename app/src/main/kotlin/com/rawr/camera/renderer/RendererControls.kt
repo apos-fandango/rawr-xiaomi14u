@@ -355,6 +355,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                         EditorNumber("Compression",v.photoHighlightCompression,0f,300f,1f,45f){send(SetPhotoHighlightCompression(it))}
                     }
                 }
+                if (v.lookEngineEnabled) EditorToggle("Keep bright areas", v.keepBrightAreas) { send(SetKeepBrightAreas(it)) }
                 }
                 EditorSection("Defringe") {
                 EditorToggle("Defringe",v.photoDefringeEnabled){send(SetPhotoDefringeEnabled(it))}

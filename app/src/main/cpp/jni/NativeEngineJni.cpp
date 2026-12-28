@@ -428,6 +428,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
                                                                                                         jint level) {
     rawrcam::develop::gHotPixelLevel.store(static_cast<int>(level), std::memory_order_relaxed);
 }
+// X14U (Dec 28): Settings → Image → Highlights → Keep bright areas, for the Photo viewfinder (a photo has it in its recipe).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setKeepBrightAreas(JNIEnv*, jobject,
+                                                                                                          jboolean on) {
+    rawrcam::tonemap_integration::gViewfinderKeepBrightAreas.store(on == JNI_TRUE, std::memory_order_relaxed);
+}
 // X14U (Dec 25): the shift on top of auto white balance (process-wide; see CameraWhiteBalanceControls.h).
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setWhiteBalanceShift(
     JNIEnv*, jobject, jint mg, jint ab, jboolean held) {

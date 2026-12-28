@@ -24,13 +24,29 @@ lt::LlfConfig dynamicRangeConfig() noexcept {
     return config;
 }
 
-lt::LlfParams llfParams(const tonemap_integration::LookDynamicRange& dr) noexcept {
+namespace {
+// Where the sensor clips, in stops over the picture's white (the luminance weights carry the render gain).
+float sensorClipEv(const std::array<float, 3>& luma) noexcept {
+    const float white = luma[0] + luma[1] + luma[2];
+    return std::isfinite(white) && white > 0.0f ? std::log2(white) : 0.0f;
+}
+}  // namespace
+
+tonemap_integration::LookDynamicRange holdWhereUseful(tonemap_integration::LookDynamicRange dr,
+                                                      const std::array<float, 3>& luma) noexcept {
+    dr.hold = dr.hold && sensorClipEv(luma) > lt::kHoldOver;
+    return dr;
+}
+
+lt::LlfParams llfParams(const tonemap_integration::LookDynamicRange& dr, const std::array<float, 3>& luma) noexcept {
     lt::LlfParams p{};
     p.autoRange = dr.target > 0.0f;
     p.target = dr.target > 0.0f ? dr.target : p.target;
     p.shadows = dr.shadows;
     p.highlights = dr.highlights;
     p.detail = dr.detail;
+    p.hold = dr.hold;
+    p.clipEv = sensorClipEv(luma);
     return p;
 }
 
@@ -191,7 +207,8 @@ void DynamicRangeStage::skip(std::uint32_t slot) noexcept {
 DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::uint32_t slot,
                                                      const DynamicRangeTargets& targets,
                                                      const std::array<float, 3>& luma,
-                                                     const tonemap_integration::LookDynamicRange& dr) {
+                                                     const tonemap_integration::LookDynamicRange& settings) {
+    const auto dr = holdWhereUseful(settings, luma);
     DynamicRangeRecord out{};
     if (slot >= slots_.size()) return out;
     auto& state = slots_[slot];
@@ -202,7 +219,7 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
     }
     // X14U: debug.rawr.llf_vf 0 leaves live Local tone out (Dehaze still applies on its own below).
     const bool filter = dr.localLaplacian() && liveMode_ != 0;
-    const auto params = llfParams(dr);
+    const auto params = llfParams(dr, luma);
     // The slot's previous frame completed (its fence was waited before this record): its statistics are readable.
     bool havePlan = false;
     if (filter && state.analysed && state.width == targets.width && state.height == targets.height) {
@@ -277,7 +294,8 @@ DynamicRangeRecord DynamicRangeStage::recordRealtime(VkCommandBuffer cmd, std::u
 DynamicRangeRecord DynamicRangeStage::recordStill(VkCommandBuffer cmd,
                                                   const std::function<VkCommandBuffer()>& submitAndRestart,
                                                   const DynamicRangeTargets& targets, const std::array<float, 3>& luma,
-                                                  const tonemap_integration::LookDynamicRange& dr) {
+                                                  const tonemap_integration::LookDynamicRange& settings) {
+    const auto dr = holdWhereUseful(settings, luma);
     DynamicRangeRecord out{};
     if (!cmd || !targets.first.view || !dr.active() || !ensure()) return out;
     barrier(cmd);
@@ -299,7 +317,7 @@ DynamicRangeRecord DynamicRangeStage::recordStill(VkCommandBuffer cmd,
             cmd = submitAndRestart();  // the statistics are read on the host
             out.stats = llf_->readStats();
             if (out.stats.valid) {
-                out.plan = lt::llfPlan(out.stats, llfParams(dr));
+                out.plan = lt::llfPlan(out.stats, llfParams(dr, luma));
                 out.identity = lt::llfPlanIsIdentity(out.plan);
             }
             if (out.stats.valid && !out.identity) {

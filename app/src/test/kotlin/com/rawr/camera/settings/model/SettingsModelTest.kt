@@ -159,6 +159,16 @@ class SettingsModelTest {
         assertEquals(0, writes)
     }
 
+    @Test fun keepBrightAreasIsForPhoto() {
+        val controller = PersistentSettingsController()
+        val v = controller.state.value.values
+        assertEquals(true, v.keepBrightAreas)
+        assertEquals(true, v.withoutKeepBrightAreasIf(false).keepBrightAreas)
+        assertEquals(false, v.withoutKeepBrightAreasIf(true).keepBrightAreas)
+        controller.dispatch(SetKeepBrightAreas(false))
+        assertEquals(false, controller.state.value.values.keepBrightAreas)
+    }
+
     @Test fun hotPixelCleanupAndLearnedPixels() {
         val controller = PersistentSettingsController()
         assertEquals(true, controller.state.value.values.hotPixelCleanup)

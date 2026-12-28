@@ -1053,7 +1053,7 @@ std::vector<uint8_t> RendererEngine::render(DngSource& source, const std::string
         const auto dr = tonemap_integration::decodeDynamicRange(*context.look);
         if (dr.active())
             linearKey << ",dr:" << dr.target << ',' << dr.shadows << ',' << dr.highlights << ',' << dr.detail << ','
-                      << dr.dehazeStrength << ',' << dr.dehazeDistance << ',' << context.tonemapParams.aePostGain << ','
+                      << dr.dehazeStrength << ',' << dr.dehazeDistance << ',' << dr.hold << ',' << context.tonemapParams.aePostGain << ','
                       << context.tonemapParams.exposureEV;
     }
     // A linear result rendered without the SDR tone tap cannot serve a profile that reads it.

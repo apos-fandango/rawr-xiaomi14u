@@ -2,6 +2,7 @@
 #include <tonemap/look/LookBake.h>
 #include <tonemap/look/LookTonemap.h>
 
+#include <atomic>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -117,9 +118,13 @@ struct LookSpec {
     // The camera profile's own tone curve (DCP ProfileToneCurve, (x, y) pairs in [0, 1]) for the Profile curve tonemap.
     // Not part of the controls: it comes from the lens's profile where the picture is rendered. Empty: Adobe's default.
     std::vector<float> profileToneCurve;
+    // X14U: Settings > Image > Keep bright areas (local_tone/HighlightHold.h). Not part of the controls: a setting of the
+    // photo (recipe "keepBrightAreas"), not of the look.
+    bool keepBrightAreas = false;
 };
 inline bool operator==(const LookSpec& a, const LookSpec& b) {
-    return a.controls == b.controls && a.lookLutId == b.lookLutId && a.profileToneCurve == b.profileToneCurve;
+    return a.controls == b.controls && a.lookLutId == b.lookLutId && a.profileToneCurve == b.profileToneCurve &&
+           a.keepBrightAreas == b.keepBrightAreas;
 }
 inline bool operator!=(const LookSpec& a, const LookSpec& b) { return !(a == b); }
 
@@ -129,16 +134,21 @@ struct LookDynamicRange {
     float target = look_controls::kDefaultDrTarget;
     float shadows = 0.0f, highlights = 0.0f, detail = 0.0f;
     float dehazeStrength = 0.0f, dehazeDistance = look_controls::kDefaultDehazeDistance;
-    bool localLaplacian() const noexcept { return target > 0.0f || shadows != 0.0f || highlights != 0.0f || detail != 0.0f; }
+    bool hold = false;  // X14U: keep bright areas
+    bool localLaplacian() const noexcept {
+        return target > 0.0f || shadows != 0.0f || highlights != 0.0f || detail != 0.0f || hold;
+    }
     bool dehaze() const noexcept { return dehazeStrength > 0.0f; }
     bool active() const noexcept { return localLaplacian() || dehaze(); }
     bool operator==(const LookDynamicRange& o) const noexcept {
         return target == o.target && shadows == o.shadows && highlights == o.highlights && detail == o.detail &&
-               dehazeStrength == o.dehazeStrength && dehazeDistance == o.dehazeDistance;
+               dehazeStrength == o.dehazeStrength && dehazeDistance == o.dehazeDistance && hold == o.hold;
     }
     bool operator!=(const LookDynamicRange& o) const noexcept { return !(*this == o); }
 };
 LookDynamicRange decodeDynamicRange(const LookSpec& spec);
+// X14U: the Photo viewfinder shows "keep bright areas" too; process-wide, as the app set it last (off in the other modes).
+inline std::atomic<bool> gViewfinderKeepBrightAreas{false};
 
 // The controls decoded to engine settings. Invalid tonemap settings fall back to that tonemap's defaults.
 struct DecodedLook {
