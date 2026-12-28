@@ -89,14 +89,11 @@ fun CaptureScreen(
                 onToggleVideoRecording = onToggleVideoRecording,
                 // X14U (Dec 2): the bars' size, not their visibility: back from the photo viewer (which hides the
                 // system bars) the bars reappear a moment after the window, and the visibility-aware padding grew from
-                // 0 then, shifting the whole layout. Video hides the status bar itself, so it keeps the visible one.
+                // 0 then, shifting the whole layout. Dec 28: Video too, which hides the bar: the screen stays put.
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(
-                            if (state.captureMode == com.rawr.camera.model.CaptureMode.Video) WindowInsets.statusBars
-                            else WindowInsets.statusBarsIgnoringVisibility
-                        )
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                         .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
             )
         }

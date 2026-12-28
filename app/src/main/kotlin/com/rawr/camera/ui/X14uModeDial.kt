@@ -260,6 +260,8 @@ private val DIAL_KNURL = 14.dp
 /** The marks turn away up to this angle at the ends (as the rulers' drum). */
 private const val DIAL_TURN = 1.25f
 private const val DIAL_LIT = 1.12f
+/** To the mark tapped (170 until Dec 28; the camera waits for it). */
+private const val TURN_MS = 130
 
 /**
  * The mode dial (Dec 26, user: "a drum with photo modes like a real camera"): the modes and Photo's M S A I on one drum,
@@ -341,8 +343,10 @@ internal fun X14uModeDial(
         val item = itemsNow[target]
         settle?.cancel()
         turning = true
+        // Dec 28 (user): the blur over Photo <-> Video comes with the tap; the mode follows when the dial rests, under it.
+        PictureAim.to(if (target == selectedNow) null else item.mode == X14uMode.Video)
         settle = scope.launch {
-            animate(view, to, animationSpec = tween(170, easing = FastOutSlowInEasing)) { v, _ -> view = v }
+            animate(view, to, animationSpec = tween(TURN_MS, easing = FastOutSlowInEasing)) { v, _ -> view = v }
             if (target != selectedNow) {
                 haptics.selection()
                 selectNow(item)
@@ -387,6 +391,7 @@ internal fun X14uModeDial(
                     onDragStart = {
                         settle?.cancel()
                         turning = true
+                        PictureAim.to(null)
                         velocity.resetTracking()
                         mark = dialNearest(centresNow, view, usableNow)
                     },
@@ -410,7 +415,10 @@ internal fun X14uModeDial(
             }
             .pointerInput(enabled, classic) {
                 if (!enabled) return@pointerInput
-                detectTapGestures { tap ->
+                detectTapGestures(onPress = { at ->
+                    itemsNow.getOrNull(itemAt(along(at.x - size.width / 2f, size.width.toFloat())))
+                        ?.let { PictureAim.touch(it.mode == X14uMode.Video) }
+                }) { tap ->
                     val i = itemAt(along(tap.x - size.width / 2f, size.width.toFloat()))
                     if (i >= 0 && i != selectedNow && usableNow(i)) turnTo(i)
                 }

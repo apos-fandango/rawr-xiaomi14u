@@ -1,11 +1,12 @@
 package com.rawr.camera.ui
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
@@ -14,6 +15,9 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Photo <-> Video (Dec 27, user, after the stock app): the blurred picture grows from the photo's frame to the video's, or
@@ -35,7 +39,7 @@ internal class PictureMorph {
     /** The surface's frame is painted over under the blurred picture; not while that fades. */
     var covering by mutableStateOf(false)
         private set
-    private val progress = Animatable(1f)
+    private var progress by mutableFloatStateOf(1f)
     private var from by mutableStateOf(Rect.Zero)
     private var toVideo by mutableStateOf(false)
 
@@ -43,22 +47,26 @@ internal class PictureMorph {
     private val surface get() = if (surfaceVideo) video else photo
 
     /** Where the blurred picture is now. */
-    val rect: Rect get() = if (running) lerp(from, target, progress.value) else surface
+    val rect: Rect get() = if (running) lerp(from, target, progress) else surface
 
     suspend fun run(video: Boolean) {
         val start = rect
-        progress.snapTo(0f)
+        progress = 0f
         from = start
         toVideo = video
         running = true
         covering = true
-        progress.animateTo(1f, tween(if (start == target) 0 else MORPH_MS, easing = FastOutSlowInEasing))
+        if (start != target) steadily(MORPH_MS) {
+            progress = FastOutSlowInEasing.transform(it)
+            true
+        }
+        progress = 1f
     }
 
     /** The blurred picture stays where it is while the surface takes its new frame. */
-    suspend fun hold() {
+    fun hold() {
         val now = rect
-        progress.snapTo(0f)
+        progress = 0f
         from = now
         running = true
         covering = true
@@ -106,8 +114,91 @@ internal class PictureMorph {
 }
 
 /**
- * Video's room above the controls, in pixels: the camera cut-out or the status bar, less what the padding around the
- * layout still takes ([shown]: the status bar as it slides away). So the screen stays where it is from the first frame;
- * it dropped by the bar's height and slid back up (user's recording, Dec 27).
+ * How far an animation of [ms] is, by the frames that were drawn: a frame that comes late counts as one step. Changing the
+ * mode keeps the screen busy for 50 to 70 ms at a time; by the clock the growth jumped most of its way in such a gap
+ * (user's recording, Dec 28).
  */
-internal fun videoTopRoom(cutout: Int, statusBar: Int, shown: Int): Int = (maxOf(cutout, statusBar) - shown).coerceAtLeast(0)
+internal class SteadyClock(private val ms: Int) {
+    private var last = 0L
+    private var done = 0f
+
+    fun at(frameNanos: Long): Float {
+        if (last != 0L) done += ((frameNanos - last) / 1e6f).coerceIn(0f, STEP_MS)
+        last = frameNanos
+        return (done / ms).coerceAtMost(1f)
+    }
+
+    companion object {
+        const val STEP_MS = 20f
+    }
+}
+
+/** Runs [step] with 0..1 over [ms] ([SteadyClock]) until it returns false; true when it went all the way. */
+internal suspend fun steadily(ms: Int, step: (Float) -> Boolean): Boolean {
+    val clock = SteadyClock(ms)
+    while (true) {
+        val f = withFrameNanos { clock.at(it) }
+        if (!step(f)) return false
+        if (f >= 1f) return true
+    }
+}
+
+/**
+ * Photo <-> Video is about to be chosen (Dec 28, user: "The blur should be applied on btn press and then transition while
+ * switching"). The blur used to wait for the mode, and the mode for the dial to come to rest: 0.22 s after the tap, the
+ * last of it with the video's crop already in the photo's frame. Now the tap says where it goes, the blurred picture
+ * comes on, and the mode changes under it.
+ */
+internal object PictureAim {
+    /** The viewfinder answers (it can copy its picture and the blur isn't switched off). */
+    var listening = false
+
+    /** The mode the screen is in. */
+    var isVideo = false
+
+    /** Where it is about to go; null: nowhere, or it has got there. */
+    var video by mutableStateOf<Boolean?>(null)
+        private set
+
+    /** The blurred picture is on the screen for it. */
+    var shown = false
+
+    /** A finger is down on something that would change it: the copy of the picture can be made already. */
+    var touches by mutableIntStateOf(0)
+        private set
+
+    fun touch(toVideo: Boolean) {
+        if (listening && toVideo != isVideo) touches++
+    }
+
+    fun to(toVideo: Boolean?) {
+        val next = toVideo?.takeIf { listening && it != isVideo }
+        if (next == video) return
+        shown = false
+        video = next
+    }
+
+    /** Changes the mode with [change] once the blurred picture is on the screen, or at once where none comes. */
+    fun before(scope: CoroutineScope, toVideo: Boolean, change: () -> Unit) {
+        to(toVideo)
+        if (video == null || shown) return change()
+        scope.launch {
+            withTimeoutOrNull(WAIT_MS) { while (!shown) withFrameNanos { } }
+            change()
+        }
+    }
+
+    /** The blurred picture comes on over this. */
+    const val COVER_MS = 60
+    private const val WAIT_MS = 200L
+
+    /** Not taken by the camera after this: the blurred picture goes again. */
+    const val GIVE_UP_MS = 1_000L
+}
+
+/**
+ * Video's room above the controls, in pixels: what the camera cut-out takes beyond the status bar's height, which the
+ * padding round the layout keeps free also while the bar is hidden. (Until Dec 28 the padding followed the bar as it slid
+ * away: the screen moved by up to 20 dp and back, and the camera's surface was resized twice more.)
+ */
+internal fun videoTopRoom(cutout: Int, statusBar: Int): Int = (cutout - statusBar).coerceAtLeast(0)

@@ -60,10 +60,46 @@ class PictureMorphTest {
         assertEquals(photo, morph.rect)
     }
 
-    @Test fun videoTakesTheRoomTheStatusBarLeaves() {
-        // As the bar slides away the padding around the layout shrinks and the room in it grows: together the same.
-        for (shown in listOf(98, 60, 20, 0)) assertEquals(98, shown + videoTopRoom(cutout = 96, statusBar = 98, shown = shown))
-        assertEquals(0, videoTopRoom(cutout = 0, statusBar = 0, shown = 0))
-        assertEquals(0, videoTopRoom(cutout = 60, statusBar = 60, shown = 98))
+    @Test fun aLateFrameIsOneStep() {
+        val clock = SteadyClock(280)
+        fun ms(n: Int) = 1_000_000_000L + n * 1_000_000L
+        assertEquals(0f, clock.at(ms(0)))
+        assertEquals(16f / 280f, clock.at(ms(16)), 1e-4f)
+        // 200 ms without a frame: not most of the way at once.
+        assertEquals(36f / 280f, clock.at(ms(216)), 1e-4f)
+        var at = 0f
+        var t = 216
+        while (at < 1f) { t += 16; at = clock.at(ms(t)) }
+        assertTrue(t in 216 + 230..216 + 270, "$t")
+    }
+
+    @Test fun theTapAimsAtTheOtherModeOnly() {
+        try {
+            PictureAim.listening = true
+            PictureAim.isVideo = false
+            PictureAim.to(false)
+            assertEquals(null, PictureAim.video)
+            PictureAim.to(true)
+            assertEquals(true, PictureAim.video)
+            PictureAim.shown = true
+            // Back to the mode it is in: nothing to do, and what was shown doesn't count for the next.
+            PictureAim.to(false)
+            assertEquals(null, PictureAim.video)
+            assertFalse(PictureAim.shown)
+            // Without a viewfinder that answers the mode changes at once.
+            PictureAim.listening = false
+            var changed = false
+            PictureAim.before(CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), true) { changed = true }
+            assertTrue(changed)
+        } finally {
+            PictureAim.listening = false
+            PictureAim.to(null)
+        }
+    }
+
+    @Test fun videoTakesTheRoomTheCutoutNeeds() {
+        assertEquals(0, videoTopRoom(cutout = 96, statusBar = 98))
+        assertEquals(22, videoTopRoom(cutout = 120, statusBar = 98))
+        assertEquals(0, videoTopRoom(cutout = 0, statusBar = 0))
     }
 }

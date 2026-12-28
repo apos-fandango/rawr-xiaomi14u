@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -504,6 +503,8 @@ internal fun X14uCaptureLayout(
     }
     val pictureVideo = if (preview.nativeContent) pictureTurned else isVideo
     val morph = remember { PictureMorph() }
+    androidx.compose.runtime.SideEffect { PictureAim.isVideo = isVideo }
+    val modeScope = androidx.compose.runtime.rememberCoroutineScope()
     val videoAspect = state.videoCrop.sizes().second.let { it.width.toFloat() / it.height }
     // Video: the status bar hides so the picture can run to the top of the screen, like stock.
     val hostView = androidx.compose.ui.platform.LocalView.current
@@ -524,10 +525,7 @@ internal fun X14uCaptureLayout(
     // With the status bar hidden, keep the controls clear of the camera cut-out.
     val insetDensity = androidx.compose.ui.platform.LocalDensity.current
     val cutoutTop = if (!isVideo) 0.dp else with(insetDensity) {
-        videoTopRoom(
-            WindowInsets.displayCutout.getTop(this), WindowInsets.statusBarsIgnoringVisibility.getTop(this),
-            WindowInsets.statusBars.getTop(this)
-        ).toDp()
+        videoTopRoom(WindowInsets.displayCutout.getTop(this), WindowInsets.statusBarsIgnoringVisibility.getTop(this)).toDp()
     }
     // Luma scopes only on X14U: a saved RGB histogram / waveform becomes its luma version.
     LaunchedEffect(state.activeScopes, state.waveformMode) {
@@ -2251,14 +2249,16 @@ internal fun X14uCaptureLayout(
     val gripRun: (com.rawr.camera.settings.model.GripButton) -> Unit = { b ->
         when (b) {
             com.rawr.camera.settings.model.GripButton.Record, com.rawr.camera.settings.model.GripButton.RecordLocked -> when {
-                !isVideo -> if (!recordingLock) dispatch(SetCaptureMode(CaptureMode.Video))
+                !isVideo -> if (!recordingLock) PictureAim.before(modeScope, true) { dispatch(SetCaptureMode(CaptureMode.Video)) }
                 videoControls.recording -> onToggleVideoRecording()
                 videoControls.busy -> Unit
                 b == com.rawr.camera.settings.model.GripButton.RecordLocked -> onVideoHoldLock()
                 else -> onToggleVideoRecording()
             }
             com.rawr.camera.settings.model.GripButton.PhotoVideo ->
-                if (!recordingLock) dispatch(SetCaptureMode(if (isVideo) CaptureMode.Photo else CaptureMode.Video))
+                if (!recordingLock) PictureAim.before(modeScope, !isVideo) {
+                    dispatch(SetCaptureMode(if (isVideo) CaptureMode.Photo else CaptureMode.Video))
+                }
             com.rawr.camera.settings.model.GripButton.Focus -> dispatch(com.rawr.camera.architecture.Refocus)
             // As a tap in the middle; in MF, Astro and the look editor only the point moves.
             com.rawr.camera.settings.model.GripButton.CenterFocus ->
@@ -3213,7 +3213,7 @@ internal fun X14uCaptureLayout(
                     orientation = orientation,
                     onSelect = { mode ->
                         if (mode != modeNow) X14uDialState.announce(X14uDialItem(mode))
-                        selectX14uMode(mode, state, dispatch, extras)
+                        PictureAim.before(modeScope, mode == X14uMode.Video) { selectX14uMode(mode, state, dispatch, extras) }
                         modesOpen = false
                     },
                     onDial = { item ->
@@ -5899,6 +5899,7 @@ private fun X14uIdleControlArea(
     // The modes the user keeps on the dial, in the user's order.
     val dialModes = X14uModeOrder.visible
     var dismissed by remember { mutableStateOf<VideoTakeSummary?>(null) }
+    val backScope = androidx.compose.runtime.rememberCoroutineScope()
     // Dec 11: the mode stays Photo while a hot pixel teach is armed (cancel with its badge).
     val dialEnabled = enabled && !com.rawr.camera.night.HotPixelTeach.armed
     val take = video.lastTake
@@ -5918,7 +5919,7 @@ private fun X14uIdleControlArea(
             if (current !in dialModes) X14uModeAway(current, dialEnabled, state.orientation, onBack = {
                 val back = X14uDialState.lastOnDial.takeIf { it in dialModes } ?: X14uMode.Photo
                 X14uDialState.announce(X14uDialItem(back))
-                selectX14uMode(back, state, dispatch, extras)
+                PictureAim.before(backScope, back == X14uMode.Video) { selectX14uMode(back, state, dispatch, extras) }
             })
             else X14uModeDial(
                 dialModes, current, state.exposureControl.mode, state.capabilities.supportedExposureModes, dialEnabled,
