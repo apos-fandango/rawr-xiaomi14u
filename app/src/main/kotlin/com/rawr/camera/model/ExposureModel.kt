@@ -85,13 +85,13 @@ fun DiscreteExposureCapability.labelsAround(candidateId: String): ExposureLabels
  * Compact focus value. In MF it is the *requested* distance (exact ∞ at the
  * top of the scale) so the readout never lags or under-reports the anchor;
  * in AF/AF-L it is the lens-reported distance. Untrusted calibration falls
- * back to a percentage of the range.
+ * back to a percentage of the range. A lens whose scale is off reads ∞ from its own infinity on.
  */
 fun CaptureUiState.focusDistanceLabel(): String {
     val capability = capabilities.manualFocus
     val minimum = capability.minimumFocusDistance
     if (focus.mode == FocusMode.Mf) {
-        if (focus.mfNormalized >= 1f) return "∞"
+        if (focus.mfNormalized >= capability.infinityNormalized) return "∞"
         if (!capability.distanceReadoutTrustworthy || !(minimum > 0f)) {
             return "${(focus.mfNormalized * 100).roundToInt()}%"
         }
@@ -101,5 +101,32 @@ fun CaptureUiState.focusDistanceLabel(): String {
     if (!capability.distanceReadoutTrustworthy) {
         return mfNormalizedFromDiopters(applied, minimum)?.let { "${(it * 100).roundToInt()}%" } ?: "AUTO"
     }
+    if (applied <= capability.infinityDiopters) return "∞"
     return ExposureFormat.formatFocusDistance(applied)
+}
+
+/**
+ * The focus ruler's steps: even in the square root of the dioptres above infinity, so the near end is quick and the far
+ * end fine. Step 0 = closest, [steps] = infinity, exactly.
+ */
+class FocusRulerScale(private val capability: ManualFocusCapability, private val steps: Int) {
+    private val minimum = capability.minimumFocusDistance
+    private val infinity = if (capability.infinityNormalized < 1f) capability.infinityDiopters else 0f
+
+    fun diopters(index: Int): Float {
+        val far = (steps - index.coerceIn(0, steps)) / steps.toFloat()
+        return infinity + far * far * (minimum - infinity)
+    }
+
+    fun normalized(index: Int): Float = when {
+        index >= steps -> capability.infinityNormalized
+        minimum > 0f -> (1f - diopters(index) / minimum).coerceIn(0f, 1f)
+        else -> { val far = (steps - index) / steps.toFloat(); (1f - far * far).coerceIn(0f, 1f) }
+    }
+
+    fun indexOf(normalized: Float): Int {
+        val span = capability.infinityNormalized
+        val near = (1f - normalized / span).coerceIn(0f, 1f)
+        return (steps * (1f - kotlin.math.sqrt(near))).roundToInt().coerceIn(0, steps)
+    }
 }

@@ -4977,21 +4977,19 @@ private fun focusRuler(state: CaptureUiState, dispatch: CaptureDispatch, onMfTou
         else -> state.focus.appliedFocusDiopters?.takeIf { it.isFinite() }
             ?.let { mfNormalizedFromDiopters(it, minimum) } ?: state.focus.mfNormalized
     }
-    fun far(i: Int) = (FOCUS_STEPS - i) / FOCUS_STEPS.toFloat()
-    val diopters: (Int) -> Float = { i -> far(i) * far(i) * minimum }
-    // The ruler index of a normalized MF value (normalized = 1 - diopters / minimum).
-    fun indexOf(normalized: Float) =
-        (FOCUS_STEPS * (1f - kotlin.math.sqrt((1f - normalized).coerceIn(0f, 1f)))).roundToInt().coerceIn(0, FOCUS_STEPS)
-    // Label the steps nearest 10 cm … 5 m (when the lens reaches them).
+    // Ends at the lens's own infinity (Dec 29: 0.5 D on the 1x, 0 D elsewhere).
+    val scale = com.rawr.camera.model.FocusRulerScale(capability, FOCUS_STEPS)
+    val diopters: (Int) -> Float = scale::diopters
+    // Label the steps nearest 10 cm … 5 m (when the lens reaches them, and short of infinity).
     val labelled = if (minimum > 0f && capability.distanceReadoutTrustworthy) {
-        listOf(.1f, .2f, .3f, .5f, 1f, 2f, 5f).filter { 1f / it <= minimum }.map { m ->
+        listOf(.1f, .2f, .3f, .5f, 1f, 2f, 5f).filter { 1f / it <= minimum && 1f / it > capability.infinityDiopters * 1.2f }.map { m ->
             (0..FOCUS_STEPS).minBy { abs(diopters(it) - 1f / m) }
         }.toSet()
     } else emptySet()
     val toAf: () -> Unit = { if (mode != FocusMode.Af) dispatch(SetFocusMode(FocusMode.Af)) }
     return X14uEditor.Ruler(
         count = FOCUS_STEPS + 1,
-        index = indexOf(seed),
+        index = scale.indexOf(seed),
         valueText = when (mode) { FocusMode.Mf -> state.focusDistanceLabel(); FocusMode.AfLock -> "AF-L"; else -> "AF" },
         label = { i -> if (i in labelled) focusLabel(diopters(i)) else null },
         major = { i -> i in labelled || i == FOCUS_STEPS },
@@ -5004,11 +5002,11 @@ private fun focusRuler(state: CaptureUiState, dispatch: CaptureDispatch, onMfTou
         endIcons = true,
         onDragStart = {
             onMfTouch()
-            if (mode != FocusMode.Mf) dispatch(SetManualFocus(seed.coerceIn(0f, 1f)))
+            if (mode != FocusMode.Mf) dispatch(SetManualFocus(seed.coerceIn(0f, capability.infinityNormalized)))
         },
         onIndex = { new, _ ->
             onMfTouch()
-            dispatch(SetManualFocus(1f - far(new) * far(new)))
+            dispatch(SetManualFocus(scale.normalized(new)))
         }
     )
 }

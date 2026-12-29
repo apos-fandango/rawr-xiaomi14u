@@ -54,8 +54,17 @@ data class ManualFocusCapability(
     /** Camera2 LENS_INFO_MINIMUM_FOCUS_DISTANCE in diopters; 0 when unknown/fixed-focus. */
     val minimumFocusDistance: Float = 0f,
     /** Camera2 LENS_INFO_HYPERFOCAL_DISTANCE in diopters; 0 when unreported. */
-    val hyperfocalDistance: Float = 0f
+    val hyperfocalDistance: Float = 0f,
+    /**
+     * Where the lens's own scale has infinity, in diopters: 0 for a true scale. On the X14U's 1x the scale is off, and
+     * 0 D lies well past infinity (see [mainLensInfinityDiopters]).
+     */
+    val infinityDiopters: Float = 0f
 ) {
+    /** [infinityDiopters] on the native MF scale: the end of the focus ruler. */
+    val infinityNormalized: Float
+        get() = if (infinityDiopters > 0f && infinityDiopters < minimumFocusDistance) 1f - infinityDiopters / minimumFocusDistance else 1f
+
     init {
         require(minNormalized in 0f..1f && maxNormalized in 0f..1f) {
             "Manual-focus normalized range must stay inside [0, 1]"
@@ -96,3 +105,16 @@ data class CameraCapabilities(
         require(stabilizationOptions.none(String::isBlank)) { "Stabilization option labels must not be blank" }
     }
 }
+
+/**
+ * X14U Focus check (Dec 29, the user's four runs): the 1x lens is sharpest on far subjects at 0.41 to 0.57 D of its own
+ * scale, on both of its cameras (0 with the 0.5x, 2 alone); at 0 D a far subject keeps 8 to 72 % of its detail, at 0.5 D
+ * 86 % or more. The lens is the same at 2x and saved zooms; the 0.5x (camera 0 too) is sharp at 0 D.
+ */
+internal fun mainLensInfinityDiopters(device: String, cameraId: String, lensId: String): Float {
+    if (device != "aurora" || (cameraId != "0" && cameraId != "2")) return 0f
+    val zoom = lensId.trim().removeSuffix("x").toFloatOrNull()
+    return if (zoom != null && zoom < .95f) 0f else MAIN_LENS_INFINITY_D
+}
+
+internal const val MAIN_LENS_INFINITY_D = .5f

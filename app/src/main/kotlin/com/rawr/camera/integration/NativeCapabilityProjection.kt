@@ -170,7 +170,10 @@ internal object NativeCapabilityProjection {
                         supported = s.manualFocusSupported,
                         distanceReadoutTrustworthy = s.manualFocusSupported && s.focusDistanceReadoutTrustworthy,
                         minimumFocusDistance = s.minimumFocusDistance,
-                        hyperfocalDistance = s.hyperfocalDistance
+                        hyperfocalDistance = s.hyperfocalDistance,
+                        infinityDiopters = com.rawr.camera.model.mainLensInfinityDiopters(
+                            android.os.Build.DEVICE.orEmpty(), s.cameraId, s.lensId
+                        )
                     ),
                 tapAfSupported = s.tapAfSupported,
                 fpsChoices = emptyList(),
