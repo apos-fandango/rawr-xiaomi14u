@@ -54,18 +54,8 @@ internal fun AfTarget(
     // continuous AF; auto-dismiss does the same after a few seconds. MF has
     // no focus point (the lens sits at a distance), so the box goes too.
     if (state.focus.status == TargetStatus.Hidden || state.focus.mode == FocusMode.Mf) return
-    // Upstream #238: a tap the camera holds until the next tap never ends natively, so the box would stay for good:
-    // once the scan has finished, fade it after a few seconds (AF only; AF-L keeps its box). A new tap shows it again.
-    var faded by androidx.compose.runtime.remember(state.focus.target) { androidx.compose.runtime.mutableStateOf(false) }
-    val finished = state.focus.status == TargetStatus.Settled || state.focus.status == TargetStatus.Failed
-    androidx.compose.runtime.LaunchedEffect(state.focus.target, finished, state.focus.mode) {
-        faded = false
-        if (finished && state.focus.mode == FocusMode.Af) {
-            kotlinx.coroutines.delay(3_000)
-            faded = true
-        }
-    }
-    if (faded) return
+    // X14U (user, Dec 29): no fade while a tap holds (upstream #238 faded the box 3 s after the scan). With "Until next
+    // tap" the box is the only sign that focus is held, and tapping it is the way to let go.
     val haptics = LocalCaptureHaptics.current
     val target = state.focus.target
     val color = targetColor(state.focus.status)

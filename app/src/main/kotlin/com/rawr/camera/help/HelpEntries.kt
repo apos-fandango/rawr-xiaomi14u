@@ -138,7 +138,8 @@ object HelpEntries {
         ), "Settings → Capture → Continuous AF.", listOf("s-af", "c-af", "single af", "autofocus", "one shot", "half press", "full-time af", "refocus"), SettingsSection.Capture),
         e("tap-focus-hold", HelpTopic.Lenses, "Tap focus hold", listOf("FOCUS"), listOf(
             "After a tap, focus stays where it landed for the time you set, like AF-L. With Continuous AF off it stays anyway; the time is then how long the half press keeps the tap's focus before it focuses again.",
-            "The focus point itself is kept when its box fades: the grip's half press and AF-L focus there. Tap the box to put the point back in the middle."
+            "The box stays on screen as long as the tap holds focus. Tap the box to let go, which also puts the focus point back in the middle.",
+            "When the time is up and the box goes, the point itself is kept: the grip's half press and AF-L focus there."
         ), "Settings → Capture → \"Tap focus holds for\".", listOf("af lock", "focus lock", "tap to focus"), SettingsSection.Capture),
         e("faces", HelpTopic.Lenses, "Faces", listOf("FOCUS"), listOf(
             "\"Focus on Faces\" and \"Expose for Faces\" make focus and exposure follow faces in the frame. \"Face Detection\" off stops looking for faces altogether: no face boxes, and the two above have nothing to follow. The FACES cell in the AE panel is Expose for Faces: it reads Off while Face Detection is off, and turning it On turns Face Detection back on."
