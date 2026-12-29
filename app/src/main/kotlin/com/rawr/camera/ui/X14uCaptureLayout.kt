@@ -4979,10 +4979,10 @@ private fun focusRuler(state: CaptureUiState, dispatch: CaptureDispatch, onMfTou
     }
     // Ends at the lens's own infinity (Dec 29: 0.5 D on the 1x, 0 D elsewhere).
     val scale = com.rawr.camera.model.FocusRulerScale(capability, FOCUS_STEPS)
-    val diopters: (Int) -> Float = scale::diopters
-    // Label the steps nearest 10 cm … 5 m (when the lens reaches them, and short of infinity).
+    val diopters: (Int) -> Float = { i -> capability.trueDiopters(scale.diopters(i)) }
+    // Label the steps nearest 10 cm … 5 m (when the lens reaches them), true distances.
     val labelled = if (minimum > 0f && capability.distanceReadoutTrustworthy) {
-        listOf(.1f, .2f, .3f, .5f, 1f, 2f, 5f).filter { 1f / it <= minimum && 1f / it > capability.infinityDiopters * 1.2f }.map { m ->
+        listOf(.1f, .2f, .3f, .5f, 1f, 2f, 5f).filter { 1f / it <= capability.trueDiopters(minimum) }.map { m ->
             (0..FOCUS_STEPS).minBy { abs(diopters(it) - 1f / m) }
         }.toSet()
     } else emptySet()

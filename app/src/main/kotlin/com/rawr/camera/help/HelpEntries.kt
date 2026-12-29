@@ -222,7 +222,7 @@ object HelpEntries {
         ), "Swipe down on the picture, then MY PANEL.", listOf("my panel", "custom panel", "quick settings", "super control panel", "favourites", "favorites", "customise", "customize")),
         e("rulers", HelpTopic.Controls, "Rulers and the A button", listOf("CONTROLS"), listOf(
             "Values are set on rulers: drag to change, tap the value cell to open it. On shutter and ISO, A lit means auto; tap it to lock the running value.",
-            "The focus ruler's end is infinity. On the 0.5x, 1x and 2x a far subject is sharp there. The 3x and 5x can't be sent all the way to infinity by a distance: for a far subject let autofocus find it, then lock it with A on the focus ruler, a long press on the picture or the grip's half press."
+            "The focus ruler's end is infinity. On the 0.5x, 1x and 2x a far subject is sharp there. Distances are close, not exact: something at 2 m may read 1.6 m, and from about 8 m on most subjects read ∞. The 3x and 5x can't be sent all the way to infinity by a distance: for a far subject let autofocus find it, then lock it with A on the focus ruler, a long press on the picture or the grip's half press."
         ), null, listOf("ruler", "dial", "auto", "lock", "infinity", "manual focus", "far")),
         e("jpeg-color-space", HelpTopic.Controls, "JPEG colour space", listOf("JPEG"), listOf(
             "Every JPEG carries an sRGB colour profile, so viewers and websites show its colours as meant. Settings → JPEG → Color Space can switch to Display P3: wider, richer greens, reds and blues on phones, Macs and browsers that read profiles; viewers that ignore profiles show it dull.",

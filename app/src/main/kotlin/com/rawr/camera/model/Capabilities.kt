@@ -65,6 +65,12 @@ data class ManualFocusCapability(
     val infinityNormalized: Float
         get() = if (infinityDiopters > 0f && infinityDiopters < minimumFocusDistance) 1f - infinityDiopters / minimumFocusDistance else 1f
 
+    /**
+     * True dioptres for a value of the lens's scale. The shift is the same near by (user, Dec 29, 1x: a subject at 1 m read
+     * 0.67 m, one at 2 m 0.88 m = 0.49 and 0.64 D too many; infinity 0.41 to 0.57).
+     */
+    fun trueDiopters(diopters: Float): Float = (diopters - infinityDiopters).coerceAtLeast(0f)
+
     init {
         require(minNormalized in 0f..1f && maxNormalized in 0f..1f) {
             "Manual-focus normalized range must stay inside [0, 1]"

@@ -85,7 +85,7 @@ fun DiscreteExposureCapability.labelsAround(candidateId: String): ExposureLabels
  * Compact focus value. In MF it is the *requested* distance (exact ∞ at the
  * top of the scale) so the readout never lags or under-reports the anchor;
  * in AF/AF-L it is the lens-reported distance. Untrusted calibration falls
- * back to a percentage of the range. A lens whose scale is off reads ∞ from its own infinity on.
+ * back to a percentage of the range. A lens whose scale is off shows the true distance.
  */
 fun CaptureUiState.focusDistanceLabel(): String {
     val capability = capabilities.manualFocus
@@ -95,14 +95,13 @@ fun CaptureUiState.focusDistanceLabel(): String {
         if (!capability.distanceReadoutTrustworthy || !(minimum > 0f)) {
             return "${(focus.mfNormalized * 100).roundToInt()}%"
         }
-        return ExposureFormat.formatFocusDistance((1f - focus.mfNormalized) * minimum)
+        return ExposureFormat.formatFocusDistance(capability.trueDiopters((1f - focus.mfNormalized) * minimum))
     }
     val applied = focus.appliedFocusDiopters?.takeIf { it.isFinite() } ?: return "AUTO"
     if (!capability.distanceReadoutTrustworthy) {
         return mfNormalizedFromDiopters(applied, minimum)?.let { "${(it * 100).roundToInt()}%" } ?: "AUTO"
     }
-    if (applied <= capability.infinityDiopters) return "∞"
-    return ExposureFormat.formatFocusDistance(applied)
+    return ExposureFormat.formatFocusDistance(capability.trueDiopters(applied))
 }
 
 /**
