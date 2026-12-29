@@ -36,7 +36,7 @@ class MyPanelSettingsTest {
     }
 
     @Test fun dynamicRangeKeepsItsStrength() {
-        val strong = SettingsValues().copy(autoKeyExposure = AutoKeyExposure.Strong)
+        val strong = SettingsCatalog.initialState().values.copy(autoKeyExposure = AutoKeyExposure.Strong)
         val local = strong.withDynamicRange(DynamicRangeMethod.Local, video = false)
         assertEquals(DynamicRangeMethod.Local, local.photoDynamicRange())
         assertEquals(AutoKeyExposure.Strong, local.withDynamicRange(DynamicRangeMethod.Global, video = false).autoKeyExposure)
