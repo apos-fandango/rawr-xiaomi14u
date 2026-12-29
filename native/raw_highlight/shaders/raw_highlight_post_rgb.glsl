@@ -48,15 +48,22 @@ vec3 rawrHighlightRecoverDetailWithRepair(vec3 center, vec3 channelCeilings, vec
     vec3 neutralFallback = vec3(max(commonCeiling, rawrHighlightMaximum(center)));
     if (!guideValid) return mix(center, neutralFallback, repairStrength);
 
+    // All channels clipped: colour from the guide, fading to neutral with depth into the clipped region. Each channel was
+    // at least at its clip level, so the guide's colour is scaled until its last channel reaches it. That is the level the
+    // pixels beside it come to by their last surviving channel; scaling the strongest channel to the clip level left the
+    // middle of a coloured light darker than its surround (pale blue patches in white buttons). At most two stops, since a
+    // nearly pure colour would ask for any level; the neutral floor keeps every channel at its clip level then.
+    vec3 guidePeak = guide / max(rawrHighlightMaximum(guide), 1e-6);
+    float lastChannel = rawrHighlightMaximum(max(center, vec3(0.0)) / max(guidePeak, vec3(1e-4)));
+    vec3 blown = max(guidePeak * min(lastChannel, 4.0 * neutralFallback.r), neutralFallback);
+    // The neutral middle at the same brightness (green), or it would be the darker part.
+    vec3 blownCore = max(neutralFallback, vec3(blown.g));
+    vec3 allClipped = mix(blown, blownCore, smoothstep(0.15, 0.85, coreFraction));
+
     vec3 reliability = vec3(1.0) - repair;
     float denominator = dot(guide * guide, reliability);
     float reliableStrength = rawrHighlightMaximum(reliability);
-    if (denominator <= 1e-8 || reliableStrength <= 1e-6) {
-        // No surviving channel: colour from the guide at the core magnitude,
-        // fading to neutral with depth into the fully clipped region.
-        vec3 guided = guide / max(rawrHighlightMaximum(guide), 1e-6) * neutralFallback.r;
-        return mix(guided, neutralFallback, smoothstep(0.15, 0.85, coreFraction));
-    }
+    if (denominator <= 1e-8 || reliableStrength <= 1e-6) return allClipped;
 
     float fitScale = dot(center * guide, reliability) / denominator;
     // Only chromaticity is spatially propagated. The surviving channels at
@@ -66,10 +73,10 @@ vec3 rawrHighlightRecoverDetailWithRepair(vec3 center, vec3 channelCeilings, vec
     vec3 target = max(center, guide * max(fitScale, 0.0));
     vec3 recovered = mix(center, target, repair);
 
-    // Fade continuously to the non-hallucinated fallback as the final usable
+    // Fade continuously to the fully clipped result as the final usable
     // channel approaches clipping; no binary clip contour controls this blend.
     float fitConfidence = smoothstep(0.0, 0.25, reliableStrength);
-    return mix(neutralFallback, recovered, fitConfidence);
+    return mix(allClipped, recovered, fitConfidence);
 }
 
 // Legacy callers without a sensor clip image retain the numeric ceiling path.

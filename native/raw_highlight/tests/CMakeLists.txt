@@ -48,3 +48,12 @@ target_include_directories(highlight_guide_nearest_test PRIVATE ../../image_scop
 target_link_libraries(highlight_guide_nearest_test PRIVATE raw_highlight::raw_highlight Vulkan::Vulkan)
 add_dependencies(highlight_guide_nearest_test highlight_shaders)
 add_test(NAME highlight_guide_nearest_test COMMAND highlight_guide_nearest_test "${CMAKE_CURRENT_BINARY_DIR}")
+
+# A coloured light with all three channels blown in its middle.
+add_executable(highlight_blown_core_test highlight_blown_core_test.cpp
+    ../../image_scopes/tests/vulkan_test_context.cpp)
+target_compile_features(highlight_blown_core_test PRIVATE cxx_std_20)
+target_include_directories(highlight_blown_core_test PRIVATE ../../image_scopes/tests ../../vk_common/testing)
+target_link_libraries(highlight_blown_core_test PRIVATE Vulkan::Vulkan)
+add_dependencies(highlight_blown_core_test highlight_shaders)
+add_test(NAME highlight_blown_core_test COMMAND highlight_blown_core_test "${CMAKE_CURRENT_BINARY_DIR}")

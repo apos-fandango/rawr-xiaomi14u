@@ -568,12 +568,15 @@ GainmapRecording recordGainmapAndReadback(RenderResources& resources, RenderComm
     // Development inputs ride along so a black still can be told apart from black RAW in device logs.
     const auto& cam = rendered.cameraToWorkingColumnMajor;
     __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
-                        "STILL_RENDER_RECORDED requestId=%llu ultraHdr=%d dims=%ux%u cfa=%u film=%d "
+                        "STILL_RENDER_RECORDED requestId=%llu ultraHdr=%d dims=%ux%u cfa=%u film=%d highlights=%s "
                         "wbRgb=[%.4f,%.4f,%.4f] exposureEV=%.3f aePostGain=%.4f "
                         "camToWorkingColMajor=[%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f]",
                         (unsigned long long)rendered.requestId, rendered.ultraHdrEnabled ? 1 : 0, rendered.width,
-                        rendered.height, rendered.cfaPattern, rendered.filmEnabled ? 1 : 0, rendered.whiteBalanceRgb[0],
-                        rendered.whiteBalanceRgb[1], rendered.whiteBalanceRgb[2], rendered.tonemapParams.exposureEV,
+                        rendered.height, rendered.cfaPattern, rendered.filmEnabled ? 1 : 0,
+                        !rendered.highlightReconstructionEnabled               ? "off"
+                        : rendered.highlightReconstructionMethod == 1u ? "opposed"
+                                                                       : "propagation",
+                        rendered.whiteBalanceRgb[0], rendered.whiteBalanceRgb[1], rendered.whiteBalanceRgb[2], rendered.tonemapParams.exposureEV,
                         rendered.tonemapParams.aePostGain, cam[0], cam[1], cam[2], cam[3], cam[4], cam[5], cam[6],
                         cam[7], cam[8]);
     VkBufferImageCopy bic{};

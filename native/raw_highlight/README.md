@@ -37,6 +37,10 @@ With reconstruction **on**:
    to a bright neutral core with depth (share of fully clipped mask texels
    within +-12 texels), so a light keeps a soft coloured rim instead of a
    one-pixel white contour.
+   That colour is as bright as its last channel's clip level asks (at most two
+   stops over the clip level), the neutral core as bright as the colour, so the
+   middle of a coloured light is not darker than the pixels around it
+   (`highlight_blown_core_test`).
 
 `GuideChain` (host) records steps 1–3; each caller owns the apply pass:
 
