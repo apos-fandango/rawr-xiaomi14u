@@ -1422,6 +1422,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             !previousControl.capabilities.cameraId.empty() &&
             (previousControl.capabilities.cameraId == route.cameraId || shotHandover().carrying());
         control = deviceSession.initialControls(route);
+        focusScanNoted = 0;  // focus epochs count from the start again, also on another camera (Dec 29)
         // Vendor full-size modes: the HAL's S/I priority AE crashes the camera
         // provider once it raises gain (vivo X300 Ultra 50 MP); only rawr AE
         // may own S/I there.
@@ -1492,7 +1493,6 @@ struct NativeCameraController::Impl final : CameraEventSink {
             // Dec 29: on camera 0. The other cameras focus again at the lock's point (relockLocked).
             const auto lockedAt = previousControl.afLockHoldDiopters;
             relockSinceMs = 0;
-            focusScanNoted = 0;  // the new session counts its focus epochs from the start again
             relockPending = control.focusMode == FocusControlMode::LockedAuto && !lockedAt;
             if (control.focusMode == FocusControlMode::LockedAuto && lockedAt && std::isfinite(*lockedAt) &&
                 control.capabilities.manualFocusSupported && control.capabilities.focusDistanceReadoutTrustworthy) {
