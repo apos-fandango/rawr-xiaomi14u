@@ -41,6 +41,11 @@ import com.rawr.camera.architecture.SetFocusMode
 import com.rawr.camera.architecture.SetManualFocus
 import com.rawr.camera.model.*
 
+// X14U (Dec 29): the focus box after focusing: at full strength, then dimmed, then gone.
+private const val FOCUS_BOX_FULL_MS = 2_000L
+private const val FOCUS_BOX_DIM_MS = 5_000L
+private const val FOCUS_BOX_DIM = .4f
+
 @Composable
 internal fun AfTarget(
     state: CaptureUiState,
@@ -54,12 +59,28 @@ internal fun AfTarget(
     // continuous AF; auto-dismiss does the same after a few seconds. MF has
     // no focus point (the lens sits at a distance), so the box goes too.
     if (state.focus.status == TargetStatus.Hidden || state.focus.mode == FocusMode.Mf) return
-    // X14U (user, Dec 29): no fade while a tap holds (upstream #238 faded the box 3 s after the scan). With "Until next
-    // tap" the box is the only sign that focus is held, and tapping it is the way to let go.
+    // X14U (user, Dec 29): 2 s after focusing the box dims, 5 s later it fades away; the hold goes on and the FOCUS cell
+    // shows it (the seconds left, or TAP). Upstream #238 faded it 3 s after the scan. AF-L keeps its box. A new tap
+    // shows it again.
+    val finished = state.focus.status == TargetStatus.Settled || state.focus.status == TargetStatus.Failed
+    val fades = finished && state.focus.mode == FocusMode.Af
+    var shown by androidx.compose.runtime.remember(state.focus.target) { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    androidx.compose.runtime.LaunchedEffect(state.focus.target, fades) {
+        shown = 1f
+        if (fades) {
+            kotlinx.coroutines.delay(FOCUS_BOX_FULL_MS)
+            shown = FOCUS_BOX_DIM
+            kotlinx.coroutines.delay(FOCUS_BOX_DIM_MS)
+            shown = 0f
+        }
+    }
+    val strength by androidx.compose.animation.core.animateFloatAsState(
+        shown, if (shown == 1f) androidx.compose.animation.core.snap() else tween(400), label = "focusBox")
+    if (shown == 0f && strength == 0f) return
     val haptics = LocalCaptureHaptics.current
     val target = state.focus.target
     val color = targetColor(state.focus.status)
-    val alpha = pulsingAlpha(state.focus.status)
+    val alpha = pulsingAlpha(state.focus.status) * strength
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Box(
