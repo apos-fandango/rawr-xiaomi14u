@@ -368,7 +368,9 @@ private data class X14uCell(
     /** Dec 26: the label itself in the soft accent, for a change too long to show there (WB±); this text is only read out. */
     val labelMark: String? = null,
     /** Dec 23 (Astro ★ F): drawn as unavailable but still tappable (the tap says why). */
-    val muted: Boolean = false
+    val muted: Boolean = false,
+    /** Dec 29 (FOCUS): a tap holds focus until then ([tapHoldText]): the time left in the accent in place of the value. */
+    val holdEndMs: Long = 0L
 )
 
 /** What the control area shows for the selected cell. */
@@ -1763,7 +1765,7 @@ internal fun X14uCaptureLayout(
                 listOfNotNull(
                     nightShot?.let { X14uCell(NIGHT_SS_KEY, nightShutterLabel(it.frameShutterS), "SHUTTER", locked = true) },
                     nightShot?.let { X14uCell(NIGHT_ISO_KEY, "${it.iso}", "ISO", locked = true) },
-                    if (astroLock) byKey["af"]?.copy(value = nightFocusLabel(nightAskedD), label = "★ FOCUS", auto = false,
+                    if (astroLock) byKey["af"]?.copy(value = nightFocusLabel(nightAskedD), label = "★ FOCUS", auto = false, holdEndMs = 0L,
                         muted = !astroFocusOk() && !loupeOpen)
                     else byKey["af"],
                     byKey["wb"],
@@ -4397,6 +4399,8 @@ private fun exposureCells(
         FocusMode.AfLock -> "AF-L"
         FocusMode.Mf -> "MF"
     }
+    // Dec 29 (user): while a tap holds focus, the seconds left or TAP (until the next tap), in the accent and without the A.
+    val held = heldUntil(state.focus)
     val awb = state.autoWhiteBalanceTemperatureK?.let { "${(it / 10f).roundToInt() * 10}K" } ?: "AWB"
     val wbShift = if (wbManual) null else wbShiftText(state.whiteBalanceShiftMg, state.whiteBalanceShiftAb)
     return listOf(
@@ -4416,7 +4420,7 @@ private fun exposureCells(
             labelSuffix = if (wbTintSet) wbTintText(state.whiteBalanceTint, compact = true) else null,
             labelMark = wbShift),
         X14uCell("af", af, "FOCUS",
-            state.focus.mode != FocusMode.Af, auto = state.focus.mode == FocusMode.Af)
+            state.focus.mode != FocusMode.Af, auto = state.focus.mode == FocusMode.Af && held == 0L, holdEndMs = held)
     )
 }
 
@@ -4464,6 +4468,7 @@ private fun X14uCellView(
     onTap: (String) -> Unit
 ) {
     val haptics = LocalCaptureHaptics.current
+    val hold = rememberTapHoldText(cell.holdEndMs)
     Box(
         modifier
             .captureClickable(shape = CaptureTextRippleShape, enabled = cell.enabled) {
@@ -4472,7 +4477,7 @@ private fun X14uCellView(
             }
             .semantics {
                 contentDescription = "${cell.label}${cell.labelSuffix?.let { " tint $it" }.orEmpty()}" +
-                    "${cell.labelMark?.let { " shift $it" }.orEmpty()} ${cell.value}"
+                    "${cell.labelMark?.let { " shift $it" }.orEmpty()} ${cell.value}${if (hold != null) " held" else ""}"
                 selected = isOpen
             },
         contentAlignment = Alignment.Center
@@ -4484,7 +4489,7 @@ private fun X14uCellView(
             .uprightInLandscape(orientation),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                cell.value,
+                hold ?: cell.value,
                 fontFamily = X14uReadoutFont,
                 softWrap = false,
                 fontSize = dpText(if (compact) 14f else 16f),
@@ -4494,7 +4499,7 @@ private fun X14uCellView(
                 color = when {
                     isOpen -> CaptureColors.Accent
                     !cell.enabled || cell.muted -> Color.White.copy(alpha = .35f)
-                    cell.accent -> CaptureColors.Accent
+                    cell.accent || hold != null -> CaptureColors.Accent
                     cell.changed -> CaptureColors.AccentSoft
                     else -> Color.White
                 }

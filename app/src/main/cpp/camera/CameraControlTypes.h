@@ -189,6 +189,8 @@ struct CameraControlState {
     int32_t viewfinderHoldSensitivity = 0;
     FocusControlMode focusMode = FocusControlMode::Continuous;
     bool tapAfActive = false;
+    // X14U (Dec 29): snapshot only, see CameraFocusControls::tapHoldEndMs.
+    int64_t tapHoldEndMs = 0;
     // X14U (Dec 28): Continuous AF is off and this is a photo mode. A tap, the half press or a long press focuses; when
     // it ends the lens rests where it is (focusRests: Continuous mode, no tap) instead of going back to continuous AF.
     // At a start and on a new lens continuous AF runs until it has focused once.

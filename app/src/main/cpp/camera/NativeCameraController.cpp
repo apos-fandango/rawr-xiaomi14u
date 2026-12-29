@@ -2217,6 +2217,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         CameraControlState snapshot = control;
         snapshot.capabilities.profileError = profileError;
         snapshot.extendedSensitivityMax = extendedSensitivityMaxLocked();
+        snapshot.tapHoldEndMs = focusControls.tapHoldEndMs(control);
         // Gain now in the frames: the manual ISO's past the sensor's (both locked), else rawr AE's.
         if (control.exposureMode == ExposureControlMode::Manual)
             snapshot.digitalGainEv = control.requestedExtendedSensitivity > 0 && control.capabilities.sensitivityMax > 0

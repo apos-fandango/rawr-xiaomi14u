@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "camera/CameraFocusControls.h"
+#include "camera/FaceOptions.h"
 #include "camera/CameraRequestProvenance.h"
 #include "camera/CameraResultState.h"
 #include "camera/StillFocus.h"
@@ -102,6 +103,7 @@ void tapSequenceAndExpiry() {
     focus.acceptTap(state, *first, 100);
     assert(state.tapAfActive && focus.request(std::nullopt).trigger == CameraFocusTrigger::Start);
     assert(focus.request(std::nullopt).afRegion == first->region);
+    assert(focus.tapHoldEndMs(state) == 4100);  // the FOCUS cell's countdown
     assert(!focus.expireTap(state, 4099));
     const auto retap = focus.planTap(state, geometry(), {0.8f, 0.8f});
     assert(retap && retap->cancelFirst);
@@ -112,8 +114,16 @@ void tapSequenceAndExpiry() {
     assert(focus.request(std::nullopt).afRegion == retap->region);
     assert(focus.request(std::nullopt).trigger == CameraFocusTrigger::Start);
     assert(focus.finishTrigger() && focus.request(std::nullopt).trigger == CameraFocusTrigger::Idle);
+    assert(focus.tapHoldEndMs(state) == 7000);
     assert(!focus.expireTap(state, 6999));
     assert(focus.expireTap(state, 7000));
+    assert(focus.tapHoldEndMs(state) == 0);
+    faceOptions().tapHoldMs = 0;  // "Until next tap"
+    focus.acceptTap(state, *retap, 7100);
+    assert(focus.tapHoldEndMs(state) == -1 && !focus.expireTap(state, 1000000));
+    focus.clearTap(state);
+    assert(focus.tapHoldEndMs(state) == 0);
+    faceOptions().tapHoldMs = 4000;
     assert(!state.tapAfActive && !focus.request(std::nullopt).afRegion);
     assert(focus.request(std::nullopt).trigger == CameraFocusTrigger::Cancel);
     assert(!focus.expireTap(state, 8000));

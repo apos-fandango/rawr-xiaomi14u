@@ -73,7 +73,9 @@ data class FocusUiState(
     val mfNormalized: Float = .57f,
     /** Live lens position from CaptureResult in diopters; null before first result. */
     val appliedFocusDiopters: Float? = null,
-    val backendNativeReadout: String? = null
+    val backendNativeReadout: String? = null,
+    /** X14U (Dec 29): when the tap's hold ends (uptime ms); -1 = until the next tap, 0 = nothing held. */
+    val holdEndMs: Long = 0L
 )
 
 data class SpotAeUiState(

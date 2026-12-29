@@ -14,6 +14,8 @@ class TapFocusPolicy final {
         deadline_ = continuous && holdMs > 0 ? std::optional<int64_t>{nowMs + holdMs} : std::nullopt;
     }
     void clear() { deadline_.reset(); }
+    // When the hold ends (the clock of acceptedTap); nullopt: only by another tap or a clear.
+    std::optional<int64_t> deadline() const { return deadline_; }
     bool shouldClear(int64_t nowMs) {
         if (!deadline_ || nowMs < *deadline_) return false;
         deadline_.reset();

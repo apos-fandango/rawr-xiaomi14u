@@ -49,6 +49,7 @@ internal object NativeFocusPresentation {
                 5, 6 -> TargetStatus.Failed
                 else -> TargetStatus.Settling
             },
+            holdEndMs = snapshot.tapHoldEndMs,
             mfNormalized = snapshot.requestedManualFocusNormalized.coerceIn(0f, 1f)
         )
     }

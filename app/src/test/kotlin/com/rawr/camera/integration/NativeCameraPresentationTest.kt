@@ -190,11 +190,13 @@ class NativeCameraPresentationTest {
     @Test
     fun acceptedTapAndNativeExpiryProjectWithoutUiTimer() {
         val current = FocusUiState(mode = FocusMode.Af, status = TargetStatus.Settling)
-        val active = snapshot().copy(focusRequestId = 2, tapAfActive = true, afState = 4)
+        val active = snapshot().copy(focusRequestId = 2, tapAfActive = true, tapHoldEndMs = 14_000L, afState = 4)
         val settled = NativeFocusPresentation.project(current, active, 2, false)
         assertEquals(TargetStatus.Settled, settled.status)
-        val cleared = NativeFocusPresentation.project(settled, active.copy(tapAfActive = false), 2, false)
+        assertEquals(14_000L, settled.holdEndMs)
+        val cleared = NativeFocusPresentation.project(settled, active.copy(tapAfActive = false, tapHoldEndMs = 0L), 2, false)
         assertEquals(TargetStatus.Hidden, cleared.status)
+        assertEquals(0L, cleared.holdEndMs)
         assertNull(cleared.backendNativeReadout)
     }
 

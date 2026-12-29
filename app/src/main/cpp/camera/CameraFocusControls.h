@@ -44,6 +44,12 @@ class CameraFocusControls {
     // Continuous AF has the lens again (switched on, or Video).
     void leaveRest(CameraControlState& state);
     bool finishTrigger();
+    // X14U (user, Dec 29): how long the tap in play still holds focus, for the FOCUS cell's countdown: the end in
+    // acceptTap's clock, -1 = until the next tap, 0 = nothing is held.
+    int64_t tapHoldEndMs(const CameraControlState& state) const {
+        if (!state.tapAfActive || state.focusMode != FocusControlMode::Continuous) return 0;
+        return tapPolicy_.deadline().value_or(-1);
+    }
     FaceFocusChange steerFaces(CameraControlState& state, const metadata::SensorGeometry* geometry,
                                bool requestReady);
     CameraMeteringRequest request(std::optional<CameraMeteringRegion> aeRegion) const {

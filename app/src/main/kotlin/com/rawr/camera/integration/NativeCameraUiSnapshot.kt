@@ -59,6 +59,8 @@ internal data class NativeCameraUiSnapshot(
     /** X14U (Dec 26): auto exposure isn't on its way to a new value (ends the spot ring's pulse). */
     val exposureSettled: Boolean = true,
     val tapAfActive: Boolean = false,
+    /** X14U (Dec 29): when a tap's hold ends (uptime ms); -1 = until the next tap, 0 = nothing held. */
+    val tapHoldEndMs: Long = 0L,
     val focusRequestId: Long = 0L,
     val videoMode: Boolean = false,
     val videoPreviewFps: Int = 30,
@@ -183,6 +185,7 @@ internal data class NativeCameraUiSnapshot(
                 measuredViewfinderFps = j.nullableDouble("measuredViewfinderFps"),
                 exposureSettled = j.optBoolean("exposureSettled", true),
                 tapAfActive = j.optBoolean("tapAfActive", false),
+                tapHoldEndMs = j.optLong("tapHoldEndMs", 0L),
                 focusRequestId = j.optLong("focusRequestId", 0L),
                 videoMode = j.optBoolean("videoMode", false),
                 videoPreviewFps = j.optInt("videoPreviewFps", 30),
