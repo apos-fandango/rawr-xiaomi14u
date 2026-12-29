@@ -189,7 +189,7 @@ object HelpEntries {
             listOf("tap", "long press", "double tap", "swipe", "pinch", "gestures", "ae circle", "spot metering", "exposure point", "af-l"),
             SettingsSection.Monitoring),
         e("focus-lock", HelpTopic.Controls, "Focus lock (AF-L)", listOf("FOCUS"), listOf(
-            "Long-press the picture to focus there and lock it. The square turns green with an L and stays there, also through a trip to Settings. In A the same press meters from that spot; drag the AE circle to meter somewhere else while focus stays locked.",
+            "Long-press the picture to focus there and lock it. The square turns green with an L and stays there. After a trip to Settings it focuses once more at the same point. In A the same press meters from that spot; drag the AE circle to meter somewhere else while focus stays locked.",
             "A tap on the green square unlocks it (back to continuous AF; with Continuous AF off the lens stays where it is). A tap elsewhere unlocks and focuses there. A on the focus ruler locks where the lens is now, without a new focus search, and in AF-L goes back to AF. A pulsing orange square means focus isn't locked yet."
         ), null, listOf("af-l", "af lock", "focus lock", "lock focus", "long press", "hold focus", "tripod")),
         e("exposure-menu", HelpTopic.Controls, "Exposure menu: AE, low light, detail", listOf("EXPOSURE"), listOf(

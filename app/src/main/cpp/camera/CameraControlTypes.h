@@ -328,7 +328,12 @@ struct CameraControlState {
     // Xiaomi driver lets go of AF_MODE_AUTO after ~3-4 s and refocuses; once the lock has focused, the lens is held
     // with AF off at the distance it reported. Since Dec 2 also a continuous-AF tap once its scan ends, for the tap's
     // hold time. Cleared by a new tap, the tap expiring or a focus mode change (invalidateFocus).
+    // Dec 29 (user's test, 3.2x and 5x): camera 0 only. Elsewhere the lens doesn't land where the distance was read (the
+    // far shore came out focused near); there the camera's own AF lock is kept and nothing is sent to the lens.
     std::optional<float> afLockHoldDiopters;
+    // AF-L without a scan of its own (the A button), or whose scan's record a failed still wiped: AF_MODE_AUTO left
+    // alone, so no result says "locked".
+    bool afLockInPlace = false;
     // Camera2 CONTROL_POST_RAW_SENSITIVITY_BOOST result (100 == 1x).
     // Copied per repeating CaptureResult alongside appliedSensitivity so the
     // monitor can show the boost multiplier; null before the first result.

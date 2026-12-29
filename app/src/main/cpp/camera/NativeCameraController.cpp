@@ -187,6 +187,11 @@ struct NativeCameraController::Impl final : CameraEventSink {
     int64_t singleWaitSinceMs = 0;  // Continuous AF off (singleFocusLocked): waiting for the first focus since
     std::optional<float> restingAt;  // the distance the resting lens reported, for the log
     bool restMoveNoted = false;
+    std::optional<SensorPoint> lockPoint;  // the last tap's or lock's point on the sensor; none for a lock in place
+    bool relockPending = false;            // AF-L came back with a new session (relockLocked)
+    int64_t relockSinceMs = 0;
+    std::optional<float> lockDistance;  // reported at a lock that isn't held by distance, for the log
+    bool lockMoveNoted = false;
     std::optional<float> fullSizeFocusDistance;
     bool retainFullSizeFocus = false;
     // Preview frames left with the lens held after a single full-size still.
@@ -272,6 +277,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // the running session until this time. The new frame rate made the camera service rebuild a session that the lens
     // profile, a few ms later, closed anyway: closing took 1.8 s instead of 0.2. 0 = no hold.
     static constexpr int64_t kCadenceHoldMs = 150;
+    static constexpr int64_t kRelockAfterMs = 600;
     int64_t cadenceHoldUntilMs = 0;
     const char* cadenceRestart = nullptr;  // the change also needs a new session (60 fps), if the profile brings none
     bool rawrAeTakeover = false;  // this session: the camera's exposure first (takeOverCameraAeLocked); nothing covers it
@@ -1476,10 +1482,10 @@ struct NativeCameraController::Impl final : CameraEventSink {
             // plain AUTO lock the driver refocused (sharpness test on a tripod: the shots before Settings were
             // focused farther than the ones after). The held distance is the user's choice: keep it, as
             // invalidateFocusKeepingAfLock does for a failed still.
-            // Dec 28: with Continuous AF off a lock isn't held by distance, so the last reported one stands in.
-            const auto lockedAt = previousControl.afLockHoldDiopters || !previousControl.singleAf
-                                      ? previousControl.afLockHoldDiopters
-                                      : previousControl.appliedFocusDistance;
+            // Dec 29: on camera 0. The other cameras focus again at the lock's point (relockLocked).
+            const auto lockedAt = previousControl.afLockHoldDiopters;
+            relockSinceMs = 0;
+            relockPending = control.focusMode == FocusControlMode::LockedAuto && !lockedAt;
             if (control.focusMode == FocusControlMode::LockedAuto && lockedAt && std::isfinite(*lockedAt) &&
                 control.capabilities.manualFocusSupported && control.capabilities.focusDistanceReadoutTrustworthy) {
                 control.afLockHoldDiopters = lockedAt;
@@ -2212,7 +2218,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         snapshot.rawrAeRequestIso = control.rawrAeActive ? rawrAeRequestIso.load(std::memory_order_relaxed) : 0;
         // AF-L held by distance: AF is off, so no AF result ever refreshes it; its state is the lock's own, never
         // stale (Dec 19: dropping it showed the AF-L square pulsing orange while the lens held).
-        if (!control.afLockHoldDiopters &&
+        if (!control.afLockHoldDiopters && !control.afLockInPlace &&
             (control.focusObservedEpoch != control.focusEpoch || control.focusObservedAtMs <= 0 ||
              monotonicMs() - control.focusObservedAtMs > 1500))
             snapshot.afState.reset();
@@ -2864,9 +2870,53 @@ struct NativeCameraController::Impl final : CameraEventSink {
             diag("CAMERA_CONTROL_REQUEST tapAfCleared reason=explicit_clear");
             submitRepeatingLocked();
         }
+        relockLocked(nowMs);
         if (noteFocusScanLocked()) return;
         holdLockedFocusLocked();
         singleFocusLocked(nowMs);
+        noteLockMovedLocked();
+    }
+    // X14U (Dec 29): AF-L after a camera restart (a trip to Settings): the new session's lens is anywhere, and a sent
+    // distance lands elsewhere, so it focuses once more at the lock's point (the middle for a lock in place).
+    void relockLocked(int64_t nowMs) {
+        auto& c = control;
+        if (!relockPending) return;
+        if (c.focusMode != FocusControlMode::LockedAuto || c.tapAfActive || c.afLockHoldDiopters || c.afLockInPlace) {
+            relockPending = false;
+            return;
+        }
+        // Not in a 50 MP shot's own session: its focus is carried in.
+        if (starting || preparingFocus || shotHandover().carrying() || !deviceSession.request() ||
+            !deviceSession.session() || !deviceSession.cameraContext())
+            return;
+        if (relockSinceMs == 0) relockSinceMs = nowMs;
+        if (nowMs - relockSinceMs < kRelockAfterMs) return;  // exposure settles first
+        relockPending = false;
+        const auto point = lockPoint.value_or(SensorPoint{0.5f, 0.5f});
+        const auto plan = focusControls.planTap(c, deviceSession.cameraContext()->geometry, point);
+        if (!plan) return;
+        focusControls.acceptTap(c, *plan, nowMs);
+        diag("CAMERA_FOCUS_RELOCK camera=" + c.capabilities.cameraId + " at=" + std::to_string(point.x) + "," +
+             std::to_string(point.y));
+        submitRepeatingLocked();
+    }
+    // Not expected: the driver moved a lens that AF-L left to the camera's own lock.
+    void noteLockMovedLocked() {
+        const auto& c = control;
+        const bool lockedNow = c.focusMode == FocusControlMode::LockedAuto && !c.afLockHoldDiopters &&
+                               c.appliedFocusDistance && c.afState &&
+                               (*c.afState == ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED ||
+                                *c.afState == ACAMERA_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED);
+        if (!lockedNow) {
+            lockDistance.reset();
+        } else if (!lockDistance) {
+            lockDistance = *c.appliedFocusDistance;
+            lockMoveNoted = false;
+        } else if (!lockMoveNoted && !focusDistanceMatches(*c.appliedFocusDistance, *lockDistance)) {
+            lockMoveNoted = true;
+            diag("CAMERA_FOCUS_LOCK_MOVED camera=" + c.capabilities.cameraId + " from=" + std::to_string(*lockDistance) +
+                 " to=" + std::to_string(*c.appliedFocusDistance));
+        }
     }
     // X14U (Dec 28, user: "in my olympus i have continue focus off. can we offer a toggle for this?"): Continuous AF off.
     // Follows the setting and the mode (Video keeps continuous AF), and once continuous AF has focused after a start, a
@@ -2893,6 +2943,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             return;
         }
         if (!c.focusRests) {
+            restingAt.reset();  // a new session: the last one's distance isn't this lens's
             if (c.viewfinderFocusHold || c.focusObservedEpoch != c.focusEpoch || c.focusObservedAtMs <= 0 || !c.afState)
                 return;
             if (singleWaitSinceMs == 0) singleWaitSinceMs = nowMs;
@@ -2961,11 +3012,25 @@ struct NativeCameraController::Impl final : CameraEventSink {
         }
         auto& c = control;
         if (c.focusMode != FocusControlMode::LockedAuto) return;
-        // Continuous AF off: the lens hasn't been told anything since its scan, so the lock is the scan's own.
-        if (c.singleAf && c.capabilities.cameraId != "0" && c.focusTriggerTimestampNs != 0 && c.afState &&
-            (*c.afState == ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED ||
-             *c.afState == ACAMERA_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED)) {
-            diag("CAMERA_CONTROL_REQUEST afLockKept diopters=" + std::to_string(c.appliedFocusDistance.value_or(-1.0f)));
+        // Dec 29 (user's test: far shore, 3.2x and 5x, a half press after a tap): sent the distance it had just reported,
+        // the lens went nearer (half the fine detail, the twigs in front sharp); left alone it stayed sharp. So the
+        // lock is the scan's own, or on camera 0 the distance already held. With no scan (the A button) the lens is
+        // left where continuous AF had it.
+        const bool scanned = c.afLockHoldDiopters ||
+                             (c.focusTriggerTimestampNs != 0 && c.afState &&
+                              (*c.afState == ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED ||
+                               *c.afState == ACAMERA_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED));
+        // Locked while a tap's scan still runs: it ends in the lock by itself.
+        const bool scanning = !scanned && c.tapAfActive && (!c.afState || c.focusTriggerTimestampNs != 0);
+        if (c.capabilities.cameraId != "0" || c.afLockHoldDiopters || scanning) {
+            if (!scanned && !scanning) {
+                lockPoint.reset();
+                c.afLockInPlace = true;
+                c.afState = ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED;
+            }
+            diag("CAMERA_CONTROL_REQUEST afLockKept diopters=" + std::to_string(c.appliedFocusDistance.value_or(-1.0f)) +
+                 " scan=" + (scanned ? "done" : scanning ? "running" : "none"));
+            if (deviceSession.request() && deviceSession.session()) submitRepeatingLocked();
             return;
         }
         // Without a calibrated readout: the plain AUTO lock with no trigger (the lens stays unless the driver moves it).
@@ -2986,7 +3051,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         const bool tapHold = (c.tapAfActive || c.focusRests) && c.focusMode == FocusControlMode::Continuous &&
                              !c.capabilities.tapAfHoldsUntilNextTap && c.capabilities.cameraId == "0";
         if ((c.focusMode != FocusControlMode::LockedAuto && !tapHold) || c.afLockHoldDiopters) return;
-        if (c.singleAf && c.capabilities.cameraId != "0") return;  // Dec 28: see singleFocusLocked
+        if (c.capabilities.cameraId != "0") return;  // Dec 29: see holdFocusHere
         if (!c.capabilities.manualFocusSupported || !c.capabilities.focusDistanceReadoutTrustworthy) return;
         if (c.focusObservedEpoch != c.focusEpoch || c.focusTriggerTimestampNs == 0 ||
             c.focusTimestampNs <= c.focusTriggerTimestampNs) return;
@@ -3031,6 +3096,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
             control, *plan,
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
                 .count());
+        lockPoint = SensorPoint{nx, ny};
+        relockPending = false;
         std::ostringstream d;
         d << "CAMERA_CONTROL_REQUEST tapAfSensor=" << std::clamp(nx, 0.0f, 1.0f) << ',' << std::clamp(ny, 0.0f, 1.0f)
           << " region=" << plan->region[0] << ',' << plan->region[1] << ',' << plan->region[2] << ','

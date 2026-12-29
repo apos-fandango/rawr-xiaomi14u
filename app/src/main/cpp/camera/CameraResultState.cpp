@@ -70,10 +70,11 @@ std::optional<CameraPriorityAudit> CameraResultState::observe(CameraControlState
             if (provenance->focusTriggerStart) state.focusTriggerTimestampNs = ts;
             // A tap's pre-START repeating result may still echo the previous lock.
             if ((!state.tapAfActive && state.focusMode != FocusControlMode::LockedAuto) ||
-                state.focusTriggerTimestampNs != 0 || state.focusMode == FocusControlMode::Manual) {
+                state.focusTriggerTimestampNs != 0 || state.focusMode == FocusControlMode::Manual ||
+                state.afLockInPlace) {
                 state.focusTimestampNs = ts;
                 // AF-L held by distance: AF is off, so the driver reports INACTIVE; keep the lock's own state.
-                if (!state.afLockHoldDiopters) state.afState = result.afState;
+                if (!state.afLockHoldDiopters && !state.afLockInPlace) state.afState = result.afState;
                 state.appliedAfMode = result.afMode;
                 state.lensState = result.lensState;
                 if (result.focusDistance) state.appliedFocusDistance = result.focusDistance;

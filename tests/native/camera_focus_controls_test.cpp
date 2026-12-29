@@ -203,6 +203,28 @@ void singleFocusRests() {
     assert(!state.focusRests && focus.request(std::nullopt).trigger == CameraFocusTrigger::Cancel);
 }
 
+// X14U (Dec 29): locking a tap in place (the half press after a tap) tells the lens nothing, Continuous AF on or off.
+void tapLockedInPlaceIsLeftAlone() {
+    CameraFocusControls focus;
+    auto state = controls();
+    focus.acceptTap(state, *focus.planTap(state, geometry(), {0.5f, 0.5f}), 100);
+    focus.finishTrigger();
+    state.afState = uint8_t(4);
+    state.focusTriggerTimestampNs = 7;
+    const auto epoch = state.focusEpoch;
+    assert(focus.requestMode(state, FocusControlMode::LockedAuto, 1));
+    assert(state.focusEpoch == epoch && state.afState == uint8_t(4) && state.focusTriggerTimestampNs == 7);
+    assert(focus.request(std::nullopt).trigger == CameraFocusTrigger::Idle && focus.request(std::nullopt).afRegion);
+    assert(!focus.expireTap(state, 1000000));
+    // A failed still wipes the scan's record, not the lock.
+    invalidateFocusKeepingAfLock(state);
+    assert(state.afLockInPlace && state.afState == uint8_t(4) && !state.afLockHoldDiopters);
+    // Let go: continuous AF again, and the lock is over.
+    assert(focus.requestMode(state, FocusControlMode::Continuous, 2));
+    assert(!state.tapAfActive && !state.afLockInPlace && !state.afState);
+    assert(focus.request(std::nullopt).trigger == CameraFocusTrigger::Cancel);
+}
+
 void lockedTapAndModeCleanup() {
     CameraFocusControls focus;
     auto state = controls();
@@ -455,6 +477,7 @@ int main() {
     tapSequenceAndExpiry();
     failedScanWidensOnce();
     singleFocusRests();
+    tapLockedInPlaceIsLeftAlone();
     lockedTapAndModeCleanup();
     faceHysteresisAndTapOwnership();
     eyeTargetAndFallback();

@@ -19,13 +19,20 @@ inline void invalidateFocus(CameraControlState& state) {
     state.focusTriggerTimestampNs = 0;
     state.afState.reset();
     state.afLockHoldDiopters.reset();
+    state.afLockInPlace = false;
 }
 // Dec 11: a failed or expired still used to drop an AF-L hold too, and with the trigger timestamp cleared it never
 // re-armed, leaving a plain AUTO lock the driver may let drift (suspected in a 25 min 5x time-lapse that went soft).
 // The held distance is the user's choice, not still state: keep it while AF-L stays on.
 inline void invalidateFocusKeepingAfLock(CameraControlState& state) {
     const auto held = state.afLockHoldDiopters;
+    const bool locked = state.focusMode == FocusControlMode::LockedAuto && !held &&
+                        (state.afLockInPlace || state.afState == uint8_t(4) || state.afState == uint8_t(5));
     invalidateFocus(state);
+    if (locked) {
+        state.afLockInPlace = true;
+        state.afState = uint8_t(4);
+    }
     if (held && state.focusMode == FocusControlMode::LockedAuto) state.afLockHoldDiopters = held;
     if (held && state.focusRests) {
         state.afLockHoldDiopters = held;

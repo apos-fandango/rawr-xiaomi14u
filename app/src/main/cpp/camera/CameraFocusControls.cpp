@@ -24,9 +24,11 @@ bool CameraFocusControls::requestMode(CameraControlState& state, FocusControlMod
         state.requestedManualFocusNormalized =
             std::clamp(1.0f - *state.appliedFocusDistance / state.capabilities.minimumFocusDistance, 0.0f, 1.0f);
     }
-    // Continuous AF off: between AF and AF-L nothing is sent to the lens, whichever way (the half press and its end).
-    if (state.singleAf && mode != FocusControlMode::Manual &&
-        (state.tapAfActive || state.focusRests || state.focusMode == FocusControlMode::LockedAuto)) {
+    // A tap locked where it is (the half press after a tap): nothing is sent to the lens. Dec 29: the cancel that went
+    // out here ran continuous AF for a frame. With Continuous AF off the same goes for every way between AF and AF-L.
+    if ((mode == FocusControlMode::LockedAuto && state.tapAfActive) ||
+        (state.singleAf && mode != FocusControlMode::Manual &&
+         (state.tapAfActive || state.focusRests || state.focusMode == FocusControlMode::LockedAuto))) {
         if (mode == FocusControlMode::LockedAuto) {
             state.tapAfActive = state.tapAfActive || state.focusRests;
             state.focusRests = false;
@@ -92,6 +94,7 @@ void CameraFocusControls::acceptTap(CameraControlState& state, const CameraTapFo
 void CameraFocusControls::rest(CameraControlState& state) {
     state.tapAfActive = false;
     state.focusRests = true;
+    state.afLockInPlace = false;
     widened_ = false;
     tapPolicy_.clear();
     faceSteering_ = false;
