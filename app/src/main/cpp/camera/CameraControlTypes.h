@@ -320,6 +320,10 @@ struct CameraControlState {
     std::optional<uint8_t> lensState;
     // Populated only in a still request snapshot, never in live preview controls.
     std::optional<float> stillFocusDistance;
+    // X14U Focus check (Dec 29): the distance asked of the lens, as it is (also below 0, past the scale's end), whatever
+    // the focus mode says; and the focus motor's own position from the results, if the phone reports it.
+    std::optional<float> focusSweepDiopters;
+    std::optional<int64_t> focusMotorPosition;
     // Live preview only. Right after a single full-size still in continuous AF, the
     // viewfinder holds the lens at the pre-still distance (diopters) for a few frames: a remosaic still
     // switches the sensor mode and the HAL resets the lens, so continuous AF hunted from infinity.

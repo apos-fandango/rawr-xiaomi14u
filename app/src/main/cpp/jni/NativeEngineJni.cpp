@@ -797,6 +797,23 @@ extern "C" JNIEXPORT jfloat JNICALL Java_com_rawr_camera_integration_NativePrevi
                                                                                                         jlong h) {
     return rawrcam::session::focusMeterValue(handle(h));
 }
+// X14U Focus check (Dec 29).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setFocusSweep(JNIEnv*, jobject,
+                                                                                                      jlong h, jint mode,
+                                                                                                      jfloat diopters) {
+    rawrcam::session::setFocusSweep(handle(h), int(mode), diopters);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_restartFocusSweep(JNIEnv*, jobject,
+                                                                                                          jlong h) {
+    rawrcam::session::restartFocusSweep(handle(h));
+}
+extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_focusSweepReading(
+    JNIEnv* env, jobject, jlong h, jstring label) {
+    const char* text = label ? env->GetStringUTFChars(label, nullptr) : nullptr;
+    const std::string name = text ? text : "";
+    if (text) env->ReleaseStringUTFChars(label, text);
+    return env->NewStringUTF(rawrcam::session::focusSweepReading(handle(h), name).c_str());
+}
 // X14U Night star peaking (Dec 18).
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setStarPeak(JNIEnv*, jobject,
                                                                                                     jlong h, jboolean on,

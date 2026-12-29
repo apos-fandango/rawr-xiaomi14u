@@ -135,6 +135,10 @@ class SettingsActivity : ComponentActivity() {
                     onImportGpuDriver = ::pickGpuDriver,
                     onPickSaveDirectory = ::pickSaveDirectory,
                     onExportDiagnosticsBundle = { launchFolderPicker(diagnosticsFolderPicker) },
+                    onStartFocusCheck = {
+                        com.rawr.camera.integration.FocusCheckRequest.ask()
+                        returnToCapture()
+                    },
                     onExportBackup = ::chooseExportSections,
                     onImportBackup = { launchFolderPicker(backupImportFolderPicker) },
                     onRequestSaveNotificationPermission = ::requestSaveNotificationPermission,

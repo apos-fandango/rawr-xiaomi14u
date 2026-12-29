@@ -31,11 +31,16 @@ fun SettingsRoute(
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
     onRequestSaveNotificationPermission: () -> Unit = {},
-    lensHardware: LensHardware = LensHardware.None
+    lensHardware: LensHardware = LensHardware.None,
+    onStartFocusCheck: () -> Unit = {}
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val haptics = rememberSettingsHaptics()
-    CompositionLocalProvider(LocalSettingsHaptics provides haptics, LocalLensHardware provides lensHardware) {
+    CompositionLocalProvider(
+        LocalSettingsHaptics provides haptics,
+        LocalLensHardware provides lensHardware,
+        LocalStartFocusCheck provides onStartFocusCheck
+    ) {
         SettingsScreen(
             state = state,
             dispatch = controller::dispatch,

@@ -287,6 +287,15 @@ class NativePreviewEngine {
     /** X14U focus meter in the loupe window (relative; < 0 = none yet). */
     external fun focusMeterValue(handle: Long): Float
 
+    /** X14U Focus check (Dec 29): 0 off, 1 measuring (the focus mode has the lens), 2 the lens goes to [diopters]. */
+    external fun setFocusSweep(handle: Long, mode: Int, diopters: Float)
+
+    /** Starts a new sharpness reading with the frames from now on. */
+    external fun restartFocusSweep(handle: Long)
+
+    /** The reading so far: JSON {camera, detail, spread, frames, reported}; a [label] writes it to the log. */
+    external fun focusSweepReading(handle: Long, label: String): String
+
     /** X14U Night star peaking (Dec 18): on while Night's loupe is open on a sky plan; the lens position asked (D). */
     external fun setStarPeak(handle: Long, on: Boolean, focusD: Float)
 

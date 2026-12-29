@@ -39,6 +39,7 @@
 #include "pipeline/PreviewLookController.h"
 #include "pipeline/RealtimePipeline.h"
 #include "session/LensSwitchZoom.h"
+#include "session/FocusSweepMeter.h"
 #include "session/StarPeakSampler.h"
 #include "presentation/PresentationSurface.h"
 #include "presentation/SwapchainRenderer.h"
@@ -125,6 +126,11 @@ class SessionEngine {
     // (dioptres); the stars under the loupe as JSON in loupe-window fractions (SessionExposureControls.cpp).
     void setStarPeak(bool on, float focusD);
     std::string starPeakSnapshot();
+    // X14U Focus check (Dec 29). mode 0 = off, 1 = measuring, the focus mode has the lens, 2 = the lens goes to
+    // [diopters]. Each call starts a new reading. The reading, logged as FOCUS_CHECK with [label], as JSON.
+    void setFocusSweep(int mode, float diopters);
+    void restartFocusSweep() { focusSweep_.restart(); }
+    std::string focusSweepReading(const std::string& label);
     [[nodiscard]] bool rawCpuIngressActive() const noexcept { return realtime_.coordinator().cpuIngressActive(); }
     [[nodiscard]] capture::multiframe::MultiframeCaptureCoordinator::BracketHold bracketHold() const noexcept {
         return capture_.multiframe().bracketHold();
@@ -324,6 +330,7 @@ class SessionEngine {
     rawrcam::diagnostics::RawCpuCopyProbe rawCpuCopyProbe_{[this](const std::string& line) { appendDiagnostic(line); }};
     // Star peaking (mu_ for the loupe and the switch; the sampler has its own lock).
     StarPeakSampler starPeak_;
+    FocusSweepMeter focusSweep_;
     rawrcam::presentation::LoupeDraw loupe_{};
     bool starPeakOn_ = false;
     float starPeakFocusD_ = 0.0f;

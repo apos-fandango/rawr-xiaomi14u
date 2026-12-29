@@ -341,6 +341,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
      * not from a flow that may lag the toggle): takes the 50 MP shot and returns true; false = a normal shot.
      */
     fun tryShootFullSize(): Boolean {
+        // The shutter stops a Focus check.
+        focusCheckJob?.takeIf { it.isActive }?.let { it.cancel(); return true }
         val state = controller.state.value
         if (state.captureMode == com.rawr.camera.model.CaptureMode.Video || panoFlow.value || burstFlow.value || nightFlow.value) return false
         val lens = latestSettings.effectiveLensProfiles(DeviceLensDefaults.lenses)
@@ -351,6 +353,44 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         shootFullSize()
         return true
     }
+
+    private var focusCheckJob: kotlinx.coroutines.Job? = null
+
+    /** X14U Focus check (Dec 29; Settings > Debug): the 1x and the longer lenses in turn, in Photo at 12 MP. */
+    fun startFocusCheck() {
+        if (focusCheckJob?.isActive == true || fullSizeJob?.isActive == true) return
+        val lenses = latestSettings.effectiveLensProfiles(DeviceLensDefaults.lenses)
+            .filter { it.enabled && (it.name.trim().removeSuffix("x").toFloatOrNull() ?: 0f) >= .95f }.map { it.name.trim() }
+        fullSizeBusyFlow.value = true
+        focusCheckJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            fun status(message: String?) {
+                panoStatusClear?.cancel()
+                panoStatusFlow.value = message
+            }
+            try {
+                if (controller.state.value.captureMode == com.rawr.camera.model.CaptureMode.Video || panoFlow.value ||
+                    burstFlow.value || nightFlow.value || lenses.isEmpty()
+                ) {
+                    status("Focus check runs in Photo")
+                    kotlinx.coroutines.delay(4_000L)
+                    return@launch
+                }
+                com.rawr.camera.integration.FocusCheck(
+                    state = { controller.state.value },
+                    dispatch = { controller.dispatch(it) },
+                    sweep = previewCoordinator::setFocusSweep,
+                    restart = previewCoordinator::restartFocusSweep,
+                    reading = previewCoordinator::focusSweepReading,
+                    status = ::status
+                ).run(lenses)
+            } finally {
+                status(null)
+                fullSizeBusyFlow.value = false
+            }
+        }
+    }
+
+    fun stopFocusCheck() { focusCheckJob?.cancel() }
 
     /** The 50 MP shot (see [fullSizeShot]); a press while one runs is ignored. */
     fun shootFullSize() {

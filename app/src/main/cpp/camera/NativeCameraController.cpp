@@ -192,6 +192,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
     int64_t relockSinceMs = 0;
     std::optional<float> lockDistance;  // reported at a lock that isn't held by distance, for the log
     bool lockMoveNoted = false;
+    bool focusSweepOn = false;  // Focus check
     std::optional<float> fullSizeFocusDistance;
     bool retainFullSizeFocus = false;
     // Preview frames left with the lens held after a single full-size still.
@@ -2087,6 +2088,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             }
             diag(line);
         }
+        if (focusSweepOn) control.focusMotorPosition = deviceSession.vendorResultValue(result, "org.quic.camera.afData.lenspos");
         // X14U 50 MP shot: the viewfinder holds its last 12 MP frame while the shot's session runs.
         {
             const auto& context = actions.frame->cameraContext;
@@ -2595,6 +2597,15 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (!focusControls.requestManualFocus(control, normalized, requestId)) return;
         diag("CAMERA_CONTROL_REQUEST manualFocusNormalized=" + std::to_string(control.requestedManualFocusNormalized));
         submitRepeatingLocked();
+    }
+    // X14U Focus check (Dec 29): on = the motor's position is read from the results; with a distance the lens goes there
+    // (AF off), without one the focus mode has it.
+    void setFocusSweep(bool on, std::optional<float> diopters) {
+        std::lock_guard<std::mutex> lock(mutex);
+        focusSweepOn = on;
+        if (!on) control.focusMotorPosition.reset();
+        control.focusSweepDiopters = on ? diopters : std::nullopt;
+        if (deviceSession.request() && deviceSession.session()) submitRepeatingLocked();
     }
     void clearTapAf(uint64_t requestId) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -3322,6 +3333,7 @@ void NativeCameraController::acknowledgeFocusRequest(uint64_t requestId) {
     impl_->control.focusRequestId = std::max(impl_->control.focusRequestId, requestId);
 }
 void NativeCameraController::clearTapAf(uint64_t requestId) { impl_->clearTapAf(requestId); }
+void NativeCameraController::setFocusSweep(bool on, std::optional<float> diopters) { impl_->setFocusSweep(on, diopters); }
 void NativeCameraController::setManualFocusNormalized(float value, uint64_t requestId) {
     impl_->setManualFocus(value, requestId);
 }

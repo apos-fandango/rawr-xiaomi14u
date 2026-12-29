@@ -348,7 +348,9 @@ CameraControlApplyResult applyCameraControlState(CameraRequest* request, const C
                             (state.tapAfActive || state.focusRests))) &&
                           state.afLockHoldDiopters && std::isfinite(*state.afLockHoldDiopters) &&
                           state.capabilities.manualFocusSupported;
-    if (state.focusMode == FocusControlMode::Manual || focusHold || lockHold) {
+    const bool sweep = state.focusSweepDiopters && std::isfinite(*state.focusSweepDiopters) &&
+                       state.capabilities.manualFocusSupported;
+    if (state.focusMode == FocusControlMode::Manual || focusHold || lockHold || sweep) {
         af = ACAMERA_CONTROL_AF_MODE_OFF;
     } else if (state.focusMode == FocusControlMode::LockedAuto || state.tapAfActive || state.focusRests) {
         af = ACAMERA_CONTROL_AF_MODE_AUTO;
@@ -374,7 +376,11 @@ CameraControlApplyResult applyCameraControlState(CameraRequest* request, const C
                             : ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_OFF;
     (void)request->setU8(ACAMERA_LENS_OPTICAL_STABILIZATION_MODE, 1, &ois);
 
-    if (focusHold) {
+    if (sweep) {
+        const float diopters = *state.focusSweepDiopters;
+        const auto status = request->setFloat(ACAMERA_LENS_FOCUS_DISTANCE, 1, &diopters);
+        if (status != kRequestOk) result.focusStatus = status;
+    } else if (focusHold) {
         const float diopters = *state.viewfinderFocusHold;
         const auto status = request->setFloat(ACAMERA_LENS_FOCUS_DISTANCE, 1, &diopters);
         if (status != kRequestOk) result.focusStatus = status;

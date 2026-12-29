@@ -526,12 +526,16 @@ void SessionFrameCallbacks::integrityComplete(std::uint32_t slotIndex) {
 }
 
 bool SessionFrameCallbacks::cpuCopyNeedsSample() {
-    return engine_->starPeak_.needsSample() || engine_->rawCpuCopyProbe_.needsSample();
+    return engine_->focusSweep_.needsSample() || engine_->starPeak_.needsSample() || engine_->rawCpuCopyProbe_.needsSample();
 }
 rawrcam::pipeline::FrameDiagnosticsPort::CpuCopyOutcome SessionFrameCallbacks::sampleCpuCopy(
     AImage* image, AHardwareBuffer* ahb, int acquireFenceFd, std::uint64_t timestampNs,
     const rawrcam::metadata::FrameMetadataSnapshot& metadata) {
     int fenceFd = acquireFenceFd;
+    if (engine_->focusSweep_.needsSample()) {
+        (void)engine_->focusSweep_.sample(image, ahb, acquireFenceFd, metadata, &fenceFd);
+        return CpuCopyOutcome{fenceFd == -2, true, fenceFd};
+    }
     // Night star peaking (Dec 18): the loupe's area only, while Night's loupe is open on a sky plan. A frame it skips
     // (the lens still moving) is no probe miss: reported as sampled.
     if (engine_->starPeak_.needsSample()) {
@@ -544,6 +548,7 @@ rawrcam::pipeline::FrameDiagnosticsPort::CpuCopyOutcome SessionFrameCallbacks::s
 
 void SessionFrameCallbacks::configureMultiframe(uint32_t width, uint32_t height, uint32_t cfa) {
     engine_->starPeak_.setCfa(cfa);
+    engine_->focusSweep_.setCfa(cfa);
     engine_->capture_.multiframe().configure(width, height, cfa);
 }
 void SessionFrameCallbacks::resetMultiframe() noexcept { engine_->capture_.multiframe().reset(); }

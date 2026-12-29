@@ -103,6 +103,10 @@ float focusMeterValue(EngineHandle handle) noexcept;
 // X14U Night star peaking (Dec 18): on / off with the lens position asked (dioptres); the stars under the loupe (JSON).
 void setStarPeak(EngineHandle handle, bool on, float focusD) noexcept;
 std::string starPeakSnapshot(EngineHandle handle);
+// X14U Focus check (Dec 29): see SessionEngine::setFocusSweep.
+void setFocusSweep(EngineHandle handle, int mode, float diopters) noexcept;
+void restartFocusSweep(EngineHandle handle) noexcept;
+std::string focusSweepReading(EngineHandle handle, const std::string& label);
 // X14U Night star focus (Dec 18): M's viewfinder may run frames up to this long (0 = the usual 1/5 s cap).
 void setViewfinderManualMaxNs(int64_t ns) noexcept;
 uint64_t requestRawStillCapture(EngineHandle handle, rawrcam::encoding::dng::DngCaptureContext dngContext,

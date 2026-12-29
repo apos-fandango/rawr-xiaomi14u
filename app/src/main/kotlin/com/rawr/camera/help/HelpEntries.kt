@@ -334,6 +334,11 @@ object HelpEntries {
             "Older DNGs have no preview; new ones do. Lightroom and Aves open both."
         ), null, listOf("grey", "gray", "placeholder", "google photos", "gallery")),
 
+        e("focus-check", HelpTopic.Troubleshooting, "Focus check", listOf("DEBUG", "FOCUS"), listOf(
+            "A test for manual focus at infinity. Put the phone on something steady with a far, detailed subject in the middle, in Photo, and start it: Rawr goes back to the camera, moves the 1x and each longer lens through known positions, from near and from far and also past the end of the focus scale, and measures how sharp the picture is at each. Autofocus is measured before and after.",
+            "It takes about half a minute a lens and no photos. The lens and the focus mode come back at the end. The shutter, or leaving the camera, stops it. The results are in the log: export it with Export Diagnostic Bundle."
+        ), "Settings > Debug > Focus check.",
+            listOf("infinity", "manual focus", "test", "sharp", "calibrate", "lens"), SettingsSection.Debug),
         e("power-readout", HelpTopic.Troubleshooting, "Power readout", listOf("DEBUG"), listOf(
             "Shows what the app costs while you use it, without root: the power drawn from the battery (watts, a 10 second average), the phone's heat state, the battery temperature, Rawr's share of the CPU, its memory and the viewfinder's frame rate. The dot is the heat state: dim none, accent light, orange moderate, red severe. Tap the box for the full card; tap again to close it.",
             "The power is measured at the battery, so it only works unplugged; while charging the box shows USB. The same numbers go into Export Diagnostic Bundle every 10 seconds with what was on at the time (looks, Local tone, Dehaze, the tone editor, REF, scopes, recording), whether the readout is shown or not.",

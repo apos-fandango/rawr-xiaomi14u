@@ -90,6 +90,9 @@ internal fun ZeroCopySettings(state: SettingsUiState, dispatch: SettingsDispatch
     }
 }
 
+/** Back to the camera with a Focus check asked for (SettingsActivity). */
+internal val LocalStartFocusCheck = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
+
 @Composable
 internal fun DebugSettings(
     state: SettingsUiState,
@@ -107,6 +110,16 @@ internal fun DebugSettings(
                 leadingIcon = Icons.Rounded.Download,
                 testTag = SettingsTestTags.row("Debug", "export_diagnostics"),
                 onClick = onExportDiagnosticsBundle
+            )
+        }
+        SettingsGroup(
+            title = "Tests",
+            description = "Focus check: phone still, a far subject in the middle, in Photo. About half a minute a lens; the shutter stops it."
+        ) {
+            SettingsRow(
+                title = "Focus check",
+                testTag = SettingsTestTags.row("Debug", "focus_check"),
+                onClick = LocalStartFocusCheck.current
             )
         }
         SettingsGroup(

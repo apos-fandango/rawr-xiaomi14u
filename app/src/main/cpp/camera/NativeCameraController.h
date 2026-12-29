@@ -207,6 +207,7 @@ class NativeCameraController {
     void focusAtSensorNormalized(float x, float y, uint64_t requestId);
     void acknowledgeFocusRequest(uint64_t requestId);
     void clearTapAf(uint64_t requestId);
+    void setFocusSweep(bool on, std::optional<float> diopters);
     void setManualFocusNormalized(float normalized, uint64_t requestId);
     // Called on the serial camera lane; independent of UI snapshot polling.
     void tickControls(int64_t nowMs);

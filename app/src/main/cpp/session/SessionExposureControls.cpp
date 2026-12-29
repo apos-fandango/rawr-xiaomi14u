@@ -248,6 +248,32 @@ void SessionEngine::updateStarPeakLocked() {
     span(y0, y1, rawH, rect.y, rect.h);
     starPeak_.configure(true, rect, rawW, rawH, starPeakFocusD_);
 }
+void SessionEngine::setFocusSweep(int mode, float diopters) {
+    if (!cameraControls_.controller()) return;
+    cameraControls_.controller()->setFocusSweep(mode != 0, mode == 2 && std::isfinite(diopters)
+                                                               ? std::optional<float>{diopters}
+                                                               : std::nullopt);
+    focusSweep_.setActive(mode != 0);
+}
+std::string SessionEngine::focusSweepReading(const std::string& label) {
+    if (!cameraControls_.controller()) return "{}";
+    const auto r = focusSweep_.reading();
+    const auto c = cameraControls_.controller()->controlState();
+    char line[512];
+    std::snprintf(line, sizeof line,
+                  "FOCUS_CHECK %s camera=%s asked=%.4f reported=%.4f motor=%lld detail=%.6g spread=%.2f frames=%d "
+                  "afMode=%d afState=%d lensState=%d ms=%.2f iso=%d",
+                  label.c_str(), c.capabilities.cameraId.c_str(), double(c.focusSweepDiopters.value_or(-9.0f)),
+                  double(c.appliedFocusDistance.value_or(-9.0f)), (long long)c.focusMotorPosition.value_or(-1), r.detail,
+                  r.spread, r.frames, c.appliedAfMode ? int(*c.appliedAfMode) : -1, c.afState ? int(*c.afState) : -1,
+                  c.lensState ? int(*c.lensState) : -1, double(c.appliedExposureTimeNs.value_or(0)) / 1e6,
+                  c.appliedSensitivity.value_or(0));
+    appendDiagnostic(line);
+    std::snprintf(line, sizeof line, "{\"camera\":\"%s\",\"detail\":%.6g,\"spread\":%.3f,\"frames\":%d,\"reported\":%.4f}",
+                  c.capabilities.cameraId.c_str(), r.detail, r.spread, r.frames,
+                  double(c.appliedFocusDistance.value_or(-1.0f)));
+    return line;
+}
 std::string SessionEngine::starPeakSnapshot() {
     const auto snap = starPeak_.snapshot();
     std::lock_guard<std::mutex> lock(mu_);

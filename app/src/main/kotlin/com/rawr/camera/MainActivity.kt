@@ -550,6 +550,7 @@ class MainActivity : ComponentActivity() {
         CameraIntentRequest.take()?.let { captureViewModel.controller.dispatch(com.rawr.camera.architecture.SetCaptureMode(it)) }
         captureViewModel.foreground.resume(this)
         captureViewModel.setUiPresentationActive(true)
+        if (com.rawr.camera.integration.FocusCheckRequest.take()) captureViewModel.startFocusCheck()
     }
 
     override fun onUserLeaveHint() {
@@ -558,6 +559,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        captureViewModel.stopFocusCheck()
         captureViewModel.setUiPresentationActive(false)
         captureViewModel.foreground.pause(this)
         super.onPause()

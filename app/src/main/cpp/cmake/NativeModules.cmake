@@ -269,6 +269,7 @@ rawrcam_module(session
     session/SessionFrameCallbacks.cpp
     session/StarPeak.cpp
     session/StarPeakSampler.cpp
+    session/FocusSweepMeter.cpp
     session/SceneMotionFeed.cpp
     session/SessionDiagnostics.cpp
     session/SessionSurfaces.cpp

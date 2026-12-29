@@ -261,6 +261,15 @@ float focusMeterValue(EngineHandle h) noexcept { return h ? engine(h)->focusMete
 void setStarPeak(EngineHandle h, bool on, float focusD) noexcept {
     if (h) engine(h)->setStarPeak(on, focusD);
 }
+void setFocusSweep(EngineHandle h, int mode, float diopters) noexcept {
+    if (h) engine(h)->setFocusSweep(mode, diopters);
+}
+void restartFocusSweep(EngineHandle h) noexcept {
+    if (h) engine(h)->restartFocusSweep();
+}
+std::string focusSweepReading(EngineHandle h, const std::string& label) {
+    return h ? engine(h)->focusSweepReading(label) : std::string("{}");
+}
 std::string starPeakSnapshot(EngineHandle h) { return h ? engine(h)->starPeakSnapshot() : std::string("{}"); }
 void setViewfinderManualMaxNs(int64_t ns) noexcept {
     rawrcam::camera::viewfinderManualOverrideNs().store(ns > 0 ? ns : 0, std::memory_order_relaxed);
