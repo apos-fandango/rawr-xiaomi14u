@@ -28,10 +28,13 @@ class FocusRulerScaleTest {
     @Test
     fun `the 1x shows true distances`() {
         val c = capability(6.667f, MAIN_LENS_INFINITY_D)
-        // The user's two taps (Dec 29): 1 m read 0.67 m, 2 m read 0.88 m; far subjects 0.38 to 0.49 D.
+        // The user's taps (Dec 29): 30 cm read 28 cm, 1 m 0.67 m, 2 m 0.88 m; far subjects 0.38 to 0.49 D.
+        assertEquals(.3f, 1f / c.trueDiopters(1f / .28f), .003f)
         assertEquals(1f, 1f / c.trueDiopters(1f / .67f), .03f)
         assertEquals(1.6f, 1f / c.trueDiopters(1f / .88f), .05f)
         for (far in listOf(.376f, .414f, .471f, .486f)) assertEquals(0f, c.trueDiopters(far), 0f)
+        assertEquals(6.667f, c.trueDiopters(6.667f), 0f)
+        for (i in 1..150) FocusRulerScale(c, 150).let { assertTrue(c.trueDiopters(it.diopters(i)) < c.trueDiopters(it.diopters(i - 1))) }
         // A true scale is left alone.
         assertEquals(1.5f, capability(10f, 0f).trueDiopters(1.5f), 0f)
     }

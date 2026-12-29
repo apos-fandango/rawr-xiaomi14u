@@ -66,10 +66,14 @@ data class ManualFocusCapability(
         get() = if (infinityDiopters > 0f && infinityDiopters < minimumFocusDistance) 1f - infinityDiopters / minimumFocusDistance else 1f
 
     /**
-     * True dioptres for a value of the lens's scale. The shift is the same near by (user, Dec 29, 1x: a subject at 1 m read
-     * 0.67 m, one at 2 m 0.88 m = 0.49 and 0.64 D too many; infinity 0.41 to 0.57).
+     * True dioptres for a value of the lens's scale. The shift fades close by (user, Dec 29, 1x: subjects at 2 m, 1 m and
+     * 30 cm read 0.88, 0.67 and 0.28 m = 0.64, 0.49 and 0.24 D too many; infinity 0.41 to 0.57): whole up to 1.5 D of
+     * the scale, gone at 5.5 D.
      */
-    fun trueDiopters(diopters: Float): Float = (diopters - infinityDiopters).coerceAtLeast(0f)
+    fun trueDiopters(diopters: Float): Float {
+        val left = ((SHIFT_GONE_D - diopters) / (SHIFT_GONE_D - SHIFT_WHOLE_D)).coerceIn(0f, 1f)
+        return (diopters - infinityDiopters * left).coerceAtLeast(0f)
+    }
 
     init {
         require(minNormalized in 0f..1f && maxNormalized in 0f..1f) {
@@ -124,3 +128,5 @@ internal fun mainLensInfinityDiopters(device: String, cameraId: String, lensId: 
 }
 
 internal const val MAIN_LENS_INFINITY_D = .5f
+private const val SHIFT_WHOLE_D = 1.5f
+private const val SHIFT_GONE_D = 5.5f
