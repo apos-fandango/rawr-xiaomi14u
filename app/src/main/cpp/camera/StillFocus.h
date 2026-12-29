@@ -39,6 +39,15 @@ inline void invalidateFocusKeepingAfLock(CameraControlState& state) {
         state.afState = uint8_t(4);  // FOCUSED_LOCKED: with AF off no result brings it back
     }
 }
+// A tap or AF-L whose scan has ended (FOCUSED_LOCKED, NOT_FOCUSED_LOCKED): final until a new focus epoch.
+inline bool focusLockFinal(const CameraControlState& state) {
+    return (state.tapAfActive || state.focusMode == FocusControlMode::LockedAuto) &&
+           (state.afState == uint8_t(4) || state.afState == uint8_t(5));
+}
+// No state, or INACTIVE (AF AUTO without a scan: the lens isn't driven), says nothing against that lock.
+inline bool keepsFocusLock(const CameraControlState& state, const std::optional<uint8_t>& reported) {
+    return focusLockFinal(state) && (!reported || *reported == 0);
+}
 inline bool stillFocusReady(const CameraControlState& state, int64_t nowMs) {
     if (!state.capabilities.manualFocusSupported) return state.capabilities.minimumFocusDistance == 0;  // fixed lens
     if (state.focusObservedEpoch != state.focusEpoch || state.focusObservedAtMs <= 0 ||

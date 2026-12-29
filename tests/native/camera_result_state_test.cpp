@@ -406,7 +406,8 @@ void focusOwnershipAndFreshness() {
     results.observe(state, frame(40), result, &request, 99, false);
     assert(state.appliedFocusDistance == 3);  // AE serial changes are irrelevant
     results.observe(state, frame(50), {}, &request, 99, false);
-    assert(!stillFocusReady(state, now) && !state.afState);
+    // X14U (Dec 29): a result without AF data isn't fresh evidence for a still, but takes no finished lock away.
+    assert(!stillFocusReady(state, state.focusObservedAtMs) && state.afState == 4);
     assert(state.appliedFocusDistance == 3);  // historical readout only
 
     state.focusMode = FocusControlMode::Manual;

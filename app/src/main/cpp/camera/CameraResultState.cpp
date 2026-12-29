@@ -10,6 +10,7 @@
 
 #include "camera/CameraWhiteBalanceControls.h"
 #include "camera/ShotHandover.h"
+#include "camera/StillFocus.h"
 
 namespace rawrcam::camera {
 
@@ -74,7 +75,11 @@ std::optional<CameraPriorityAudit> CameraResultState::observe(CameraControlState
                 state.afLockInPlace) {
                 state.focusTimestampNs = ts;
                 // AF-L held by distance: AF is off, so the driver reports INACTIVE; keep the lock's own state.
-                if (!state.afLockHoldDiopters && !state.afLockInPlace) state.afState = result.afState;
+                // X14U (Dec 29): the same after a 50 MP photo on cameras 2-5: its frames carry no AF state and the
+                // sensor's mode change leaves the driver INACTIVE, while the lens stays at the tap's distance. The box
+                // blinked as if focusing for the rest of the hold.
+                if (!state.afLockHoldDiopters && !state.afLockInPlace && !keepsFocusLock(state, result.afState))
+                    state.afState = result.afState;
                 state.appliedAfMode = result.afMode;
                 state.lensState = result.lensState;
                 if (result.focusDistance) state.appliedFocusDistance = result.focusDistance;

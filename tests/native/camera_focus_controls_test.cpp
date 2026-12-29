@@ -479,6 +479,44 @@ void sharedRequestCadence() {
     assert(cameraTargetFpsRange(state, false) == (std::array<int32_t, 2>{15, 30}));
 }
 
+// X14U (Dec 29, user: "the focus box turns orange blinking from green" after a 50 MP photo): the photo's frames carry no
+// AF state and the driver is INACTIVE after it. The lock stays; a new tap or a new scan still counts.
+void lockSurvivesTheFullSizePhoto() {
+    CameraFocusControls focus;
+    auto state = controls();
+    focus.acceptTap(state, *focus.planTap(state, geometry(), {0.5f, 0.5f}), 100);
+    CameraResultState results;
+    uint64_t ts = 1'000'000;
+    const auto frame = [&](std::optional<uint8_t> afState, bool start = false) {
+        auto request = CameraRequestProvenance::from(state, 1);
+        request.focusTriggerStart = start;
+        rawrcam::metadata::FrameMetadataSnapshot f;
+        f.timestampNs = ts += 33'000'000;
+        CameraControlResult r;
+        r.afState = afState;
+        if (afState) r.focusDistance = 2.76f, r.lensState = 0, r.afMode = 1;
+        results.observe(state, f, r, &request, 2, false);
+    };
+    frame(uint8_t(0), true);
+    assert(state.afState == uint8_t(0) && !focusLockFinal(state));  // no scan has ended yet
+    frame(uint8_t(3));
+    frame(uint8_t(4));
+    assert(focusLockFinal(state));
+    frame(std::nullopt);  // the photo's own frame
+    assert(state.afState == uint8_t(4));
+    frame(uint8_t(0));  // the viewfinder after it
+    assert(state.afState == uint8_t(4) && state.appliedFocusDistance == 2.76f);
+    frame(uint8_t(3));  // the driver scans after all: shown
+    assert(state.afState == uint8_t(3) && !focusLockFinal(state));
+    frame(uint8_t(5));
+    frame(uint8_t(0));
+    assert(state.afState == uint8_t(5));  // a failed one stays failed
+    focus.clearTap(state);
+    assert(!state.afState && !focusLockFinal(state));
+    frame(uint8_t(0));
+    assert(state.afState == uint8_t(0));  // continuous AF: as reported
+}
+
 int main() {
     regionGeometry();
     modeAndManualFocus();
@@ -489,6 +527,7 @@ int main() {
     singleFocusRests();
     tapLockedInPlaceIsLeftAlone();
     lockedTapAndModeCleanup();
+    lockSurvivesTheFullSizePhoto();
     faceHysteresisAndTapOwnership();
     eyeTargetAndFallback();
     smallEyeMotionAndSwitch();

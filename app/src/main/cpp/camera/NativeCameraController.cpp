@@ -2229,7 +2229,8 @@ struct NativeCameraController::Impl final : CameraEventSink {
         snapshot.rawrAeRequestIso = control.rawrAeActive ? rawrAeRequestIso.load(std::memory_order_relaxed) : 0;
         // AF-L held by distance: AF is off, so no AF result ever refreshes it; its state is the lock's own, never
         // stale (Dec 19: dropping it showed the AF-L square pulsing orange while the lens held).
-        if (!control.afLockHoldDiopters && !control.afLockInPlace &&
+        // Dec 29: nor of a finished tap or AF-L: during a 50 MP photo no viewfinder result refreshes it.
+        if (!control.afLockHoldDiopters && !control.afLockInPlace && !focusLockFinal(control) &&
             (control.focusObservedEpoch != control.focusEpoch || control.focusObservedAtMs <= 0 ||
              monotonicMs() - control.focusObservedAtMs > 1500))
             snapshot.afState.reset();
