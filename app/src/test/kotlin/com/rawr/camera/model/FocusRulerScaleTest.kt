@@ -26,20 +26,6 @@ class FocusRulerScaleTest {
     }
 
     @Test
-    fun `the 1x shows true distances`() {
-        val c = capability(6.667f, MAIN_LENS_INFINITY_D)
-        // The user's taps (Dec 29): 30 cm read 28 cm, 1 m 0.67 m, 2 m 0.88 m; far subjects 0.38 to 0.49 D.
-        assertEquals(.3f, 1f / c.trueDiopters(1f / .28f), .003f)
-        assertEquals(1f, 1f / c.trueDiopters(1f / .67f), .03f)
-        assertEquals(1.6f, 1f / c.trueDiopters(1f / .88f), .05f)
-        for (far in listOf(.376f, .414f, .471f, .486f, .5208f)) assertEquals(0f, c.trueDiopters(far), 0f)
-        assertEquals(6.667f, c.trueDiopters(6.667f), 0f)
-        for (i in 1..150) FocusRulerScale(c, 150).let { assertTrue(c.trueDiopters(it.diopters(i)) < c.trueDiopters(it.diopters(i - 1)) || c.trueDiopters(it.diopters(i)) == 0f) }
-        // A true scale is left alone.
-        assertEquals(1.5f, capability(10f, 0f).trueDiopters(1.5f), 0f)
-    }
-
-    @Test
     fun `only the X14U's main lens has its infinity elsewhere`() {
         for (lens in listOf("1x", "2x", "35mm", "Night")) for (camera in listOf("0", "2"))
             assertEquals(MAIN_LENS_INFINITY_D, mainLensInfinityDiopters("aurora", camera, lens), 0f)

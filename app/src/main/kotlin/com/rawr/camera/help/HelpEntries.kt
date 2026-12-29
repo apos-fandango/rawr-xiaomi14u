@@ -136,10 +136,6 @@ object HelpEntries {
             "On (the default): focus follows the picture by itself. Off: the lens moves only when you ask, with a tap, the grip's half press or a long press, and then stays there, also after you let go and after the photo. The next half press or tap focuses again.",
             "With it off, opening Rawr, changing the lens and leaving manual focus still focus once by themselves. The shutter doesn't focus first: the photo is taken with focus where it is. Focus on Faces rests. Video, and a timed run set to focus for each shot, always use continuous AF."
         ), "Settings → Capture → Continuous AF.", listOf("s-af", "c-af", "single af", "autofocus", "one shot", "half press", "full-time af", "refocus"), SettingsSection.Capture),
-        e("far-check", HelpTopic.Lenses, "Far check", listOf("FOCUS"), listOf(
-            "On the 1x and 2x the camera's autofocus often stops a little short on far subjects, more on a warm phone. When a tap, a half press or a long press focuses far, Rawr sends the lens to infinity once, compares the sharpness in the focus box and keeps the better of the two.",
-            "It takes a fraction of a second after the box is green, only for far subjects, and a photo never waits for it. It isn't used in Video, or when nothing is tapped. The 3x and 5x don't have it: their lenses can't be sent to infinity."
-        ), "Settings → Capture → Far Check.", listOf("infinity", "landscape", "far", "soft", "autofocus", "sharp", "2x"), SettingsSection.Capture),
         e("tap-focus-hold", HelpTopic.Lenses, "Tap focus hold", listOf("FOCUS"), listOf(
             "After a tap, focus stays where it landed for the time you set, like AF-L. With Continuous AF off it stays anyway; the time is then how long the half press keeps the tap's focus before it focuses again.",
             "The focus point itself is kept when its box fades: the grip's half press and AF-L focus there. Tap the box to put the point back in the middle."
@@ -226,7 +222,7 @@ object HelpEntries {
         ), "Swipe down on the picture, then MY PANEL.", listOf("my panel", "custom panel", "quick settings", "super control panel", "favourites", "favorites", "customise", "customize")),
         e("rulers", HelpTopic.Controls, "Rulers and the A button", listOf("CONTROLS"), listOf(
             "Values are set on rulers: drag to change, tap the value cell to open it. On shutter and ISO, A lit means auto; tap it to lock the running value.",
-            "The focus ruler's end is infinity. On the 0.5x, 1x and 2x a far subject is sharp there. Distances are close, not exact: something at 2 m may read 1.6 m, and from about 8 m on most subjects read ∞. The 3x and 5x can't be sent all the way to infinity by a distance: for a far subject let autofocus find it, then lock it with A on the focus ruler, a long press on the picture or the grip's half press."
+            "The focus ruler runs from close-up (the flower) to far (the mountains). It shows no distances, as in the stock camera: what the lenses report is often wrong. Judge by the picture, with the loupe or peaking. The far end is about infinity, but not exactly on every lens and every time: for a far subject let autofocus find it, then lock it with A on the focus ruler, a long press on the picture or the grip's half press."
         ), null, listOf("ruler", "dial", "auto", "lock", "infinity", "manual focus", "far")),
         e("jpeg-color-space", HelpTopic.Controls, "JPEG colour space", listOf("JPEG"), listOf(
             "Every JPEG carries an sRGB colour profile, so viewers and websites show its colours as meant. Settings → JPEG → Color Space can switch to Display P3: wider, richer greens, reds and blues on phones, Macs and browsers that read profiles; viewers that ignore profiles show it dull.",

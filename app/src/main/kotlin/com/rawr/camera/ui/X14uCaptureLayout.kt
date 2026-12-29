@@ -128,7 +128,6 @@ import com.rawr.camera.model.WhiteBalanceMode
 import com.rawr.camera.model.agxStripState
 import com.rawr.camera.model.capabilityFor
 import com.rawr.camera.model.exposureOwners
-import com.rawr.camera.model.focusDistanceLabel
 import com.rawr.camera.model.formatFilmStripValue
 import com.rawr.camera.model.mfNormalizedFromDiopters
 import com.rawr.camera.model.requestedCandidateIdFor
@@ -2826,7 +2825,6 @@ internal fun X14uCaptureLayout(
                         distanceLabel = when {
                             // Night sky (Dec 18 mockup): the focus asked, on the lens's own scale, what − / + move.
                             astroLock -> "★ " + nightFocusLabel(nightAskedD)
-                            state.focus.mode == FocusMode.Mf -> state.focusDistanceLabel()
                             else -> null
                         },
                         orientation = orientation,
@@ -4392,9 +4390,10 @@ private fun exposureCells(
     else quick.nativeApertures[state.selectedLensId]?.let { "f/" + "%.1f".format(it).removeSuffix(".0") } ?: "f/–"
     val wbManual = CaptureTransitions.isWhiteBalanceLocked(state)
     val (wbTempSet, wbTintSet) = wbSetByHand(state)
-    // Auto values show what the camera picked (white balance in Kelvin, focus as a distance), with an A badge.
+    // Auto values show what the camera picked (white balance in Kelvin), with an A badge. Dec 29 (user, as stock): never a
+    // focus distance, on no lens and not in MF either: what the lenses report is often wrong (1 m read 0.44 to 0.67 m).
     val af = when (state.focus.mode) {
-        FocusMode.Af -> state.focusDistanceLabel().takeIf { it != "AUTO" } ?: "AF"
+        FocusMode.Af -> "AF"
         FocusMode.AfLock -> "AF-L"
         FocusMode.Mf -> "MF"
     }
@@ -4416,7 +4415,7 @@ private fun exposureCells(
             wbTempSet, enabled = state.capabilities.manualWhiteBalanceSupported || wbManual, auto = !wbManual,
             labelSuffix = if (wbTintSet) wbTintText(state.whiteBalanceTint, compact = true) else null,
             labelMark = wbShift),
-        X14uCell("af", if (state.focus.mode == FocusMode.Mf) state.focusDistanceLabel() else af, "FOCUS",
+        X14uCell("af", af, "FOCUS",
             state.focus.mode != FocusMode.Af, auto = state.focus.mode == FocusMode.Af)
     )
 }
@@ -4928,12 +4927,6 @@ private fun nightWbEditor(
 // of the ruler: at 1 m a step is about 0.04 dpt (was 0.33 with 30 linear steps: 1 m was 3 steps from infinity).
 private const val FOCUS_STEPS = 150
 
-private fun focusLabel(diopters: Float): String {
-    if (diopters <= .01f) return "∞"
-    val m = 1f / diopters
-    return if (m < 1f) "${(m * 100).roundToInt()}cm" else if (m < 10f) "%.1fm".format(m).replace(".0m", "m") else "${m.roundToInt()}m"
-}
-
 private const val ZOOM_KEY = "zoom"
 /** X14U (Nov 29): the merge frame-count ruler (from the shutter row's frames button). */
 private const val FRAMES_KEY = "frames"
@@ -4979,20 +4972,14 @@ private fun focusRuler(state: CaptureUiState, dispatch: CaptureDispatch, onMfTou
     }
     // Ends at the lens's own infinity (Dec 29: 0.5 D on the 1x, 0 D elsewhere).
     val scale = com.rawr.camera.model.FocusRulerScale(capability, FOCUS_STEPS)
-    val diopters: (Int) -> Float = { i -> capability.trueDiopters(scale.diopters(i)) }
-    // Label the steps nearest 10 cm … 5 m (when the lens reaches them), true distances.
-    val labelled = if (minimum > 0f && capability.distanceReadoutTrustworthy) {
-        listOf(.1f, .2f, .3f, .5f, 1f, 2f, 5f).filter { 1f / it <= capability.trueDiopters(minimum) }.map { m ->
-            (0..FOCUS_STEPS).minBy { abs(diopters(it) - 1f / m) }
-        }.toSet()
-    } else emptySet()
+    // No distances on it, as stock (user, Dec 29): the flower at the near end, the mountains at the far one.
     val toAf: () -> Unit = { if (mode != FocusMode.Af) dispatch(SetFocusMode(FocusMode.Af)) }
     return X14uEditor.Ruler(
         count = FOCUS_STEPS + 1,
         index = scale.indexOf(seed),
-        valueText = when (mode) { FocusMode.Mf -> state.focusDistanceLabel(); FocusMode.AfLock -> "AF-L"; else -> "AF" },
-        label = { i -> if (i in labelled) focusLabel(diopters(i)) else null },
-        major = { i -> i in labelled || i == FOCUS_STEPS },
+        valueText = when (mode) { FocusMode.Mf -> "MF"; FocusMode.AfLock -> "AF-L"; else -> "AF" },
+        label = { null },
+        major = { i -> i == 0 || i == FOCUS_STEPS },
         spacing = 6.dp,
         enabled = ladder != null,
         auto = mode == FocusMode.Af,

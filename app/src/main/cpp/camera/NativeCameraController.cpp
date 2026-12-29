@@ -3,7 +3,6 @@
 #include "camera/NativeCameraController.h"
 #include "video/VideoRate.h"
 #include "camera/FaceOptions.h"
-#include "camera/FarFocusCheck.h"
 #include "camera/JavaCameraDriver.h"
 #include "capture/BurstLimits.h"
 #include "capture/multiframe/MergeExposure.h"
@@ -194,13 +193,12 @@ struct NativeCameraController::Impl final : CameraEventSink {
     std::optional<float> lockDistance;  // reported at a lock that isn't held by distance, for the log
     bool lockMoveNoted = false;
     bool focusSweepOn = false;  // Focus check
-    FarFocusCheck farCheck;     // a far tap on the 1x lens: is infinity sharper?
-    float farCheckInfinity = 0.0f;
-    uint64_t farCheckEpoch = 0, farCheckGeneration = 0, farCheckStartNs = 0;
-    // Continuous AF as the log last saw it (noteContinuousLocked).
+    // For the log: continuous AF as last noted, and where the lens went after a distance was sent (noteLandingLocked).
     int continuousState = -1;
     float continuousDiopters = -1.0f;
     int64_t continuousNotedMs = 0;
+    std::optional<float> landingAsked, landingNoted;
+    int64_t landingSinceMs = 0, landingNotedMs = 0;
     std::optional<float> fullSizeFocusDistance;
     bool retainFullSizeFocus = false;
     // Preview frames left with the lens held after a single full-size still.
@@ -1494,6 +1492,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
             // Dec 29: on camera 0. The other cameras focus again at the lock's point (relockLocked).
             const auto lockedAt = previousControl.afLockHoldDiopters;
             relockSinceMs = 0;
+            focusScanNoted = 0;  // the new session counts its focus epochs from the start again
             relockPending = control.focusMode == FocusControlMode::LockedAuto && !lockedAt;
             if (control.focusMode == FocusControlMode::LockedAuto && lockedAt && std::isfinite(*lockedAt) &&
                 control.capabilities.manualFocusSupported && control.capabilities.focusDistanceReadoutTrustworthy) {
@@ -1581,12 +1580,6 @@ struct NativeCameraController::Impl final : CameraEventSink {
         control.capabilities.tapAfHoldsUntilNextTap = workarounds.holdTapFocus;
         control.capabilities.keepTemplateRegions = workarounds.keepTemplateRegions;
         control.capabilities.faceAfSteering = !control.capabilities.tapAfHoldsUntilNextTap;
-        static const bool x14u = [] {
-            char device[PROP_VALUE_MAX] = {};
-            __system_property_get("ro.product.device", device);
-            return std::string(device) == "aurora";
-        }();
-        farCheckInfinity = farFocusInfinity(x14u, route.cameraId, route.physicalCameraId);
         control.capabilities.dngOnly =
             route.photoStream && uint64_t(route.photoStream->width) * route.photoStream->height > kDngOnlyPixels;
         control.capabilities.frameRate = route.frameRate;
@@ -2206,7 +2199,7 @@ struct NativeCameraController::Impl final : CameraEventSink {
         if (!wasReady && sensitivityStartup.finished())
             diag("CAMERA_CALIBRATION_PREVIEW_READY timeout=" + std::to_string(sensitivityStartup.timedOut()) +
                  " timestampNs=" + std::to_string(frame.timestampNs));
-        farCheckFrameLocked(frame.timestampNs);
+        noteLandingLocked(result);
         lock.unlock();
         if (callbacks.submitMetadata) (void)callbacks.submitMetadata(*actions.frame);
         lock.lock();
@@ -2900,7 +2893,6 @@ struct NativeCameraController::Impl final : CameraEventSink {
         noteContinuousLocked(nowMs);
         if (noteFocusScanLocked()) return;
         holdLockedFocusLocked();
-        startFarCheckLocked();
         singleFocusLocked(nowMs);
         noteLockMovedLocked();
     }
@@ -2928,77 +2920,6 @@ struct NativeCameraController::Impl final : CameraEventSink {
              std::to_string(point.y));
         submitRepeatingLocked();
     }
-    // X14U far check (Dec 29, FarFocusCheck.h): once for each scan of a tap, a half press or a long press that focused
-    // far on the 1x lens, in the photo modes. The green box is there already, and a photo ends it.
-    void startFarCheckLocked() {
-        auto& c = control;
-        // A new session counts its focus epochs from the start again.
-        if (farCheckInfinity <= 0 ||
-            (farCheckEpoch == c.focusEpoch && farCheckGeneration == deviceSession.generation()) ||
-            c.focusTriggerTimestampNs == 0 ||
-            c.focusObservedEpoch != c.focusEpoch || c.focusTimestampNs <= c.focusTriggerTimestampNs || !c.afState ||
-            *c.afState != ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED || !c.appliedFocusDistance ||
-            !(c.tapAfActive || c.focusMode == FocusControlMode::LockedAuto) ||
-            c.focusMode == FocusControlMode::Manual || (c.capabilities.cameraId == "0" && !c.afLockHoldDiopters))
-            return;
-        farCheckEpoch = c.focusEpoch;
-        farCheckGeneration = deviceSession.generation();
-        const float af = c.afLockHoldDiopters.value_or(*c.appliedFocusDistance);
-        const auto& region = focusControls.afRegion();
-        if (!faceOptions().farCheck.load(std::memory_order_relaxed) || !FarFocusCheck::applies(af, farCheckInfinity) ||
-            !region || cadencePolicy.videoMode() || c.recordingFps > 0 || preparingFocus || focusSweepOn ||
-            shotHandover().carrying() || !c.capabilities.manualFocusSupported || !deviceSession.cameraContext())
-            return;
-        const auto& g = deviceSession.cameraContext()->geometry;
-        const auto& a = g.activeArray;
-        const double w = a.right - a.left, h = a.bottom - a.top;
-        if (w <= 0 || h <= 0 || g.rawBufferWidth < 400 || g.rawBufferHeight < 400) return;
-        const double sx = g.rawBufferWidth / w, sy = g.rawBufferHeight / h;
-        farFocusFeed().open(farFocusRect(((*region)[0] - a.left) * sx, ((*region)[1] - a.top) * sy,
-                                         ((*region)[2] - a.left) * sx, ((*region)[3] - a.top) * sy, g.rawBufferWidth,
-                                         g.rawBufferHeight));
-        farCheckStartNs = c.focusTimestampNs;
-        farCheck.start(af, farCheckInfinity, c.focusTimestampNs);
-    }
-    void farCheckFrameLocked(uint64_t timestampNs) {
-        if (!farCheck.running()) return;
-        auto& c = control;
-        // A new tap, AF back, another session or a full-size shot: the lens is theirs.
-        if (farCheckEpoch != c.focusEpoch || farCheckGeneration != deviceSession.generation() ||
-            fullSizeSequence.busy() || c.focusMode == FocusControlMode::Manual) {
-            farCheck.stop();
-            farFocusFeed().close();
-            diag("CAMERA_FAR_CHECK dropped=1");
-            return;
-        }
-        const bool still = farFocusFeed().stillStarting();
-        auto action = FarFocusCheck::Action::None;
-        for (const auto& reading : farFocusFeed().take()) {
-            action = farCheck.onReading(reading);
-            if (action != FarFocusCheck::Action::None) break;
-        }
-        // A photo doesn't start a move either.
-        if (still && action == FarFocusCheck::Action::GoToInfinity) action = farCheck.finish();
-        if (action == FarFocusCheck::Action::None && (still || farCheck.timedOut(timestampNs))) action = farCheck.finish();
-        if (action == FarFocusCheck::Action::None) return;
-        const auto hold = [&](float diopters) {
-            c.afLockHoldDiopters = diopters;
-            c.afState = ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED;
-            submitRepeatingLocked();
-        };
-        if (action == FarFocusCheck::Action::GoToInfinity) {
-            hold(farCheck.infinity());
-            return;
-        }
-        farFocusFeed().close();
-        if (action == FarFocusCheck::Action::KeepAutofocus) hold(farCheck.autofocus());
-        diag("CAMERA_FAR_CHECK camera=" + c.capabilities.cameraId + " autofocus=" + std::to_string(farCheck.autofocus()) +
-             " infinity=" + std::to_string(farCheck.infinity()) + " kept=" +
-             (action == FarFocusCheck::Action::KeepInfinity ? "infinity" : "autofocus") +
-             " moved=" + (farCheck.moved() ? "1" : "0") + " detailAutofocus=" + std::to_string(farCheck.detailAtAutofocus() * 1e6) +
-             " detailInfinity=" + std::to_string(farCheck.detailAtInfinity() * 1e6) + " still=" + (still ? "1" : "0") +
-             " ms=" + std::to_string((int64_t(timestampNs) - int64_t(farCheckStartNs)) / 1'000'000));
-    }
     // X14U (user, Dec 29: "AF reading was stuck at some occasions and really slow to adapt on other"): what continuous
     // AF does, for the log: each change of state or place, at most about three a second.
     void noteContinuousLocked(int64_t nowMs) {
@@ -3015,6 +2936,37 @@ struct NativeCameraController::Impl final : CameraEventSink {
         continuousState = state;
         continuousDiopters = *c.appliedFocusDistance;
         continuousNotedMs = nowMs;
+    }
+    // X14U (user, Dec 29: "focus is completely unreliable on 1x"): the same distance asked of the 1x lens ended in
+    // different places during the day. For the log: what was asked (a held tap or lock, MF), where the lens says it is
+    // 0.6 s later, and again whenever that moves by 0.01 D; with the motor's position and the lens temperature where the
+    // phone reports them.
+    void noteLandingLocked(const ACameraMetadata* result) {
+        const auto& c = control;
+        std::optional<float> asked;
+        if (!focusSweepOn && c.capabilities.manualFocusSupported) {
+            if (c.focusMode == FocusControlMode::Manual) asked = requestedFocusDiopters(c);
+            else if (c.afLockHoldDiopters) asked = c.afLockHoldDiopters;
+        }
+        const int64_t nowMs = monotonicMs();
+        if (asked != landingAsked) {
+            landingAsked = asked;
+            landingSinceMs = nowMs;
+            landingNoted.reset();
+            return;
+        }
+        if (!asked || !c.appliedFocusDistance || nowMs - landingSinceMs < 600) return;
+        const float at = *c.appliedFocusDistance;
+        if (landingNoted && (std::fabs(at - *landingNoted) < 0.01f || nowMs - landingNotedMs < 1000)) return;
+        const auto motor = deviceSession.vendorResultValue(result, "org.quic.camera.afData.lenspos");
+        const auto temperature = deviceSession.vendorResultValue(result, "com.xiaomi.factoryinfo.afTemperature");
+        diag("CAMERA_FOCUS_LANDED camera=" + c.capabilities.cameraId + " mode=" +
+             (c.focusMode == FocusControlMode::Manual ? "mf" : "hold") + " asked=" + std::to_string(*asked) +
+             " at=" + std::to_string(at) + " motor=" + std::to_string(motor.value_or(-1)) +
+             " lensTemperature=" + std::to_string(temperature.value_or(-1)) + " afterMs=" +
+             std::to_string(nowMs - landingSinceMs) + (landingNoted ? " moved=1" : ""));
+        landingNoted = at;
+        landingNotedMs = nowMs;
     }
     // Not expected: the driver moved a lens that AF-L left to the camera's own lock.
     void noteLockMovedLocked() {

@@ -4,11 +4,9 @@
 #include <android/hardware_buffer.h>
 #include <media/NdkImage.h>
 
-#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
-#include <optional>
 #include <vector>
 
 #include "metadata/FrameMetadataSnapshot.h"
@@ -34,10 +32,6 @@ class FocusSweepMeter {
     // As StarPeakSampler::sample: on the frame thread, before the frame's GPU submission.
     bool sample(AImage* image, AHardwareBuffer* ahb, int acquireFenceFd, const metadata::FrameMetadataSnapshot& metadata,
                 int* gpuAcquireFenceFd);
-    // One frame's detail in a part of it (x, y, width, height, even; none = the middle). False: the frame couldn't be
-    // read; the fence out-parameter is as sample's. Also the far check's (FarFocusCheck.h).
-    bool measure(AImage* image, AHardwareBuffer* ahb, int acquireFenceFd, const metadata::FrameMetadataSnapshot& metadata,
-                 const std::optional<std::array<std::uint32_t, 4>>& rect, int* gpuAcquireFenceFd, double& detail);
 
    private:
     std::atomic<std::uint32_t> cfa_{0};

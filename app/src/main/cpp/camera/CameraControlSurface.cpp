@@ -1,5 +1,4 @@
 // Camera controller ownership, native session-policy execution, and controls.
-#include "camera/FarFocusCheck.h"
 #include "camera/CameraControlSurface.h"
 
 #include <chrono>
@@ -62,10 +61,9 @@ void CameraControlSurface::setInitialConfigReady() {
 void CameraControlSurface::setStillCaptureInFlight(bool begin) {
     // Acquired before IO capture dispatch, visible even to an already queued
     // clock tick. Unmatched completions cannot underflow the lease counter.
-    if (begin) {
-        farFocusFeed().noteStill();
+    if (begin)
         stillLeases_.fetch_add(1, std::memory_order_relaxed);
-    } else {
+    else {
         auto count = stillLeases_.load(std::memory_order_relaxed);
         while (count > 0 && !stillLeases_.compare_exchange_weak(count, count - 1, std::memory_order_relaxed)) {
         }

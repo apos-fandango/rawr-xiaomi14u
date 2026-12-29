@@ -14,8 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 object FaceSettings {
     data class Values(val focus: Boolean = true, val exposure: Boolean = true, val tapHoldMs: Int = 4000,
         val continuous: Boolean = true,
-        /** Dec 29 (user: far taps softer than the ruler's ∞): a far tap on the 1x or 2x tries infinity once, keeps the sharper. */
-        val farCheck: Boolean = true,
         /** Not kept: a timed run that focuses for each shot needs continuous AF while it goes. */
         val runFocuses: Boolean = false) {
         val effectiveContinuous: Boolean get() = continuous || runFocuses
@@ -36,14 +34,12 @@ object FaceSettings {
         val p = context.applicationContext.getSharedPreferences("x14u_faces", Context.MODE_PRIVATE)
         prefs = p
         flow.value = Values(p.getBoolean("focus", true), p.getBoolean("exposure", true),
-            p.getInt("tapHoldMs", 4000).takeIf { it in TAP_HOLDS } ?: 4000, p.getBoolean("continuous", true),
-            p.getBoolean("farCheck", true))
+            p.getInt("tapHoldMs", 4000).takeIf { it in TAP_HOLDS } ?: 4000, p.getBoolean("continuous", true))
     }
 
     fun update(next: Values) {
         flow.value = next
         prefs?.edit()?.putBoolean("focus", next.focus)?.putBoolean("exposure", next.exposure)
-            ?.putInt("tapHoldMs", next.tapHoldMs)?.putBoolean("continuous", next.continuous)
-            ?.putBoolean("farCheck", next.farCheck)?.apply()
+            ?.putInt("tapHoldMs", next.tapHoldMs)?.putBoolean("continuous", next.continuous)?.apply()
     }
 }
