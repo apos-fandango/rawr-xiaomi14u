@@ -2932,13 +2932,17 @@ struct NativeCameraController::Impl final : CameraEventSink {
     // far on the 1x lens, in the photo modes. The green box is there already, and a photo ends it.
     void startFarCheckLocked() {
         auto& c = control;
-        if (farCheckInfinity <= 0 || farCheckEpoch == c.focusEpoch || c.focusTriggerTimestampNs == 0 ||
+        // A new session counts its focus epochs from the start again.
+        if (farCheckInfinity <= 0 ||
+            (farCheckEpoch == c.focusEpoch && farCheckGeneration == deviceSession.generation()) ||
+            c.focusTriggerTimestampNs == 0 ||
             c.focusObservedEpoch != c.focusEpoch || c.focusTimestampNs <= c.focusTriggerTimestampNs || !c.afState ||
             *c.afState != ACAMERA_CONTROL_AF_STATE_FOCUSED_LOCKED || !c.appliedFocusDistance ||
             !(c.tapAfActive || c.focusMode == FocusControlMode::LockedAuto) ||
             c.focusMode == FocusControlMode::Manual || (c.capabilities.cameraId == "0" && !c.afLockHoldDiopters))
             return;
         farCheckEpoch = c.focusEpoch;
+        farCheckGeneration = deviceSession.generation();
         const float af = c.afLockHoldDiopters.value_or(*c.appliedFocusDistance);
         const auto& region = focusControls.afRegion();
         if (!faceOptions().farCheck.load(std::memory_order_relaxed) || !FarFocusCheck::applies(af, farCheckInfinity) ||
@@ -2953,7 +2957,6 @@ struct NativeCameraController::Impl final : CameraEventSink {
         farFocusFeed().open(farFocusRect(((*region)[0] - a.left) * sx, ((*region)[1] - a.top) * sy,
                                          ((*region)[2] - a.left) * sx, ((*region)[3] - a.top) * sy, g.rawBufferWidth,
                                          g.rawBufferHeight));
-        farCheckGeneration = deviceSession.generation();
         farCheckStartNs = c.focusTimestampNs;
         farCheck.start(af, farCheckInfinity, c.focusTimestampNs);
     }

@@ -83,6 +83,8 @@ int main() {
     feed.add({1, 0.5f, 2});
     feed.noteStill();
     assert(feed.wanted() && feed.stillStarting() && feed.take().size() == 1 && feed.take().empty());
+    feed.open({0, 0, 400, 400});
+    assert(!feed.stillStarting());
     feed.close();
     assert(!feed.wanted() && !feed.stillStarting());
     return 0;

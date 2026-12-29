@@ -128,6 +128,7 @@ class FarFocusFeed {
         std::lock_guard<std::mutex> lock(mutex_);
         rect_ = rect;
         readings_.clear();
+        stillStarting_.store(false, std::memory_order_relaxed);
         open_.store(true, std::memory_order_relaxed);
     }
     void close() {
