@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "camera/NativeCameraController.h"
+#include "diagnostics/logging/NativeLog.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
 #include "session/SessionEngine.h"
 
@@ -268,7 +269,11 @@ std::string SessionEngine::focusSweepReading(const std::string& label) {
                   r.spread, r.frames, c.appliedAfMode ? int(*c.appliedAfMode) : -1, c.afState ? int(*c.afState) : -1,
                   c.lensState ? int(*c.lensState) : -1, double(c.appliedExposureTimeNs.value_or(0)) / 1e6,
                   c.appliedSensitivity.value_or(0));
-    appendDiagnostic(line);
+    // Also with Pipeline Diagnostics off: the exported bundle carries the app's own logcat.
+    if (!label.empty()) {
+        LOGI("%s", line);
+        appendDiagnostic(line);
+    }
     std::snprintf(line, sizeof line, "{\"camera\":\"%s\",\"detail\":%.6g,\"spread\":%.3f,\"frames\":%d,\"reported\":%.4f}",
                   c.capabilities.cameraId.c_str(), r.detail, r.spread, r.frames,
                   double(c.appliedFocusDistance.value_or(-1.0f)));
