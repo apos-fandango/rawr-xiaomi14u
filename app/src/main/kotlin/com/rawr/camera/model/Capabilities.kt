@@ -72,7 +72,9 @@ data class ManualFocusCapability(
      */
     fun trueDiopters(diopters: Float): Float {
         val left = ((SHIFT_GONE_D - diopters) / (SHIFT_GONE_D - SHIFT_WHOLE_D)).coerceIn(0f, 1f)
-        return (diopters - infinityDiopters * left).coerceAtLeast(0f)
+        val d = diopters - infinityDiopters * left
+        // The lens answers a request for infinity with a reading up to 0.02 D off; past some 28 m it's all the same.
+        return if (infinityDiopters > 0f && d < NEAR_INFINITY_D) 0f else d.coerceAtLeast(0f)
     }
 
     init {
@@ -130,3 +132,4 @@ internal fun mainLensInfinityDiopters(device: String, cameraId: String, lensId: 
 internal const val MAIN_LENS_INFINITY_D = .5f
 private const val SHIFT_WHOLE_D = 1.5f
 private const val SHIFT_GONE_D = 5.5f
+private const val NEAR_INFINITY_D = .035f

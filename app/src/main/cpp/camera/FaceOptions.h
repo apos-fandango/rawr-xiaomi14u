@@ -16,6 +16,8 @@ struct FaceOptions {
     // X14U (Dec 28, user: "in my olympus i have continue focus off"): Settings -> Capture -> Continuous AF. Off: in the
     // photo modes the lens stays where it last focused (CameraControlState::singleAf).
     std::atomic<bool> continuousAf{true};
+    // X14U (Dec 29): Settings -> Capture -> Far check (FarFocusCheck.h).
+    std::atomic<bool> farCheck{true};
 };
 
 inline FaceOptions& faceOptions() {

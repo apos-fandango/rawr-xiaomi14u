@@ -33,7 +33,24 @@ FocusSweepMeter::Reading FocusSweepMeter::reading() const {
 bool FocusSweepMeter::sample(AImage* image, AHardwareBuffer* ahb, int acquireFenceFd,
                              const metadata::FrameMetadataSnapshot& metadata, int* gpuAcquireFenceFd) {
     if (gpuAcquireFenceFd) *gpuAcquireFenceFd = acquireFenceFd;
-    if (!needsSample() || !image || !ahb || !gpuAcquireFenceFd) return false;
+    if (!needsSample()) return false;
+    double detail = 0.0;
+    if (!measure(image, ahb, acquireFenceFd, metadata, std::nullopt, gpuAcquireFenceFd, detail)) return false;
+    if (detail <= 0.0) return true;
+    std::lock_guard<std::mutex> lock(mutex_);
+    low_ = frames_ == 0 ? detail : std::min(low_, detail);
+    high_ = frames_ == 0 ? detail : std::max(high_, detail);
+    sum_ += detail;
+    ++frames_;
+    return true;
+}
+
+bool FocusSweepMeter::measure(AImage* image, AHardwareBuffer* ahb, int acquireFenceFd,
+                              const metadata::FrameMetadataSnapshot& metadata,
+                              const std::optional<std::array<std::uint32_t, 4>>& rect, int* gpuAcquireFenceFd,
+                              double& detail) {
+    if (gpuAcquireFenceFd) *gpuAcquireFenceFd = acquireFenceFd;
+    if (!image || !ahb || !gpuAcquireFenceFd) return false;
     const auto& camera = metadata.cameraContext;
     if (camera && camera->cfaBlock > 1) return false;
     int32_t imageW = 0, imageH = 0, rowStride = 0;
@@ -41,8 +58,12 @@ bool FocusSweepMeter::sample(AImage* image, AHardwareBuffer* ahb, int acquireFen
     if (!format || AImage_getWidth(image, &imageW) != AMEDIA_OK || AImage_getHeight(image, &imageH) != AMEDIA_OK ||
         AImage_getPlaneRowStride(image, 0, &rowStride) != AMEDIA_OK || rowStride <= 0 || imageW < 64 || imageH < 64)
         return false;
-    const std::uint32_t w = std::min(kSide, std::uint32_t(imageW)) & ~1u, h = std::min(kSide, std::uint32_t(imageH)) & ~1u;
-    const std::uint32_t x0 = ((std::uint32_t(imageW) - w) / 2) & ~1u, y0 = ((std::uint32_t(imageH) - h) / 2) & ~1u;
+    std::uint32_t w = std::min(kSide, std::uint32_t(imageW)) & ~1u, h = std::min(kSide, std::uint32_t(imageH)) & ~1u;
+    std::uint32_t x0 = ((std::uint32_t(imageW) - w) / 2) & ~1u, y0 = ((std::uint32_t(imageH) - h) / 2) & ~1u;
+    if (rect) {
+        x0 = (*rect)[0], y0 = (*rect)[1], w = (*rect)[2], h = (*rect)[3];
+        if (w < 64 || h < 64 || x0 + w > std::uint32_t(imageW) || y0 + h > std::uint32_t(imageH)) return false;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     void* address = nullptr;
     if (AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, acquireFenceFd, nullptr, &address) != 0 || !address)
@@ -74,12 +95,7 @@ bool FocusSweepMeter::sample(AImage* image, AHardwareBuffer* ahb, int acquireFen
         return false;
     }
     *gpuAcquireFenceFd = release;
-    const double detail = focusDetail(crop_.data(), w, h, grey_);
-    if (detail <= 0.0) return true;
-    low_ = frames_ == 0 ? detail : std::min(low_, detail);
-    high_ = frames_ == 0 ? detail : std::max(high_, detail);
-    sum_ += detail;
-    ++frames_;
+    detail = focusDetail(crop_.data(), w, h, grey_);
     return true;
 }
 

@@ -295,11 +295,13 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
                                                                                                     jboolean focus,
                                                                                                     jboolean exposure,
                                                                                                     jint tapHoldMs,
-                                                                                                    jboolean continuousAf) {
+                                                                                                    jboolean continuousAf,
+                                                                                                    jboolean farCheck) {
     rawrcam::camera::faceOptions().focus.store(focus == JNI_TRUE, std::memory_order_relaxed);
     rawrcam::camera::faceOptions().exposure.store(exposure == JNI_TRUE, std::memory_order_relaxed);
     rawrcam::camera::faceOptions().tapHoldMs.store(tapHoldMs, std::memory_order_relaxed);
     rawrcam::camera::faceOptions().continuousAf.store(continuousAf == JNI_TRUE, std::memory_order_relaxed);
+    rawrcam::camera::faceOptions().farCheck.store(farCheck == JNI_TRUE, std::memory_order_relaxed);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setViewfinderHold(
     JNIEnv*, jobject, jboolean on) {

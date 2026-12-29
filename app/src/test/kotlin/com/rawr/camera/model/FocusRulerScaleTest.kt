@@ -32,9 +32,9 @@ class FocusRulerScaleTest {
         assertEquals(.3f, 1f / c.trueDiopters(1f / .28f), .003f)
         assertEquals(1f, 1f / c.trueDiopters(1f / .67f), .03f)
         assertEquals(1.6f, 1f / c.trueDiopters(1f / .88f), .05f)
-        for (far in listOf(.376f, .414f, .471f, .486f)) assertEquals(0f, c.trueDiopters(far), 0f)
+        for (far in listOf(.376f, .414f, .471f, .486f, .5208f)) assertEquals(0f, c.trueDiopters(far), 0f)
         assertEquals(6.667f, c.trueDiopters(6.667f), 0f)
-        for (i in 1..150) FocusRulerScale(c, 150).let { assertTrue(c.trueDiopters(it.diopters(i)) < c.trueDiopters(it.diopters(i - 1))) }
+        for (i in 1..150) FocusRulerScale(c, 150).let { assertTrue(c.trueDiopters(it.diopters(i)) < c.trueDiopters(it.diopters(i - 1)) || c.trueDiopters(it.diopters(i)) == 0f) }
         // A true scale is left alone.
         assertEquals(1.5f, capability(10f, 0f).trueDiopters(1.5f), 0f)
     }

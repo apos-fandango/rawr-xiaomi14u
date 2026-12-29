@@ -10,6 +10,7 @@
 #include <ctime>
 #include <utility>
 
+#include "camera/FarFocusCheck.h"
 #include "capture/multiframe/MergeExposure.h"
 #include "color/AePostGainCurve.h"
 #include "camera/NativeCameraController.h"
@@ -526,7 +527,7 @@ void SessionFrameCallbacks::integrityComplete(std::uint32_t slotIndex) {
 }
 
 bool SessionFrameCallbacks::cpuCopyNeedsSample() {
-    return engine_->focusSweep_.needsSample() || engine_->starPeak_.needsSample() || engine_->rawCpuCopyProbe_.needsSample();
+    return engine_->focusSweep_.needsSample() || rawrcam::camera::farFocusFeed().wanted() || engine_->starPeak_.needsSample() || engine_->rawCpuCopyProbe_.needsSample();
 }
 rawrcam::pipeline::FrameDiagnosticsPort::CpuCopyOutcome SessionFrameCallbacks::sampleCpuCopy(
     AImage* image, AHardwareBuffer* ahb, int acquireFenceFd, std::uint64_t timestampNs,
@@ -534,6 +535,13 @@ rawrcam::pipeline::FrameDiagnosticsPort::CpuCopyOutcome SessionFrameCallbacks::s
     int fenceFd = acquireFenceFd;
     if (engine_->focusSweep_.needsSample()) {
         (void)engine_->focusSweep_.sample(image, ahb, acquireFenceFd, metadata, &fenceFd);
+        return CpuCopyOutcome{fenceFd == -2, true, fenceFd};
+    }
+    if (auto& feed = rawrcam::camera::farFocusFeed(); feed.wanted()) {
+        double detail = 0.0;
+        if (engine_->focusSweep_.measure(image, ahb, acquireFenceFd, metadata, feed.rect(), &fenceFd, detail) &&
+            metadata.focusDistanceDiopters)
+            feed.add({metadata.timestampNs, *metadata.focusDistanceDiopters, detail});
         return CpuCopyOutcome{fenceFd == -2, true, fenceFd};
     }
     // Night star peaking (Dec 18): the loupe's area only, while Night's loupe is open on a sky plan. A frame it skips

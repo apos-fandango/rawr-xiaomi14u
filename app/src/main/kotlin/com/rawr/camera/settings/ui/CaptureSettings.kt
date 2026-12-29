@@ -84,6 +84,15 @@ internal fun CaptureSettings(state: SettingsUiState, dispatch: SettingsDispatch)
                 testTag = SettingsTestTags.row("Capture", "continuous_af")
             ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(continuous = it)) }
             SettingDivider()
+            if (android.os.Build.DEVICE == "aurora") {
+                SettingsSwitchRow(
+                    title = "Far Check",
+                    checked = faces.farCheck,
+                    supportingText = "1x and 2x: a far tap or half press tries ∞ once and keeps the sharper",
+                    testTag = SettingsTestTags.row("Capture", "far_check")
+                ) { com.rawr.camera.settings.model.FaceSettings.update(faces.copy(farCheck = it)) }
+                SettingDivider()
+            }
             // Upstream #239 (Ed): off asks the camera for no face statistics (no face boxes, no face / eye steering).
             SettingsSwitchRow(
                 title = "Face Detection",

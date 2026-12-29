@@ -136,6 +136,10 @@ object HelpEntries {
             "On (the default): focus follows the picture by itself. Off: the lens moves only when you ask, with a tap, the grip's half press or a long press, and then stays there, also after you let go and after the photo. The next half press or tap focuses again.",
             "With it off, opening Rawr, changing the lens and leaving manual focus still focus once by themselves. The shutter doesn't focus first: the photo is taken with focus where it is. Focus on Faces rests. Video, and a timed run set to focus for each shot, always use continuous AF."
         ), "Settings → Capture → Continuous AF.", listOf("s-af", "c-af", "single af", "autofocus", "one shot", "half press", "full-time af", "refocus"), SettingsSection.Capture),
+        e("far-check", HelpTopic.Lenses, "Far check", listOf("FOCUS"), listOf(
+            "On the 1x and 2x the camera's autofocus often stops a little short on far subjects, more on a warm phone. When a tap, a half press or a long press focuses far, Rawr sends the lens to infinity once, compares the sharpness in the focus box and keeps the better of the two.",
+            "It takes a fraction of a second after the box is green, only for far subjects, and a photo never waits for it. It isn't used in Video, or when nothing is tapped. The 3x and 5x don't have it: their lenses can't be sent to infinity."
+        ), "Settings → Capture → Far Check.", listOf("infinity", "landscape", "far", "soft", "autofocus", "sharp", "2x"), SettingsSection.Capture),
         e("tap-focus-hold", HelpTopic.Lenses, "Tap focus hold", listOf("FOCUS"), listOf(
             "After a tap, focus stays where it landed for the time you set, like AF-L. With Continuous AF off it stays anyway; the time is then how long the half press keeps the tap's focus before it focuses again.",
             "The focus point itself is kept when its box fades: the grip's half press and AF-L focus there. Tap the box to put the point back in the middle."
