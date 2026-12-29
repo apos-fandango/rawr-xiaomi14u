@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -351,5 +353,53 @@ class ModeDialTouchTest {
         // Settled: a tap changes the setting again.
         compose.onNodeWithTag("x14u_my_panel_${MyPanelItem.Balance.name}").performClick()
         compose.runOnIdle { assertEquals(1, taps) }
+    }
+
+    /** Dec 29: the seven choices of the tap focus hold share one row in every style, upright and turned; each is hit. */
+    @Test fun sevenChoicesShareTheRow() {
+        val labels = listOf("2s", "4s", "6s", "10s", "20s", "30s", "TAP")
+        val style = mutableStateOf(ControlSurfaceStyle.Basic)
+        val turned = mutableStateOf(Orientation.Portrait)
+        val picks = mutableListOf<Int>()
+        compose.setContent {
+            Stage(style.value) {
+                val classic = style.value != ControlSurfaceStyle.Basic
+                val land = turned.value == Orientation.Landscape
+                Column(Modifier.width(391.dp).then(if (classic) Modifier.classicPanel().padding(3.dp) else Modifier.background(Color(0xFF282421)))) {
+                    listOf(labels to 6, listOf("Off", "Global", "Local") to 1, listOf("Off", "Low", "Medium", "Sharp", "Sharpest") to 1)
+                        .forEachIndexed { row, (choices, at) ->
+                            Box(Modifier.testTag("row$row")) {
+                                X14uChoiceRow(choices, at, turned.value, Modifier.fillMaxWidth().height(if (land) 86.dp else 60.dp).then(
+                                    if (classic) Modifier.padding(horizontal = 8.dp, vertical = 6.dp).classicWindow(knurlWidth = 10.dp)
+                                        .padding(horizontal = 13.dp) else Modifier)) { if (row == 0) picks += it }
+                            }
+                        }
+                }
+            }
+        }
+        for (s in listOf(ControlSurfaceStyle.Basic, ControlSurfaceStyle.Classic, ControlSurfaceStyle.Bronze))
+            for (o in listOf(Orientation.Portrait, Orientation.Landscape)) {
+                compose.runOnUiThread {
+                    ClassicColors.bronze = s == ControlSurfaceStyle.Bronze
+                    style.value = s
+                    turned.value = o
+                }
+                compose.waitForIdle()
+                val row = compose.onNodeWithTag("row0").fetchSemanticsNode().boundsInRoot
+                val cells = labels.indices.map { i ->
+                    compose.onNode(hasTestTag("x14u_choice_$i") and hasAnyAncestor(hasTestTag("row0"))).fetchSemanticsNode().boundsInRoot
+                }
+                assertTrue(cells.all { it.left >= row.left && it.right <= row.right }, "$s $o: a choice is outside the row: $cells")
+                cells.zipWithNext { a, b -> assertTrue(b.left >= a.right - 1f, "$s $o: choices overlap: $a $b") }
+                shot("choices-$s-$o")
+            }
+        compose.onNode(hasTestTag("x14u_choice_6") and hasAnyAncestor(hasTestTag("row0"))).performClick()
+        compose.runOnIdle { assertEquals(listOf(6), picks) }
+    }
+
+    @Test fun choicesThatDontFitScroll() {
+        assertEquals(null, evenChoiceWidths(listOf(60f, 60f, 60f), 200f, 8f))
+        assertEquals(listOf(30f, 50f, 70f), evenChoiceWidths(listOf(20f, 40f, 60f), 150f, 8f))
+        assertEquals(null, evenChoiceWidths(emptyList(), 150f, 8f))
     }
 }

@@ -164,6 +164,9 @@ struct CameraControlCapabilities {
     bool faceDetectFullMode = false;
     bool focusDistanceReadoutTrustworthy = false;
     bool oisSupported = false;
+    // X14U (Dec 29): the lens in use has OIS itself. A logical camera reports it for all its lenses: camera 0 for the
+    // 0.5x too, whose own camera 3 has none. Shown on My panel; requests go by oisSupported as before.
+    bool lensOis = false;
     float minimumFocusDistance = 0.0f;
     // LENS_INFO_HYPERFOCAL_DISTANCE in diopters; 0 when unreported.
     float hyperfocalDistance = 0.0f;

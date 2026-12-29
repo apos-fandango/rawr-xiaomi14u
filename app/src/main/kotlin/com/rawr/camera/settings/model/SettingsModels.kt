@@ -359,6 +359,20 @@ fun SettingsValues.photoDynamicRange(): DynamicRangeMethod = when {
 fun SettingsValues.videoDynamicRange(): DynamicRangeMethod =
     if (videoAutoKeyExposure == AutoKeyExposure.Off) DynamicRangeMethod.Off else DynamicRangeMethod.Global
 
+/**
+ * X14U (Dec 29): the method alone, as on the Dynamic Range page: Global keeps the strength set (Medium after Off), Local
+ * is for photos only.
+ */
+fun SettingsValues.withDynamicRange(method: DynamicRangeMethod, video: Boolean): SettingsValues {
+    fun strength(now: AutoKeyExposure) = if (now == AutoKeyExposure.Off) AutoKeyExposure.Medium else now
+    return when {
+        video -> copy(videoAutoKeyExposure = if (method == DynamicRangeMethod.Off) AutoKeyExposure.Off else strength(videoAutoKeyExposure))
+        method == DynamicRangeMethod.Local -> copy(photoToneMapping = PhotoToneMapping.Local)
+        method == DynamicRangeMethod.Off -> copy(photoToneMapping = PhotoToneMapping.Adaptive, autoKeyExposure = AutoKeyExposure.Off)
+        else -> copy(photoToneMapping = PhotoToneMapping.Adaptive, autoKeyExposure = strength(autoKeyExposure))
+    }
+}
+
 /** Global strengths (the adaptive curve without Off). */
 val globalDynamicRangeStrengths: List<AutoKeyExposure> = AutoKeyExposure.entries.filter { it != AutoKeyExposure.Off }
 

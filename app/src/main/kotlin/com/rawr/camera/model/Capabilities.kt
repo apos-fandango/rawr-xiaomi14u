@@ -91,6 +91,8 @@ data class CameraCapabilities(
     val dngOnly: Boolean = false,
     /** X14U: the lens's RAW stream can run at 60 fps, so video offers 1080p60. */
     val videoSixtyFps: Boolean = false,
+    /** X14U (Dec 29): the lens is optically stabilised (My panel's OIS). */
+    val oisSupported: Boolean = true,
     /** The lens's camera session never delivered a frame and recovery gave up. */
     val lensUnavailable: Boolean = false,
     /** Why the last lens profile was refused (the previous one stays in force); empty when none. */

@@ -215,6 +215,13 @@ std::optional<LensRoute> CameraDeviceSession::select(const LensRoute& requested,
         sensorChars = nullptr;
     };
 
+    lensOis_ = false;
+    if (ACameraMetadata_const_entry e{};
+        ACameraMetadata_getConstEntry(sensorChars, ACAMERA_LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION, &e) == ACAMERA_OK &&
+        e.data.u8) {
+        for (uint32_t i = 0; i < e.count; ++i)
+            if (e.data.u8[i] == ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_ON) lensOis_ = true;
+    }
     rawStreams_ = rawOutputStreams(sensorChars);
     // An unlisted (vendor full-size) stream is configured as the profile says; the HAL decides at configure time.
     const auto negotiated =
@@ -354,7 +361,9 @@ std::optional<LensRoute> CameraDeviceSession::select(const LensRoute& requested,
     return route;
 }
 CameraControlState CameraDeviceSession::initialControls(const LensRoute& route) const {
-    return readInitialCameraControlState(characteristics_, route, generation_);
+    auto state = readInitialCameraControlState(characteristics_, route, generation_);
+    state.capabilities.lensOis = state.capabilities.oisSupported && lensOis_;
+    return state;
 }
 bool CameraDeviceSession::open(const LensRoute& route, CameraCallbacks& callbacks, const Diagnostic& diag,
                                std::unique_lock<std::mutex>& controllerLock,

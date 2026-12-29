@@ -138,6 +138,8 @@ import com.rawr.camera.settings.model.RawrDigitalGain
 import com.rawr.camera.settings.model.RawrMaxShutter
 import com.rawr.camera.settings.model.labelOn
 import com.rawr.camera.settings.model.photoDynamicRange
+import com.rawr.camera.settings.model.videoDynamicRange
+import com.rawr.camera.settings.model.withDynamicRange
 import com.rawr.camera.model.AGX_STRIP_EXPOSURE_KEY
 import com.rawr.camera.settings.model.withMaster
 import com.rawr.camera.settings.model.MyPanelItem
@@ -3797,12 +3799,38 @@ internal fun X14uCaptureLayout(
                             onQuickEvent(CaptureQuickEvent.SetMergeFrames(counts[i]))
                         }
                     }
+                    // Dec 29 (user): the words of the FOCUS cell, short enough for all seven in one row.
                     MyPanelItem.TapFocus -> {
                         val holds = com.rawr.camera.settings.model.FaceSettings.TAP_HOLDS.filter { it != 0 || !faceSettings.focus }
                         val now = faceSettings.effectiveTapHoldMs
-                        X14uPanelEntry(if (now == 0) "Next tap" else "${now / 1000} s", now != 4000, free,
-                            holds.map { if (it == 0) "Next tap" else "${it / 1000} s" }, holds.indexOf(now)) { i ->
+                        val label = { ms: Int -> if (ms == 0) "TAP" else "${ms / 1000}s" }
+                        X14uPanelEntry(label(now), now != 4000, free, holds.map(label), holds.indexOf(now)) { i ->
                             com.rawr.camera.settings.model.FaceSettings.update(faceSettings.copy(tapHoldMs = holds[i]))
+                        }
+                    }
+                    // Video always follows by itself: shown On there, but not to change.
+                    MyPanelItem.ContinuousAf -> toggle(isVideo || faceSettings.continuous, !isVideo,
+                        changed = !isVideo && !faceSettings.continuous) { next ->
+                        com.rawr.camera.settings.model.FaceSettings.update(faceSettings.copy(continuous = next))
+                    }
+                    MyPanelItem.Ois -> settingsNow?.takeIf { state.capabilities.oisSupported }?.let { v ->
+                        toggle(v.oisEnabledPreference, true, changed = !v.oisEnabledPreference) { next ->
+                            editSettings { it.copy(oisEnabledPreference = next) }
+                        }
+                    }
+                    // Only JPEGs of photos carry it.
+                    MyPanelItem.UltraHdr -> settingsNow?.takeIf { !isVideo && state.jpegEnabled && !state.capabilities.dngOnly }?.let { v ->
+                        toggle(v.ultraHdrEnabled, true, changed = !v.ultraHdrEnabled) { next -> editSettings { it.copy(ultraHdrEnabled = next) } }
+                    }
+                    // Not with Rextone (its looks do it themselves, as in the AE menu), nor for LOG.
+                    MyPanelItem.DynamicRange -> settingsNow?.takeIf { !it.lookEngineEnabled && !(isVideo && it.videoLogEnabled) }?.let { v ->
+                        val methods = com.rawr.camera.settings.model.visibleDynamicRangeMethods.filter {
+                            !isVideo || it != com.rawr.camera.settings.model.DynamicRangeMethod.Local
+                        }
+                        val now = if (isVideo) v.videoDynamicRange() else v.photoDynamicRange()
+                        X14uPanelEntry(now.label, now != com.rawr.camera.settings.model.DynamicRangeMethod.Global, free,
+                            methods.map { it.label }, methods.indexOf(now)) { i ->
+                            editSettings { it.withDynamicRange(methods[i], isVideo) }
                         }
                     }
                     MyPanelItem.Loupe -> if (isVideo) null else toggle(loupeSettings.doubleTap, true, changed = !loupeSettings.doubleTap) { next ->

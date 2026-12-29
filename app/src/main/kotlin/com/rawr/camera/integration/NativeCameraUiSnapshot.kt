@@ -102,6 +102,7 @@ internal data class NativeCameraUiSnapshot(
     val fullSizeBurstsToSingle: Long = 0L,
     /** Full-size (200 MP) lens: stills save DNG only, whatever the output format. */
     val dngOnly: Boolean = false,
+    val oisSupported: Boolean = true,
     /** The lens never delivered a frame and recovery gave up; switch lens to retry. */
     val lensUnavailable: Boolean = false,
     /** Why the last lens profile was refused (the previous one stays in force); empty when none. */
@@ -223,6 +224,7 @@ internal data class NativeCameraUiSnapshot(
                 fullSizeBinnedStills = j.optLong("fullSizeBinnedStills", 0L),
                 fullSizeBurstsToSingle = j.optLong("fullSizeBurstsToSingle", 0L),
                 dngOnly = j.optBoolean("dngOnly", false),
+                oisSupported = j.optBoolean("lensOis", true),
                 lensUnavailable = j.optBoolean("lensUnavailable", false),
                 profileError = j.optString("profileError", ""),
                 extendedSensitivityMax = j.optInt("extendedSensitivityMax", 0),

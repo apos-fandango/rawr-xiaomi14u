@@ -73,6 +73,7 @@ std::string serializeCameraControlState(const CameraControlState& st) {
       << ",\"manualFocusSupported\":" << (c.manualFocusSupported ? "true" : "false")
       << ",\"focusDistanceReadoutTrustworthy\":" << (c.focusDistanceReadoutTrustworthy ? "true" : "false")
       << ",\"oisSupported\":" << (c.oisSupported ? "true" : "false")
+      << ",\"lensOis\":" << (c.lensOis ? "true" : "false")
       << ",\"minimumFocusDistance\":" << std::setprecision(7) << c.minimumFocusDistance
       << ",\"hyperfocalDistance\":" << std::setprecision(7) << c.hyperfocalDistance
       << ",\"maxAfRegions\":" << c.maxAfRegions << ",\"maxAeRegions\":" << c.maxAeRegions

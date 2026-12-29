@@ -13,12 +13,14 @@ enum class MyPanelItem(val key: String, /** Under the value. */ val label: Strin
     Balance("ae.balance", "BALANCE", "Balance", "AE"),
     Faces("ae.faces", "FACES", "Faces", "AE"),
     Engine("ae", "AE", "Rawr AE", "AE"),
+    DynamicRange("panel.dr", "DR", "Dynamic range", "AE"),
     Night("ae.night", "NIGHT", "Night", "LOW LIGHT"),
     Slowest("ae.slowest", "SLOWEST", "Slowest", "LOW LIGHT"),
     Gain("ae.gain", "GAIN", "Gain", "LOW LIGHT"),
     Sharpen("detail.sharpen", "SHARPEN", "Sharpen", "DETAIL"),
     Noise("detail.noise", "NOISE", "Noise", "DETAIL"),
     Fine("detail.fine", "FINE", "Fine", "DETAIL"),
+    UltraHdr("panel.ultrahdr", "ULTRA HDR", "Ultra HDR", "DETAIL"),
     LocalTone("look.localtone", "LOCAL", "Local tone", "LOOK"),
     Dehaze("look.dehaze", "DEHAZE", "Dehaze", "LOOK"),
     Peaking("peaking", "PEAKING", "Peaking", "VIEW"),
@@ -33,7 +35,9 @@ enum class MyPanelItem(val key: String, /** Under the value. */ val label: Strin
     Dcg("lens.dcg", "DCG", "DCG", "LENS"),
     Merge("merge", "MERGE", "Merge", "LENS"),
     Frames("merge.frames", "FRAMES", "Frames", "LENS"),
-    TapFocus("focus.taphold", "TAP AF", "Tap AF", "FOCUS"),
+    Ois("panel.ois", "OIS", "OIS", "LENS"),
+    ContinuousAf("panel.caf", "CONT. AF", "Continuous AF", "FOCUS"),
+    TapFocus("focus.taphold", "AF HOLD", "Tap focus hold", "FOCUS"),
     Loupe("focus.loupe", "LOUPE", "Loupe", "FOCUS")
 }
 

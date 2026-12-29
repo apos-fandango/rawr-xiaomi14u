@@ -35,6 +35,20 @@ class MyPanelSettingsTest {
         assertEquals(start, MyPanelSettings.placed(start, 12, MyPanelItem.Grid))
     }
 
+    @Test fun dynamicRangeKeepsItsStrength() {
+        val strong = SettingsValues().copy(autoKeyExposure = AutoKeyExposure.Strong)
+        val local = strong.withDynamicRange(DynamicRangeMethod.Local, video = false)
+        assertEquals(DynamicRangeMethod.Local, local.photoDynamicRange())
+        assertEquals(AutoKeyExposure.Strong, local.withDynamicRange(DynamicRangeMethod.Global, video = false).autoKeyExposure)
+        val off = local.withDynamicRange(DynamicRangeMethod.Off, video = false)
+        assertEquals(DynamicRangeMethod.Off, off.photoDynamicRange())
+        assertEquals(AutoKeyExposure.Medium, off.withDynamicRange(DynamicRangeMethod.Global, video = false).autoKeyExposure)
+        // Video on its own.
+        val video = strong.withDynamicRange(DynamicRangeMethod.Off, video = true)
+        assertEquals(DynamicRangeMethod.Off, video.videoDynamicRange())
+        assertEquals(AutoKeyExposure.Strong, video.autoKeyExposure)
+    }
+
     @Test fun savedPlacesComeBack() {
         val slots = MyPanelSettings.placed(MyPanelSettings.placed(start, 5, null), 0, MyPanelItem.FiftyMp)
         assertEquals(slots, MyPanelSettings.decode(MyPanelSettings.encode(slots)))

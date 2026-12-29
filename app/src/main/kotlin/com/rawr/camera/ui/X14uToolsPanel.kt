@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,12 +48,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -425,7 +429,6 @@ internal fun X14uToolsPanel(
     // Classic / Bronze (Nov 19): smoked glass in a thin metal rim, engraved grooves between the tiles, the open
     // tile's choices in a recessed window as the rulers. Minimal: the plain dark sheet.
     val classic = isClassicStyle()
-    val ink = if (classic) ClassicColors.KnobText else Color.White
     // My panel's tiles are lower: a value and its name, no icon.
     val rowHeight = if (mine) 60.dp * scale else tileHeight
     val groove: @Composable (vertical: Boolean) -> Unit = { vertical ->
@@ -468,38 +471,16 @@ internal fun X14uToolsPanel(
             nav?.choiceCount = labels.size
             nav?.choiceSelected = selectedIndex
             nav?.choicePick = pick
-            Row(
+            X14uChoiceRow(labels, selectedIndex, orientation,
                 Modifier.fillMaxWidth().height(choiceHeight)
                     .then(if (classic) Modifier.padding(horizontal = 8.dp, vertical = if (orientation == Orientation.Landscape || choiceHeight < tileHeight) 6.dp else 16.dp).classicWindow(knurlWidth = 10.dp)
                         .padding(horizontal = 13.dp) else Modifier)
-                    .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                labels.forEachIndexed { i, label ->
-                    val on = i == selectedIndex
-                    Text(
-                        label,
-                        fontFamily = X14uFont,
-                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                        fontSize = dpText(if (orientation == Orientation.Landscape) 13f else 16f),
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        color = if (on) CaptureColors.Accent else ink.copy(alpha = .9f),
-                        // Landscape: each choice turns as a whole (long names end in … within the row's height).
-                        modifier = Modifier
-                            .uprightLayoutInLandscape(orientation)
-                            .captureClickable(shape = RoundedCornerShape(14.dp), role = Role.RadioButton) {
-                                haptics.selection()
-                                pick(i)
-                                // Any pick (the current one too) closes the row, so the tiles under it come back.
-                                // Spiral / triangles: reopen Grid and tap them again to turn them.
-                                onChoice(null)
-                            }
-                            .semantics { selected = on }
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                    )
-                }
+            ) { i ->
+                haptics.selection()
+                pick(i)
+                // Any pick (the current one too) closes the row, so the tiles under it come back.
+                // Spiral / triangles: reopen Grid and tap them again to turn them.
+                onChoice(null)
             }
         }
         val editing = editSlot
@@ -563,6 +544,72 @@ internal fun X14uToolsPanel(
             move.stop()
             onPage(it)
         }, height = 42.dp * scale)
+    }
+}
+
+/**
+ * Widths for choices that share a row: each its own length and the same share of the rest; null when that leaves less
+ * than [gap] between two (the row scrolls then).
+ */
+internal fun evenChoiceWidths(lengths: List<Float>, available: Float, gap: Float): List<Float>? {
+    if (lengths.isEmpty()) return null
+    val share = (available - lengths.sum()) / lengths.size
+    return if (share < gap) null else lengths.map { it + share }
+}
+
+/**
+ * An open tile's choices, in the tile's own row. Dec 29 (user: seven for the tap focus hold): spread over the whole row
+ * when they fit; only more than that scrolls.
+ */
+@Composable
+internal fun X14uChoiceRow(
+    labels: List<String>, selectedIndex: Int, orientation: Orientation, modifier: Modifier = Modifier, onPick: (Int) -> Unit
+) {
+    val ink = if (isClassicStyle()) ClassicColors.KnobText else Color.White
+    val landscape = orientation == Orientation.Landscape
+    val style = TextStyle(fontFamily = X14uFont, fontWeight = FontWeight.Medium, fontSize = dpText(if (landscape) 13f else 16f))
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+        val edge = 4.dp
+        val widths = remember(labels, style, maxWidth, landscape, density) {
+            with(density) {
+                // Landscape: each choice turns as a whole, so along the row it takes its height.
+                evenChoiceWidths(labels.map { l -> measurer.measure(l, style, maxLines = 1).size.let { if (landscape) it.height else it.width }.toFloat() },
+                    (maxWidth - edge * 2).toPx(), 8.dp.toPx())?.map { it.toDp() }
+            }
+        }
+        Row(
+            if (widths != null) Modifier.fillMaxWidth().padding(horizontal = edge)
+            else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (widths != null) Arrangement.Start else Arrangement.spacedBy(4.dp)
+        ) {
+            labels.forEachIndexed { i, label ->
+                val on = i == selectedIndex
+                Box(
+                    (if (widths != null) Modifier.width(widths[i]) else Modifier)
+                        .captureClickable(shape = RoundedCornerShape(14.dp), role = Role.RadioButton) { onPick(i) }
+                        .semantics { selected = on }
+                        .testTag("x14u_choice_$i"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = style,
+                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        color = if (on) CaptureColors.Accent else ink.copy(alpha = .9f),
+                        // Landscape: each choice turns as a whole (long names end in … within the row's height).
+                        modifier = Modifier
+                            .uprightLayoutInLandscape(orientation)
+                            .padding(horizontal = if (widths != null) 0.dp else 10.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -182,6 +182,7 @@ class CameraDeviceSession final {
     AImageReader* auxJpegReader_ = nullptr;
     bool auxJpegConfigured_ = false;
     ACameraMetadata* characteristics_ = nullptr;
+    bool lensOis_ = false;  // see CameraControlCapabilities::lensOis
     ANativeWindow* rawWindow_ = nullptr;
     bool probe50_ = false;
     bool probe50RawOnlyStill_ = false;  // probe value 2: stills target the RAW only
