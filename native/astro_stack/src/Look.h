@@ -157,6 +157,7 @@ struct DarkenReport {
     float levelGreen = 0;  // the darkest sky's green level before (codes above black)
     bool applied = false;
     bool flattened = false;
+    float milkyWay = 0;  // how much brighter its brightest part is than the even sky (0 = none found or not asked)
 };
 // From Paulo Gonçalves (utalpt/rawr xiaomi-17u, Dec 25, full moon): one offset for the whole frame left the middle of the sky a light disc: the
 // lens' falloff (0.073 of white in the middle, 0.037 at the top). The sky's light per colour is the lens' known falloff
@@ -246,10 +247,162 @@ constexpr double kSkyWithin = 0.25;   // a box is sky when every colour is this 
 constexpr double kSkyColours = 0.12;  // and the colours are off it by the same share, within this
 constexpr double kStandsOut = 0.12;   // above the sky's level by this share: something in front of it, not the sky
 constexpr double kStarSigmas = 4.0;   // a star stands this far out of the sky's own noise (X14U)
-inline void evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uint32_t H, const float black[4],
+// X14U (Dec 30, user: "bring it out even more, so the jpg looks more complete"): the Milky Way's glow, which the even sky
+// takes away, comes back stronger: how much brighter each box of the sky is, 1 = no more than the even sky. The glow
+// alone is a few percent of the sky, as much as a lamp's haze, its reflection in the lens and what the falloff map
+// misses. So it only counts where the faint stars crowd: on two photos of one evening the map of their number
+// followed the sky (0.86 alike) and showed neither the lamp nor its reflection.
+template <class StandsOut, class SigmaAt>
+inline std::vector<float> milkyWayLift(std::uint32_t W2, std::uint32_t H2, const std::vector<float> box[4], std::uint32_t bw,
+                                       std::uint32_t bh, const std::vector<float>& isSky, const GainGrid& gain,
+                                       const GainGrid& falloff, const SkyShape& shape, const StandsOut& standsOut,
+                                       const SigmaAt& sigmaAt, float strength) {
+    const std::size_t nb = std::size_t(bw) * bh;
+    std::vector<float> lift(nb, 1.0f), on(nb), share(nb, 0.0f), count(nb, 0.0f);
+    std::vector<float> noises;
+    for (std::uint32_t by = 0; by < bh; ++by)
+        for (std::uint32_t bx = 0; bx < bw; ++bx) {
+            const std::size_t k = std::size_t(by) * bw + bx;
+            // Well inside the sky: its edge reaches into the trees, whose branches would count as stars.
+            constexpr int kInside = 5;
+            on[k] = 1.0f;
+            for (int y = std::max(0, int(by) - kInside); y <= std::min(int(bh) - 1, int(by) + kInside); ++y)
+                for (int x = std::max(0, int(bx) - kInside); x <= std::min(int(bw) - 1, int(bx) + kInside); ++x)
+                    if (isSky[std::size_t(y) * bw + std::size_t(x)] < 0.9f) on[k] = 0.0f;
+            const double cx = (bx + 0.5) * 2.0 * W2 / bw, cy = (by + 0.5) * 2.0 * H2 / bh;
+            double have = 0, fit = 0;
+            for (int p = 0; p < 4; ++p) {
+                have += box[p][k];
+                fit += std::max(1.0, shape.at(p, (bx + 0.5) / bw * 2.0 - 1.0, (by + 0.5) / bh * 2.0 - 1.0) *
+                                         double(falloff.at(p, cx, cy)) * gain.at(p, cx + (p & 1), cy + (p >> 1)));
+            }
+            share[k] = float(std::clamp(have / fit - 1.0, -0.25, 0.6));
+            if (on[k] > 0) noises.push_back(float(sigmaAt(cx, cy) * fit));
+        }
+    if (noises.size() < nb / 20) return lift;
+    // The same light for every star counted, enough to be seen in all of the sky.
+    std::nth_element(noises.begin(), noises.begin() + std::ptrdiff_t(noises.size() * 9 / 10), noises.end());
+    const double limit = 3.5 * noises[noises.size() * 9 / 10];
+    std::vector<float> out(std::size_t(W2) * H2, 0.0f);
+    for (std::uint32_t y = 0; y < H2; ++y)
+        for (std::uint32_t x = 0; x < W2; ++x) {
+            if (on[std::size_t(std::min(bh - 1, y * bh / H2)) * bw + std::min(bw - 1, x * bw / W2)] == 0.0f) continue;
+            double unused;
+            out[std::size_t(y) * W2 + x] = float(standsOut(x, y, unused));
+        }
+    for (std::uint32_t y = 2; y + 2 < H2; ++y)
+        for (std::uint32_t x = 2; x + 2 < W2; ++x) {
+            const float v = out[std::size_t(y) * W2 + x];
+            if (v < limit) continue;
+            bool top = true;
+            for (int dy = -2; dy <= 2 && top; ++dy)
+                for (int dx = -2; dx <= 2; ++dx) {
+                    const float o = out[std::size_t(int(y) + dy) * W2 + std::size_t(int(x) + dx)];
+                    if (o > v || (o == v && (dy < 0 || (dy == 0 && dx < 0)))) {
+                        top = false;
+                        break;
+                    }
+                }
+            if (top) count[std::size_t(std::min(bh - 1, y * bh / H2)) * bw + std::min(bw - 1, x * bw / W2)] += 1.0f;
+        }
+    // Means over the sky around, the ground left out.
+    const auto smooth = [&](std::vector<float>& v, double radius) {
+        const int r = int(std::ceil(2.5 * radius));
+        std::vector<float> k(std::size_t(2 * r + 1));
+        for (int i = -r; i <= r; ++i) k[std::size_t(i + r)] = float(std::exp(-0.5 * i * i / (radius * radius)));
+        std::vector<float> a(nb), n(nb), a2(nb), n2(nb);
+        for (int y = 0; y < int(bh); ++y)
+            for (int x = 0; x < int(bw); ++x)
+                for (int i = std::max(-r, -x); i <= std::min(r, int(bw) - 1 - x); ++i) {
+                    const std::size_t from = std::size_t(y) * bw + std::size_t(x + i), to = std::size_t(y) * bw + std::size_t(x);
+                    a[to] += k[std::size_t(i + r)] * on[from] * v[from], n[to] += k[std::size_t(i + r)] * on[from];
+                }
+        for (int y = 0; y < int(bh); ++y)
+            for (int x = 0; x < int(bw); ++x)
+                for (int i = std::max(-r, -y); i <= std::min(r, int(bh) - 1 - y); ++i) {
+                    const std::size_t from = std::size_t(y + i) * bw + std::size_t(x), to = std::size_t(y) * bw + std::size_t(x);
+                    a2[to] += k[std::size_t(i + r)] * a[from], n2[to] += k[std::size_t(i + r)] * n[from];
+                }
+        for (std::size_t i = 0; i < nb; ++i) v[i] = n2[i] > 1e-3f ? a2[i] / n2[i] : 0.0f;
+    };
+    std::vector<float> wide = count;  // as smooth as the glow, to compare the two
+    smooth(count, 3.5);
+    smooth(wide, 5.0);
+    smooth(share, 5.0);
+    std::vector<float> crowd;
+    for (std::size_t k = 0; k < nb; ++k)
+        if (on[k] > 0) crowd.push_back(count[k]);
+    std::sort(crowd.begin(), crowd.end());
+    const float few = crowd[crowd.size() * 3 / 20], many = crowd[crowd.size() * 9 / 10];
+    // Under one star in ten boxes there is no saying where they crowd; a sky with stars evenly over it has no band.
+    if (many < 0.1f || many < 1.5f * few) return lift;
+    std::vector<float> crowded(nb), glow(nb), left(nb, 0.0f);
+    for (std::size_t k = 0; k < nb; ++k) crowded[k] = float(std::clamp((double(count[k]) - few) / (many - few), 0.0, 1.5));
+    // How much light comes with the crowd: fitted together with the sky's slope (which the band is part of otherwise),
+    // without the boxes that stand off both (a lamp's haze, a reflection).
+    constexpr int N = SkyShape::kTerms + 1;
+    std::vector<std::uint8_t> use(nb);
+    // Not the edges: the falloff map can be several percent off there, more than the band's light (Dec 17).
+    constexpr double kInner = 0.75;
+    const auto inner = [&](std::size_t k) {
+        return on[k] > 0 && std::fabs((double(k % bw) + 0.5) / bw * 2.0 - 1.0) < kInner &&
+               std::fabs((double(k / bw) + 0.5) / bh * 2.0 - 1.0) < kInner;
+    };
+    for (std::size_t k = 0; k < nb; ++k) use[k] = inner(k);
+    double perCrowd = 0;
+    for (int pass = 0; pass < 6; ++pass) {
+        std::vector<double> AtA(N * N, 0.0), Atb(N, 0.0), co;
+        double row[N];
+        const auto terms = [&](std::size_t k) {
+            const double u = (double(k % bw) + 0.5) / bw * 2.0 - 1.0, v = (double(k / bw) + 0.5) / bh * 2.0 - 1.0;
+            SkyShape::terms(u, v, row);
+            row[N - 1] = (double(wide[k]) - few) / (many - few);
+        };
+        for (std::size_t k = 0; k < nb; ++k) {
+            if (!use[k]) continue;
+            terms(k);
+            for (int i = 0; i < N; ++i) {
+                Atb[std::size_t(i)] += row[i] * double(share[k]);
+                for (int j = 0; j < N; ++j) AtA[std::size_t(i * N + j)] += row[i] * row[j];
+            }
+        }
+        if (!solveLinear(AtA, Atb, N, co)) return lift;
+        perCrowd = co[N - 1];
+        std::vector<float> off;
+        for (std::size_t k = 0; k < nb; ++k) {
+            if (on[k] == 0.0f) continue;
+            terms(k);
+            double fit = 0;
+            for (int i = 0; i < N; ++i) fit += co[std::size_t(i)] * row[i];
+            left[k] = float(double(share[k]) - fit);
+            if (use[k]) off.push_back(std::fabs(left[k]));
+        }
+        std::nth_element(off.begin(), off.begin() + std::ptrdiff_t(off.size() / 2), off.end());
+        const float within = std::max(0.015f, 3.0f * 1.4826f * off[off.size() / 2]);
+        for (std::size_t k = 0; k < nb; ++k) use[k] = inner(k) && std::fabs(left[k]) < within;
+    }
+    if (perCrowd < 0.01) return lift;
+    // The shape is the stars'; the light that is there moves it only so far (a cluster with no glow, a reflection).
+    for (std::size_t k = 0; k < nb; ++k) {
+        const double agree = 1.0 + double(left[k]) / (perCrowd * std::max(0.3, double(crowded[k])));
+        glow[k] = float(perCrowd * std::pow(double(crowded[k]), 1.6) * std::clamp(agree, 0.5, 1.2));
+    }
+    // Its brightest part goes to the asked level whatever its light: a winter's band is 4 % over the sky, a summer's half
+    // as bright again. One under 3 % gets less, there is little to tell it from what the lens and the air do.
+    std::vector<float> order;
+    for (std::size_t k = 0; k < nb; ++k)
+        if (on[k] > 0) order.push_back(glow[k]);
+    std::nth_element(order.begin(), order.begin() + std::ptrdiff_t(order.size() * 98 / 100), order.end());
+    const double top = order[order.size() * 98 / 100];
+    if (top < 0.005) return lift;
+    const double most = double(strength) * std::min(1.0, top / 0.03);
+    for (std::size_t k = 0; k < nb; ++k) lift[k] = float(1.0 + most * std::min(1.3, glow[k] / top));
+    return lift;
+}
+inline float evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uint32_t H, const float black[4],
                       const std::vector<float> box[4], std::uint32_t bw, std::uint32_t bh, const std::vector<float>& isSky,
                       const double target[4], const double lo[4], const GainGrid& gain, const GainGrid& falloff,
-                      const SkyShape& shape) {
+                      const SkyShape& shape, float milkyWay = 0.0f) {
     const std::uint32_t W2 = W / 2, H2 = H / 2;
     const std::size_t nb = std::size_t(bw) * bh;
     // The sky's level per colour, box by box: the curve times the share the box is off it, from the sky boxes around.
@@ -288,26 +441,47 @@ inline void evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uin
     // X14U: the sky's own noise, from the pixels against their surroundings. The limit for a star was 12 % of the sky's
     // light, which took the faint ones away: on the user's Dec 17 run (20 frames) stars of 5 to 8 times the noise kept
     // 17 % of their light, with this 61 %, at the same noise in the sky.
-    std::vector<float> devs;
+    // Dec 30 (user: "less visible stars close to the lights"): by parts of the sky, not one for the whole. Beside a lamp
+    // the sky is brighter and its noise a smaller share of it.
+    const auto standsOut = [&](std::uint32_t qx, std::uint32_t qy, double& sumS) {
+        const double cx = 2.0 * qx + 1.0, cy = 2.0 * qy + 1.0;
+        double sumV = 0, around = 0;
+        sumS = 0;
+        for (int p = 0; p < 4; ++p) {
+            const std::uint32_t x = 2 * qx + std::uint32_t(p & 1), y = 2 * qy + std::uint32_t(p >> 1);
+            const double g = gain.empty() ? 1.0 : double(gain.at(p, x, y));
+            sumV += (double(cfa[std::size_t(y) * W + x]) - double(black[p])) * g;
+            around += double(gridAt(fine[p], fw, fh, double(W2) / fw, double(H2) / fh, qx + 0.5, qy + 0.5)) * g;
+            sumS += std::max(1.0, double(gridAt(sky[p], bw, bh, double(W) / bw, double(H) / bh, cx, cy)));
+        }
+        return sumV - around;
+    };
+    constexpr std::uint32_t kPart = 8;  // boxes
+    const std::uint32_t tw = std::max(1u, bw / kPart), th = std::max(1u, bh / kPart);
+    std::vector<std::vector<float>> parts(std::size_t(tw) * th);
+    std::vector<float> all;
     for (std::uint32_t qy = 3; qy < H2; qy += 5)
         for (std::uint32_t qx = 3; qx < W2; qx += 5) {
-            const double cx = 2.0 * qx + 1.0, cy = 2.0 * qy + 1.0;
-            if (gridAt(isSky, bw, bh, double(W) / bw, double(H) / bh, cx, cy) < 0.9f) continue;
-            double sumV = 0, sumS = 0, around = 0;
-            for (int p = 0; p < 4; ++p) {
-                const std::uint32_t x = 2 * qx + std::uint32_t(p & 1), y = 2 * qy + std::uint32_t(p >> 1);
-                const double g = gain.empty() ? 1.0 : double(gain.at(p, x, y));
-                sumV += (double(cfa[std::size_t(y) * W + x]) - double(black[p])) * g;
-                around += double(gridAt(fine[p], fw, fh, double(W2) / fw, double(H2) / fh, qx + 0.5, qy + 0.5)) * g;
-                sumS += std::max(1.0, double(gridAt(sky[p], bw, bh, double(W) / bw, double(H) / bh, cx, cy)));
-            }
-            devs.push_back(float(std::fabs(sumV - around) / sumS));
+            if (gridAt(isSky, bw, bh, double(W) / bw, double(H) / bh, 2.0 * qx + 1.0, 2.0 * qy + 1.0) < 0.9f) continue;
+            double light;
+            const float dev = float(std::fabs(standsOut(qx, qy, light)) / light);
+            parts[std::size_t(std::min(th - 1, qy * th / H2)) * tw + std::min(tw - 1, qx * tw / W2)].push_back(dev);
+            all.push_back(dev);
         }
-    double sigma = kStandsOut / kStarSigmas;
-    if (devs.size() > 200) {
-        std::nth_element(devs.begin(), devs.begin() + std::ptrdiff_t(devs.size() / 2), devs.end());
-        sigma = std::clamp(1.4826 * double(devs[devs.size() / 2]), 0.0025, sigma);
-    }
+    const auto spread = [&](std::vector<float>& d, double fallback) {
+        if (d.size() <= 200) return fallback;
+        std::nth_element(d.begin(), d.begin() + std::ptrdiff_t(d.size() / 2), d.end());
+        return std::clamp(1.4826 * double(d[d.size() / 2]), 0.0025, kStandsOut / kStarSigmas);
+    };
+    const double sigmaAll = spread(all, kStandsOut / kStarSigmas);
+    std::vector<float> sigmas(parts.size());
+    // Only ever lower: a part with more noise keeps the faint stars it had.
+    for (std::size_t i = 0; i < parts.size(); ++i) sigmas[i] = float(std::min(spread(parts[i], sigmaAll), sigmaAll));
+    const auto sigmaAt = [&](double cx, double cy) {
+        return std::max(0.0025, double(gridAt(sigmas, tw, th, double(W) / tw, double(H) / th, cx, cy)));
+    };
+    const std::vector<float> lift = milkyWay > 0 ? milkyWayLift(W2, H2, box, bw, bh, isSky, gain, falloff, shape, standsOut, sigmaAt, milkyWay)
+                                                  : std::vector<float>(nb, 1.0f);
     for (std::uint32_t qy = 0; qy < H2; ++qy)
         for (std::uint32_t qx = 0; qx < W2; ++qx) {
             double v[4], s[4], g[4], sumV = 0, sumS = 0;
@@ -331,18 +505,20 @@ inline void evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uin
                 around += double(gridAt(fine[p], fw, fh, double(W2) / fw, double(H2) / fh, qx + 0.5, qy + 0.5)) * g[p];
             // Only what is smaller than a block of 8 is a star, the rest a cloud or the moon.
             const double wide = around / sumS, point = r - std::max(wide, 1.0);
-            const double seen = std::clamp(point / (kStarSigmas * sigma) - 0.6, 0.0, 1.0);
+            const double seen = std::clamp(point / (kStarSigmas * sigmaAt(cx, cy)) - 0.6, 0.0, 1.0);
+            const double glow = gridAt(lift, bw, bh, double(W) / bw, double(H) / bh, cx, cy);
             const double star = point > 0 ? seen * seen * (3 - 2 * seen) * point / r : 0.0;
             const double cloud = std::max(0.0, std::min(r, wide) - 1.0 - kStandsOut) / std::max(r, 1e-6);
             for (int p = 0; p < 4; ++p) {
                 // What stands out comes back in its own colour: a cloud less the sky's blue turned green and yellow.
                 const double held = std::clamp(v[p] / s[p], 0.0, 1.0 + 2 * kStandsOut);
-                const double out = w * (target[p] * held + (star + cloud) * std::max(0.0, v[p])) + (1.0 - w) * v[p] * ground;
+                const double out = w * (target[p] * held * glow + (star + cloud) * std::max(0.0, v[p])) + (1.0 - w) * v[p] * ground;
                 const std::uint32_t x = 2 * qx + std::uint32_t(p & 1), y = 2 * qy + std::uint32_t(p >> 1);
                 cfa[std::size_t(y) * W + x] =
                     std::uint16_t(std::clamp(std::lround(out / g[p] + double(black[p])), 0L, 65535L));
             }
         }
+    return *std::max_element(lift.begin(), lift.end()) - 1.0f;
 }
 // Dec 10: `color` (0..1) how much of the sky's own colour stays: 1 = its hue kept (as on Dec 9), 0 = neutral grey
 // after white balance (wb: the JPEG's gains per 2x2 position, green = 1); the default 0.3 follows the user's own
@@ -351,7 +527,7 @@ inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, 
                               const std::vector<float>& stackMask, float level,
                               const std::vector<std::pair<float, float>>& skyStarsPlane, const float wb[4] = nullptr,
                               float color = 1.0f, const GainGrid& gain = GainGrid{}, const GainGrid& falloff = GainGrid{},
-                              bool evenOut = false) {
+                              bool evenOut = false, float milkyWay = 0.0f) {
     DarkenReport rep;
     const std::uint32_t W2 = W / 2, H2 = H / 2;
     constexpr std::uint32_t kBox = 32;
@@ -467,7 +643,7 @@ inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, 
         window(1, mean);
     }
     if (evenSky) {
-        evenNight(cfa, W, H, black, box, bw, bh, isSky, target, lo, gain, falloff, shape);
+        rep.milkyWay = evenNight(cfa, W, H, black, box, bw, bh, isSky, target, lo, gain, falloff, shape, milkyWay);
         rep.applied = true;
         return rep;
     }

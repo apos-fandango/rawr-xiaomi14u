@@ -398,6 +398,66 @@ int main() {
         check(at(720, 250, 1) > 1.5 * most[1], "even night: the cloud is seen");
     }
 
+    // The Milky Way (Dec 30, user): a band 5 % brighter than the sky where faint stars crowd comes out bright; a glow as
+    // strong with no more stars in it (a lamp's reflection) doesn't; nor does any glow under stars spread evenly.
+    for (const bool crowding : {true, false}) {
+        constexpr std::uint32_t w = 4096, h = 3072;
+        const float blk[4] = {4096, 4096, 4096, 4096}, wbp[4] = {1.8f, 1.0f, 1.0f, 2.3f};
+        std::vector<float> flat(17 * 13, 1.0f);
+        rawr::astro_stack::detail::GainGrid lens;
+        lens.cols = 17, lens.rows = 13, lens.width = w, lens.height = h;
+        for (auto& g : lens.g) g = &flat;
+        std::normal_distribution<double> grain(0.0, 0.03);
+        std::uniform_real_distribution<double> any(0.0, 1.0);
+        const auto band = [](double x, double y) {
+            const double d = (x - 1400.0 - 0.35 * y) / 400.0;
+            return std::exp(-0.5 * d * d);
+        };
+        const auto ghost = [](double x, double y) {
+            const double d2 = ((x - 3300) * (x - 3300) + (y - 840) * (y - 840)) / (150.0 * 150.0);
+            return std::exp(-0.5 * d2);
+        };
+        std::vector<double> light(std::size_t(w) * h);
+        for (std::uint32_t y = 0; y < h; ++y)
+            for (std::uint32_t x = 0; x < w; ++x)
+                light[std::size_t(y) * w + x] =
+                    1200.0 * std::exp(0.6 * y / h) * (1.0 + 0.05 * band(x, y) + 0.05 * ghost(x, y) + grain(rng));
+        for (int i = 0; i < 24000; ++i) {
+            const double x = 8 + any(rng) * (w - 16), y = 8 + any(rng) * (h - 16);
+            if (any(rng) > (crowding ? 0.12 + 0.88 * band(x, y) : 0.4)) continue;
+            const std::uint32_t cx = std::uint32_t(x) & ~1u, cy = std::uint32_t(y) & ~1u;
+            const double star = 500 + 900 * any(rng);
+            for (std::uint32_t dy = 0; dy < 2; ++dy)
+                for (std::uint32_t dx = 0; dx < 2; ++dx) light[std::size_t(cy + dy) * w + cx + dx] += star;
+        }
+        std::vector<std::uint16_t> cfa(light.size());
+        for (std::uint32_t y = 0; y < h; ++y)
+            for (std::uint32_t x = 0; x < w; ++x)
+                cfa[std::size_t(y) * w + x] = std::uint16_t(
+                    std::lround(4096 + light[std::size_t(y) * w + x] / wbp[(y & 1) * 2 + (x & 1)]));
+        const std::vector<float> mask(std::size_t(w / 2) * (h / 2), 1.0f);
+        auto dark = cfa, lit = cfa;
+        rawr::astro_stack::detail::skyDarken(dark, w, h, blk, mask, 0.1f, {}, wbp, 0.3f, lens, lens, true);
+        const auto rep = rawr::astro_stack::detail::skyDarken(lit, w, h, blk, mask, 0.1f, {}, wbp, 0.3f, lens, lens, true, 8.0f);
+        const auto level = [&](const std::vector<std::uint16_t>& c, std::uint32_t x0, std::uint32_t y0) {
+            std::vector<double> v;
+            for (std::uint32_t y = y0; y < y0 + 80; y += 2)
+                for (std::uint32_t x = x0; x < x0 + 80; x += 2) v.push_back(double(c[std::size_t(y) * w + x + 1]) - 4096);
+            std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 2), v.end());
+            return v[v.size() / 2];
+        };
+        const double inBand = level(lit, 1898, 1480) / level(dark, 1898, 1480), onGhost = level(lit, 3260, 800) / level(dark, 3260, 800),
+                     away = level(lit, 3400, 2200) / level(dark, 3400, 2200);
+        std::printf("  milky way, stars %s: found %.1f, band x%.1f, reflection x%.1f, away x%.1f\n",
+                    crowding ? "crowded" : "even", double(rep.milkyWay), inBand, onGhost, away);
+        if (crowding) {
+            check(inBand > 5.0 && inBand < 12.0, "milky way: the band comes out");
+            check(onGhost < 1.7 && away < 1.7, "milky way: a reflection and the empty sky stay dark");
+        } else {
+            check(rep.milkyWay == 0.0f, "milky way: none where the stars are spread evenly");
+        }
+    }
+
     // No sky motion: no look.
     kRotDegPerFrame = 0.0;
     frames.clear();

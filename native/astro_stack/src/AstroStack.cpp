@@ -1076,15 +1076,17 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                 for (auto& g : falloff.g) g = &share;
             }
             const auto d = skyDarken(result.lookCfa, W, H, blackOut, mask, cfg.lookSkyLevel, starsPlane, cfg.wbGains,
-                                     cfg.lookSkyColor, gain, falloff, cfg.lookEven);
+                                     cfg.lookSkyColor, gain, falloff, cfg.lookEven, cfg.lookMilkyWay);
             result.lookBoxes = d.boxes;
             result.lookEvened = d.applied && d.flattened;
+            result.lookMilkyWay = d.milkyWay;
             result.lookDegree = d.applied ? 0 : -1;
             result.lookApplied = d.applied ? 1.0f : 0.0f;
             if (!d.applied) std::vector<std::uint16_t>().swap(result.lookCfa);
-            say(fmt("ASTRO_LOOK mode=global boxes=%u skyGreen=%.1f skyLevel=%.2f skyColor=%.2f flat=%d applied=%d even=%d",
+            say(fmt("ASTRO_LOOK mode=global boxes=%u skyGreen=%.1f skyLevel=%.2f skyColor=%.2f flat=%d applied=%d even=%d "
+                    "milkyWay=%.1f",
                     d.boxes, double(d.levelGreen), double(cfg.lookSkyLevel), double(cfg.lookSkyColor),
-                    gain.empty() ? 0 : 1, d.applied ? 1 : 0, d.flattened ? 1 : 0));
+                    gain.empty() ? 0 : 1, d.applied ? 1 : 0, d.flattened ? 1 : 0, double(d.milkyWay)));
         } else {
         const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, mask, cfg.lookSkyLevel, starsPlane);
         result.lookBoxes = look.boxes;

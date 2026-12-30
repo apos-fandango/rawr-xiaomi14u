@@ -84,6 +84,9 @@ struct Config {
     // The sky at one level all over, whatever its own slope (Look.h, evenNight). Only with gains that are the lens's
     // measured falloff (BuiltinFalloff.h): the sky's own shape is fitted with the lens's taken out.
     bool lookEven = false;
+    // With lookEven: the Milky Way's glow brought back, its brightest part this many times the even sky's level brighter
+    // (Look.h, milkyWayLift). 0 = evened out with the sky.
+    float lookMilkyWay = 0.0f;
     float wbGains[4] = {1, 1, 1, 1};
     // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate.
     float minSkyMotionPx = 4.0f;
@@ -129,6 +132,7 @@ struct Result {
     std::vector<std::uint16_t> lookCfa;
     std::uint32_t lookBoxes = 0;
     bool lookEvened = false;  // the sky's own slope was taken out (Config::lookEven)
+    float lookMilkyWay = 0;   // what it came out as (Config::lookMilkyWay)
     int lookDegree = -1;
     float lookGradient = 0;
     float lookApplied = 0;  // mean correction weight over the frame
