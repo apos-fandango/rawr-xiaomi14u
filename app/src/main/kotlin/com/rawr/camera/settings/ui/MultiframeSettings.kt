@@ -63,7 +63,7 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
                 SettingsSwitchRow(
                     title = "Rexture Native RGB",
                     checked = state.values.multiframeRextureNativeRgb,
-                    supportingText = "JPEG only. Uses Rexture's own merged colour instead of the Demosaic setting. DNG unchanged.",
+                    supportingText = "JPEG only. Uses Rexture's own merged colour instead of the Demosaic setting: no dots in dark, warm light. Off keeps slightly more of the finest detail in dim light. DNG unchanged.",
                     enabled = enabled
                 ) { dispatch.invoke(SetMultiframeRextureNativeRgb(it)) }
                 SettingDivider()

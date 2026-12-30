@@ -109,9 +109,10 @@ object HelpEntries {
         ), null, listOf("dial", "drum", "mode", "modes", "pasm", "m s a i", "manual", "auto", "priority", "mode strip", "close", "x")),
         e("merges", HelpTopic.Shooting, "Merges: Rexture and HDR+", listOf("PROCESSING"), listOf(
             "Merging several frames lowers noise and keeps highlights. Rexture keeps fine texture and grain natural; HDR+ Quality is the classic merge. More frames give a cleaner result but take longer; single frame is fastest.",
-            "With a shutter longer than the viewfinder's (a few seconds and up), the frames are taken after the press, one after another, so 30 frames at 30 s take 15 minutes. While they are taken the shutter shows a stop square: press it to stop, and the frames already taken are merged."
+            "With a shutter longer than the viewfinder's (a few seconds and up), the frames are taken after the press, one after another, so 30 frames at 30 s take 15 minutes. While they are taken the shutter shows a stop square: press it to stop, and the frames already taken are merged.",
+            "Rexture Native RGB (on) makes the JPEG straight from the merged colours. Off, the Demosaic setting builds the colours again, which can leave fine grey dots in dark places under warm lamps but keeps slightly more of the finest detail in dim light. In good light the two look the same. The DNG doesn't change. Settings → Multiframe → Rexture Native RGB."
         ), "Merge and frame count beside the shutter.",
-            listOf("rexture", "hdr+", "frames", "multi frame", "noise", "merge")),
+            listOf("rexture", "hdr+", "frames", "multi frame", "noise", "merge", "native rgb", "dots", "grain", "demosaic")),
         e("50mp", HelpTopic.Shooting, "50 MP and 25 MP", listOf("LENS"), listOf(
             "The 1x, 0.5x and 3x can take real full-size 50 MP RAW. It looks about as detailed as 12 MP at normal size but cleaner when you crop or print. \"25\" keeps a 50 MP DNG and scales the JPEG to 25 MP. Film simulation works on 50 / 25 MP shots too.",
             "With 50 MP on, the lens can run in its 50 MP mode the whole time in Photo: the viewfinder and autofocus stay live and the shutter takes the 50 MP photo at once, merges included. The phone warms faster in this mode; turn 50 MP off when you don't need it. Video, Burst, Pano and Night always use the normal 12 MP mode.",

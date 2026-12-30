@@ -416,6 +416,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
                     // v38 -> v39 (X14U): peaking, RAW highlights and tonemap shadows start off; existing installs
                     // and older backups turn them off once (they can be turned on again).
                     38 -> migrateV38OverlaysOff(values)
+                    // v39 -> v40 (X14U): Rexture Native RGB starts on; existing installs, presets and older backups
+                    // turn it on once (it can be turned off again).
+                    39 -> migrateV39NativeRgbOn(values)
                     else -> {
                         return defaults
                     }
@@ -1097,7 +1100,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
 
     private companion object {
         const val LEGACY_SCHEMA_VERSION = 0
-        const val CURRENT_SCHEMA_VERSION = 39
+        const val CURRENT_SCHEMA_VERSION = 40
     }
 
     private object Keys {

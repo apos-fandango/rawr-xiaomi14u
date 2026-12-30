@@ -824,12 +824,16 @@ data class SettingsValues(
     /** Unsaved edits of the film presets that are not selected, by preset id; the selected one's live in [filmSimLook]. */
     val filmDrafts: Map<String, FilmSimLook> = emptyMap(),
     val multiframeBaseFrameMode: MultiframeBaseFrameMode = MultiframeBaseFrameMode.Sharpest,
-    // Rexture only: render the JPEG from the merged RGB (no re-mosaic, no demosaic setting). The DNG is unaffected. Off by
-    // default in X14U (upstream #158 turns it on): with site chroma it is as clean and sharp as re-mosaic + AMaZE and ~210 ms faster per 12 MP capture.
     // Merges' chroma-only denoise (JPEG). X14U (Dec 16): #218's measured chroma denoise behind the merge's own switch
     // again; Image > Denoise (wavelet) stays for single frames. Off by default.
     val multiframeChromaDenoise: Boolean = false,
-    val multiframeRextureNativeRgb: Boolean = false,
+    /**
+     * Rexture only: render the JPEG from the merged RGB (no re-mosaic, no demosaic setting). The DNG is unaffected. On since
+     * Dec 30, as upstream #158: under warm light blue is almost nothing in the RAW, and AMaZE on the merged mosaic turned the
+     * blue photosites' noise into grey dots on every second pixel. On the user's pairs those are gone; the finest detail is
+     * 8 % lower at ISO 800 in a dim room and the same (99 %) in daylight. Also ~210 ms faster per 12 MP capture.
+     */
+    val multiframeRextureNativeRgb: Boolean = true,
     /** Rexturation (Rexture's detail fit, native rx_fit pass; off by default in X14U, upstream #158 has it on): merged image, so it is in the DNG and the JPEG. */
     val multiframeRextureDetailRestore: Boolean = false,
     val multiframeRextureGrain: MultiframeRextureGrain = MultiframeRextureGrain.Full,

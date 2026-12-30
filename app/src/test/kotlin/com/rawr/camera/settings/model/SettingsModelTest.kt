@@ -745,7 +745,7 @@ class SettingsModelTest {
         var persisted: SettingsValues? = null
         val controller = PersistentSettingsController(onValuesChanged = { persisted = it })
         assertEquals(MultiframeRextureGrain.Full, controller.state.value.values.multiframeRextureGrain)
-        assertEquals(false, controller.state.value.values.multiframeRextureNativeRgb)
+        assertEquals(true, controller.state.value.values.multiframeRextureNativeRgb)
 
         controller.dispatch(SetMultiframeRextureGrain(MultiframeRextureGrain.Even))
 

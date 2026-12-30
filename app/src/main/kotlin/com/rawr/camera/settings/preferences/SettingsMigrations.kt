@@ -39,3 +39,8 @@ internal fun migrateV37LensShadingDefaults(values: com.rawr.camera.settings.mode
 internal fun migrateV38OverlaysOff(values: com.rawr.camera.settings.model.SettingsValues) = values.copy(
     armedOverlays = emptySet()
 )
+
+/** X14U: Rexture Native RGB is on by default (Dec 30); existing installs, presets and backups adopt it once. */
+internal fun migrateV39NativeRgbOn(values: com.rawr.camera.settings.model.SettingsValues) = values.copy(
+    multiframeRextureNativeRgb = true
+)
