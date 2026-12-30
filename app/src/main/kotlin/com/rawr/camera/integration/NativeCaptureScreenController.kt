@@ -1119,6 +1119,7 @@ class NativeCaptureScreenController(
         val priorIso = p.isoValues[current.exposureControl.requestedIsoId]
         nightJob = scope.launch {
             nightEnqueued = false
+            coordinator.setAstroMilkyWay(com.rawr.camera.night.NightSettings.milkyWay.strength)
             com.rawr.camera.night.NightRun.arm(shot, android.os.SystemClock.uptimeMillis())
             try {
                 // The focus view's longer viewfinder frames end here: the probe and the run expect the 1/5 s cap

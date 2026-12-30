@@ -32,6 +32,7 @@
 #include "capture/multiframe/MultiframeQueueHelpers.h"
 #include "capture/multiframe/RzslCaptureWriter.h"
 #include "capture/multiframe/StripMerge.h"
+#include "capture/multiframe/mfsr/AstroMilkyWay.h"
 #include "capture/multiframe/mfsr/MergeMemory.h"
 #include "capture/multiframe/mfsr/MergeProcessor.h"
 #include "capture/persistence/CaptureJob.h"
@@ -789,8 +790,8 @@ void MfsrCaptureJob::runStages(Published& published) {
                     // The sky's own slope (a glow at the horizon, dawn) goes too (Look.h, evenNight); 0 = one level taken off.
                     char prop[PROP_VALUE_MAX] = {};
                     cfg.lookEven = !(__system_property_get("debug.rawr.astro_even", prop) > 0 && prop[0] == '0');
-                    // The Milky Way brought out of the even sky (Look.h, milkyWayLift): 0..20 times its level, 0 = off.
-                    cfg.lookMilkyWay = 8.0f;
+                    // The Milky Way brought out of the even sky (Astro > MILKY WAY); the property 0..20 for trying others.
+                    cfg.lookMilkyWay = gAstroMilkyWay.load(std::memory_order_relaxed);
                     if (__system_property_get("debug.rawr.astro_milkyway", prop) > 0) {
                         char* end = nullptr;
                         const float v = std::strtof(prop, &end);

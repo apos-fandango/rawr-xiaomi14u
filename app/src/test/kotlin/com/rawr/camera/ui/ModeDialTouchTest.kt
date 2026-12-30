@@ -113,6 +113,30 @@ class ModeDialTouchTest {
         compose.runOnIdle { assertEquals(2, chosen.size) }
     }
 
+    /** Dec 30: Stars' row with MILKY WAY, its choices under it; nothing cut off or touching (looked at in the picture). */
+    @Test fun starsRowWithMilkyWay() {
+        val levels = com.rawr.camera.night.NightSettings.MilkyWay.entries
+        compose.setContent {
+            Column(Modifier.background(Color(0xFF101010))) {
+                listOf(ControlSurfaceStyle.Basic, ControlSurfaceStyle.Classic).forEach { style ->
+                    Stage(style) {
+                        Column {
+                            listOf(Orientation.Portrait, Orientation.Landscape).forEach { o ->
+                                X14uStarsRowSample(o, selected = o == Orientation.Landscape, Modifier.fillMaxWidth().height(56.dp))
+                                Box(Modifier.fillMaxWidth().height(20.dp))
+                            }
+                            Box(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp)) {
+                                X14uEditorView(X14uEditor.Chips(levels.map { it.label }, 2) {}, Orientation.Portrait)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        shot("stars-row")
+        levels.forEach { assertEquals(2, compose.onAllNodesWithContentDescription(it.label).fetchSemanticsNodes().size, it.label) }
+    }
+
     @Test fun turningChoosesOnlyWhereItStops() {
         val chosen = dial()
         node.performTouchInput {

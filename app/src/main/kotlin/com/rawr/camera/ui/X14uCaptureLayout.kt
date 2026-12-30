@@ -248,6 +248,7 @@ private fun NightIconChip(kind: String) {
 }
 private const val NIGHT_SS_KEY = "night_ss"
 private const val NIGHT_ISO_KEY = "night_iso"
+private const val NIGHT_MW_KEY = "night_milky_way"
 private const val NIGHT_VF_KEY = "night_vf"
 private fun nightShutterLabel(s: Double): String =
     if (s >= 1.0) "${s.roundToInt()}″" else "1/${(1.0 / s).roundToInt()}"
@@ -378,6 +379,22 @@ private data class X14uCell(
     /** Dec 29 (FOCUS): a tap holds focus until then ([tapHoldText]): the time left in the accent in place of the value. */
     val holdEndMs: Long = 0L
 )
+
+/** Astro's MILKY WAY in the exposure row; the soft accent when it isn't on its default, as VIEW. */
+private fun milkyWayCell(): X14uCell {
+    val now = com.rawr.camera.night.NightSettings.milkyWay
+    return X14uCell(NIGHT_MW_KEY, now.label, "MILKY WAY", changed = now != com.rawr.camera.night.NightSettings.MilkyWay.Medium)
+}
+
+/** Stars' row as it is widest, for the drawing test. */
+@Composable
+internal fun X14uStarsRowSample(orientation: Orientation, selected: Boolean, modifier: Modifier) = X14uCellRow(
+    listOf(
+        X14uCell(NIGHT_SS_KEY, "8 s", "SHUTTER", locked = true), X14uCell(NIGHT_ISO_KEY, "3200", "ISO", locked = true),
+        X14uCell("af", "1.6 m", "★ FOCUS"), X14uCell("wb", "3500K", "WB", labelSuffix = "−7G"),
+        X14uCell(NIGHT_VF_KEY, "AUTO", "VIEW", labelSuffix = "1/5"), milkyWayCell()
+    ), NIGHT_MW_KEY.takeIf { selected }, orientation, modifier, upright = true
+) {}
 
 /** What the control area shows for the selected cell. */
 internal sealed interface X14uEditor {
@@ -1790,7 +1807,9 @@ internal fun X14uCaptureLayout(
                         changed = view != com.rawr.camera.night.NightSettings.StarView.Auto,
                         labelSuffix = if (view == com.rawr.camera.night.NightSettings.StarView.Off) null
                             else com.rawr.camera.night.NightSettings.focusViewLabel(com.rawr.camera.night.NightSettings.focusViewMs))
-                    else null
+                    else null,
+                    // Dec 30 (user): only Stars makes the sky this is about; Star trails doesn't.
+                    if (nightPlanAsked == com.rawr.camera.night.NightPlan.Astro) milkyWayCell() else null
                 )
             } else if (night) {
                 // Motion (Dec 4, user): auto exposure; the plan sets shutter and ISO (shown in the viewfinder), so the
@@ -1807,6 +1826,12 @@ internal fun X14uCaptureLayout(
                 else if (key == "af" && astroLock) nightFocusRuler(state, nightAskedD, setNightFocus)
                 else if (key == NIGHT_SS_KEY || key == NIGHT_ISO_KEY) X14uEditor.Message(
                     "${nightShot?.plan?.label ?: "Astro"} sets its frames: ${nightShot?.let { nightShutterLabel(it.frameShutterS) } ?: "–"} at ISO ${nightShot?.iso ?: "–"}, ${if (com.rawr.camera.night.NightPlanner.isSkyTele(state.selectedLensId)) "f/1.8" else "f/1.63"}")
+                else if (key == NIGHT_MW_KEY) {
+                    val levels = com.rawr.camera.night.NightSettings.MilkyWay.entries
+                    X14uEditor.Chips(levels.map { it.label }, levels.indexOf(com.rawr.camera.night.NightSettings.milkyWay)) { i ->
+                        com.rawr.camera.night.NightSettings.chooseMilkyWay(levels[i])
+                    }
+                }
                 else if (key == NIGHT_VF_KEY) {
                     // STAR VIEW (Dec 23): AUTO / ON / OFF, then the star view's frame time (not for OFF).
                     val views = com.rawr.camera.night.NightSettings.StarView.entries
@@ -4552,8 +4577,9 @@ private fun X14uCellView(
                 Text(
                     cell.label,
                     fontFamily = X14uFont,
-                    // SHUTTER with its mark is wider than a turned cell, or one of seven: a little smaller there.
-                    fontSize = dpText(if ((turned || compact) && cell.label.length == 7 && (cell.auto || cell.locked)) 9.4f else 10.5f),
+                    // SHUTTER with its mark and MILKY WAY are wider than a turned cell, or one of seven: a little smaller there.
+                    fontSize = dpText(if ((turned || compact) && (cell.label.length > 7 ||
+                            cell.label.length == 7 && (cell.auto || cell.locked))) 9.4f else 10.5f),
                     lineHeight = dpText(12f),
                     maxLines = 1,
                     // A label too long for its cell loses its last word; what is left stays under the value.

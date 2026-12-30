@@ -30,6 +30,7 @@
 #include "camera/CameraVideoCapabilities.h"
 #include "camera/NativeCameraController.h"
 #include "capture/CaptureRequest.h"
+#include "capture/multiframe/mfsr/AstroMilkyWay.h"
 #include "capture/single/TrailsSession.h"
 #include "color/DcpProfile.h"
 #include "diagnostics/logging/RuntimeTraceRecorder.h"
@@ -429,6 +430,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreview
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setHotPixelLevel(JNIEnv*, jobject,
                                                                                                         jint level) {
     rawrcam::develop::gHotPixelLevel.store(static_cast<int>(level), std::memory_order_relaxed);
+}
+// X14U (Dec 30): Astro > MILKY WAY, how bright its band comes out in the Stars JPEG (0 = off).
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setAstroMilkyWay(JNIEnv*, jobject,
+                                                                                                        jfloat strength) {
+    rawrcam::capture::multiframe::gAstroMilkyWay.store(float(strength), std::memory_order_relaxed);
 }
 // X14U (Dec 28): Settings → Image → Highlights → Keep bright areas, for the Photo viewfinder (a photo has it in its recipe).
 extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_integration_NativePreviewEngine_setKeepBrightAreas(JNIEnv*, jobject,

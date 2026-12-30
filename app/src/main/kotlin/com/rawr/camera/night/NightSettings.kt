@@ -90,6 +90,7 @@ object NightSettings {
         trailsVideo = p.getBoolean("trails_video", false)
         focusViewMs = p.getInt("focus_view_ms", FOCUS_VIEW_DEFAULT_MS).takeIf { it in FOCUS_VIEW_MS } ?: FOCUS_VIEW_DEFAULT_MS
         starView = p.getString("star_view", null)?.let { n -> StarView.entries.firstOrNull { it.name == n } } ?: StarView.Auto
+        milkyWay = p.getString("milky_way", null)?.let { n -> MilkyWay.entries.firstOrNull { it.name == n } } ?: MilkyWay.Medium
         // Dec 11: Motion hidden in releases (X14uModeOrder.motionEnabled): a saved Motion opens Night instead.
         val family = p.getString("family", null)?.let { n -> NightFamily.entries.firstOrNull { it.name == n } }
             ?.takeIf { it != NightFamily.Motion || com.rawr.camera.ui.X14uModeOrder.motionEnabled } ?: NightFamily.Sky
@@ -136,6 +137,20 @@ object NightSettings {
     fun chooseStarView(v: StarView) {
         starView = v
         prefs?.edit()?.putString("star_view", v.name)?.apply()
+    }
+
+    /**
+     * Stars' MILKY WAY (Dec 30, user): how bright its band comes out of the even sky in the JPEG. [strength]: its
+     * brightest part, in times the sky's level (native/astro_stack Look.h, milkyWayLift).
+     */
+    enum class MilkyWay(val label: String, val strength: Float) {
+        Off("OFF", 0f), Gentle("GENTLE", 4f), Medium("MEDIUM", 8f), Strong("STRONG", 13f)
+    }
+    var milkyWay by androidx.compose.runtime.mutableStateOf(MilkyWay.Medium)
+        private set
+    fun chooseMilkyWay(v: MilkyWay) {
+        milkyWay = v
+        prefs?.edit()?.putString("milky_way", v.name)?.apply()
     }
 
     fun focusViewLabel(ms: Int): String = if (ms >= 1000) "${ms / 1000} s" else "1/${1000 / ms}"
