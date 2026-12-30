@@ -1,6 +1,8 @@
 // A coloured light bright enough to blow all three channels in its middle. The fully blown pixels may not come out darker
 // than the ones beside them that kept a channel (pale blue patches inside white buttons, photo of Dec 29 19:41), a light
 // must not turn pink, and a white lamp stays at the level it had.
+// Also areas with red left, or red and blue: a sea among warm stone must not turn purple (photo of Dec 30 11:44), and what
+// the guide already has right must stay exactly so.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -176,6 +178,31 @@ bool light(VulkanTestContext& vk, const std::string& directory, bool preview, co
               << ", middle " << middle << '\n';
     return good;
 }
+// An even area of [color] (its real, unclipped values) with [guide] as the colour from around it, at two lens shadings.
+bool area(VulkanTestContext& vk, const std::string& directory, bool preview, const char* name, const Rgb& color,
+          const Rgb& guide, bool guideIsRight) {
+    const unsigned scale = preview ? 1 : 2, M = N / scale;
+    bool good = true;
+    for (const float shading : {1.f, 2.f}) {
+        std::vector<float> pixels(N * N * 4, 1.f);
+        uint16_t state = 0;
+        for (unsigned k = 0; k < 3; ++k)
+            if (color[k] >= kCeilings[k]) state |= uint16_t(k == 0 ? 1 : k == 1 ? 6 : 8);
+        for (size_t i = 0; i < pixels.size(); ++i)
+            if (i % 4 < 3) pixels[i] = std::min(color[i % 4], kCeilings[i % 4]) * shading;
+        const auto out = apply(vk, directory, preview, pixels, std::vector<uint16_t>(size_t(M) * M, state), guide);
+        const float* p = &out[(size_t(N / 2) * N + N / 2) * 4];
+        const Rgb v{p[0] / shading, p[1] / shading, p[2] / shading};
+        float error = 0;
+        for (int k = 0; k < 3; ++k) error = std::max(error, std::abs(v[k] / color[k] - 1.f));
+        const float pink = std::min(v[0], v[2]) / v[1];
+        const bool fine = guideIsRight ? error < .005f : pink < 1.f && std::abs(v[0] / color[0] - 1.f) < .005f;
+        std::cout << (fine ? "ok   " : "BAD  ") << (preview ? "viewfinder " : "photo      ") << name << " x" << shading << ": "
+                  << v[0] << ' ' << v[1] << ' ' << v[2] << ", real " << color[0] << ' ' << color[1] << ' ' << color[2] << '\n';
+        good &= fine;
+    }
+    return good;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -190,6 +217,15 @@ int main(int argc, char** argv) {
             good &= light(vk, argv[1], preview, "green sign", {.2f, 1.f, .35f});
             good &= light(vk, argv[1], preview, "warm lamp", {1.f, .70f, .30f});
             good &= light(vk, argv[1], preview, "white lamp", {1.f, 1.f, 1.f});
+            // Green and blue gone, the guide from warm stone: 0.36 / 0.30 / 0.34 on the photo.
+            good &= area(vk, argv[1], preview, "sea among stone", {1.40f, 2.00f, 2.60f}, {.36f, .30f, .34f}, false);
+            good &= area(vk, argv[1], preview, "darker sea among stone", {1.05f, 1.60f, 2.45f}, {.36f, .30f, .34f}, false);
+            // The guide has their own colour: not touched.
+            good &= area(vk, argv[1], preview, "sea beside unblown sea", {1.40f, 2.00f, 2.60f}, {1.40f, 2.00f, 2.60f}, true);
+            good &= area(vk, argv[1], preview, "deep blue lamp", {.45f, 1.05f, 6.f}, {.45f, 1.05f, 6.f}, true);
+            good &= area(vk, argv[1], preview, "violet lamp", {1.90f, 1.05f, 4.2f}, {1.90f, 1.05f, 4.2f}, true);
+            good &= area(vk, argv[1], preview, "orange wall", {1.80f, 1.10f, .40f}, {1.80f, 1.10f, .40f}, true);
+            good &= area(vk, argv[1], preview, "purple flower", {1.80f, 1.02f, 2.10f}, {1.80f, 1.02f, 2.10f}, true);
         }
         return good ? 0 : 1;
     } catch (const std::exception& e) {

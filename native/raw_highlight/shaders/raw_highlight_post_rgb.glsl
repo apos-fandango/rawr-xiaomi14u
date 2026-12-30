@@ -25,6 +25,24 @@ vec3 rawrHighlightNormalizeGuide(vec3 guide, out bool valid) {
     return valid ? guide / sum : vec3(1.0 / 3.0);
 }
 
+// X14U (Dec 30, user's photo: a sea overexposed until only red was left came out purple, coloured by the warm stone and
+// trees beside it). Green and blue gone, red left: when the guide predicts less blue than the sensor measured, it has the
+// wrong colour for this place, and green, clipped first, stayed at its clip level under a far higher blue. Green then goes
+// at least between the red and blue there are (the mean of Inpaint Opposed). A lamp whose own colour is in the guide
+// predicts its blue and stays as it is; where blue is far from clipping (an orange wall) the fit had both channels.
+float rawrHighlightGreen(vec3 recovered, vec3 center, vec3 ceilings, vec3 predicted, vec3 repair) {
+    if (repair.g <= 0.0 || repair.r >= 1.0) return recovered.g;
+    // Clipped green sits at its ceiling times the lens shading, so this is blue's own share of its clip level.
+    float blueLevel = (center.b / ceilings.b) / max(center.g / ceilings.g, 1e-4);
+    float blueNearClip = max(repair.b, smoothstep(0.6, 1.0, blueLevel));
+    float wrongColour = 1.0 - smoothstep(0.85, 1.0, predicted.b / max(center.b, 1e-6));
+    float weight = repair.g * (1.0 - repair.r) * blueNearClip * wrongColour;
+    if (weight <= 0.0) return recovered.g;
+    vec2 roots = pow(max(recovered.rb, vec2(0.0)), vec2(1.0 / 3.0));
+    float between = 0.5 * (roots.x + roots.y);
+    return mix(recovered.g, max(recovered.g, between * between * between), weight);
+}
+
 // ON: continuously fit the propagated chromaticity to channels which still
 // carry sensor detail. Only near-clipped channels are raised; reliable channels
 // are never replaced. This preserves texture from the last surviving channel
@@ -72,6 +90,7 @@ vec3 rawrHighlightRecoverDetailWithRepair(vec3 center, vec3 channelCeilings, vec
     // brightness edges even when the guide describes a neutral highlight.
     vec3 target = max(center, guide * max(fitScale, 0.0));
     vec3 recovered = mix(center, target, repair);
+    recovered.g = rawrHighlightGreen(recovered, center, ceilings, guide * max(fitScale, 0.0), repair);
 
     // Fade continuously to the fully clipped result as the final usable
     // channel approaches clipping; no binary clip contour controls this blend.
