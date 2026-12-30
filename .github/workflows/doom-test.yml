@@ -1,0 +1,79 @@
+name: Rawr Doom test build
+
+# Only on the branch doom/test: Rawr with the hidden game as an app of its own, beside Rawr X14U. Goes away with the merge.
+on:
+  push:
+    branches: ['doom/test']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: doom-test
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 'true'
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools ndk;29.0.14206865 cmake;3.31.6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/opencv/4.10.0-arm64-v8a
+          key: x14u-opencv-4.10.0-arm64-v8a-v1
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: x14u-native
+          max-size: 600M
+          save: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: x14u-robolectric-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: x14u-robolectric-
+      - name: Its own app
+        run: |
+          sed -i 's/applicationIdSuffix = ".x14u"/applicationIdSuffix = ".x14u.doomtest"/; s/"app_name", "Rawr X14U"/"app_name", "Rawr Doom test"/' app/build.gradle.kts
+          grep -c 'x14u.doomtest\|Rawr Doom test' app/build.gradle.kts
+      - name: Build and test
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest 2>&1 | tee build.log || ./gradlew :app:testDebugUnitTest 2>&1 | tee -a build.log
+          ./gradlew :app:assembleDebug 2>&1 | tee -a build.log
+          cp app/build/outputs/apk/debug/app-debug.apk rawr-doom-test.apk
+          ls -l rawr-doom-test.apk | tee -a build.log; sha256sum rawr-doom-test.apk | tee -a build.log
+          unzip -l rawr-doom-test.apk | grep -i 'rawrdoom\|rawr.wad' | tee -a build.log
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete doom-test --cleanup-tag --yes || true
+          gh release create doom-test rawr-doom-test.apk --prerelease --target "$GITHUB_SHA" --title "Rawr Doom test (not for daily use)" \
+            --notes "Test build of ${GITHUB_SHA::8}. Installs as its own app beside Rawr X14U."
+      - name: Report
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+        run: |
+          mkdir out; tail -n 600 build.log > out/log.txt || true; echo "$GITHUB_SHA $STATUS" > out/status.txt
+          cd out; git init -q -b doom/ci; git add -A; git -c user.name=github-actions -c user.email=actions@github.com commit -qm "$STATUS $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" doom/ci

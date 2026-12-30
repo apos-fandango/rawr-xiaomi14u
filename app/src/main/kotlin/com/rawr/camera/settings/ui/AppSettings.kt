@@ -16,12 +16,16 @@ import com.rawr.camera.settings.model.*
 internal fun AboutSettings(onExportBackup: () -> Unit = {}, onImportBackup: () -> Unit = {}) {
     var showLicenses by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
+    val activity = androidx.activity.compose.LocalActivity.current
     SettingsPageContainer(testTag = SettingsTestTags.sectionRoot("About")) {
         SettingsGroup {
             SettingsRow(
                 "Rawr",
                 "Version ${BuildConfig.VERSION_NAME}",
-                testTag = SettingsTestTags.row("About", "app_version")
+                testTag = SettingsTestTags.row("About", "app_version"),
+                onClick = {
+                    com.rawr.camera.integration.DinoVisit.versionTapped(activity, android.os.SystemClock.uptimeMillis())
+                }
             )
             SettingDivider()
             SettingsRow(

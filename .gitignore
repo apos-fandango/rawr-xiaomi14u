@@ -2,6 +2,7 @@
 .gradle/
 /build/
 /app/build/
+/doom/build/
 /native/tonemap_engine/build/
 /native/spektrafilm/build*/
 out/

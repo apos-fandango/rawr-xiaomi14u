@@ -27,6 +27,7 @@ of this file. The GNU GPL v3 text is the repository `LICENSE`.
 | libadrenotools | build-time fetch (Adreno driver loading) | https://github.com/bylaws/libadrenotools | BSD-2-Clause |
 | AndroidX, Jetpack Compose, Media3 | Gradle dependencies | https://developer.android.com/jetpack | Apache-2.0 |
 | Kotlin standard library, kotlinx.coroutines | Gradle dependencies | https://kotlinlang.org | Apache-2.0 |
+| Doom engine: Doom source code (© 1993-1996 id Software), Chocolate Doom (© 2005-2014 Simon Howard and contributors), doomgeneric (ozkl). Changes are listed in github.com/apos-fandango/rawr-doom, `native/patch_engine.py`; all art, sounds and levels are our own, no Doom data | `doom` | https://github.com/ozkl/doomgeneric | GPL-2.0-or-later |
 | Reorderable (Compose drag-to-reorder) | Gradle dependency | https://github.com/Calvin-LL/Reorderable | Apache-2.0 |
 | PhotonCamera (location-fix selection policy: accuracy-first candidate choice, freshness and refresh thresholds, provider tiers; reimplemented in Kotlin) | `app/src/main/kotlin/com/rawr/camera/location` (`GpsSnapshotStore.kt`, `LocationPolicy.kt`) | https://github.com/bjzhou/PhotonCamera | Apache-2.0 |
 

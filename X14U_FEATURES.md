@@ -238,6 +238,7 @@ This fork builds on other people's work. When we take code or ideas from someone
 - **Star trails:** Olympus / OM System's Live Composite (only new light is added), StarStaX's lighten blending and its gap filling, and Sequator's star trails mode (ideas; our own code).
 - **Oleg Seknin:** the idea of exposure (and focus) bracketing in Burst, with a lower and an upper limit and the frames spread between them.
 - **Exposure fusion:** T. Mertens, J. Kautz, F. Van Reeth, "Exposure Fusion" (Pacific Graphics 2007), the method behind the HDR merge; our own streaming version, checked against OpenCV's MergeMertens.
+- **Doom:** id Software (the Doom source code), Simon Howard and the Chocolate Doom contributors, and ozkl (doomgeneric), for the engine behind Rawr Doom ([rawr-doom](https://github.com/apos-fandango/rawr-doom)). Its art, sounds and levels are our own.
 - **PlainCam X's developer:** the X14U's 0x900F (36879) operation mode for 50 MP.
 - **QualityDoesMatter** (Telegram, developer of Photonvidcam): reported the false colours in 25 MP Ultra HDR highlights, with test images that pinned the cause (fixed in aeb2322a, Dec 17; confirmed by him Dec 18).
 
