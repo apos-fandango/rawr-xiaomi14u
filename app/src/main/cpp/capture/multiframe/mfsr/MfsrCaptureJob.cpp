@@ -2,6 +2,7 @@
 #include "capture/multiframe/mfsr/MfsrCaptureJob.h"
 #include "diagnostics/timing/CaptureStageTimer.h"
 
+#include <future>
 #include <android/log.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
@@ -401,6 +402,9 @@ void MfsrCaptureJob::runStages(Published& published) {
         }
     };
     MultiframeOutputAdapter outputAdapter;
+    // The render engine builds beside the merge: a lens switch, a return to the app or a new look drops it, and
+    // rebuilding it (the look's tables, pipelines, a full-size image) costs ~200 ms after the merge (upstream #260).
+    std::future<void> renderPrewarm;
     bool outputAdapterReady = false;
     // The base DNG is published like every output, only once the journal is durable. The journal is written while the
     // merge runs, so the base writer starts after the merge (or on the way out when the merge fails) instead of holding
@@ -600,6 +604,27 @@ void MfsrCaptureJob::runStages(Published& published) {
     std::vector<std::int32_t> foundWarm;
     try {
         auto& coordinator = ctx.burstCoordinator;
+        if (jpegRequested && ctx.persistentEngine)
+            try {
+                develop::rendered::RenderedStillContext early{};
+                if (job->referenceMetadata.cameraContext)
+                    early.dcpProfile = job->referenceMetadata.cameraContext->dcpProfile;
+                early.width = ctx.rawWidth;
+                early.height = ctx.rawHeight;
+                develop::applyDevelopSettings(early, mergedJpeg.develop);
+                // The full-size image only at 12 MP-class sizes: at 50 MP it would stand beside the merge's own memory.
+                const bool frameSized = std::uint64_t(ctx.rawWidth) * ctx.rawHeight <= 16'000'000u;
+                renderPrewarm = std::async(std::launch::async, [&ctx, early = std::move(early), frameSized] {
+                    try {
+                        const double ms = ctx.renderedStill.prewarm(ctx.vulkan, ctx.queue0Mutex, early, frameSized);
+                        LOGI("MULTIFRAME_RENDER_PREWARM ms=%.1f frameSized=%d", ms, frameSized ? 1 : 0);
+                    } catch (const std::exception& e) {
+                        LOGE("MULTIFRAME_RENDER_PREWARM_FAILED %s", e.what());  // the render builds its engine as before
+                    }
+                });
+            } catch (const std::exception& e) {
+                LOGE("MULTIFRAME_RENDER_PREWARM_SKIPPED %s", e.what());
+            }
         if (stripMode) {
             // Each window: its rows of every frame from the journal, merged and
             // projected like a whole burst, then crossfaded into the full CFA.
@@ -1102,6 +1127,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         }
 
         if (jpegRequested) {
+            if (renderPrewarm.valid()) renderPrewarm.get();
             // Declared outside try so the catch below can release mapped
             // pixels after a worker exception (persistent-engine poison).
             develop::rendered::StillImageRenderer localRendered(ctx.filesDir);

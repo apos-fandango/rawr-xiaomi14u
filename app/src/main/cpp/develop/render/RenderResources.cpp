@@ -181,8 +181,7 @@ void RenderResources::bakeLookTap() {
     lookTable_ = tonemap::look::bakeLook(rawrcam::tonemap_integration::decodeLook(lookTapSpec_, true).look,
                                          kGainmapLookTableSize, rawrcam::tonemap_integration::kLookBakeThreads);
 }
-double RenderResources::prepareEngines(const RenderedStillContext& rendered) {
-    const auto engineBuildBegin = std::chrono::steady_clock::now();
+bool RenderResources::prepareTone(const RenderedStillContext& rendered) {
     // Persistent engines (Settings > Experimental > Persistent Engine):
     // rebuild only on key mismatch, build-then-swap so a failed build
     // keeps the previous engine. Without persistence both are null
@@ -250,6 +249,11 @@ double RenderResources::prepareEngines(const RenderedStillContext& rendered) {
             bakeLookTap();
         }
     }
+    return tonemapMatch;
+}
+double RenderResources::prepareEngines(const RenderedStillContext& rendered) {
+    const auto engineBuildBegin = std::chrono::steady_clock::now();
+    const bool tonemapMatch = prepareTone(rendered);
     const std::uint32_t fccSteps = std::clamp(rendered.fccSteps, 1u, 8u);
     const float fccEdgeSigma =
         (std::isfinite(rendered.fccEdgeSigma) && rendered.fccEdgeSigma > 0.0f) ? rendered.fccEdgeSigma : 0.0f;
