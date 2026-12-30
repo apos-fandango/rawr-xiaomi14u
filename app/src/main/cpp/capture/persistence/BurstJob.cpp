@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "capture/multiframe/MergeExposure.h"
 #include "capture/multiframe/RawBurstUpload.h"
 #include "capture/persistence/AcquiredRawJournal.h"
 #include "capture/persistence/CaptureJob.h"
@@ -239,6 +240,15 @@ std::unique_ptr<multiframe::MultiframeWorkItem> loadBurst(const std::string& pat
     work->filmEnabled = job.filmEnabled;
     work->filmLook = job.film;
     work->tuning = job.tuning;
+    // Astro stays on the plain tonemap: its JPEG gain and sky level are set for it (X14U, Dec 25).
+    if (work->tuning.mergeAlgorithm == multiframe::kMergeAlgorithmAstro) {
+        auto& jpeg = work->mergedJpeg;
+        jpeg.develop.look.reset();
+        jpeg.develop.lookDescription.clear();
+        jpeg.develop.lookDescriptionFilm.clear();
+        jpeg.output.isoGainNote.clear();
+        jpeg.output.isoFromRawrAe = jpeg.output.isoDcg = false;
+    }
     work->baseFrameMode = job.baseFrameMode;
     work->sharpnessScores = job.sharpnessScores;
     work->sharpnessMs = job.sharpnessMs;

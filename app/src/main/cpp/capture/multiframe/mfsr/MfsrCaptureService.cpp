@@ -460,25 +460,6 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                     restored->mergedDng.outputFd = std::move(original.mergedDng.outputFd);
                     restored->mergedJpeg.output.outputFd = std::move(original.mergedJpeg.output.outputFd);
                     restored->dumpRzslRequested = original.dumpRzslRequested;
-                    // Not part of the journal: carried over from the live request.
-                    restored->mergedJpeg.develop.multiframeNativeRgb = original.mergedJpeg.develop.multiframeNativeRgb;
-                    // Upstream #233 (Ed): nor is the output gamut (JPEG Color Space, Display P3): a restored burst (every
-                    // full-size one) wrote sRGB. (His look and photo-aspect fields are not in this fork.)
-                    restored->mergedJpeg.output.outputGamut = original.mergedJpeg.output.outputGamut;
-                    // X14U (Dec 25, user: 50 MP merges less tinted than 12 MP): nor the look (Rextone), which left every
-                    // restored burst on the plain tonemap, nor Rawr AE's EXIF ISO and its note, nor the level. Astro
-                    // stays on the plain tonemap: its JPEG gain and sky level are set for it.
-                    if (original.tuning.mergeAlgorithm != kMergeAlgorithmAstro) {
-                        restored->mergedJpeg.develop.look = original.mergedJpeg.develop.look;
-                        restored->mergedJpeg.develop.lookDescription = original.mergedJpeg.develop.lookDescription;
-                        restored->mergedJpeg.develop.lookDescriptionFilm = original.mergedJpeg.develop.lookDescriptionFilm;
-                        restored->mergedJpeg.output.isoGainNote = original.mergedJpeg.output.isoGainNote;
-                        restored->mergedJpeg.output.isoFromRawrAe = original.mergedJpeg.output.isoFromRawrAe;
-                        restored->mergedJpeg.output.isoDcg = original.mergedJpeg.output.isoDcg;
-                    }
-                    restored->mergedJpeg.output.level = original.mergedJpeg.output.level;
-                    restored->baseDng.level = original.baseDng.level;
-                    restored->mergedDng.level = original.mergedDng.level;
                     MfsrCaptureJob::Context ctx{vulkan_,
                                                 queue0Mutex_,
                                                 filesDir_,

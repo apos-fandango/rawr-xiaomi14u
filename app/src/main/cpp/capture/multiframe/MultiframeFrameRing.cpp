@@ -7,6 +7,10 @@
 #include "geometry/CfaPattern.h"
 
 namespace rawrcam::capture::multiframe {
+namespace {
+// Older than this is another moment: the newest ready frame at the press, or a break between two frames.
+constexpr std::uint64_t kStaleNs = 250'000'000u;
+}  // namespace
 
 MultiframeFrameRing::MultiframeFrameRing(VkPhysicalDevice physical, VkDevice device, std::uint32_t width,
                                          std::uint32_t height, std::size_t capacity)
@@ -46,13 +50,13 @@ bool MultiframeFrameRing::observeSubmitWith(VkCommandBuffer command, const rawr:
     committed_[timestampNs] = false;
     metadata_[frameId] = metadata;
     color_[frameId] = color;
-    if (frameId > 64u) {
-        const std::uint64_t oldestRetained = frameId - 64u;
-        for (auto it = metadata_.begin(); it != metadata_.end();) {
-            it = it->first < oldestRetained ? metadata_.erase(it) : std::next(it);
-        }
-        for (auto it = color_.begin(); it != color_.end();) {
-            it = it->first < oldestRetained ? color_.erase(it) : std::next(it);
+    // Kept exactly as long as the ring keeps the frame: a capture can hold one for seconds.
+    for (auto it = metadata_.begin(); it != metadata_.end();) {
+        if (ring_->holds(it->first)) {
+            ++it;
+        } else {
+            color_.erase(it->first);
+            it = metadata_.erase(it);
         }
     }
     return true;
@@ -130,28 +134,36 @@ std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames) {
     // ISO probe) can be dropped: they are not at the preview exposure.
     out.snapshot = ring_->snapshot(requested + 8u);
     out.refs = out.snapshot ? out.snapshot->refs() : std::vector<rawr::zsl_ring::RawImageRef>{};
+    auto drop = [&](auto it) {
+        out.snapshot->release(it->frameId);
+        return out.refs.erase(it);
+    };
+    // Frames before a break are from an earlier moment (held by another capture, or let go and not yet overwritten).
+    // Long exposures space frames further apart than the fixed limit.
+    for (std::size_t i = out.refs.size(); i-- > 1u;) {
+        const auto meta = metadata_.find(out.refs[i].frameId);
+        const std::uint64_t exposureNs =
+            meta == metadata_.end() ? 0u : std::uint64_t(std::max<std::int64_t>(meta->second.exposureTimeNs, 0));
+        if (out.refs[i].timestampNs - out.refs[i - 1u].timestampNs > std::max(kStaleNs, exposureNs * 5u / 2u)) {
+            for (std::size_t older = 0; older < i; ++older) drop(out.refs.begin());
+            break;
+        }
+    }
     // X14U (Dec 27): nor frames from before the lens's colour profile changed in place (Photo <-> Video): the photo
     // takes its colour from the middle frame.
     const auto newest = out.refs.empty() ? metadata_.end() : metadata_.find(out.refs.back().frameId);
     const auto context = newest == metadata_.end() ? nullptr : newest->second.cameraContext;
     for (auto it = out.refs.begin(); it != out.refs.end();) {
         const auto meta = metadata_.find(it->frameId);
-        if (meta != metadata_.end() &&
-            (meta->second.optimizedStillRequestId.value_or(0) != 0 || meta->second.cameraContext != context)) {
-            out.snapshot->release(it->frameId);
-            it = out.refs.erase(it);
-        } else {
-            ++it;
-        }
+        const bool other = meta != metadata_.end() && (meta->second.optimizedStillRequestId.value_or(0) != 0 ||
+                                                       meta->second.cameraContext != context);
+        it = other ? drop(it) : std::next(it);
     }
-    while (out.refs.size() > requested) {
-        out.snapshot->release(out.refs.front().frameId);
-        out.refs.erase(out.refs.begin());
-    }
+    while (out.refs.size() > requested) drop(out.refs.begin());
     if (out.refs.size() < 2u) return std::nullopt;
     // Under sustained pressure use a fresh single frame, not an old pinned burst.
     if (latestInputTimestampNs_ > out.refs.back().timestampNs &&
-        latestInputTimestampNs_ - out.refs.back().timestampNs > 250'000'000u)
+        latestInputTimestampNs_ - out.refs.back().timestampNs > kStaleNs)
         return std::nullopt;
     out.frames.reserve(out.refs.size());
     out.metadata.reserve(out.refs.size());

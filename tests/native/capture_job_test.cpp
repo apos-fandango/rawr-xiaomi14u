@@ -516,6 +516,17 @@ int main(int argc, char** argv) {
                 assert(count == 2);
                 return legacy;
             };
+            // v25/v26: the rest of the JPEG's settings and the level, all at their defaults here, so older journals give
+            // the same back.
+            const size_t text = field(sizeof(uint64_t));  // empty string
+            const size_t lateBytes = 5 * field(sizeof(bool)) +  // Native RGB, no look, two ISO flags, no level
+                                     3 * text + field(sizeof(rawrcam::encoding::jpeg::OutputGamut));
+            bytes.erase(fieldEnd - lateBytes, lateBytes);
+            fieldEnd -= lateBytes;
+            {
+                const auto v23 = loadsAs(bytes, acquisition ? 0x524157524a4f4218ull : 0x524157524a4f4217ull, "v23-no-look.dng");
+                assert(v23.jpeg.output.gps && !v23.jpeg.develop.look && !v23.dng.level);
+            }
             bytes.erase(fieldEnd - halfAreaBytes, halfAreaBytes);
             fieldEnd -= halfAreaBytes;
             (void)loadsAs(bytes, acquisition ? 0x524157524a4f4216ull : 0x524157524a4f4215ull, "v21-no-half-area.dng");
@@ -623,6 +634,48 @@ int main(int argc, char** argv) {
             assert(consumed == 2);
         }
     }
+    // Settings that change how the picture looks survive both journal formats: a capture recovered after a crash is
+    // finished like the one the app would have written.
+    {
+        auto styled = j;
+        auto& develop = styled.jpeg.develop;
+        develop.multiframeNativeRgb = true;
+        develop.look.emplace();
+        develop.look->controls = {1.0f, 0.5f, -2.0f};
+        develop.look->lookLutId = "warm";
+        develop.look->profileToneCurve = {0.0f, 0.0f, 1.0f, 1.0f};
+        develop.lookDescription = "Tonemap: AgX";
+        develop.lookDescriptionFilm = "Dehaze: 4 %";
+        styled.jpeg.output.outputGamut = rawrcam::encoding::jpeg::OutputGamut::DisplayP3;
+        develop.look->keepBrightAreas = true;
+        styled.jpeg.output.isoGainNote = "ISO 800 x 4";
+        styled.jpeg.output.isoFromRawrAe = styled.jpeg.output.isoDcg = true;
+        styled.dng.level = rawrcam::metadata::CaptureLevel{1.5f, -0.25f};
+        const auto check = [&](const CaptureJob& r) {
+            assert(r.jpeg.develop.multiframeNativeRgb && r.jpeg.develop.look == develop.look);
+            assert(r.jpeg.develop.lookDescription == develop.lookDescription);
+            assert(r.jpeg.develop.lookDescriptionFilm == develop.lookDescriptionFilm);
+            assert(r.jpeg.output.outputGamut == styled.jpeg.output.outputGamut);
+            assert(r.jpeg.output.isoGainNote == "ISO 800 x 4" && r.jpeg.output.isoFromRawrAe && r.jpeg.output.isoDcg);
+            for (const auto* level : {&r.dng.level, &r.mergedDng.level, &r.jpeg.output.level})
+                assert(*level && (*level)->pitchDeg == 1.5f && (*level)->rollDeg == -0.25f);
+        };
+        for (bool acquisition : {false, true}) {
+            const auto path = jobPath(root, acquisition ? "styled-acquired.dng" : "styled.dng");
+            if (acquisition) {
+                AcquiredRawJournal acquired(root, 384, 2);
+                acquired.append(j.frame.raw16);
+                acquired.append(j.frame.raw16);
+                acquired.commit(path, styled);
+            } else {
+                save(path, styled, [&](size_t) { return j.frame.raw16; });
+            }
+            uint64_t offset = 0;
+            check(loadHeader(path, offset));
+            check(load(path, [](CaptureJob&, size_t, const std::vector<uint8_t>&) {}));
+        }
+    }
+
     // A mirror alone must survive both journal formats and lazy header loading.
     for (uint32_t mirror : {0u, 1u, 2u, 3u}) {
         for (bool acquisition : {false, true}) {
