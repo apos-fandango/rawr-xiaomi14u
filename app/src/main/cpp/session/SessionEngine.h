@@ -441,6 +441,12 @@ class SessionEngine {
     // Long shutter on a viewfinder-stream lens: a burst of post-shutter
     // frames at that shutter, adopted as the prepared merge (0: none).
     uint32_t prepareLongExposureBurst(uint32_t maxFrames, int64_t exposureTimeNs);
+    uint32_t collectMultiframeBurst(uint32_t maxFrames, bool rextureLongFrame);
+    void applyMultiframeSwitchLocked();
+    // The multiframe switch as last asked for. A press still collecting or holding its frames keeps the ring, so
+    // switching off (Video) waits for it.
+    bool multiframeWanted_ = false;
+    bool multiframePressInFlight_ = false;
     std::mutex longBurstMu_;
     std::weak_ptr<rawrcam::capture::multiframe::BracketCollector> longBurstCollector_;
     uint64_t nextFullSizeBurstTag_ = 1ull << 62;  // apart from photo request ids
