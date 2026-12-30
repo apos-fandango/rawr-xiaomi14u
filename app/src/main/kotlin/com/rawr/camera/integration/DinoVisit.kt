@@ -16,7 +16,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.rawr.camera.MainActivity
 import com.rawr.doom.DinoScene
-import com.rawr.doom.GameActivity
 import com.rawr.doom.Progress
 import com.rawr.doom.Sounds
 
@@ -69,7 +68,8 @@ object DinoVisit {
             grab = { done -> grab(activity, done) },
             play = {
                 activity.startActivity(
-                    Intent(activity, GameActivity::class.java),
+                    Intent(activity, RawrGameActivity::class.java)
+                        .putExtra(RawrGameActivity.EXTRA_GRIP, GripUsbReader.running.value),
                     ActivityOptions.makeCustomAnimation(activity, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
                 )
             },

@@ -74,6 +74,16 @@
             android:name=".storage.ZslBundleExportService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Rawr Doom (five taps on the version in Settings > About): a process of its own, so whatever happens in the
+             game the camera isn't touched. -->
+        <activity
+            android:name=".integration.RawrGameActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:enableOnBackInvokedCallback="false"
+            android:exported="false"
+            android:process=":game"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Game" />
         <activity android:name=".settings.SettingsActivity" android:exported="false" android:label="@string/settings_title" android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".MainActivity"

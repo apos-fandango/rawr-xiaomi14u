@@ -7,7 +7,8 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 
-class GameActivity : Activity() {
+/** The game's screen. Open, so that Rawr can add its own reader for the grip. */
+open class GameActivity : Activity() {
     private lateinit var game: GameView
 
     override fun onCreate(savedInstanceState: Bundle?) {
