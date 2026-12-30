@@ -1,0 +1,182 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :app:generateSettingsSearchIndex
+> Task :doom:preBuild UP-TO-DATE
+> Task :doom:preDebugBuild UP-TO-DATE
+> Task :doom:writeDebugAarMetadata
+> Task :app:generateDebugResValues
+> Task :doom:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :doom:generateDebugResources
+> Task :doom:packageDebugResources
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :doom:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :doom:parseDebugLocalResources
+> Task :doom:compileDebugLibraryResources
+> Task :doom:processDebugManifest
+> Task :app:mergeDebugResources
+> Task :doom:generateDebugRFile
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :doom:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:processDebugManifestForPackage
+> Task :doom:javaPreCompileDebug
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebug
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:generateFilmAssets
+> Task :doom:mergeDebugShaders
+> Task :doom:compileDebugShaders NO-SOURCE
+> Task :doom:generateDebugAssets UP-TO-DATE
+> Task :doom:mergeDebugAssets
+> Task :app:mergeDebugAssets
+> Task :app:processDebugResources
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+
+> Task :doom:compileDebugKotlin
+w: file:///home/runner/work/rawr-xiaomi14u/rawr-xiaomi14u/doom/src/main/java/com/rawr/doom/GameActivity.kt:40:16 'fun setDecorFitsSystemWindows(p0: Boolean): Unit' is deprecated. Deprecated in Java.
+
+> Task :doom:compileDebugJavaWithJavac NO-SOURCE
+> Task :doom:bundleLibRuntimeToJarDebug
+> Task :doom:bundleLibCompileToJarDebug
+> Task :doom:processDebugJavaRes
+> Task :app:compileDebugKotlin
+> Task :app:compileDebugJavaWithJavac
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:testDebugUnitTest
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1798670813905.json
+
+BUILD SUCCESSFUL in 3m 13s
+46 actionable tasks: 46 executed
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:generateDebugBuildConfig UP-TO-DATE
+> Task :app:generateSettingsSearchIndex UP-TO-DATE
+> Task :doom:preBuild UP-TO-DATE
+> Task :doom:preDebugBuild UP-TO-DATE
+> Task :doom:writeDebugAarMetadata UP-TO-DATE
+> Task :app:checkDebugAarMetadata UP-TO-DATE
+> Task :app:generateDebugResValues UP-TO-DATE
+> Task :doom:generateDebugResValues UP-TO-DATE
+> Task :doom:generateDebugResources UP-TO-DATE
+> Task :doom:packageDebugResources UP-TO-DATE
+> Task :app:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:generateDebugResources UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:packageDebugResources UP-TO-DATE
+> Task :app:parseDebugLocalResources UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksDebug UP-TO-DATE
+> Task :doom:extractDeepLinksDebug UP-TO-DATE
+> Task :doom:processDebugManifest UP-TO-DATE
+> Task :app:processDebugMainManifest UP-TO-DATE
+> Task :app:processDebugManifest UP-TO-DATE
+> Task :app:processDebugManifestForPackage UP-TO-DATE
+> Task :doom:compileDebugLibraryResources UP-TO-DATE
+> Task :doom:parseDebugLocalResources UP-TO-DATE
+> Task :doom:generateDebugRFile UP-TO-DATE
+> Task :app:processDebugResources UP-TO-DATE
+> Task :doom:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :doom:compileDebugKotlin UP-TO-DATE
+> Task :doom:javaPreCompileDebug UP-TO-DATE
+> Task :doom:compileDebugJavaWithJavac NO-SOURCE
+> Task :doom:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :app:compileDebugKotlin UP-TO-DATE
+> Task :app:javaPreCompileDebug UP-TO-DATE
+> Task :app:compileDebugJavaWithJavac UP-TO-DATE
+> Task :app:mergeDebugShaders UP-TO-DATE
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:generateFilmAssets UP-TO-DATE
+> Task :doom:mergeDebugShaders UP-TO-DATE
+> Task :doom:compileDebugShaders NO-SOURCE
+> Task :doom:generateDebugAssets UP-TO-DATE
+> Task :doom:mergeDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets UP-TO-DATE
+> Task :doom:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :app:desugarDebugFileDependencies
+> Task :app:compressDebugAssets
+> Task :app:dexBuilderDebug
+> Task :app:processDebugJavaRes UP-TO-DATE
+> Task :doom:processDebugJavaRes UP-TO-DATE
+> Task :app:mergeDebugGlobalSynthetics
+> Task :app:checkDebugDuplicateClasses
+> Task :doom:bundleLibRuntimeToDirDebug
+> Task :app:mergeDebugJavaResource
+
+> Task :app:configureCMakeDebug[arm64-v8a]
+[CXX5304] This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
+[CXX5304] This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
+C/C++: CMake Warning (dev) at /usr/local/lib/android/sdk/cmake/3.31.6/share/cmake-3.31/Modules/FetchContent.cmake:1953 (message):
+C/C++:   Calling FetchContent_Populate(adrenotools_src) is deprecated, call
+C/C++:   FetchContent_MakeAvailable(adrenotools_src) instead.  Policy CMP0169 can be
+C/C++:   set to OLD to allow FetchContent_Populate(adrenotools_src) to be called
+C/C++:   directly for now, but the ability to call it with declared details will be
+C/C++:   removed completely in a future version.
+C/C++: Call Stack (most recent call first):
+C/C++:   CMakeLists.txt:25 (FetchContent_Populate)
+C/C++: This warning is for project developers.  Use -Wno-dev to suppress it.
+
+> Task :app:mergeProjectDexDebug
+> Task :app:mergeExtDexDebug
+
+> Task :app:buildCMakeDebug[arm64-v8a]
+C/C++: ninja: Entering directory `/home/runner/work/rawr-xiaomi14u/rawr-xiaomi14u/app/.cxx/Debug/21z0691m/arm64-v8a'
+C/C++: /home/runner/work/rawr-xiaomi14u/rawr-xiaomi14u/app/.cxx/Debug/21z0691m/arm64-v8a/_deps/adrenotools_src-src/lib/linkernsbypass/android_linker_ns.cpp:67:5: warning: missing field 'reserved_addr' initializer [-Wmissing-designated-field-initializers]
+C/C++:    67 |     };
+C/C++:       |     ^
+C/C++: /home/runner/work/rawr-xiaomi14u/rawr-xiaomi14u/app/.cxx/Debug/21z0691m/arm64-v8a/_deps/adrenotools_src-src/lib/linkernsbypass/android_linker_ns.cpp:115:5: warning: missing field 'reserved_addr' initializer [-Wmissing-designated-field-initializers]
+C/C++:   115 |     };
+C/C++:       |     ^
+C/C++: /home/runner/work/rawr-xiaomi14u/rawr-xiaomi14u/app/.cxx/Debug/21z0691m/arm64-v8a/_deps/adrenotools_src-src/lib/linkernsbypass/android_linker_ns.cpp:105:5: warning: 'snprintf' will always be truncated; specified size is 3, but format string expands to at least 4 [-Wformat-truncation]
+C/C++:   105 |     snprintf(sonameOverwrite.data(), sonameOverwrite.size(), "%03u", TargetId++);
+C/C++:       |     ^
+C/C++: 3 warnings generated.
+C/C++: /home/runner/work/rawr-xiaomi14u/rawr-xiaomi14u/app/.cxx/Debug/21z0691m/arm64-v8a/_deps/adrenotools_src-src/src/hook/hook_impl.cpp:102:13: warning: missing field 'reserved_addr' initializer [-Wmissing-designated-field-initializers]
+C/C++:   102 |             };
+C/C++:       |             ^
+C/C++: 1 warning generated.
+
+> Task :app:mergeDebugJniLibFolders
+> Task :doom:preReleaseBuild UP-TO-DATE
+> Task :app:mergeLibDexDebug
+> Task :doom:configureCMakeRelease[arm64-v8a]
+> Task :doom:buildCMakeRelease[arm64-v8a]
+> Task :doom:mergeDebugJniLibFolders
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :doom:mergeDebugNativeLibs
+> Task :app:writeDebugSigningConfigVersions
+> Task :doom:copyDebugJniLibsProjectOnly
+> Task :app:mergeDebugNativeLibs
+> Task :app:stripDebugDebugSymbols
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1798671002899.json
+
+BUILD SUCCESSFUL in 2m 14s
+63 actionable tasks: 25 executed, 38 up-to-date
+-rw-r--r-- 1 runner runner 75403138 Dec 30 22:52 rawr-doom-test.apk
+a9ab522b02faf886e51b9bd0e65fa1d5f0e9b021e6fd8bf38a348a74a2544d0d  rawr-doom-test.apk
+   651720  1981-01-01 01:01   lib/arm64-v8a/librawrdoom.so
+  1961560  1981-01-01 01:01   assets/rawr.wad
