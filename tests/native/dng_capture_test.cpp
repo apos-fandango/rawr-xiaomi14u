@@ -181,6 +181,28 @@ int main() {
         params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, capture, &error);
         rawrcam::develop::gHotPixelLevel = 2;
         if (!params || params->dngHotPixelsFixed != 0) return 126;
+        // Dec 30: warm sites count from two merges on; a list from before (version 1) isn't read, whatever it holds.
+        {
+            const std::string warm = std::string(dir) + "/hot_pixels/warmlens_8x6.warm";
+            hpm::learnWarm("warmlens", 8, 6, {3, 1, 3, 1});
+            if (!hpm::knownWarm("warmlens", 8, 6, 2).empty()) return 127;
+            hpm::learnWarm("warmlens", 8, 6, {3, 1});
+            if (hpm::knownWarm("warmlens", 8, 6, 2) != std::vector<int32_t>{3, 1}) return 128;
+            uint32_t head[5] = {};
+            FILE* f = std::fopen(warm.c_str(), "rb");
+            if (!f || std::fread(head, 4, 5, f) != 5 || head[1] != 2u) return 129;
+            std::fclose(f);
+            const std::string old = std::string(dir) + "/hot_pixels/oldlens_8x6.warm";
+            f = std::fopen(old.c_str(), "wb");
+            const uint32_t oldHead[5] = {head[0], 1u, 8u, 6u, 1u};
+            const uint32_t site = 11;
+            const uint16_t hits = 9;
+            std::fwrite(oldHead, 4, 5, f);
+            std::fwrite(&site, 4, 1, f);
+            std::fwrite(&hits, 2, 1, f);
+            std::fclose(f);
+            if (!hpm::knownWarm("oldlens", 8, 6, 2).empty()) return 137;
+        }
         // Forget (Settings deletes the file): no longer fixed.
         std::remove((std::string(dir) + "/hot_pixels/main_8x6.bin").c_str());
         params = rawrcam::encoding::dng::makeTinyDngWriteParams(frame, capture, &error);

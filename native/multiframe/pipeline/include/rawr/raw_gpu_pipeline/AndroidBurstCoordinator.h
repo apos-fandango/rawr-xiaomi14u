@@ -184,7 +184,11 @@ class AndroidBurstCoordinator final {
         defectRatio_ = ratio;
     }
     // X14U (Dec 21): warm pixels found on the burst's mean (debug.rawr.hot.mean 0 turns it off, for A/B).
-    void setWarmPixelMean(bool on) noexcept { warmMean_ = on; }
+    // [search] (Dec 30): false = only the sites learned earlier are hidden (a short exposure shows no warm pixels to find).
+    void setWarmPixelMean(bool on, bool search = true) noexcept {
+        warmMean_ = on;
+        warmSearch_ = search;
+    }
     // X14U (Dec 21): warm-cluster sites learned from earlier merges of this lens and size ([x0, y0, ...], coordinates of the
     // next run's frames), hidden with the ones the mean finds (radius 4). Kept until replaced; off with the mean switch.
     void setKnownWarmSites(std::vector<std::int32_t> sites) { knownWarm_ = std::move(sites); }
@@ -312,7 +316,7 @@ class AndroidBurstCoordinator final {
     // the companions again (frameConsumed); a resident one uses up to 16.
     void prepareDefectList(const std::vector<BurstFrame>& frames, std::uint32_t ref, const FrameConsumed& frameConsumed,
                            const FrameLoad& frameLoad);
-    bool warmMean_ = true;
+    bool warmMean_ = true, warmSearch_ = true;
     std::vector<std::int32_t> knownWarm_, warmSites_;
     std::uint32_t warmListCount_ = 0, warmKnownUsed_ = 0;
     std::uint32_t warmFound_ = 0, warmFrames_ = 0;

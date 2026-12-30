@@ -8,8 +8,8 @@
 // that wants one photosite above every same-colour neighbour (Paulo's, rx_defect_patch, the learned map) finds none of
 // them. Here a cluster is: a same-colour local maximum 12+ steps (or 6 noise sigmas of the mean) above the median of the
 // 16 same-colour sites 4 pixels out, with no comparable rise in the 4 photosites beside it (a real light lights
-// them too), over a dark background (its excess at least twice the background's level). Its centre and every same-colour site
-// within 4 pixels that carries 30% of its excess are listed for rx_defect_list. On that burst: 443 of the merge's 507
+// them too, compared after white balance: see main), over a dark background (its excess at least twice the background's
+// level). Its centre and every same-colour site within 4 pixels that carries 30% of its excess are listed for rx_defect_list. On that burst: 443 of the merge's 507
 // coloured dots covered, ~1,140 clusters; the misses checked were real multi-colour lights.
 // Sum: two 16-bit halves per uint (each mode-0 invocation owns one even/odd pair of a row, so no atomics), frames shifted
 // right by `shift` so it cannot overflow: 2 bytes a pixel, so it runs at 50 MP. The excess map: two halves per uint too.
@@ -32,6 +32,8 @@ layout(push_constant) uniform P {
     int shift;     // each frame is added as v >> shift
     int maxCount;
     float alpha, beta;  // normalised per-frame noise: variance = alpha * level + beta
+    float pad0, pad1;
+    vec4 gain;     // white balance per raster phase, for the one-colour check
 } p;
 
 const float kUnit = 1.0 / 959.0;  // one 10-bit step over black, normalised
@@ -56,6 +58,9 @@ float excessAt(ivec2 q) {
     vec2 h = unpackHalf2x16(ex.pairs[q.y * (p.width >> 1) + (q.x >> 1)]);
     return (q.x & 1) == 0 ? h.x : h.y;
 }
+
+float gainAt(ivec2 q) { return p.gain[(q.y & 1) * 2 + (q.x & 1)]; }
+float balancedAt(ivec2 q) { return excessAt(q) * gainAt(q); }
 
 // The mean minus the median of the 16 same-colour sites on the ring 4 pixels out (outside a defect's cluster).
 float excessOf(ivec2 q) {
@@ -115,8 +120,13 @@ void main() {
     // One colour only: a real light raises the photosites beside it too. Only the 4 beside it, always another colour:
     // the diagonal ones of a green site are the other green, which a green defect's smear also reaches (Dec 21: with the
     // diagonals counted, 2 of the burst's 54 green dots were found; with these 4, 49).
-    if (excessAt(q + ivec2(-1, 0)) >= 0.4 * v || excessAt(q + ivec2(1, 0)) >= 0.4 * v ||
-        excessAt(q + ivec2(0, -1)) >= 0.4 * v || excessAt(q + ivec2(0, 1)) >= 0.4 * v)
+    // Dec 30 (a user's daylight merge: magenta dashes on ropes, window frames and edges): the comparison is after white
+    // balance. In daylight red and blue read about half of green, so a thin bright line's red and blue neighbours stayed
+    // under 40% of its green and the line lost its green. On a daylight RAW of thin twigs: 3,284 sites before, 71 now; on a
+    // dark frame 86% of the sites are still found.
+    float own = 0.4 * v * gainAt(q);
+    if (balancedAt(q + ivec2(-1, 0)) >= own || balancedAt(q + ivec2(1, 0)) >= own ||
+        balancedAt(q + ivec2(0, -1)) >= own || balancedAt(q + ivec2(0, 1)) >= own)
         return;
     float member = max(0.3 * v, 0.5 * threshold);
     for (int dy = -4; dy <= 4; dy += 2)

@@ -60,9 +60,13 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
         // debug.rawr.hot.mean 0 turns off the warm pixels found on the burst's mean (Paulo's switch name), for A/B.
         value[0] = '\0';
         const bool warmMean = hotRule.on && !(__system_property_get("debug.rawr.hot.mean", value) > 0 && value[0] == '0');
-        coordinator.setWarmPixelMean(warmMean);
-        LOGI("REXTURE_SWITCHES rx_even=%d rx_moving=%d hot_mean=%d hot=%d floor=%.3f ratio=%.1f", grainEven, moving ? 1 : 0,
-             warmMean ? 1 : 0, hotRule.on ? 1 : 0, double(hotRule.floor), double(hotRule.ratio));
+        // Dec 30: searched for from 1/40 s on (Paulo's threshold in upstream #257): warm pixels build up with the exposure, and
+        // the short exposures of a sunny day are all thin bright details that look like them.
+        constexpr std::int64_t kWarmSearchFromNs = 25'000'000;
+        const bool warmSearch = burst.referenceMetadata.exposureTimeNs >= kWarmSearchFromNs;
+        coordinator.setWarmPixelMean(warmMean, warmSearch);
+        LOGI("REXTURE_SWITCHES rx_even=%d rx_moving=%d hot_mean=%d hot_search=%d hot=%d floor=%.3f ratio=%.1f", grainEven,
+             moving ? 1 : 0, warmMean ? 1 : 0, warmMean && warmSearch ? 1 : 0, hotRule.on ? 1 : 0, double(hotRule.floor), double(hotRule.ratio));
     }
     coordinator.setRextureFullDetailStep(tuning.rextureDetailRestore == 2u);
     std::optional<std::uint32_t> firstLongFrame;

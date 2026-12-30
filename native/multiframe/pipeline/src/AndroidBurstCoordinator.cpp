@@ -7,6 +7,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -34,7 +35,10 @@ struct HotMeanPc {
     float white;
     std::int32_t width, height, mode, frame, frames, shift, maxCount;
     float alpha, beta;
+    float pad[2];    // the shader's vec4 starts on 16 bytes
+    float gain[4];
 };
+static_assert(sizeof(HotMeanPc) == 80 && offsetof(HotMeanPc, gain) == 64);
 struct NoiseEstimatePc {
     float referenceBlack[4];
     float neighbourBlack[4];
@@ -148,7 +152,7 @@ void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& f
     const std::uint32_t total = std::uint32_t(frames.size());
     const bool lazy = static_cast<bool>(frameLoad);
     const std::uint32_t use = std::min<std::uint32_t>(total, lazy ? 8u : 16u);
-    if (warmMean_ && total >= 3u && (width_ & 1u) == 0u && width_ >= 6u && height_ >= 6u && n0.whiteLevel > 0.0f) {
+    if (warmMean_ && warmSearch_ && total >= 3u && (width_ & 1u) == 0u && width_ >= 6u && height_ >= 6u && n0.whiteLevel > 0.0f) {
         const auto begin = std::chrono::steady_clock::now();
         // Spread over the burst (the whole burst when it fits); one black / white level set, as the pair accumulation.
         std::vector<std::uint32_t> pick;
@@ -183,6 +187,8 @@ void AndroidBurstCoordinator::prepareDefectList(const std::vector<BurstFrame>& f
                     pc.alpha = .25f * (np.slopeBySite[0] + np.slopeBySite[1] + np.slopeBySite[2] + np.slopeBySite[3]);
                     pc.beta = .25f * (np.offsetBySite[0] + np.offsetBySite[1] + np.offsetBySite[2] + np.offsetBySite[3]);
                 }
+                const auto gains = rawr::raw_merge_common::gainByPhase(merge_.cfa, frames[ref].parameters.whiteBalance);
+                for (int i = 0; i < 4; ++i) pc.gain[i] = gains[std::size_t(i)];
                 const auto bindings = [&](std::uint32_t frame) {
                     return DispatchBindings{{ImageBinding{0u, frames[frame].raw.view, VK_IMAGE_LAYOUT_GENERAL}},
                                       {BufferBinding{1u, sum.buffer}, BufferBinding{2u, list.buffer},

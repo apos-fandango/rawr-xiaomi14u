@@ -42,11 +42,15 @@ internal object HotPixelTeach {
 
     private fun keyOf(m: MatchResult) = Triple(m.groupValues[1], m.groupValues[2].toInt(), m.groupValues[3].toInt())
 
-    /** Entries: 5 uint32 header (magic "RHPM", version 1, width, height, count), then uint32 site + uint16 hits. */
+    /**
+     * Entries: 5 uint32 header (magic "RHPM", version, width, height, count), then uint32 site + uint16 hits.
+     * Version 1; a .warm list 2 since Dec 30 (older ones hold thin bright details too and are not used any more).
+     */
     private fun countLearned(file: File): Int = runCatching {
         val bytes = file.readBytes()
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        if (bytes.size < 20 || b.getInt(0) != 0x4d504852 || b.getInt(4) != 1) return 0
+        val version = if (file.extension == "warm") 2 else 1
+        if (bytes.size < 20 || b.getInt(0) != 0x4d504852 || b.getInt(4) != version) return 0
         val count = b.getInt(16)
         var learned = 0
         var at = 20

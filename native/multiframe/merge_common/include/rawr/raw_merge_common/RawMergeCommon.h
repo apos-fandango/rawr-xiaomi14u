@@ -28,6 +28,16 @@ struct Config {
     // right after normalization; empty disables the pass.
     std::vector<std::int32_t> hotPixels{};
 };
+// The white balance gain (R, G, B) of each raster phase, (y & 1) * 2 + (x & 1); 1 for a gain that isn't usable.
+inline std::array<float, 4> gainByPhase(CfaPattern cfa, const std::array<float, 3>& whiteBalance) {
+    constexpr std::size_t channel[4][4] = {{0, 1, 1, 2}, {1, 0, 2, 1}, {1, 2, 0, 1}, {2, 1, 1, 0}};
+    std::array<float, 4> gains{};
+    for (std::size_t phase = 0; phase < 4; ++phase) {
+        const float gain = whiteBalance[channel[static_cast<std::size_t>(cfa) & 3u][phase]];
+        gains[phase] = std::isfinite(gain) && gain > 0.0f ? gain : 1.0f;
+    }
+    return gains;
+}
 inline bool valid(const CfaNoiseProfile& n) {
     for (std::size_t i = 0; i < 4; ++i)
         if (!(std::isfinite(n.slopeBySite[i]) && n.slopeBySite[i] > 0.0f && std::isfinite(n.offsetBySite[i]) &&

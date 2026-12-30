@@ -17,6 +17,10 @@ namespace {
 
 constexpr std::uint32_t kMagic = 0x4d504852u;  // "RHPM"
 constexpr std::uint32_t kVersion = 1;
+// Dec 30: warm sites learned until then may be thin bright details of daylight merges (magenta dashes); the old lists are not
+// read any more and the next merge starts a new one. HotPixelTeach.kt counts by the same numbers.
+constexpr std::uint32_t kWarmVersion = 2;
+constexpr const char* kWarmExt = ".warm";
 constexpr std::size_t kMaxSites = 400000;      // past this, sites seen once are dropped
 
 struct Store {
@@ -43,13 +47,18 @@ std::string sanitize(const std::string& s) {
     return out.empty() ? "camera" : out;
 }
 
+std::uint32_t versionOf(const std::string& path) {
+    const std::string ext = kWarmExt;
+    return path.size() >= ext.size() && path.compare(path.size() - ext.size(), ext.size(), ext) == 0 ? kWarmVersion : kVersion;
+}
+
 void load(const std::string& path, std::uint32_t w, std::uint32_t h, Store& st) {
     st.loaded = true;
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return;
     st.onDisk = true;
     std::uint32_t head[5] = {};
-    if (std::fread(head, sizeof(std::uint32_t), 5, f) == 5 && head[0] == kMagic && head[1] == kVersion &&
+    if (std::fread(head, sizeof(std::uint32_t), 5, f) == 5 && head[0] == kMagic && head[1] == versionOf(path) &&
         head[2] == w && head[3] == h && head[4] <= kMaxSites * 2) {
         for (std::uint32_t i = 0; i < head[4]; ++i) {
             std::uint32_t idx = 0;
@@ -66,7 +75,7 @@ void save(const std::string& dir, const std::string& path, std::uint32_t w, std:
     const std::string tmp = path + ".tmp";
     FILE* f = std::fopen(tmp.c_str(), "wb");
     if (!f) return;
-    const std::uint32_t head[5] = {kMagic, kVersion, w, h, std::uint32_t(st.hits.size())};
+    const std::uint32_t head[5] = {kMagic, versionOf(path), w, h, std::uint32_t(st.hits.size())};
     bool ok = std::fwrite(head, sizeof(std::uint32_t), 5, f) == 5;
     for (const auto& [idx, n] : st.hits) {
         if (!ok) break;
@@ -154,7 +163,7 @@ void learnWarm(const std::string& cameraId, std::uint32_t width, std::uint32_t h
                const std::vector<std::int32_t>& sites) {
     std::lock_guard<std::mutex> lock(gMutex);
     if (gFilesDir.empty() || width == 0 || height == 0 || sites.size() < 2) return;
-    const std::string path = storePath(gFilesDir, cameraId, width, height, ".warm");
+    const std::string path = storePath(gFilesDir, cameraId, width, height, kWarmExt);
     Store& st = storeFor(path, width, height);
     // One sighting per site per merge: a merge lists a site more than once when two cluster centres share a member
     // (user's first merge, Dec 21: 267 sites "known" after one merge).
@@ -177,7 +186,7 @@ std::vector<std::int32_t> knownWarm(const std::string& cameraId, std::uint32_t w
     std::vector<std::int32_t> out;
     std::lock_guard<std::mutex> lock(gMutex);
     if (gFilesDir.empty() || width == 0 || height == 0) return out;
-    const std::string path = storePath(gFilesDir, cameraId, width, height, ".warm");
+    const std::string path = storePath(gFilesDir, cameraId, width, height, kWarmExt);
     const Store& st = storeFor(path, width, height);
     for (const auto& [idx, n] : st.hits)
         if (n >= minHits) {
