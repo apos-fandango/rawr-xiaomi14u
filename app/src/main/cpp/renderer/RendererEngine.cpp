@@ -189,7 +189,9 @@ struct Image {
         : device(v.device()),
           value(vulkan::createOwnedImage(
               v.physicalDevice(), device, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
-              VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {}
+              // SAMPLED: the gain map reads the render's input through a sampler.
+              VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                  VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {}
     ~Image() { vulkan::destroyOwnedImage(device, value); }
 };
 void barrier(VkCommandBuffer c, VkImage image, VkImageLayout oldLayout, VkImageLayout layout) {

@@ -621,7 +621,7 @@ RenderOutputView RenderResources::outputView() const noexcept {
 }
 VkImageView RenderResources::prepareGlow(uint32_t width, uint32_t height) {
     glowGain_ = vulkan::createOwnedImage(physicalDevice_, device_, width, height, VK_FORMAT_R16G16B16A16_SFLOAT,
-                                         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+                                         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     return glowGain_.view;
 }
 void RenderResources::reset() noexcept {
