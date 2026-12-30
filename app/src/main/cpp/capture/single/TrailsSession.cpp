@@ -1,5 +1,7 @@
 #include "capture/single/TrailsSession.h"
 
+#include "capture/single/TrailsNote.h"
+
 #include <android/log.h>
 #include <sys/system_properties.h>
 #include <cstdlib>
@@ -144,6 +146,8 @@ bool TrailsSession::offer(const SingleFrameSnapshot& snapshot) {
     } else {
         stack_->add(reinterpret_cast<const uint16_t*>(f.raw16.data()));
     }
+    if (stack_->frames() + stack_->dropped() <= 1) runFirstNs_ = f.timestampNs;
+    runLastNs_ = f.timestampNs + uint64_t(std::max<int64_t>(0, int64_t(md.exposureTimeNs)));
     // The newest frame stands in for the result's metadata (camera, colour, tone, focus); its pixels aren't kept.
     template_.tonemapParams = snapshot.tonemapParams;
     template_.aePostGain = snapshot.aePostGain;
@@ -219,6 +223,8 @@ std::optional<SingleFrameSnapshot> TrailsSession::takeResult() {
                 dst[std::size_t(y) * frame->width + x] = r.cfa[std::size_t(sy) * w + sx];
             }
         out.frame = std::move(frame);
+        out.modeNote = trailsNote(r.frames, r.dropped, double(frameExposureNs_) / 1e9,
+                                  runLastNs_ > runFirstNs_ ? double(runLastNs_ - runFirstNs_) / 1e9 : 0.0);
         TRAILS_LOG("TRAILS_RESULT frames=%u dropped=%u filled=%u moved=%u maxShift=%.2f ground=%d hot=%u trailGroups=%u "
                    "clippedOut=%u renderMs=%.0f", r.frames, r.dropped, r.filled, r.moved, double(r.maxShift), r.ground ? 1 : 0,
                    r.hotPixels, r.trailGroups, r.clippedOut, r.ms);

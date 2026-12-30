@@ -62,6 +62,7 @@ struct Config {
     // passing bright thing (plane, cosmic ray, twinkle) and stay as stacked. clipFraction 0 = off.
     float clipFraction = 0.98f;
     float clipMinShare = 0.25f;
+    float clipGroundShare = 0.75f;  // the same for Astro's fixed (ground) stack, see AstroStack.cpp
     // Astro look for the JPEG (Dec 9, second version; see src/Look.h), on a copy (Result::lookCfa); the stacked CFA
     // (the DNG) stays linear. Light pollution and airglow gradients taken off the sky and the sky brought down to
     // lookSkyLevel x its median level, neutral after white balance; applied where the image matches the fitted sky
@@ -80,6 +81,9 @@ struct Config {
     // the sky as it will look evened out.
     std::array<std::vector<float>, 4> lookGain;
     std::uint32_t lookGainCols = 0, lookGainRows = 0;
+    // The sky at one level all over, whatever its own slope (Look.h, evenNight). Only with gains that are the lens's
+    // measured falloff (BuiltinFalloff.h): the sky's own shape is fitted with the lens's taken out.
+    bool lookEven = false;
     float wbGains[4] = {1, 1, 1, 1};
     // Below this sky motion over the run (CFA px) the sky can't be told from the ground: no lens estimate.
     float minSkyMotionPx = 4.0f;
@@ -124,6 +128,7 @@ struct Result {
     // Astro look (Config::look): the JPEG's CFA (same codes as cfa), empty when off or not applied.
     std::vector<std::uint16_t> lookCfa;
     std::uint32_t lookBoxes = 0;
+    bool lookEvened = false;  // the sky's own slope was taken out (Config::lookEven)
     int lookDegree = -1;
     float lookGradient = 0;
     float lookApplied = 0;  // mean correction weight over the frame

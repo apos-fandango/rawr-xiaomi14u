@@ -40,7 +40,7 @@ void SingleFrameCaptureOutputs::resolveOutputGamut(tonemap::TonemapParams& tone,
     jpeg_->output.outputGamut = p3 ? encoding::jpeg::OutputGamut::DisplayP3 : encoding::jpeg::OutputGamut::SRgb;
 }
 void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, const tonemap::TonemapParams& tone,
-                                        float gain, bool filmEnabled) {
+                                        float gain, bool filmEnabled, const std::string& modeNote) {
     // A DNG-only capture keeps the description its context was given (the look text from the recipe).
     std::string description = !jpeg_ && dng_ && !dng_->imageDescription.empty() ? dng_->imageDescription
                                                                                : std::string(encoding::kCapturedWith);
@@ -71,6 +71,15 @@ void SingleFrameCaptureOutputs::prepare(const imaging::RawSnapshot& captured, co
             description.replace(at, mode.size(), "\nSingle frame, " + lit + "\n");
         else
             description += "\n" + lit;
+        if (jpeg_) jpeg_->output.imageDescription = description;
+    }
+    // Star trails: many frames, not one.
+    if (!modeNote.empty()) {
+        const std::string mode = "\nSingle frame";
+        if (const auto at = description.find(mode); at != std::string::npos)
+            description.replace(at, mode.size(), "\n" + modeNote);
+        else
+            description += "\n" + modeNote;
         if (jpeg_) jpeg_->output.imageDescription = description;
     }
     if (dng_) {

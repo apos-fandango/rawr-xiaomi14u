@@ -80,7 +80,7 @@ void SingleFrameCaptureJob::startCapturedOutputs(SingleFrameSnapshot snapshot) {
     auto frame = std::const_pointer_cast<const imaging::RawSnapshot>(snapshot.frame);
     if (!frame) return;
     outputs_.resolveOutputGamut(snapshot.tonemapParams, snapshot.filmEnabled);
-    outputs_.prepare(*frame, snapshot.tonemapParams, snapshot.aePostGain, snapshot.filmEnabled);
+    outputs_.prepare(*frame, snapshot.tonemapParams, snapshot.aePostGain, snapshot.filmEnabled, snapshot.modeNote);
     if (const auto* jpeg = outputs_.jpegRequest())
         develop_.start(frame, snapshot.tonemapParams, snapshot.aePostGain, snapshot.filmEnabled, snapshot.filmLook,
                        *jpeg);

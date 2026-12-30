@@ -889,9 +889,14 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                         if (c) ++nClipS;
                         sv[sn++] = s - bl;
                     }
+                    // From Paulo Gonçalves (utalpt/rawr xiaomi-17u, Dec 27: green and pink blocks round lit beach chairs):
+                    // the ground does not move between the frames as a star does, so a pixel at the rim of a clipped
+                    // light clips in some frames by the phone's own small drift, and a quarter of the frames wrote
+                    // green at full scale over red and blue as they were. On the ground it takes most of the frames.
                     if (!clipFlag.empty())
-                        clipFlag[p] = std::uint8_t((clippedEnough(nClipG, int(N)) ? 1 : 0) |
-                                                   (clippedEnough(nClipS, sn) ? 2 : 0));
+                        clipFlag[p] = std::uint8_t(
+                            (clippedEnough(nClipG, int(N)) && float(nClipG) >= cfg.clipGroundShare * float(N) ? 1 : 0) |
+                            (clippedEnough(nClipS, sn) ? 2 : 0));
                     float gm, gvar, sm, svar;
                     clipStack(gv, int(N), k, floorSigma, gm, gvar);
                     clipStack(sv, sn, k, floorSigma, sm, svar);
@@ -1057,15 +1062,29 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                     for (int p = 0; p < 4; ++p) gain.g[p] = &cfg.lookGain[std::size_t(p)];
                 }
             }
+            // The lens's share of the light, from the same gains (they are a measured falloff: BuiltinFalloff.h).
+            GainGrid falloff;
+            std::vector<float> share;
+            if (cfg.lookEven && !gain.empty()) {
+                share.resize(std::size_t(gain.cols) * gain.rows);
+                for (std::size_t i = 0; i < share.size(); ++i) {
+                    float sum = 0;
+                    for (const auto* g : gain.g) sum += (*g)[i];
+                    share[i] = 4.0f / std::max(sum, 1e-3f);
+                }
+                falloff = gain;
+                for (auto& g : falloff.g) g = &share;
+            }
             const auto d = skyDarken(result.lookCfa, W, H, blackOut, mask, cfg.lookSkyLevel, starsPlane, cfg.wbGains,
-                                     cfg.lookSkyColor, gain);
+                                     cfg.lookSkyColor, gain, falloff, cfg.lookEven);
             result.lookBoxes = d.boxes;
+            result.lookEvened = d.applied && d.flattened;
             result.lookDegree = d.applied ? 0 : -1;
             result.lookApplied = d.applied ? 1.0f : 0.0f;
             if (!d.applied) std::vector<std::uint16_t>().swap(result.lookCfa);
-            say(fmt("ASTRO_LOOK mode=global boxes=%u skyGreen=%.1f skyLevel=%.2f skyColor=%.2f flat=%d applied=%d",
+            say(fmt("ASTRO_LOOK mode=global boxes=%u skyGreen=%.1f skyLevel=%.2f skyColor=%.2f flat=%d applied=%d even=%d",
                     d.boxes, double(d.levelGreen), double(cfg.lookSkyLevel), double(cfg.lookSkyColor),
-                    gain.empty() ? 0 : 1, d.applied ? 1 : 0));
+                    gain.empty() ? 0 : 1, d.applied ? 1 : 0, d.flattened ? 1 : 0));
         } else {
         const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, mask, cfg.lookSkyLevel, starsPlane);
         result.lookBoxes = look.boxes;

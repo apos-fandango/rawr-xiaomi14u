@@ -57,6 +57,7 @@ private:
     bool armed_ = false;
     bool resultRequested_ = false;
     int64_t frameExposureNs_ = 0;
+    uint64_t runFirstNs_ = 0, runLastNs_ = 0;  // the first frame's start, the last one's end
     uint32_t previewWidth_ = 960;
     std::unique_ptr<rawr::astro_stack::TrailsStack> stack_;
     SingleFrameSnapshot template_{};  // the latest frame without its pixels (metadata, colour, tone)

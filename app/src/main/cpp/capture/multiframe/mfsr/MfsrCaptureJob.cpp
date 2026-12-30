@@ -786,6 +786,9 @@ void MfsrCaptureJob::runStages(Published& published) {
                     mergedJpeg.develop.lensShadingCorrectionEnabled = true;
                     cfg.lookGainCols = rawrcam::capture::kBuiltinFalloffCols;
                     cfg.lookGainRows = rawrcam::capture::kBuiltinFalloffRows;
+                    // The sky's own slope (a glow at the horizon, dawn) goes too (Look.h, evenNight); 0 = one level taken off.
+                    char prop[PROP_VALUE_MAX] = {};
+                    cfg.lookEven = !(__system_property_get("debug.rawr.astro_even", prop) > 0 && prop[0] == '0');
                 }
                 LOGI("ASTRO_FLAT %s lens=%s focal=%.2f f=%.2f raw=%ux%u", falloff ? falloff : "camera_map",
                      reference.cameraContext ? reference.cameraContext->lensId.c_str() : "?",
