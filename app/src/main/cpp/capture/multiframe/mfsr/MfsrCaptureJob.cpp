@@ -481,6 +481,12 @@ void MfsrCaptureJob::runStages(Published& published) {
         captured->metadata.effectiveWhiteLevel *= codeScale;
         return captured;
     };
+    // Only encoding and saving are left: a switch to Video that waits for this photo can go on.
+    auto gpuWorkDone = [&] {
+        if (work->gpuWork.finish())
+            LOGI("STILL_GPU_DONE requestId=%llu acceptedToDoneMs=%.1f", static_cast<unsigned long long>(requestId),
+                 wallMs(work->acceptedAt));
+    };
     auto renderStripJpeg = [&](std::shared_ptr<rawrcam::imaging::RawSnapshot> captured) {
         const auto begin = std::chrono::steady_clock::now();
         rawrcam::capture::SingleFrameCaptureDevelop develop(
@@ -493,6 +499,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         }
         std::optional<rawrcam::capture::SingleFrameDevelopResult> result;
         while (!(result = develop.pollCompletion())) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        gpuWorkDone();
         const auto& completed = result->completion;
         if (!completed.success) {
             develop.shutdown();
@@ -1416,6 +1423,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(5));
                     }
                 }
+                gpuWorkDone();
                 if (renderedDone->filmFallbackMemory) {
                     persistence::markFilmFallback(persistence::jobPath(ctx.filesDir, baseDisplayName));
                     mergedJpeg.output.outputFd.reset();
@@ -1563,6 +1571,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         stitched.reset();
         runStripJpeg();
     }
+    gpuWorkDone();  // no JPEG, or it failed: the DNGs are only written from here
     if (startBaseDng) std::exchange(startBaseDng, {})();  // the merge failed before it: the base frame still goes out
     awaitDng(baseWriter, baseStarted, basePublished);
     awaitDng(mergedWriter, mergedStarted, mergedPublished);

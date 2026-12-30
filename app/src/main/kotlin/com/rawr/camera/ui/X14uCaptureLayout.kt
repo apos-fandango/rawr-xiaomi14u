@@ -308,6 +308,10 @@ internal fun currentX14uMode(
     else -> X14uMode.Photo
 }
 
+/** The mode the dial and the Modes panel show: Video from the moment it is chosen, also while it waits for a photo. */
+internal fun shownX14uMode(state: CaptureUiState, actual: X14uMode): X14uMode =
+    if (state.videoPending) X14uMode.Video else actual
+
 internal fun selectX14uMode(target: X14uMode, state: CaptureUiState, dispatch: CaptureDispatch, extras: CaptureExtras) {
     when (target) {
         X14uMode.Video -> {
@@ -322,25 +326,25 @@ internal fun selectX14uMode(target: X14uMode, state: CaptureUiState, dispatch: C
             com.rawr.camera.night.NightSettings.setFamily(
                 if (target == X14uMode.Motion) com.rawr.camera.night.NightFamily.Motion else com.rawr.camera.night.NightFamily.Sky)
             extras.onSetNight(true)
-            if (state.captureMode != CaptureMode.Photo) dispatch(SetCaptureMode(CaptureMode.Photo))
+            if (state.captureMode != CaptureMode.Photo || state.videoPending) dispatch(SetCaptureMode(CaptureMode.Photo))
         }
         X14uMode.Pano -> {
             extras.onSetNight(false)
             extras.onSetBurst(false)
             extras.onSetPano(true)
-            if (state.captureMode != CaptureMode.Photo) dispatch(SetCaptureMode(CaptureMode.Photo))
+            if (state.captureMode != CaptureMode.Photo || state.videoPending) dispatch(SetCaptureMode(CaptureMode.Photo))
         }
         X14uMode.Burst -> {
             extras.onSetNight(false)
             extras.onSetPano(false)
             extras.onSetBurst(true)
-            if (state.captureMode != CaptureMode.Photo) dispatch(SetCaptureMode(CaptureMode.Photo))
+            if (state.captureMode != CaptureMode.Photo || state.videoPending) dispatch(SetCaptureMode(CaptureMode.Photo))
         }
         else -> {
             extras.onSetNight(false)
             extras.onSetPano(false)
             extras.onSetBurst(false)
-            if (state.captureMode != CaptureMode.Photo) dispatch(SetCaptureMode(CaptureMode.Photo))
+            if (state.captureMode != CaptureMode.Photo || state.videoPending) dispatch(SetCaptureMode(CaptureMode.Photo))
         }
     }
 }
@@ -836,6 +840,17 @@ internal fun X14uCaptureLayout(
     }
     val nightRun by com.rawr.camera.night.NightRun.run.collectAsState()
     val nightRunning = night && nightRun != null
+    // Dec 30: Video chosen while a photo is being made opens when the photo's GPU work is done, under the blur as ever.
+    // Until then no blur: Photo's picture stays.
+    val photoBusy = state.photoInWork || nightRun != null
+    androidx.compose.runtime.SideEffect { PictureAim.waits = photoBusy }
+    val videoDue = state.videoPending && !photoBusy
+    LaunchedEffect(videoDue) {
+        if (videoDue) {
+            PictureAim.waits = false
+            PictureAim.before(this, true) { if (latestState.videoPending) dispatch(SetCaptureMode(CaptureMode.Video)) }
+        }
+    }
     // Dec 12: the plan / effect cards close when leaving Night / Long exposure or when a run starts.
     LaunchedEffect(night, nightRunning) { if (!night || nightRunning) X14uEffectStripState.open = false }
     // Dec 12: the time / fps / pre row closes when the mode changes or a run or burst starts.
@@ -2259,8 +2274,8 @@ internal fun X14uCaptureLayout(
                 else -> onToggleVideoRecording()
             }
             com.rawr.camera.settings.model.GripButton.PhotoVideo ->
-                if (!recordingLock) PictureAim.before(modeScope, !isVideo) {
-                    dispatch(SetCaptureMode(if (isVideo) CaptureMode.Photo else CaptureMode.Video))
+                if (!recordingLock) PictureAim.before(modeScope, !isVideo && !state.videoPending) {
+                    dispatch(SetCaptureMode(if (isVideo || state.videoPending) CaptureMode.Photo else CaptureMode.Video))
                 }
             com.rawr.camera.settings.model.GripButton.Focus -> dispatch(com.rawr.camera.architecture.Refocus)
             // As a tap in the middle; in MF, Astro and the look editor only the point moves.
@@ -3211,13 +3226,13 @@ internal fun X14uCaptureLayout(
             if (modesOpen && !filmFull) {
                 val extras = LocalCaptureExtras.current
                 X14uModesPanel(
-                    current = modeNow,
+                    current = shownX14uMode(state, modeNow),
                     exposure = state.exposureControl.mode,
                     supported = state.capabilities.supportedExposureModes,
                     enabled = !recordingLock,
                     orientation = orientation,
                     onSelect = { mode ->
-                        if (mode != modeNow) X14uDialState.announce(X14uDialItem(mode))
+                        if (mode != shownX14uMode(state, modeNow)) X14uDialState.announce(X14uDialItem(mode))
                         PictureAim.before(modeScope, mode == X14uMode.Video) { selectX14uMode(mode, state, dispatch, extras) }
                         modesOpen = false
                     },
@@ -5917,6 +5932,7 @@ private fun X14uIdleControlArea(
 ) {
     val extras = LocalCaptureExtras.current
     val current = currentX14uMode(state, extras.pano, extras.burst, extras.night)
+    val shown = shownX14uMode(state, current)
     // The modes the user keeps on the dial, in the user's order.
     val dialModes = X14uModeOrder.visible
     var dismissed by remember { mutableStateOf<VideoTakeSummary?>(null) }
@@ -5937,13 +5953,13 @@ private fun X14uIdleControlArea(
         showTake -> X14uTakeSummary(take!!) { dismissed = take }
         else -> {
             // Dec 26 (user, as stock): a mode that isn't on the dial shows its name and a ✕ back to the one before.
-            if (current !in dialModes) X14uModeAway(current, dialEnabled, state.orientation, onBack = {
+            if (shown !in dialModes) X14uModeAway(shown, dialEnabled, state.orientation, onBack = {
                 val back = X14uDialState.lastOnDial.takeIf { it in dialModes } ?: X14uMode.Photo
                 X14uDialState.announce(X14uDialItem(back))
                 PictureAim.before(backScope, back == X14uMode.Video) { selectX14uMode(back, state, dispatch, extras) }
             })
             else X14uModeDial(
-                dialModes, current, state.exposureControl.mode, state.capabilities.supportedExposureModes, dialEnabled,
+                dialModes, shown, state.exposureControl.mode, state.capabilities.supportedExposureModes, dialEnabled,
                 state.orientation, onSelect = { X14uDialState.choose(it, current, state, dispatch, extras) },
                 modifier = Modifier.fillMaxSize(), handle = true
             )
@@ -6140,35 +6156,41 @@ private fun X14uShutterRow(
                 onHoldLock = videoHold?.onLock,
                 onHolding = { videoHold?.onHolding?.invoke(it) }
             )
-        } else if (burst && !burstTimed && bracket) {
-            X14uBracketShutter(
-                burst = state.burst,
-                frames = com.rawr.camera.burst.BracketSettings.values.collectAsState().value.frames,
-                orientation = state.orientation,
-                onShoot = { dispatch(com.rawr.camera.burst.BurstControl.start()) }
-            )
-        } else if (burst && !burstTimed) {
-            X14uBurstShutter(
-                burst = state.burst,
-                fps = com.rawr.camera.burst.BurstSettings.fps.collectAsState().value,
-                orientation = orientation,
-                onStart = { dispatch(com.rawr.camera.burst.BurstControl.start()) },
-                onStop = { dispatch(com.rawr.camera.architecture.StopBurst) }
-            )
         } else {
-            Shutter(
-                dispatch = when {
-                    pano != null -> { action -> if (action is TriggerCapture) pano.onShoot() else dispatch(action) }
-                    night -> { action -> if (action is TriggerCapture) onNightPress() else dispatch(action) }
-                    timed != null -> { action -> if (action is TriggerCapture) timed.onPress() else dispatch(action) }
-                    // 50 mp on (checked at the press): the shot runs on the 50 MP lens (the viewfinder stays 12 MP with AF).
-                    else -> { action -> if (action !is TriggerCapture || longBurstRunning || !extras.onFullSizeShot()) dispatch(action) }
-                },
-                modifier = Modifier,
-                countingDown = state.selfTimerRemainingMs != null,
-                longExposure = state.longExposure,
-                stopSquare = pano?.locked == true || timed?.running == true || nightRunning || longBurstRunning
-            )
+            // Dec 30: Video waits for the photo being made: the shutter is dim and takes no other one. A long run or a
+            // merge still taking its frames can be stopped with it as ever.
+            X14uRestingShutter(state.videoPending && !longBurstRunning && !nightRunning) {
+                if (burst && !burstTimed && bracket) {
+                    X14uBracketShutter(
+                        burst = state.burst,
+                        frames = com.rawr.camera.burst.BracketSettings.values.collectAsState().value.frames,
+                        orientation = state.orientation,
+                        onShoot = { dispatch(com.rawr.camera.burst.BurstControl.start()) }
+                    )
+                } else if (burst && !burstTimed) {
+                    X14uBurstShutter(
+                        burst = state.burst,
+                        fps = com.rawr.camera.burst.BurstSettings.fps.collectAsState().value,
+                        orientation = orientation,
+                        onStart = { dispatch(com.rawr.camera.burst.BurstControl.start()) },
+                        onStop = { dispatch(com.rawr.camera.architecture.StopBurst) }
+                    )
+                } else {
+                    Shutter(
+                        dispatch = when {
+                            pano != null -> { action -> if (action is TriggerCapture) pano.onShoot() else dispatch(action) }
+                            night -> { action -> if (action is TriggerCapture) onNightPress() else dispatch(action) }
+                            timed != null -> { action -> if (action is TriggerCapture) timed.onPress() else dispatch(action) }
+                            // 50 mp on (checked at the press): the shot runs on the 50 MP lens (the viewfinder stays 12 MP with AF).
+                            else -> { action -> if (action !is TriggerCapture || longBurstRunning || !extras.onFullSizeShot()) dispatch(action) }
+                        },
+                        modifier = Modifier,
+                        countingDown = state.selfTimerRemainingMs != null,
+                        longExposure = state.longExposure,
+                        stopSquare = pano?.locked == true || timed?.running == true || nightRunning || longBurstRunning
+                    )
+                }
+            }
         }
         Box(Modifier.weight(1f).alpha(sideAlpha), contentAlignment = Alignment.Center) {
             if (isVideo) {
@@ -6248,6 +6270,26 @@ private fun X14uShutterRow(
                 }
             }
         }
+    }
+}
+
+/** Any of the photo modes' shutters; [resting]: dim, and a press does nothing. */
+@Composable
+internal fun X14uRestingShutter(resting: Boolean, content: @Composable () -> Unit) {
+    val dim by androidx.compose.animation.core.animateFloatAsState(if (resting) .62f else 0f,
+        androidx.compose.animation.core.tween(160), label = "shutterRest")
+    Box(
+        Modifier.testTag("x14u_shutter_rest").drawWithContent {
+            drawContent()
+            if (dim > 0f) drawCircle(Color.Black.copy(alpha = dim), size.minDimension / 2f)
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+        if (resting) Box(Modifier.matchParentSize().semantics { contentDescription = "Finishing photo, then Video opens" }
+            .pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+            })
     }
 }
 

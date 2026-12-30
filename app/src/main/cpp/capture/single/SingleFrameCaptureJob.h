@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include "capture/StillGpuWork.h"
 #include "capture/single/SingleFrameCaptureAcquisition.h"
 #include "capture/single/SingleFrameCaptureDevelop.h"
 #include "capture/single/SingleFrameCaptureOutputs.h"
@@ -65,5 +66,7 @@ class SingleFrameCaptureJob final {
     SingleFrameCaptureDevelop develop_;
     SingleFrameCaptureOutputs outputs_;
     uint64_t nextRequestId_ = 1, requestId_ = 0;
+    // Open until the JPEG is rendered; a DNG alone needs no GPU once its frame is here.
+    StillGpuWork::Ticket gpuWork_;
 };
 }  // namespace rawrcam::capture

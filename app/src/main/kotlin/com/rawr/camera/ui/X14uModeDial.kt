@@ -160,7 +160,8 @@ internal object X14uDialState {
         wanted = null
         announce(item)
         if (exposure == null || current == X14uMode.Photo || current == X14uMode.Burst || current == X14uMode.Pano) {
-            if (item.mode != current) selectX14uMode(item.mode, state, dispatch, extras)
+            // Video waiting for a photo: any photo mode, the one still on too, ends the wait.
+            if (item.mode != current || state.videoPending) selectX14uMode(item.mode, state, dispatch, extras)
             // Burst and Pano share Photo's exposure, so the letter applies at once.
             if (exposure != null && exposure != state.exposureControl.mode &&
                 exposure in state.capabilities.supportedExposureModes) dispatch(SetExposureMode(exposure))

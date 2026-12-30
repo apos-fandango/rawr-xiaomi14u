@@ -88,6 +88,8 @@ internal data class NativeCameraUiSnapshot(
     /** HDR+ Bracketed post-shutter brackets armed / finished (monotonic counters). */
     val bracketHoldOpened: Long = 0L,
     val bracketHoldDone: Long = 0L,
+    val stillGpuOpened: Long = 0L,
+    val stillGpuDone: Long = 0L,
     val fullSizeCapture: Boolean = false,
     val fullSizeCapturePending: Boolean = false,
     val fullSizeCaptureSerial: Long = 0,
@@ -213,6 +215,8 @@ internal data class NativeCameraUiSnapshot(
                 rawCpuIngress = j.optBoolean("rawCpuIngress", false),
                 bracketHoldOpened = j.optLong("bracketHoldOpened", 0L),
                 bracketHoldDone = j.optLong("bracketHoldDone", 0L),
+                stillGpuOpened = j.optLong("stillGpuOpened", 0L),
+                stillGpuDone = j.optLong("stillGpuDone", 0L),
                 fullSizeCapture = j.optBoolean("fullSizeCapture", false),
                 fullSizeCapturePending = j.optBoolean("fullSizeCapturePending", false),
                 fullSizeCaptureSerial = j.optLong("fullSizeCaptureSerial"),

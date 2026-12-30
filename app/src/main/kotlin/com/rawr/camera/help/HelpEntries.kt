@@ -96,7 +96,8 @@ object HelpEntries {
         ), "Auto projection (Rectilinear up to 120°, Mercator for 3x3). Settings → Capture → Fill the pano's edges.",
             listOf("panorama", "stitch", "wide", "360", "3x3"), SettingsSection.Capture),
         e("video", HelpTopic.Shooting, "Video", listOf("MODE"), listOf(
-            "Records from the RAW stream with Rawr's own processing. Each video mode (1080p30/60, 4K30/60, Open Gate 30) has a real-time profile that decides which processing runs while recording."
+            "Records from the RAW stream with Rawr's own processing. Each video mode (1080p30/60, 4K30/60, Open Gate 30) has a real-time profile that decides which processing runs while recording.",
+            "Chosen while a photo is still being made, Video waits for it: \"Finishing photo…\" shows over the live picture and Video opens by itself, a few seconds after a 12 MP photo and up to about ten after a 50 MP one. The phone can't do both without dropped frames. Choose a photo mode to stay in Photo."
         ), "Resolution and fps; shutter angle; stabilisation; Settings → Video Encoder → real-time profiles.",
             listOf("movie", "recording", "4k", "1080p", "open gate", "raw video"), SettingsSection.VideoEncoder),
         e("modes-panel", HelpTopic.Shooting, "Modes panel", listOf("CONTROLS"), listOf(

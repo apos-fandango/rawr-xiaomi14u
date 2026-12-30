@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "capture/CaptureRequest.h"
+#include "capture/StillGpuWork.h"
 #include "capture/multiframe/FrozenBurst.h"
 #include "capture/multiframe/MultiframeBaseFrame.h"
 #include "capture/multiframe/MultiframeTuning.h"
@@ -50,6 +51,8 @@ struct MultiframeWorkItem {
     // Set when the merge runs on the live frames while the journal is written (any algorithm): blocks until the journal is
     // durable (or failed). The job calls it before publishing any output and before it releases the capture.
     std::function<void()> awaitDurable;
+    // Open until the merge's and its render's GPU work is done; empty for a burst recovered from an earlier run.
+    StillGpuWork::Ticket gpuWork;
 };
 
 }  // namespace rawrcam::capture::multiframe

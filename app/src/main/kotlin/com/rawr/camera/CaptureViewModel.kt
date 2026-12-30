@@ -344,7 +344,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         // The shutter stops a Focus check.
         focusCheckJob?.takeIf { it.isActive }?.let { it.cancel(); return true }
         val state = controller.state.value
-        if (state.captureMode == com.rawr.camera.model.CaptureMode.Video || panoFlow.value || burstFlow.value || nightFlow.value) return false
+        if (state.captureMode == com.rawr.camera.model.CaptureMode.Video || state.videoPending || panoFlow.value ||
+            burstFlow.value || nightFlow.value) return false
         val lens = latestSettings.effectiveLensProfiles(DeviceLensDefaults.lenses)
             .firstOrNull { it.name.trim().equals(state.selectedLensId.trim(), ignoreCase = true) } ?: return false
         if (lens.runAsTarget() == null) return false

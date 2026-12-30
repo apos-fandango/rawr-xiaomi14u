@@ -324,7 +324,8 @@ internal fun CaptureViewfinder(
                 fullSizeBinnedStills = state.fullSizeBinnedStills,
                 fullSizeBurstsToSingle = state.fullSizeBurstsToSingle,
                 override = notice,
-                deferredHint = longExposureHint
+                deferredHint = longExposureHint,
+                finishingPhoto = state.videoPending
             )
         }
         state.selfTimerRemainingMs?.let { remaining ->

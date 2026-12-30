@@ -338,6 +338,7 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
     work->filmLook = filmLook;
     work->tuning = tuning;
     work->baseFrameMode = baseFrameMode;
+    work->gpuWork = StillGpuWork::Ticket::open();
 
     diagnostics::RuntimeTraceRecorder::instance().record(diagnostics::RuntimeTraceStage::StillAccepted, 0, requestId,
                                                          -1, 0, 0, 1u);
@@ -451,6 +452,7 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                     auto restored =
                         persistence::loadBurst(current->path, vulkan_, queue0Mutex_, !original.dumpRzslRequested);
                     restored->acceptedAt = original.acceptedAt;
+                    restored->gpuWork = std::move(original.gpuWork);
                     LOGI("BURST_READY requestId=%llu acceptedToReadyMs=%.1f",
                          static_cast<unsigned long long>(original.requestId),
                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - original.acceptedAt).count());

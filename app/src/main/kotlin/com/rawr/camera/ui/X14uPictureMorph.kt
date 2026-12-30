@@ -156,6 +156,9 @@ internal object PictureAim {
     /** The mode the screen is in. */
     var isVideo = false
 
+    /** A photo is still being made: Video doesn't come at once, so neither does the blur (Dec 30). */
+    var waits = false
+
     /** Where it is about to go; null: nowhere, or it has got there. */
     var video by mutableStateOf<Boolean?>(null)
         private set
@@ -168,11 +171,11 @@ internal object PictureAim {
         private set
 
     fun touch(toVideo: Boolean) {
-        if (listening && toVideo != isVideo) touches++
+        if (listening && toVideo != isVideo && !(toVideo && waits)) touches++
     }
 
     fun to(toVideo: Boolean?) {
-        val next = toVideo?.takeIf { listening && it != isVideo }
+        val next = toVideo?.takeIf { listening && it != isVideo && !(it && waits) }
         if (next == video) return
         shown = false
         video = next

@@ -59,6 +59,8 @@ class NativeCaptureScreenController(
         const val NIGHT_VIEWFINDER_MAX_S = 0.2
         /** A press during a lens switch waits this long at most for the new lens's first exposure (utalpt 702456a5). */
         const val PRESS_WAIT_FOR_LENS_MS = 3_000L
+        /** After the wait for a photo the capture screen has this long to open Video itself (under its blur). */
+        const val VIDEO_HANDOVER_MS = 600L
         /** STAR TRAILS: the live build-up's width (1440 x 1080: the viewfinder, and the build-up video at 1080). */
         const val TRAILS_PREVIEW_WIDTH = 1440
         /** STAR TRAILS ends by itself at the red temperature, keeping what it has. */
@@ -69,7 +71,10 @@ class NativeCaptureScreenController(
     private val captureQueue = StillCaptureDispatchQueue(scope, onCaptureQueued, ::captureStill,
         onRejected = { format, error ->
             if (error != null) android.util.Log.e("RawrCamCapture", "Could not start photo processing", error)
-            if (state.value.bracketHoldPresses > 0) update { it.copy(bracketHoldPresses = it.bracketHoldPresses - 1) }
+            update {
+                it.copy(bracketHoldPresses = maxOf(0, it.bracketHoldPresses - 1),
+                    stillPressesQueued = maxOf(0, it.stillPressesQueued - 1))
+            }
             capturePresentation.rejected(format.jpeg)
         })
     private val overlayTriggers = OverlayTriggerManager(scope, coordinator::setMonitoringOverlay)
@@ -137,34 +142,90 @@ class NativeCaptureScreenController(
     override fun dispatch(action: CaptureAction) {
         if (videoLocked() && (action is SetCaptureMode || action is ToggleVideoLog ||
                 action is CycleVideoResolution || action is SetVideoCrop || action is CycleVideoFps)) return
+        if (action is SetCaptureMode && waitsForPhoto(action.mode)) return
         if ((action is ScrubTone || action is ScrubRenderExposure || action is SetAgxControl ||
                 action is SetRenderExposureTenths) &&
             state.value.captureMode == CaptureMode.Video && state.value.videoLogEnabled) return
         when (action) {
-            is PresentationCaptureAction -> {
-                val before = state.value
-                update { CaptureReducer.reduce(it, action) }
-                if (action is ToggleOverlayArmed || action is ToggleFalseColor ||
-                    action is RestoreCapturePreferences
-                ) {
-                    syncOverlayArming()
-                }
-                selfTimer.reconcile()
-                if (action is SetCaptureMode || action is CycleVideoFps || action is CycleVideoResolution ||
-                    action is SetVideoCrop || action is RestoreCapturePreferences) {
-                    val current = state.value
-                    coordinator.setVideoMode(current.captureMode == CaptureMode.Video, current.videoFps)
-                }
-                if (action !is RestoreCapturePreferences && action.isDurableCapturePreference()) {
-                    onCapturePreferencesChanged(before, state.value)
-                }
-            }
-
-            is ApplicationCaptureAction -> {
-                dispatchApplication(action)
-            }
+            is PresentationCaptureAction -> dispatchPresentation(action)
+            is ApplicationCaptureAction -> dispatchApplication(action)
         }
     }
+
+    private fun dispatchPresentation(action: PresentationCaptureAction) {
+        val before = state.value
+        update { CaptureReducer.reduce(it, action) }
+        if (action is ToggleOverlayArmed || action is ToggleFalseColor ||
+            action is RestoreCapturePreferences
+        ) {
+            syncOverlayArming()
+        }
+        selfTimer.reconcile()
+        if (action is SetCaptureMode || action is CycleVideoFps || action is CycleVideoResolution ||
+            action is SetVideoCrop || action is RestoreCapturePreferences) {
+            val current = state.value
+            coordinator.setVideoMode(current.captureMode == CaptureMode.Video, current.videoFps)
+        }
+        if (action !is RestoreCapturePreferences && action.isDurableCapturePreference()) {
+            onCapturePreferencesChanged(before, state.value)
+        }
+    }
+
+    // Dec 30 (user: "maybe we should switch only after photo is saved and resources are freed"): Video chosen while a
+    // photo is being made waits for the photo's GPU work. A merge's long GPU steps can't be interrupted, so Video opened
+    // beside one stuttered (42 viewfinder frames lost, and ten of a recording's first ones). The file is written on the
+    // CPU, which costs no frames, so the wait ends before the photo is saved. A lens change doesn't wait.
+    private var videoWaitJob: Job? = null
+
+    /** True: the mode is not changed now (Video waits for the photo; or a photo mode ended that wait). */
+    private fun waitsForPhoto(mode: CaptureMode): Boolean {
+        val current = state.value
+        if (mode != CaptureMode.Video) {
+            if (!current.videoPending) return false
+            endVideoWait()
+            update { it.copy(videoPending = false) }
+            android.util.Log.i("RawrCamCapture", "VIDEO_WAIT cancelled")
+            return true
+        }
+        if (current.captureMode == CaptureMode.Video) return false
+        if (!photoInWork()) {
+            endVideoWait()
+            return false
+        }
+        if (current.videoPending) return true
+        selfTimer.cancel()
+        update { it.copy(videoPending = true) }
+        val started = android.os.SystemClock.uptimeMillis()
+        android.util.Log.i("RawrCamCapture", "VIDEO_WAIT for the photo: queued=${current.stillPressesQueued} " +
+            "gpu=${current.stillGpuOpened - current.stillGpuDone} hold=${current.bracketHoldActive} " +
+            "exposing=${current.longExposure.active}")
+        videoWaitJob = scope.launch {
+            val wait = PhotoWait(LENS_SWITCH_HOLD_WAIT_MS)
+            while (true) {
+                val now = state.value
+                val working = now.stillGpuOpened != now.stillGpuDone || now.stillPressesQueued > 0 ||
+                    now.longExposure.active || com.rawr.camera.night.NightRun.run.value != null
+                if (wait.over(working, now.bracketHoldActive, android.os.SystemClock.uptimeMillis())) break
+                delay(50)
+            }
+            android.util.Log.i("RawrCamCapture", "VIDEO_WAIT over ms=${android.os.SystemClock.uptimeMillis() - started}")
+            // The capture screen opens Video under its blurred picture as soon as it sees this; here if it doesn't.
+            delay(VIDEO_HANDOVER_MS)
+            if (state.value.videoPending) dispatchPresentation(SetCaptureMode(CaptureMode.Video))
+        }
+        return true
+    }
+
+    private fun photoInWork(): Boolean = state.value.photoInWork || com.rawr.camera.night.NightRun.run.value != null
+
+    private fun endVideoWait() {
+        videoWaitJob?.cancel()
+        videoWaitJob = null
+    }
+
+    /** While Video waits for a photo the shutter takes no other one; what it stops (a long run) it still stops. */
+    private fun shutterRests(): Boolean = state.value.videoPending && !LongBurstRun.active.value &&
+        com.rawr.camera.night.NightRun.run.value == null
 
     private fun dispatchApplication(action: ApplicationCaptureAction) {
         when (action) {
@@ -330,7 +391,7 @@ class NativeCaptureScreenController(
                 coordinator.setSpotAeTarget(false, 0.5f, 0.5f)
             }
 
-            TriggerCapture -> {
+            TriggerCapture -> if (!shutterRests()) {
                 // Dec 14 (user: a 30-frame Rexture at 30 s on 3.2x, no way to stop it): a press while a long-exposure
                 // merge is taking its frames stops it; the frames already in are merged (as Night's stop does).
                 if (LongBurstRun.active.value) scope.launch(Dispatchers.IO) {
@@ -357,9 +418,9 @@ class NativeCaptureScreenController(
                 foregroundToken()?.let { enqueueStillCapture(it) }
             }
 
-            is StartBurst -> startBurst(action)
+            is StartBurst -> if (!shutterRests()) startBurst(action)
             is com.rawr.camera.architecture.PreviewBracketFrame -> previewBracket(action.ev)
-            is StartNight -> startNight(action)
+            is StartNight -> if (!shutterRests()) startNight(action)
             StopNight -> stopNight()
             is com.rawr.camera.architecture.NightFocusView -> nightFocusView(action.plan)
             is SetFlashMode -> {
@@ -607,6 +668,7 @@ class NativeCaptureScreenController(
             ?: CaptureOutputFormat.from(state.value.dngEnabled, state.value.jpegEnabled, state.value.capabilities.dngOnly)
         // Hold starts at the press; the capture serial hands ownership to native when submission begins.
         if (state.value.fullSizeCapture) update { it.copy(bracketHoldPresses = it.bracketHoldPresses + 1, fullSizePressSerial = it.fullSizeCaptureSerial) }
+        update { it.copy(stillPressesQueued = it.stillPressesQueued + 1) }
         capturePresentation.pressed()
         captureQueue.enqueue(format) { foregroundToken() === token }
     }
@@ -1369,7 +1431,13 @@ class NativeCaptureScreenController(
     // its counters in the same update, so the notice never blinks off between.
     private fun settleBracketHoldPress() {
         val snapshot = runCatching { NativeCameraUiSnapshot.parse(coordinator.cameraControlSnapshot()) }.getOrNull()
-        update { current ->
+        update { latest ->
+            // The press is native's now: its GPU count takes over from the queue's in the same update.
+            val current = latest.copy(
+                stillPressesQueued = maxOf(0, latest.stillPressesQueued - 1),
+                stillGpuOpened = maxOf(latest.stillGpuOpened, snapshot?.stillGpuOpened ?: 0L),
+                stillGpuDone = maxOf(latest.stillGpuDone, snapshot?.stillGpuDone ?: 0L)
+            )
             if (current.bracketHoldPresses == 0) current
             else current.copy(
                 bracketHoldPresses = current.bracketHoldPresses - 1,
@@ -1390,6 +1458,8 @@ class NativeCaptureScreenController(
             current.copy(
                 bracketHoldOpened = opened,
                 bracketHoldDone = done,
+                stillGpuOpened = maxOf(current.stillGpuOpened, snapshot.stillGpuOpened),
+                stillGpuDone = maxOf(current.stillGpuDone, snapshot.stillGpuDone),
                 fullSizeCaptureSerial = snapshot.fullSizeCaptureSerial,
                 fullSizeExposurePending = snapshot.fullSizeExposurePending,
                 restoringPreview = snapshot.restoringPreview,

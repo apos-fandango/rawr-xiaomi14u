@@ -95,6 +95,7 @@ rawr_test(lens_switch_zoom_test
 rawr_test(scene_motion_test
   "${RAWR_ROOT}/tests/native/scene_motion_test.cpp")
 rawr_test(focus_detail_test "${RAWR_ROOT}/tests/native/focus_detail_test.cpp")
+rawr_test(still_gpu_work_test "${RAWR_ROOT}/tests/native/still_gpu_work_test.cpp")
 rawr_test(camera_focus_controls_test
   "${RAWR_ROOT}/tests/native/camera_focus_controls_test.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/camera/CameraFocusControls.cpp"

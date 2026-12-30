@@ -263,8 +263,23 @@ data class CaptureUiState(
     val fullSizeBinnedStills: Long = 0L,
     val fullSizeBurstsToSingle: Long = 0L,
     /** Post-shutter capture presses native has not armed yet (hold starts at the press). */
-    val bracketHoldPresses: Int = 0
+    val bracketHoldPresses: Int = 0,
+    /** Photos taken / past their GPU work (merge, render), from native; what is left then is encoding and saving. */
+    val stillGpuOpened: Long = 0L,
+    val stillGpuDone: Long = 0L,
+    /** Photo presses native has not taken over yet. */
+    val stillPressesQueued: Int = 0,
+    /**
+     * X14U (Dec 30, user: Video opened beside a 50 MP merge lost frames): Video is chosen and opens once the photo is
+     * past its GPU work ("Finishing photo…"); until then Photo's picture stays live. A photo mode chosen meanwhile
+     * ends the wait.
+     */
+    val videoPending: Boolean = false
 ) {
+    /** A photo is being exposed, or its merge or render still uses the GPU. */
+    val photoInWork: Boolean
+        get() = stillGpuOpened != stillGpuDone || stillPressesQueued > 0 || longExposure.active || bracketHoldActive
+
     /** From the shutter press until the post-shutter frames are in: the user should hold still. */
     val bracketHoldActive: Boolean
         get() = (bracketHoldPresses > 0 && (!fullSizeCapture || fullSizeCaptureSerial == fullSizePressSerial)) ||

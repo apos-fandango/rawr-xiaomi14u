@@ -659,6 +659,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun triggerShutter() {
+        // Video is waiting for a photo ("Finishing photo…"): no other one now; a running long exposure can be stopped.
+        if (captureViewModel.controller.state.value.videoPending &&
+            !com.rawr.camera.integration.LongBurstRun.active.value &&
+            com.rawr.camera.night.NightRun.run.value == null) return
         val override = com.rawr.camera.integration.GripEvents.shutterOverride
         if (captureViewModel.controller.state.value.captureMode != CaptureMode.Video && override?.invoke() == true) {
             Unit

@@ -77,10 +77,11 @@ object CaptureReducer {
 
         is SetCaptureMode -> {
             if (action.mode == state.captureMode) {
-                state
+                if (state.videoPending) state.copy(videoPending = false) else state
             } else {
                 state.copy(
                     captureMode = action.mode,
+                    videoPending = false,
                     selfTimerRemainingMs = null,
                     selfTimerRunId = state.selfTimerRunId + 1L
                 )

@@ -86,6 +86,16 @@ class PictureMorphTest {
             PictureAim.to(false)
             assertEquals(null, PictureAim.video)
             assertFalse(PictureAim.shown)
+            // A photo is still being made: Video comes later, so no blur yet; back to Photo is free.
+            PictureAim.waits = true
+            PictureAim.to(true)
+            assertEquals(null, PictureAim.video)
+            PictureAim.isVideo = true
+            PictureAim.to(false)
+            assertEquals(false, PictureAim.video)
+            PictureAim.isVideo = false
+            PictureAim.waits = false
+            PictureAim.to(null)
             // Without a viewfinder that answers the mode changes at once.
             PictureAim.listening = false
             var changed = false
@@ -93,6 +103,8 @@ class PictureMorphTest {
             assertTrue(changed)
         } finally {
             PictureAim.listening = false
+            PictureAim.waits = false
+            PictureAim.isVideo = false
             PictureAim.to(null)
         }
     }

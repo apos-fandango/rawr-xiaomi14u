@@ -290,7 +290,9 @@ internal fun CaptureStatusNotice(
     /** X14U Night Handheld: "Hold still · n / N" ahead of everything else. */
     override: String? = null,
     /** X14U Night (Dec 18, user): no "Long exposure · 10s · stacked" before the press (the row shows the frame). */
-    deferredHint: Boolean = true
+    deferredHint: Boolean = true,
+    /** Video is chosen and waits for the photo being made (Dec 30). */
+    finishingPhoto: Boolean = false
 ) {
     var seenStills by remember { mutableLongStateOf(fullSizeBinnedStills) }
     var seenBursts by remember { mutableLongStateOf(fullSizeBurstsToSingle) }
@@ -331,6 +333,7 @@ internal fun CaptureStatusNotice(
             else "Hold still"
         }
         holdActive -> "Hold still"
+        finishingPhoto -> "Finishing photo…"
         restoringPreview -> "Restoring preview…"
         fallback != null -> fallback
         longExposure.deferredNs > 0L && deferredHint -> buildString {

@@ -27,6 +27,7 @@ uint64_t SingleFrameCaptureJob::requestRawStillCapture(encoding::dng::DngCapture
     journal_.freeze(dng, jpegRequested ? &jpeg : nullptr);
     outputs_.accept(std::move(dng), std::move(jpeg), jpegRequested);
     requestId_ = id;
+    gpuWork_ = StillGpuWork::Ticket::open();
     const auto* acceptedJpeg = outputs_.jpegRequest();
     emit("STILL_CAPTURE_REQUEST_ACCEPTED requestId=" + std::to_string(id) +
          " outputs=" + (jpegRequested ? std::string("dng+jpeg") : std::string("dng")) +
@@ -62,6 +63,7 @@ void SingleFrameCaptureJob::consumeAcquisition() {
         outputs_.failDng(requestId_, "deferred_raw_snapshot_failed: " + *failure);
         if (outputs_.jpegRequest()) outputs_.failJpeg(requestId_, "deferred_raw_snapshot_failed");
         acquisition_.recycle();
+        gpuWork_.finish();
         return;
     }
     if (auto ready = acquisition_.takeReady()) {
@@ -82,6 +84,8 @@ void SingleFrameCaptureJob::startCapturedOutputs(SingleFrameSnapshot snapshot) {
     if (const auto* jpeg = outputs_.jpegRequest())
         develop_.start(frame, snapshot.tonemapParams, snapshot.aePostGain, snapshot.filmEnabled, snapshot.filmLook,
                        *jpeg);
+    else
+        gpuWork_.finish();
     if (!outputs_.startDng(frame, journal_.resolvedRecipe())) acquisition_.releaseFrame();
 }
 void SingleFrameCaptureJob::advanceDng() {
@@ -91,6 +95,7 @@ void SingleFrameCaptureJob::advanceDng() {
 void SingleFrameCaptureJob::advanceHq() {
     if (outputs_.advanceJpeg()) develop_.releasePixels();
     if (auto result = develop_.pollCompletion()) {
+        gpuWork_.finish();
         if (result->completion.filmFallbackMemory && outputs_.jpegRequest()) {
             journal_.markFilmFallback();
             outputs_.failJpeg(result->completion.requestId, "film_memory_saved_as_dng", true);

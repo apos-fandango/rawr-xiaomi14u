@@ -1,6 +1,7 @@
 #include "capture/single/RawBufferPool.h"
 #include "capture/CaptureRequest.h"
 #include "capture/FullSizeFallbacks.h"
+#include "capture/StillGpuWork.h"
 
 #include <algorithm>
 #include <cmath>
@@ -319,6 +320,7 @@ std::string cameraControlSnapshot(EngineHandle h) {
     if (json.size() > 2 && json.back() == '}') {
         json.pop_back();
         const auto hold = engine(h)->bracketHold();
+        const auto gpuWork = rawrcam::capture::StillGpuWork::counts();
 
         const auto [previewGeneration, previewTimestamp] = engine(h)->livePreviewState();
         const auto [fullSize, acquiring] = engine(h)->fullSizeCaptureState();
@@ -330,6 +332,8 @@ std::string cameraControlSnapshot(EngineHandle h) {
                 ",\"fullSizeCapturePending\":" + (acquiring ? "true" : "false") +
                 ",\"bracketHoldOpened\":" + std::to_string(hold.opened) +
                 ",\"bracketHoldDone\":" + std::to_string(hold.done) +
+                ",\"stillGpuOpened\":" + std::to_string(gpuWork.opened) +
+                ",\"stillGpuDone\":" + std::to_string(gpuWork.done) +
                 ",\"fullSizeBinnedStills\":" +
                 std::to_string(rawrcam::capture::fullSizeFallbacks().binnedStills.load(std::memory_order_relaxed)) +
                 ",\"fullSizeBurstsToSingle\":" +
