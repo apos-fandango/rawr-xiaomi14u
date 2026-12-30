@@ -13,10 +13,10 @@
 #include "camera/CameraAePriority.h"
 #include "camera/CameraWorkarounds.h"
 #include "camera/CameraRequestCadence.h"
+#include "camera/CameraWhiteBalanceControls.h"
 #include "camera/ShotHandover.h"
 #include "camera/StillFocus.h"
 #include "camera/ViewfinderExposure.h"
-#include "camera/WhiteBalanceMath.h"
 
 namespace rawrcam::camera {
 namespace {
@@ -297,24 +297,7 @@ CameraControlApplyResult applyCameraControlState(CameraRequest* request, const C
         const uint8_t color = ACAMERA_COLOR_CORRECTION_MODE_TRANSFORM_MATRIX;
         result.wbStatus = request->setU8(ACAMERA_CONTROL_AWB_MODE, 1, &awb);
         (void)request->setU8(ACAMERA_COLOR_CORRECTION_MODE, 1, &color);
-        const std::array<float, 4> fwdNew =
-            whiteBalanceGainsForTempTint(state.requestedWhiteBalanceTemperatureK, state.requestedWhiteBalanceTint);
-        std::array<float, 4> gains = fwdNew;
-        if (state.hasManualWhiteBalanceEntryGains) {
-            const std::array<float, 4> fwdEntry = whiteBalanceGainsForTempTint(
-                state.manualWhiteBalanceEntryTempK, state.manualWhiteBalanceEntryTint);
-            const float entryR = state.manualWhiteBalanceEntryGains[0];
-            const float entryG = 0.5f * (state.manualWhiteBalanceEntryGains[1] +
-                                         state.manualWhiteBalanceEntryGains[2]);
-            const float entryB = state.manualWhiteBalanceEntryGains[3];
-            if (fwdEntry[0] > 1.0e-6f && fwdEntry[1] > 1.0e-6f && fwdEntry[3] > 1.0e-6f &&
-                std::isfinite(entryR) && std::isfinite(entryG) && std::isfinite(entryB)) {
-                gains = {clampGain(entryR * fwdNew[0] / fwdEntry[0]),
-                         clampGain(entryG * fwdNew[1] / fwdEntry[1]),
-                         clampGain(entryG * fwdNew[1] / fwdEntry[1]),
-                         clampGain(entryB * fwdNew[3] / fwdEntry[3])};
-            }
-        }
+        const std::array<float, 4> gains = manualWhiteBalanceGains(state);
         (void)request->setFloat(ACAMERA_COLOR_CORRECTION_GAINS, 4, gains.data());
         // COLOR_CORRECTION_TRANSFORM is rational[9]; carry the HAL seed at
         // 1e-4 precision (magnitude stays within [-1.5, 3.0], fitting int32).

@@ -167,6 +167,31 @@ bool requestWhiteBalanceLocked(CameraControlState& state, int32_t temperatureK, 
     return true;
 }
 
+std::array<float, 4> manualWhiteBalanceGains(const CameraControlState& state) {
+    const auto clampGain = [](float value) { return std::clamp(value, 1.0f, 4.0f); };
+    if (!gShiftHeld.load(std::memory_order_relaxed)) {
+        if (const auto neutral = color::cameraNeutralForWbTempTint(state.requestedWhiteBalanceTemperatureK,
+                                                                  state.requestedWhiteBalanceTint,
+                                                                  state.capabilities.wbDisplayCalibration)) {
+            return {clampGain(1.0f / (*neutral)[0]), 1.0f, 1.0f, clampGain(1.0f / (*neutral)[2])};
+        }
+    }
+    const std::array<float, 4> fwdNew =
+        whiteBalanceGainsForTempTint(state.requestedWhiteBalanceTemperatureK, state.requestedWhiteBalanceTint);
+    if (!state.hasManualWhiteBalanceEntryGains) return fwdNew;
+    const std::array<float, 4> fwdEntry =
+        whiteBalanceGainsForTempTint(state.manualWhiteBalanceEntryTempK, state.manualWhiteBalanceEntryTint);
+    const float entryR = state.manualWhiteBalanceEntryGains[0];
+    const float entryG = 0.5f * (state.manualWhiteBalanceEntryGains[1] + state.manualWhiteBalanceEntryGains[2]);
+    const float entryB = state.manualWhiteBalanceEntryGains[3];
+    if (!(fwdEntry[0] > 1.0e-6f && fwdEntry[1] > 1.0e-6f && fwdEntry[3] > 1.0e-6f && std::isfinite(entryR) &&
+          std::isfinite(entryG) && std::isfinite(entryB))) {
+        return fwdNew;
+    }
+    const float g = clampGain(entryG * fwdNew[1] / fwdEntry[1]);
+    return {clampGain(entryR * fwdNew[0] / fwdEntry[0]), g, g, clampGain(entryB * fwdNew[3] / fwdEntry[3])};
+}
+
 void setWhiteBalanceShift(int32_t mg, int32_t ab, bool held) {
     gShiftMg.store(std::clamp(mg, -50, 50), std::memory_order_relaxed);
     gShiftAb.store(std::clamp(ab, -50, 50), std::memory_order_relaxed);

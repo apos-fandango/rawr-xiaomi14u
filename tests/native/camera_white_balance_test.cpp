@@ -139,6 +139,60 @@ void calibratedEstimate() {
     assert(!state.hasAutoWbEstimate && !state.autoWbEstimateCalibrated);
 }
 
+// Dec 30: Astro's 4200 K came out strongly green under warm lamps (1.39 / 1.74): it hung on what auto white balance said
+// when Astro was opened. The matrices are the 14 Ultra's 1x (its DNG's ColorMatrix1/2 and ForwardMatrix1/2).
+void kelvinIsTheSameWhiteEverywhere() {
+    auto state = autoState();
+    auto& c = state.capabilities.wbDisplayCalibration;
+    c.referenceIlluminant1 = 17;
+    c.referenceIlluminant2 = 21;
+    c.colorTransform1.rowMajor = {1.1745f, -.5346f, -.0112f, -.5196f, 1.5383f, .3716f, -.0659f, .1693f, .7863f};
+    c.colorTransform2.rowMajor = {.7323f, -.2462f, -.0637f, -.4052f, 1.1793f, .2617f, -.0486f, .134f, .6028f};
+    c.calibrationTransform1.rowMajor = c.calibrationTransform2.rowMajor = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    c.forwardMatrix1.rowMajor = {.6587f, .1256f, .18f, .2625f, .6828f, .0547f, .0001f, .0432f, .7817f};
+    c.forwardMatrix2.rowMajor = {.6312f, .1483f, .1848f, .2772f, .667f, .0557f, .0001f, .0088f, .8162f};
+    for (auto* m : {&c.colorTransform1, &c.colorTransform2, &c.calibrationTransform1, &c.calibrationTransform2,
+                    &c.forwardMatrix1, &c.forwardMatrix2})
+        m->valid = true;
+    state.hasLastHalNeutral = true;
+    const auto autoOf = [&](int32_t kelvin, int32_t tint) {
+        const auto n = *rawrcam::color::cameraNeutralForWbTempTint(kelvin, tint, c);
+        state.whiteBalanceMode = WhiteBalanceControlMode::Auto;
+        state.lastHalNeutral = n;
+        state.lastHalAwbGains = {1 / n[0], 1, 1, 1 / n[2]};
+    };
+    setWhiteBalanceShift(0, 0, false);
+    for (const auto before : {std::array<int32_t, 2>{2600, 14}, {2800, 0}, {4000, 0}, {5000, 20}}) {
+        autoOf(before[0], before[1]);
+        // Entering at auto's own reading keeps the picture.
+        assert(requestWhiteBalanceMode(state, WhiteBalanceControlMode::ManualTempTint, 1));
+        const auto kept = manualWhiteBalanceGains(state);
+        for (size_t i = 0; i < 4; ++i) assert(std::abs(kept[i] / state.lastHalAwbGains[i] - 1.0f) < 0.01f);
+        // Astro's Dark sky is the same white after any of them.
+        autoOf(before[0], before[1]);
+        assert(requestWhiteBalanceLocked(state, 4200, 0, 2));
+        const auto sky = manualWhiteBalanceGains(state);
+        std::cout << "4200 K after " << before[0] << "/" << before[1] << ": " << sky[0] << " " << sky[3] << "\n";
+        assert(std::abs(sky[0] - 2.08f) < 0.04f && sky[1] == 1.0f && std::abs(sky[3] - 1.93f) < 0.04f);
+    }
+    // A lock that holds the running auto white balance keeps its very gains, also where the readout stops (tint 50).
+    autoOf(4000, 0);
+    state.lastHalAwbGains = {1.5f, 1, 1, 1.4f};
+    state.lastHalNeutral = {1 / 1.5f, 1, 1 / 1.4f};
+    const auto reading = estimateWhiteBalance(state);
+    setWhiteBalanceShift(0, 0, true);
+    assert(requestWhiteBalanceLocked(state, reading->temperatureK, reading->tint, 3));
+    const auto held = manualWhiteBalanceGains(state);
+    for (size_t i = 0; i < 4; ++i) assert(std::abs(held[i] - state.lastHalAwbGains[i]) < 1e-4f);
+    setWhiteBalanceShift(0, 0, false);
+    // No calibration: relative to auto, as before.
+    c = {};
+    state.whiteBalanceMode = WhiteBalanceControlMode::Auto;
+    assert(requestWhiteBalanceMode(state, WhiteBalanceControlMode::ManualTempTint, 4));
+    const auto relative = manualWhiteBalanceGains(state);
+    for (size_t i = 0; i < 4; ++i) assert(std::abs(relative[i] - state.lastHalAwbGains[i]) < 1e-4f);
+}
+
 void autoShift() {
     // Dec 25: the MG scale is the tint's; amber raises red and lowers blue; green stays.
     const auto magenta = whiteBalanceShiftFactors(50, 0);
@@ -214,6 +268,7 @@ int main(int argc, char** argv) {
     entryPolicy();
     missingAndRejected();
     calibratedEstimate();
+    kelvinIsTheSameWhiteEverywhere();
     autoShift();
     std::cout << "CAMERA_WHITE_BALANCE_PASS\n";
 }

@@ -25,6 +25,11 @@ bool requestWhiteBalanceMode(CameraControlState& state, WhiteBalanceControlMode 
 bool requestWhiteBalanceTempTint(CameraControlState& state, int32_t temperatureK, int32_t tint, int32_t editedAxes,
                                  int64_t requestId);
 bool requestWhiteBalanceLocked(CameraControlState& state, int32_t temperatureK, int32_t tint, int64_t requestId);
+// The gains (RGGB, each 1..4) a manual white balance asks the camera for. Ed's #211: through the device calibration, the
+// inverse of the readout's estimate, so a temperature and tint are the same white on every lens and in every session,
+// whatever auto white balance said before. Relative to auto's last gains without a calibration, and for a lock that
+// holds a running auto white balance (exactly the picture shown).
+std::array<float, 4> manualWhiteBalanceGains(const CameraControlState& state);
 
 // X14U (Dec 25, user): a green-magenta / amber-blue shift on top of auto white balance and its presets. One value for
 // the process, so it outlives camera restarts. [held]: a manual lock taken from the running auto white balance (a
