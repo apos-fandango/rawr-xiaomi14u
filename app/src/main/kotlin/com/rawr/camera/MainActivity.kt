@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (OneViewfinder.closeIfSecond(this, restored = savedInstanceState != null)) return
         // Dev/test hooks: win over persisted settings via the startup override
         // (applied when the settings stream emits, so there is no race).
         captureViewModel.applyStartupVideoOverrides(
