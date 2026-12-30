@@ -552,6 +552,7 @@ class MainActivity : ComponentActivity() {
         captureViewModel.foreground.resume(this)
         captureViewModel.setUiPresentationActive(true)
         if (com.rawr.camera.integration.FocusCheckRequest.take()) captureViewModel.startFocusCheck()
+        com.rawr.camera.integration.DinoVisit.showIfAsked(this)
     }
 
     override fun onUserLeaveHint() {
@@ -567,6 +568,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        com.rawr.camera.integration.DinoVisit.hide()
         captureViewModel.foreground.pause(this)
         started = false
         startGeneration++
@@ -583,7 +585,8 @@ class MainActivity : ComponentActivity() {
 
     // Button test (Tools): every key and dial event is shown instead of acting.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        com.rawr.camera.integration.ButtonTest.onKey(event) || super.dispatchKeyEvent(event)
+        com.rawr.camera.integration.ButtonTest.onKey(event) || com.rawr.camera.integration.DinoVisit.onKey(event) ||
+            super.dispatchKeyEvent(event)
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean =
         com.rawr.camera.integration.ButtonTest.onMotion(ev) || super.dispatchGenericMotionEvent(ev)
@@ -637,6 +640,7 @@ class MainActivity : ComponentActivity() {
      * records.
      */
     private fun onGripAction(action: com.rawr.camera.integration.GripEvents.Action) {
+        if (com.rawr.camera.integration.DinoVisit.onGrip(action)) return
         if (com.rawr.camera.integration.GripEvents.router?.invoke(action) == true) return
         when (action) {
             com.rawr.camera.integration.GripEvents.Action.Shutter -> triggerShutter()
