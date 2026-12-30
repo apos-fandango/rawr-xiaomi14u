@@ -1018,12 +1018,15 @@ void MfsrCaptureJob::runStages(Published& published) {
                 // when reference geometry matches the merged grid (scale 1x);
                 // otherwise the adapter keeps derived-only behavior.
                 rawr::raw_multiframe_output::SensorClipParams sensorClip{};
+                // The adapter needs the CFA also where the reference's clip mask is not used (below). Left at 0 (RGGB),
+                // the merged CFA was packed at the wrong sites on a BGGR sensor: doubled rows and columns in the JPEG.
+                sensorClip.cfa = ctx.cfa;
+                sensorClip.cfaWithoutClip = true;
                 if (job->referenceIndex < job->frames.size() &&
                     job->frames[job->referenceIndex].raw.view != VK_NULL_HANDLE) {
                     sensorClip.refRawView = job->frames[job->referenceIndex].raw.view;
                     sensorClip.refWidth = ctx.rawWidth;
                     sensorClip.refHeight = ctx.rawHeight;
-                    sensorClip.cfa = ctx.cfa;
                     sensorClip.blackByPhase = job->referenceMetadata.blackLevelPhysicalRggb;
                     sensorClip.whiteLevel = job->referenceMetadata.effectiveWhiteLevel;
                     sensorClip.clipThreshold = 0.995f;

@@ -42,6 +42,8 @@ struct SensorClipParams {
     std::array<float, 4> blackByPhase{{0.0f, 0.0f, 0.0f, 0.0f}};
     float whiteLevel = 1.0f;
     float clipThreshold = 0.995f;
+    // The CFA order is also wanted with no reference view (bracket, quad merge): the packed CFA is read by it.
+    bool cfaWithoutClip = false;
 };
 
 // Native-RGB colour rebuild (prepareRgb only). A per-pixel merge (Rexture) fills red and blue at every pixel by
