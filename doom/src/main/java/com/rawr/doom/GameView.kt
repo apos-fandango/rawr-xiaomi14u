@@ -400,6 +400,7 @@ class GameView(context: Context, private val quit: () -> Unit) : SurfaceView(con
             KeyEvent.KEYCODE_FOCUS -> { grip = true; halfPress = down }                     // half press
             KeyEvent.KEYCODE_ZOOM_IN -> { grip = true; if (first) commands += { Engine.nextCamera(1) } }
             KeyEvent.KEYCODE_ZOOM_OUT -> { grip = true; if (first) commands += { Engine.nextCamera(-1) } }
+            KeyEvent.KEYCODE_MEDIA_RECORD -> { if (first && menu == Menu.NONE) { picker = false; commands += { Engine.map(-1) } } }     // the grip's red button, which only reaches Rawr
             KeyEvent.KEYCODE_F11, KeyEvent.KEYCODE_F12 -> if (first && context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) commands += { Engine.test(code - KeyEvent.KEYCODE_F11 + 1) }   // the automatic test
             else -> return false
         }
