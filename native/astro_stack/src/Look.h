@@ -541,10 +541,14 @@ inline std::vector<float> evenNight(std::vector<std::uint16_t>& cfa, std::uint32
             const double glow = gridAt(lift, bw, bh, double(W) / bw, double(H) / bh, cx, cy);
             const double star = point > 0 ? seen * seen * (3 - 2 * seen) * point / r : 0.0;
             const double cloud = std::max(0.0, std::min(r, wide) - 1.0 - kStandsOut) / std::max(r, 1e-6);
+            const double bright = std::clamp((r - 20.0) / 40.0, 0.0, 1.0);
             for (int p = 0; p < 4; ++p) {
                 // What stands out comes back in its own colour: a cloud less the sky's blue turned green and yellow.
                 const double held = std::clamp(v[p] / s[p], 0.0, 1.0 + 2 * kStandsOut);
-                const double out = w * (target[p] * held * glow + (star + cloud) * std::max(0.0, v[p])) + (1.0 - w) * v[p] * ground;
+                // Far brighter than the sky it stays as it is: a blown star at 99.5 % of full scale can turn pink.
+                const double sum = target[p] * held * glow + (star + cloud) * std::max(0.0, v[p]);
+                const double inSky = sum + bright * (v[p] - sum);
+                const double out = w * inSky + (1.0 - w) * v[p] * ground;
                 const std::uint32_t x = 2 * qx + std::uint32_t(p & 1), y = 2 * qy + std::uint32_t(p >> 1);
                 cfa[std::size_t(y) * W + x] =
                     std::uint16_t(std::clamp(std::lround(out / g[p] + double(black[p])), 0L, 65535L));
