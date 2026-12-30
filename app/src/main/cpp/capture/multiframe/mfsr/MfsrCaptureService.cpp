@@ -101,8 +101,28 @@ MfsrCaptureService::~MfsrCaptureService() {
 }
 
 void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
+    constexpr std::uint64_t kMaxWarmArenaBytes = 1536ull * 1024u * 1024u;  // 1.5 GiB
+    // Paulo Gonçalves (c74aee4d, via upstream #210): a merge that reads only its journal (every 50 MP burst) needs no
+    // camera. It keeps its engines and resets them itself when done, so the new lens or mode starts without waiting for
+    // the photo (user, Dec 30: 50 MP photo, then Video: the picture stood still and stretched until the photo was saved).
+    if (workerDetachable()) {
+        stopWarm();
+        const std::uint64_t arena = warmEnabled ? estimateMergeArenaBytes(geometry.rawWidth, geometry.rawHeight,
+                                                                          burstCoordinator_.nextAlgorithmId())
+                                                : 0u;
+        {
+            std::lock_guard<std::mutex> lock(queueMutex_);
+            geometry_ = geometry;
+            deferredWarmBytes_ = arena <= kMaxWarmArenaBytes ? arena : 0u;
+        }
+        deferredReset_.store(true, std::memory_order_release);
+        LOGI("MULTIFRAME_CONFIGURE_DEFERRED raw=%ux%u (a merge is still running)", geometry.rawWidth, geometry.rawHeight);
+        return;
+    }
     stopWorker();
     stopWarm();
+    deferredReset_.store(false, std::memory_order_release);
+    deferredWarmBytes_ = 0;
     burstCoordinator_.reset();
     geometry_ = geometry;
     if (vulkan_.device() == VK_NULL_HANDLE || !warmEnabled) return;
@@ -112,7 +132,6 @@ void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
     // that while the camera is open starves the still render and gets the
     // process killed, so only warm geometries whose worst-case arena fits.
     // A shutter before/without warm falls back to cold initialization.
-    constexpr std::uint64_t kMaxWarmArenaBytes = 1536ull * 1024u * 1024u;  // 1.5 GiB
     const std::uint64_t arenaBytes = estimateMergeArenaBytes(geometry.rawWidth, geometry.rawHeight,
                                                                  burstCoordinator_.nextAlgorithmId());
     LOGI("MULTIFRAME_WARM_PLAN raw=%ux%u arena1xMaxMB=%.0f budgetMB=%.0f", geometry.rawWidth, geometry.rawHeight,
@@ -137,44 +156,48 @@ void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 if (generation != warmGeneration_.load()) return;
             }
-            try {
-                const auto begin = std::chrono::steady_clock::now();
-                // Pipelines + arena (last merge algorithm/scale): first burst
-                // fully warm when geometry matches. ~0.8GB (Rexture) or
-                // ~0.5GB (HDR+) held while the camera is open; reset() releases it.
-                // X14U (Dec 23, user: the phone slows while Rawr is open): pipelines only. The arena (~0.75 GB here,
-                // next to the 0.84 GB ZSL ring) is laid out by the first burst (~0.1 s on the user's phone) and freed
-                // a minute after the last merge (releaseIdleArena). debug.rawr.mf_warm_arena 1 = the old warm-up.
-                // Dec 25 (user: merges feel slow to save; first ones 3.1-3.9 s, later ones 2.4 s): laid out here again
-                // when the phone has the room, and kept (releaseIdleArena). debug.rawr.mf_warm_arena 0 = as on Dec 23,
-                // 1 = always here.
-                const int choice = mergeMemoryChoice();
-                const std::uint64_t available = readMemAvailableBytes();
-                const bool arena = choice == 1 || (choice < 0 && available >= arenaBytes + kMergeMemoryKeepFreeBytes);
-                LOGI("MULTIFRAME_WARM_MEMORY availMB=%.0f arenaMB=%.0f arenaNow=%d", double(available) / 1048576.0,
-                     double(arenaBytes) / 1048576.0, arena ? 1 : 0);
-                if (arena) {
-                    burstCoordinator_.warmAll(vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily(), rawW,
-                                              rawH);
-                    std::lock_guard<std::mutex> lock(queueMutex_);
-                    arenaMayBeHeld_ = true;
-                    lastMergeBusy_ = std::chrono::steady_clock::now();
-                } else {
-                    burstCoordinator_.warmPipelines(vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily());
-                }
-                const double ms =
-                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-                LOGI("MULTIFRAME_WARM %s ready in %.1f ms", arena ? "arena+pipelines" : "pipelines (arena at the shutter)", ms);
-            } catch (const std::exception& e) {
-                LOGE("MULTIFRAME_WARM_FAIL %s", e.what());
-            } catch (...) {
-                LOGE("MULTIFRAME_WARM_FAIL unknown");
-            }
+            warmNow(rawW, rawH, arenaBytes);
         });
     } catch (const std::exception& e) {
         // Warmup must never break camera configuration; capture falls back
         // to cold init.
         LOGE("MULTIFRAME_WARM_START_FAIL %s", e.what());
+    }
+}
+
+void MfsrCaptureService::warmNow(std::uint32_t rawW, std::uint32_t rawH, std::uint64_t arenaBytes) noexcept {
+    try {
+        const auto begin = std::chrono::steady_clock::now();
+        // Pipelines + arena (last merge algorithm/scale): first burst
+        // fully warm when geometry matches. ~0.8GB (Rexture) or
+        // ~0.5GB (HDR+) held while the camera is open; reset() releases it.
+        // X14U (Dec 23, user: the phone slows while Rawr is open): pipelines only. The arena (~0.75 GB here,
+        // next to the 0.84 GB ZSL ring) is laid out by the first burst (~0.1 s on the user's phone) and freed
+        // a minute after the last merge (releaseIdleArena). debug.rawr.mf_warm_arena 1 = the old warm-up.
+        // Dec 25 (user: merges feel slow to save; first ones 3.1-3.9 s, later ones 2.4 s): laid out here again
+        // when the phone has the room, and kept (releaseIdleArena). debug.rawr.mf_warm_arena 0 = as on Dec 23,
+        // 1 = always here.
+        const int choice = mergeMemoryChoice();
+        const std::uint64_t available = readMemAvailableBytes();
+        const bool arena = choice == 1 || (choice < 0 && available >= arenaBytes + kMergeMemoryKeepFreeBytes);
+        LOGI("MULTIFRAME_WARM_MEMORY availMB=%.0f arenaMB=%.0f arenaNow=%d", double(available) / 1048576.0,
+             double(arenaBytes) / 1048576.0, arena ? 1 : 0);
+        if (arena) {
+            burstCoordinator_.warmAll(vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily(), rawW,
+                                      rawH);
+            std::lock_guard<std::mutex> lock(queueMutex_);
+            arenaMayBeHeld_ = true;
+            lastMergeBusy_ = std::chrono::steady_clock::now();
+        } else {
+            burstCoordinator_.warmPipelines(vulkan_.physicalDevice(), vulkan_.device(), vulkan_.queueFamily());
+        }
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+        LOGI("MULTIFRAME_WARM %s ready in %.1f ms", arena ? "arena+pipelines" : "pipelines (arena at the shutter)", ms);
+    } catch (const std::exception& e) {
+        LOGE("MULTIFRAME_WARM_FAIL %s", e.what());
+    } catch (...) {
+        LOGE("MULTIFRAME_WARM_FAIL unknown");
     }
 }
 
@@ -243,8 +266,22 @@ void MfsrCaptureService::releaseIdleArena() noexcept {
 
 void MfsrCaptureService::reset() noexcept {
     if (arenaReleaseThread_.joinable()) arenaReleaseThread_.join();
+    // See configure.
+    if (workerDetachable()) {
+        stopWarm();
+        {
+            std::lock_guard<std::mutex> lock(queueMutex_);
+            geometry_ = {};
+            deferredWarmBytes_ = 0;
+        }
+        deferredReset_.store(true, std::memory_order_release);
+        LOGI("MULTIFRAME_RESET_DEFERRED (a merge is still running)");
+        return;
+    }
     stopWorker();
     stopWarm();
+    deferredReset_.store(false, std::memory_order_release);
+    deferredWarmBytes_ = 0;
     burstCoordinator_.reset();
     // Clears per-capture leftovers; engines (including film) survive subject
     // to their match keys, mirroring single-frame resetHqProcessing.
@@ -305,6 +342,7 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                                                          -1, 0, 0, 1u);
     auto pending = std::make_shared<SpoolingWork>();
     pending->path = persistence::jobPath(filesDir_, work->baseDng.displayName);
+    pending->journalOnly = work->capture && work->capture->acquiredJournal != nullptr;
     pending->work = std::move(work);
     pending->reservation = std::move(reservation);
     {
@@ -320,6 +358,7 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
             return requestId;
         }
         workerActive_ = true;
+        currentJournalOnly_ = pending->journalOnly;
     }
     if (workerThread_.joinable()) workerThread_.join();
     try {
@@ -335,6 +374,11 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                     current->readyCondition.wait(lock, [&] { return current->ready || current->selected; });
                     live = current->live;
                 }
+                {
+                    std::lock_guard<std::mutex> lock(queueMutex_);
+                    currentJournalOnly_ = !live;
+                }
+                applyDeferredReset();
                 MultiframeWorkItem* originalItem = current->work.get();
                 auto& original = *originalItem;
                 // Kept for the failure report once the work item belongs to the job.
@@ -473,10 +517,29 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                     std::unique_lock<std::mutex> lock(current->mutex);
                     current->readyCondition.wait(lock, [&] { return current->ready; });
                 }
+                bool idle = false;
+                {
+                    std::lock_guard<std::mutex> lock(queueMutex_);
+                    idle = queuedWork_.empty();
+                }
+                if (idle && applyDeferredReset()) {
+                    // The camera changed during the merge: its merge pipelines and arena, as configure does.
+                    Geometry geometry{};
+                    std::uint64_t arena = 0;
+                    {
+                        std::lock_guard<std::mutex> lock(queueMutex_);
+                        geometry = geometry_;
+                        arena = deferredWarmBytes_;
+                        deferredWarmBytes_ = 0;
+                    }
+                    if (arena != 0 && geometry.rawWidth != 0) warmNow(geometry.rawWidth, geometry.rawHeight, arena);
+                }
                 std::lock_guard<std::mutex> lock(queueMutex_);
+                currentJournalOnly_ = false;
                 if (!queuedWork_.empty()) {
                     current = std::move(queuedWork_.front());
                     queuedWork_.pop_front();
+                    currentJournalOnly_ = current->journalOnly;
                 } else {
                     current.reset();
                     workerActive_ = false;
@@ -694,6 +757,25 @@ void MfsrCaptureService::stopWorker() noexcept {
     std::lock_guard<std::mutex> lock(queueMutex_);
     queuedWork_.clear();
     workerActive_ = false;
+}
+
+bool MfsrCaptureService::workerDetachable() noexcept {
+    std::lock_guard<std::mutex> lock(queueMutex_);
+    if (!workerActive_ || !currentJournalOnly_) return false;
+    for (const auto& queued : queuedWork_) {
+        if (queued->journalOnly) continue;
+        std::lock_guard<std::mutex> itemLock(queued->mutex);
+        if (!queued->ready || queued->live) return false;
+    }
+    return true;
+}
+
+bool MfsrCaptureService::applyDeferredReset() noexcept {
+    if (!deferredReset_.exchange(false, std::memory_order_acq_rel)) return false;
+    LOGI("MULTIFRAME_DEFERRED_RESET_APPLIED");
+    burstCoordinator_.reset();
+    renderedStill_.reset();
+    return true;
 }
 
 void MfsrCaptureService::stopWarm() noexcept {

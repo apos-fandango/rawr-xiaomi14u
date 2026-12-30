@@ -85,6 +85,12 @@ class MfsrCaptureService {
    private:
     void stopWorker() noexcept;
     void stopWarm() noexcept;
+    // Merge pipelines, and the arena when the phone has the room. On the warm thread, or the worker's after a merge.
+    void warmNow(std::uint32_t rawW, std::uint32_t rawH, std::uint64_t arenaBytes) noexcept;
+    // A camera restart doesn't wait for a merge that reads only its journal: the worker keeps the engines and resets
+    // them itself before its next burst or when it goes idle (deferredReset_).
+    bool workerDetachable() noexcept;
+    bool applyDeferredReset() noexcept;
 
     rawrcam::vulkan::VulkanContext& vulkan_;
     std::mutex& queue0Mutex_;
@@ -114,6 +120,9 @@ class MfsrCaptureService {
         // frames while the journal is still being written. durable: the journal no longer reads the frames.
         bool selected = false;
         bool live = false;
+        // Known when the burst is queued: its frames are already in a journal (a full-size burst), so it never runs on
+        // the camera's live frames.
+        bool journalOnly = false;
         std::atomic<bool> durable{false};
     };
     void spoolLoop();
@@ -131,6 +140,9 @@ class MfsrCaptureService {
     std::thread warmThread_;
     std::atomic<std::uint64_t> warmGeneration_{0};
     std::atomic<bool> workerActive_{false};
+    bool currentJournalOnly_ = false;      // queueMutex_: the worker's current burst needs no camera frames
+    std::uint64_t deferredWarmBytes_ = 0;  // queueMutex_: arena to lay out after the deferred reset, 0 = none
+    std::atomic<bool> deferredReset_{false};
     std::chrono::steady_clock::time_point lastMergeBusy_ = std::chrono::steady_clock::now();
     bool arenaMayBeHeld_ = false;
     std::uint32_t idleFrames_ = 0;  // viewfinder frames since the last look at the free memory
