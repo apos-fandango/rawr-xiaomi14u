@@ -62,6 +62,7 @@ object HelpEntries {
             "Stars and Star trails share a look of their own, which starts on RAWR NTRL; the look button changes it, and Photo and the other modes keep theirs. A look changes only the JPEG, never the DNG. A preset tapped in Astro brings its look here too, but not its exposure.",
             "Stars and Star trails even out the lens's darker corners by themselves on the 1x (at f/1.63) and the 3x, in the JPEG and in the DNG's shading map. There is nothing to calibrate.",
             "There, the Stars JPEG also takes a glow at the horizon off the sky, so all of it is equally dark. The DNG keeps everything.",
+            "Stars draws its stars finer from 8 frames on, in the JPEG and the DNG: the sky drifts a little between the frames, so together they see more detail than one frame does. The photo takes longer to finish than before.",
             "MILKY WAY in the exposure row (Stars only): OFF, GENTLE, MEDIUM (default) or STRONG, how bright its band comes out of that even sky in the JPEG. It shows in the finished photo, not in the viewfinder. When the band can't be told from other light, a lamp's haze or a town, the sky stays even. STRONG can also bring out a lamp's reflection.",
             "Runs and their exports are kept in DCIM/Rawr Astro (DCIM/Rawr Night before Dec 23)."
         ), "Time: Auto, 30 s … 4 min. Stop merges the frames already taken.",

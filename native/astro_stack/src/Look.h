@@ -20,6 +20,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "ImageOps.h"
+
 #include "Geometry.h"
 
 namespace rawr::astro_stack::detail {
@@ -90,13 +92,14 @@ inline float robustMedian(std::vector<float>& v) {
 // Median of each colour position over blocks of `size` plane pixels: out[p][by * bw + bx].
 inline void blockMedians(const std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uint32_t H, const float black[4],
                          std::uint32_t size, std::uint32_t& bw, std::uint32_t& bh, std::vector<float> out[4],
-                         bool robust) {
+                         bool robust, unsigned threads = 1) {
     const std::uint32_t W2 = W / 2, H2 = H / 2;
     bw = std::max(1u, W2 / size);
     bh = std::max(1u, H2 / size);
     for (int p = 0; p < 4; ++p) out[p].assign(std::size_t(bw) * bh, 0.0f);
+    parallelRows(bh, threads, [&](std::uint32_t from, std::uint32_t to) {
     std::vector<float> vals;
-    for (std::uint32_t by = 0; by < bh; ++by)
+    for (std::uint32_t by = from; by < to; ++by)
         for (std::uint32_t bx = 0; bx < bw; ++bx) {
             const std::uint32_t x0 = bx * W2 / bw, x1 = (bx + 1) * W2 / bw, y0 = by * H2 / bh, y1 = (by + 1) * H2 / bh;
             for (int p = 0; p < 4; ++p) {
@@ -114,6 +117,7 @@ inline void blockMedians(const std::vector<std::uint16_t>& cfa, std::uint32_t W,
                 }
             }
         }
+    });
 }
 
 // Bilinear lookup in a block grid at plane coordinates (x, y), block centres at (i + 0.5) * size.
@@ -157,6 +161,7 @@ struct DarkenReport {
     float levelGreen = 0;  // the darkest sky's green level before (codes above black)
     bool applied = false;
     bool flattened = false;
+    std::vector<float> lift;  // the Milky Way's, box by box (milkyWayLift); only with an even sky
     float milkyWay = 0;  // how much brighter its brightest part is than the even sky (0 = none found or not asked)
 };
 // From Paulo Gonçalves (utalpt/rawr xiaomi-17u, Dec 25, full moon): one offset for the whole frame left the middle of the sky a light disc: the
@@ -256,7 +261,8 @@ template <class StandsOut, class SigmaAt>
 inline std::vector<float> milkyWayLift(std::uint32_t W2, std::uint32_t H2, const std::vector<float> box[4], std::uint32_t bw,
                                        std::uint32_t bh, const std::vector<float>& isSky, const GainGrid& gain,
                                        const GainGrid& falloff, const SkyShape& shape, const StandsOut& standsOut,
-                                       const SigmaAt& sigmaAt, float strength) {
+                                       const SigmaAt& sigmaAt, float strength, unsigned threads) {
+    constexpr int reach = 2;
     const std::size_t nb = std::size_t(bw) * bh;
     std::vector<float> lift(nb, 1.0f), on(nb), share(nb, 0.0f), count(nb, 0.0f);
     std::vector<float> noises;
@@ -284,19 +290,21 @@ inline std::vector<float> milkyWayLift(std::uint32_t W2, std::uint32_t H2, const
     std::nth_element(noises.begin(), noises.begin() + std::ptrdiff_t(noises.size() * 9 / 10), noises.end());
     const double limit = 3.5 * noises[noises.size() * 9 / 10];
     std::vector<float> out(std::size_t(W2) * H2, 0.0f);
-    for (std::uint32_t y = 0; y < H2; ++y)
+    parallelRows(H2, threads, [&](std::uint32_t from, std::uint32_t to) {
+    for (std::uint32_t y = from; y < to; ++y)
         for (std::uint32_t x = 0; x < W2; ++x) {
             if (on[std::size_t(std::min(bh - 1, y * bh / H2)) * bw + std::min(bw - 1, x * bw / W2)] == 0.0f) continue;
             double unused;
             out[std::size_t(y) * W2 + x] = float(standsOut(x, y, unused));
         }
-    for (std::uint32_t y = 2; y + 2 < H2; ++y)
-        for (std::uint32_t x = 2; x + 2 < W2; ++x) {
+    });
+    for (std::uint32_t y = std::uint32_t(reach); y + std::uint32_t(reach) < H2; ++y)
+        for (std::uint32_t x = std::uint32_t(reach); x + std::uint32_t(reach) < W2; ++x) {
             const float v = out[std::size_t(y) * W2 + x];
             if (v < limit) continue;
             bool top = true;
-            for (int dy = -2; dy <= 2 && top; ++dy)
-                for (int dx = -2; dx <= 2; ++dx) {
+            for (int dy = -reach; dy <= reach && top; ++dy)
+                for (int dx = -reach; dx <= reach; ++dx) {
                     const float o = out[std::size_t(int(y) + dy) * W2 + std::size_t(int(x) + dx)];
                     if (o > v || (o == v && (dy < 0 || (dy == 0 && dx < 0)))) {
                         top = false;
@@ -399,10 +407,11 @@ inline std::vector<float> milkyWayLift(std::uint32_t W2, std::uint32_t H2, const
     for (std::size_t k = 0; k < nb; ++k) lift[k] = float(1.0 + most * std::min(1.3, glow[k] / top));
     return lift;
 }
-inline float evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uint32_t H, const float black[4],
+inline std::vector<float> evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::uint32_t H, const float black[4],
                       const std::vector<float> box[4], std::uint32_t bw, std::uint32_t bh, const std::vector<float>& isSky,
                       const double target[4], const double lo[4], const GainGrid& gain, const GainGrid& falloff,
-                      const SkyShape& shape, float milkyWay = 0.0f) {
+                      const SkyShape& shape, float milkyWay = 0.0f, std::uint32_t scale = 1, unsigned threads = 1,
+                      const std::vector<float>* knownLift = nullptr) {
     const std::uint32_t W2 = W / 2, H2 = H / 2;
     const std::size_t nb = std::size_t(bw) * bh;
     // The sky's level per colour, box by box: the curve times the share the box is off it, from the sky boxes around.
@@ -434,7 +443,7 @@ inline float evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::ui
     }
     std::uint32_t fw, fh;
     std::vector<float> fine[4];
-    blockMedians(cfa, W, H, black, 8, fw, fh, fine, false);
+    blockMedians(cfa, W, H, black, 8 * scale, fw, fh, fine, false, threads);
     const double groundLevel = 0.25 * (lo[0] + lo[1] + lo[2] + lo[3]);
     const double groundTarget = 0.25 * (target[0] + target[1] + target[2] + target[3]);
     const double groundKeep = groundTarget / groundLevel;
@@ -480,9 +489,22 @@ inline float evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::ui
     const auto sigmaAt = [&](double cx, double cy) {
         return std::max(0.0025, double(gridAt(sigmas, tw, th, double(W) / tw, double(H) / th, cx, cy)));
     };
-    const std::vector<float> lift = milkyWay > 0 ? milkyWayLift(W2, H2, box, bw, bh, isSky, gain, falloff, shape, standsOut, sigmaAt, milkyWay)
-                                                  : std::vector<float>(nb, 1.0f);
-    for (std::uint32_t qy = 0; qy < H2; ++qy)
+    std::vector<float> lift =
+        knownLift && knownLift->size() == nb ? *knownLift
+        : milkyWay > 0 ? milkyWayLift(W2, H2, box, bw, bh, isSky, gain, falloff, shape, standsOut, sigmaAt, milkyWay, threads)
+                       : std::vector<float>(nb, 1.0f);
+    std::vector<float> points(scale > 1 ? std::size_t(W2) * H2 : 0);
+    if (!points.empty())
+        parallelRows(H2, threads, [&](std::uint32_t from, std::uint32_t to) {
+            for (std::uint32_t y = from; y < to; ++y)
+                for (std::uint32_t x = 0; x < W2; ++x) {
+                    double light;
+                    const double out = standsOut(x, y, light);
+                    points[std::size_t(y) * W2 + x] = float(out / light);
+                }
+        });
+    parallelRows(H2, threads, [&](std::uint32_t from, std::uint32_t to) {
+    for (std::uint32_t qy = from; qy < to; ++qy)
         for (std::uint32_t qx = 0; qx < W2; ++qx) {
             double v[4], s[4], g[4], sumV = 0, sumS = 0;
             const double cx = 2.0 * qx + 1.0, cy = 2.0 * qy + 1.0;
@@ -504,7 +526,17 @@ inline float evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::ui
             for (int p = 0; p < 4; ++p)
                 around += double(gridAt(fine[p], fw, fh, double(W2) / fw, double(H2) / fh, qx + 0.5, qy + 0.5)) * g[p];
             // Only what is smaller than a block of 8 is a star, the rest a cloud or the moon.
-            const double wide = around / sumS, point = r - std::max(wide, 1.0);
+            const double wide = around / sumS;
+            double point = r - std::max(wide, 1.0);
+            // A pixel at a time (scale 2) one noisy pixel would pass for a star, as a green dot; a star lights those
+            // around it too: its brightest pixel is about 1.6 times the mean of the 3x3, a lone one 9 times.
+            if (!points.empty() && point > 0 && qx > 0 && qy > 0 && qx + 1 < W2 && qy + 1 < H2) {
+                double mean = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        mean += double(points[std::size_t(int(qy) + dy) * W2 + std::size_t(int(qx) + dx)]) / 9.0;
+                point = std::min(point, 2.0 * std::max(0.0, mean));
+            }
             const double seen = std::clamp(point / (kStarSigmas * sigmaAt(cx, cy)) - 0.6, 0.0, 1.0);
             const double glow = gridAt(lift, bw, bh, double(W) / bw, double(H) / bh, cx, cy);
             const double star = point > 0 ? seen * seen * (3 - 2 * seen) * point / r : 0.0;
@@ -518,7 +550,8 @@ inline float evenNight(std::vector<std::uint16_t>& cfa, std::uint32_t W, std::ui
                     std::uint16_t(std::clamp(std::lround(out / g[p] + double(black[p])), 0L, 65535L));
             }
         }
-    return *std::max_element(lift.begin(), lift.end()) - 1.0f;
+    });
+    return lift;
 }
 // Dec 10: `color` (0..1) how much of the sky's own colour stays: 1 = its hue kept (as on Dec 9), 0 = neutral grey
 // after white balance (wb: the JPEG's gains per 2x2 position, green = 1); the default 0.3 follows the user's own
@@ -527,13 +560,17 @@ inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, 
                               const std::vector<float>& stackMask, float level,
                               const std::vector<std::pair<float, float>>& skyStarsPlane, const float wb[4] = nullptr,
                               float color = 1.0f, const GainGrid& gain = GainGrid{}, const GainGrid& falloff = GainGrid{},
-                              bool evenOut = false, float milkyWay = 0.0f) {
+                              bool evenOut = false, float milkyWay = 0.0f,
+                              // The 2x2 blocks to a mosaic's (2: every pixel is a block of its own colours).
+                              std::uint32_t scale = 1, unsigned threads = 1,
+                              // The Milky Way as found on the mosaic: its faint stars are counted there.
+                              const std::vector<float>* knownLift = nullptr) {
     DarkenReport rep;
     const std::uint32_t W2 = W / 2, H2 = H / 2;
-    constexpr std::uint32_t kBox = 32;
+    const std::uint32_t kBox = 32 * scale;
     std::uint32_t bw, bh;
     std::vector<float> box[4];
-    blockMedians(cfa, W, H, black, kBox, bw, bh, box, true);
+    blockMedians(cfa, W, H, black, kBox, bw, bh, box, true, threads);
     // With a shading map (the flat) the sky is measured and darkened as the renderer will show it: evened out.
     if (!gain.empty())
         for (std::uint32_t by = 0; by < bh; ++by)
@@ -643,7 +680,8 @@ inline DarkenReport skyDarken(std::vector<std::uint16_t>& cfa, std::uint32_t W, 
         window(1, mean);
     }
     if (evenSky) {
-        rep.milkyWay = evenNight(cfa, W, H, black, box, bw, bh, isSky, target, lo, gain, falloff, shape, milkyWay);
+        rep.lift = evenNight(cfa, W, H, black, box, bw, bh, isSky, target, lo, gain, falloff, shape, milkyWay, scale, threads, knownLift);
+        rep.milkyWay = *std::max_element(rep.lift.begin(), rep.lift.end()) - 1.0f;
         rep.applied = true;
         return rep;
     }

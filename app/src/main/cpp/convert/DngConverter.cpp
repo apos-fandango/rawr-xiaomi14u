@@ -1244,6 +1244,8 @@ NightStackResult stackNightDng(const std::vector<std::string>& paths, const std:
         uint32_t lastUnits = 300;
         rawr::astro_stack::Config cfg;
         cfg.combine = night.mode == 1 ? 0 : 1;
+        cfg.fineStars = cfg.combine == 0;  // as the phone's own Stars
+        cfg.greenOnDiagonal = colors[0] == 1;
         cfg.width = w;
         cfg.height = h;
         for (int i = 0; i < 4; ++i) cfg.black[i] = float(refInfo.black[i]);

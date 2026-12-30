@@ -181,6 +181,9 @@ Independent Rawr implementations of published methods, credited for provenance:
   - Sky and ground stacked apart and joined, and lens distortion removed before
     alignment: Sequator's "freeze ground" and "reduce distortion" (closed source;
     the ideas only).
+  - Finer stars from the raw samples of many frames, each weighted by its distance to
+    the pixel: Wronski et al., "Handheld Multi-Frame Super-Resolution" (SIGGRAPH 2019),
+    and Drizzle (Fruchter and Hook, 2002); the ideas only.
   - Guided filter: He, Sun, Tang, "Guided Image Filtering" (ECCV 2010).
   - Radial lens distortion: Brown's model, as in OpenCV.
 - **Test images for the Astro stacker** (not committed, not shipped): the sample

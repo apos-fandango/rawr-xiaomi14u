@@ -845,6 +845,22 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
     std::vector<float> lvG(std::size_t(W2) * H2, 0.0f), lvS(std::size_t(W2) * H2, 0.0f);
     const float k = cfg.clipSigma, floorSigma = 0.5f * noise;
     std::vector<Rows> skyWin(N);
+    // Finer stars: full colour per pixel, output codes above fineBlack. Colours: 0 and 2 the two single positions, 1 green.
+    const bool fineStars = cfg.fineStars && skyMoved && skyFrames.size() >= 8;
+    result.fineStars = fineStars;
+    const int colourOf[4] = {cfg.greenOnDiagonal ? 1 : 0, cfg.greenOnDiagonal ? 0 : 1, cfg.greenOnDiagonal ? 2 : 1,
+                             cfg.greenOnDiagonal ? 1 : 2};
+    const float fineBlack = 0.25f * (cfg.black[0] + cfg.black[1] + cfg.black[2] + cfg.black[3]) * cfg.outputScale;
+    std::vector<std::uint16_t> skyRgb(fineStars ? 3 * P : 0);
+    // exp(-d^2 / (2 s^2)), s = 0.55 pixels. Against a known sky (astro_stack_fine_test) 0.7 blurred small stars as much as
+    // the stack before; 0.55 came a quarter nearer at the noise it had. On the user's Dec 17 run (25 frames): star peaks
+    // 23 % higher, 12 % less noise.
+    constexpr int kFineSteps = 512;
+    std::vector<float> fineWeight(fineStars ? 2 * kFineSteps + 2 : 0);
+    for (std::size_t i = 0; i < fineWeight.size(); ++i) {
+        const double d = double(i) / kFineSteps;
+        fineWeight[i] = float(std::exp(-0.5 * d * d / (0.55 * 0.55)));
+    }
     for (std::uint32_t y0 = 0; y0 < H; y0 += strip) {
         const std::uint32_t y1 = std::min(H, y0 + strip);
         for (std::uint32_t i = 0; i < N; ++i) {
@@ -902,6 +918,67 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                     clipStack(sv, sn, k, floorSigma, sm, svar);
                     ground[p] = gm;
                     sky[p] = sn ? sm : gm;
+                    if (fineStars) {
+                        float sums[64][3] = {}, weights[64][3] = {};
+                        int clippedAt[3] = {0, 0, 0}, seenAt[3] = {0, 0, 0}, used = 0;
+                        for (std::uint32_t i : skyFrames) {
+                            double qx = x, qy = y;
+                            if (i != ref) warps[i].apply(double(x), double(y), qx, qy);
+                            const Rows& r = i == ref ? win[i] : skyWin[i];
+                            const int ix = int(std::floor(qx)) - 1, iy = int(std::floor(qy)) - 1;
+                            if (ix < 0 || ix + 3 >= int(W) || iy < std::max(0, r.y0) || iy + 3 >= std::min(int(H), r.y1)) continue;
+                            float wx[4], wy[4];
+                            for (int t = 0; t < 4; ++t) {
+                                wx[t] = fineWeight[std::size_t(std::fabs(qx - (ix + t)) * kFineSteps)];
+                                wy[t] = fineWeight[std::size_t(std::fabs(qy - (iy + t)) * kFineSteps)];
+                            }
+                            for (int v = 0; v < 4; ++v) {
+                                const std::uint16_t* row = r.row(iy + v, W);
+                                for (int u = 0; u < 4; ++u) {
+                                    const int xx = ix + u, yy = iy + v;
+                                    if (isHot[std::size_t(yy) * W + std::size_t(xx)]) continue;
+                                    const int c = colourOf[(yy & 1) * 2 + (xx & 1)];
+                                    const float g = wx[u] * wy[v], raw = float(row[xx]);
+                                    sums[used][c] += g * (raw - blackAt(xx, yy));
+                                    weights[used][c] += g;
+                                    if (g > 0.3f) {
+                                        ++seenAt[c];
+                                        if (raw >= clipCode) ++clippedAt[c];
+                                    }
+                                }
+                            }
+                            ++used;
+                        }
+                        bool clipped = false;  // in one colour: in all, or the star's rim takes the other two's
+                        for (int c = 0; c < 3; ++c) clipped = clipped || clippedEnough(clippedAt[c], seenAt[c]);
+                        const int own = colourOf[(y & 1) * 2 + (x & 1)];
+                        for (int c = 0; c < 3; ++c) {
+                            float each[64], away[64];
+                            int n = 0;
+                            for (int i = 0; i < used; ++i)
+                                if (weights[i][c] > 0.06f) each[n++] = sums[i][c] / weights[i][c];
+                            float value = sky[p];
+                            if (n) {
+                                sortSmall(each, n);
+                                const float med = medianSorted(each, n);
+                                for (int i = 0; i < n; ++i) away[i] = std::fabs(each[i] - med);
+                                sortSmall(away, n);
+                                const float within = 3.0f * std::max(1.4826f * medianSorted(away, n), floorSigma);
+                                double a = 0, w = 0;
+                                for (int i = 0; i < used; ++i)
+                                    if (weights[i][c] > 0 && std::fabs(sums[i][c] / weights[i][c] - med) <= within)
+                                        a += sums[i][c], w += weights[i][c];
+                                // Its own colour leans on the stack as before where few samples fell near.
+                                if (c == own) a += 0.3 * sky[p], w += 0.3;
+                                value = w > 0 ? float(a / w) : med;
+                            }
+                            if (c == own) sky[p] = value;
+                            skyRgb[3 * p + std::size_t(c)] =
+                                std::uint16_t(std::clamp(std::lround(value * cfg.outputScale + fineBlack), 0L, 65535L));
+                        }
+                        if (!clipFlag.empty())
+                            clipFlag[p] = std::uint8_t((clipFlag[p] & 1) | (clipped ? 2 : 0));
+                    }
                     lvG[std::size_t(y / 2) * W2 + x / 2] += 0.25f * gvar;
                     lvS[std::size_t(y / 2) * W2 + x / 2] += 0.25f * std::min(svar, 1e30f);
                 }
@@ -1038,6 +1115,71 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             }
     });
     result.clippedOut = clippedCount.load();
+    // Finer stars: the look on the full colour. Each pixel becomes a 2x2 block of its own colours, so the look decides
+    // about a pixel, not about four of the mosaic (stars came out as squares of 4); then back to the mosaic.
+    const auto fineLook = [&](const GainGrid& gain, const GainGrid& falloff, const float blackOut[4],
+                              std::vector<std::pair<float, float>> starsPlane, const std::vector<float>& lift) {
+        std::vector<std::uint16_t> wide(4 * P);
+        std::vector<float> wideMask(P);
+        parallelRows(H, T, [&](std::uint32_t y0, std::uint32_t y1) {
+            for (std::uint32_t y = y0; y < y1; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    const std::size_t p = std::size_t(y) * W + x;
+                    const float m = mask[std::size_t(std::min(y / 2, H2 - 1)) * W2 + std::min(x / 2, W2 - 1)];
+                    wideMask[p] = m;
+                    const int ownAt = int((y & 1) * 2 + (x & 1)), own = colourOf[ownAt];
+                    const bool full = !clipFlag.empty() && (clipFlag[p] & (m >= 0.5f ? 2 : 1));
+                    float colour[3];
+                    for (int c = 0; c < 3; ++c) {
+                        if (c == own || full) {
+                            colour[c] = float(result.cfa[p]) - blackOut[ownAt];
+                            continue;
+                        }
+                        float near = 0;  // the ground's: the mean of the neighbours in that colour
+                        int count = 0;
+                        if (m < 1.0f)
+                            for (int dy = -1; dy <= 1; ++dy)
+                                for (int dx = -1; dx <= 1; ++dx) {
+                                    const int xx = int(x) + dx, yy = int(y) + dy;
+                                    if (xx < 0 || yy < 0 || xx >= int(W) || yy >= int(H)) continue;
+                                    const int at = (yy & 1) * 2 + (xx & 1);
+                                    if (colourOf[at] != c) continue;
+                                    near += float(result.cfa[std::size_t(yy) * W + std::size_t(xx)]) - blackOut[at];
+                                    ++count;
+                                }
+                        if (count) near /= float(count);
+                        colour[c] = m * (float(skyRgb[3 * p + std::size_t(c)]) - fineBlack) + (1.0f - m) * near;
+                    }
+                    for (int at = 0; at < 4; ++at)
+                        wide[(2 * std::size_t(y) + std::size_t(at >> 1)) * 2 * W + 2 * x + std::size_t(at & 1)] =
+                            std::uint16_t(std::clamp(std::lround(colour[colourOf[at]] + blackOut[at]), 0L, 65535L));
+                }
+        });
+        GainGrid wideGain = gain, wideFalloff = falloff;
+        wideGain.width = wideFalloff.width = 2 * W;
+        wideGain.height = wideFalloff.height = 2 * H;
+        for (auto& s : starsPlane) s.first *= 2, s.second *= 2;
+        const auto d = skyDarken(wide, 2 * W, 2 * H, blackOut, wideMask, cfg.lookSkyLevel, starsPlane, cfg.wbGains,
+                                 cfg.lookSkyColor, wideGain, wideFalloff, true, 0.0f, 2, T, &lift);
+        if (!d.flattened) return false;
+        // Back to the mosaic, in the sky only: the ground's other colours are guesses (thin branches turned green), so on
+        // it and within 6 pixels of it the look made on the mosaic stays.
+        std::vector<float> skyOnly(mask.size());
+        for (std::size_t i = 0; i < mask.size(); ++i) skyOnly[i] = 1.0f - mask[i];
+        skyOnly = maxFilter(skyOnly, W2, H2, 3);
+        gaussianBlur(skyOnly, W2, H2, 1.5f, T);
+        parallelRows(H, T, [&](std::uint32_t y0, std::uint32_t y1) {
+            for (std::uint32_t y = y0; y < y1; ++y)
+                for (std::uint32_t x = 0; x < W; ++x) {
+                    const std::size_t p = std::size_t(y) * W + x;
+                    const float sky = std::clamp(1.0f - 2.0f * skyOnly[std::size_t(std::min(y / 2, H2 - 1)) * W2 + std::min(x / 2, W2 - 1)], 0.0f, 1.0f);
+                    if (sky <= 0.0f) continue;
+                    const float inColour = float(wide[(2 * std::size_t(y) + (y & 1)) * 2 * W + 2 * x + (x & 1)]);
+                    result.lookCfa[p] = std::uint16_t(std::lround(sky * inColour + (1.0f - sky) * float(result.lookCfa[p])));
+                }
+        });
+        return true;
+    };
     // ---- Astro look for the JPEG (a copy; the DNG keeps the linear stack). Needs the sky to have moved (else the
     // sky can't be told from the ground at all).
     if (cfg.look && !skyMoved) {
@@ -1075,8 +1217,10 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
                 falloff = gain;
                 for (auto& g : falloff.g) g = &share;
             }
+            // On the mosaic first: it finds the Milky Way, and stands if the full colour's can't be made.
             const auto d = skyDarken(result.lookCfa, W, H, blackOut, mask, cfg.lookSkyLevel, starsPlane, cfg.wbGains,
-                                     cfg.lookSkyColor, gain, falloff, cfg.lookEven, cfg.lookMilkyWay);
+                                     cfg.lookSkyColor, gain, falloff, cfg.lookEven, cfg.lookMilkyWay, 1, T);
+            const bool inColour = fineStars && d.flattened && fineLook(gain, falloff, blackOut, starsPlane, d.lift);
             result.lookBoxes = d.boxes;
             result.lookEvened = d.applied && d.flattened;
             result.lookMilkyWay = d.milkyWay;
@@ -1084,9 +1228,9 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             result.lookApplied = d.applied ? 1.0f : 0.0f;
             if (!d.applied) std::vector<std::uint16_t>().swap(result.lookCfa);
             say(fmt("ASTRO_LOOK mode=global boxes=%u skyGreen=%.1f skyLevel=%.2f skyColor=%.2f flat=%d applied=%d even=%d "
-                    "milkyWay=%.1f",
+                    "milkyWay=%.1f inColour=%d",
                     d.boxes, double(d.levelGreen), double(cfg.lookSkyLevel), double(cfg.lookSkyColor),
-                    gain.empty() ? 0 : 1, d.applied ? 1 : 0, d.flattened ? 1 : 0, double(d.milkyWay)));
+                    gain.empty() ? 0 : 1, d.applied ? 1 : 0, d.flattened ? 1 : 0, double(d.milkyWay), inColour ? 1 : 0));
         } else {
         const auto look = skyLook(result.lookCfa, W, H, blackOut, cfg.wbGains, mask, cfg.lookSkyLevel, starsPlane);
         result.lookBoxes = look.boxes;

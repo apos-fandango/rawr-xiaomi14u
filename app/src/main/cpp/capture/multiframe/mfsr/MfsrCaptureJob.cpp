@@ -768,6 +768,10 @@ void MfsrCaptureJob::runStages(Published& published) {
                     if (end != prop && v >= 0.0f && v <= 1.0f) cfg.lookSkyColor = v;
                 }
                 if (__system_property_get("debug.rawr.astro_resample", prop) > 0 && prop[0] == '0') cfg.resample = 0;
+                // Finer stars (Dec 30, AstroStack.h), in the JPEG and the DNG; 0 = the stack as before, to compare.
+                cfg.fineStars = motionCombine == 0 &&
+                                !(__system_property_get("debug.rawr.astro_fine", prop) > 0 && prop[0] == '0');
+                cfg.greenOnDiagonal = ctx.cfa == 1 || ctx.cfa == 2;
                 if (__system_property_get("debug.rawr.astro_clip", prop) > 0 && prop[0] == '0') cfg.clipFraction = 0.0f;
                 // The white balance the JPEG develops with (the reference frame's colour state), per 2x2 position.
                 std::array<float, 4> wbRggb{};
@@ -837,11 +841,11 @@ void MfsrCaptureJob::runStages(Published& published) {
             if (motionCombine == 0 && stacked.skyBackground > 0.0f)
                 astroJpegGain = std::clamp(kSkyTarget / stacked.skyBackground, 0.5f, 32.0f);
             LOGI("ASTRO_STACK requestId=%llu frames=%u aligned=%u hot=%u skyStars=%u skyFraction=%.2f "
-                 "skyBackground=%.4f k1=%.3f cornerResPx=%.2f clippedOut=%u look=%d jpegGain=%.2f readMB=%.0f totalMs=%.0f",
+                 "skyBackground=%.4f k1=%.3f cornerResPx=%.2f clippedOut=%u fine=%d look=%d jpegGain=%.2f readMB=%.0f totalMs=%.0f",
                  static_cast<unsigned long long>(requestId), frameCount, stacked.alignedFrames, stacked.hotPixels,
                  stacked.skyStars, double(stacked.skyFraction), double(stacked.skyBackground),
                  double(stacked.distortionK1), double(stacked.cornerResidualPx), stacked.clippedOut,
-                 stacked.lookCfa.empty() ? 0 : 1, double(astroJpegGain),
+                 stacked.fineStars ? 1 : 0, stacked.lookCfa.empty() ? 0 : 1, double(astroJpegGain),
                  double(stacked.bytesRead) / 1048576.0, stacked.totalMs);
         } else {
             diagnostics::CaptureStageTimer mergeTiming("merge_whole_compute_and_load", requestId);

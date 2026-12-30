@@ -56,6 +56,12 @@ struct Config {
     // Resampling of the star-aligned frames (Dec 9): 0 bilinear (before Dec 9), 1 bicubic (Catmull-Rom on the colour
     // plane, clamped to its nearest four samples: no ringing around stars).
     int resample = 1;
+    // Finer stars (Dec 30, user: "star shapes are coarse and square"): the sky from the raw samples of all frames, each
+    // weighted by how near it falls to the pixel, in full colour (the sky drifts over the pixels between the frames, so
+    // together they sample it finer than one colour plane does). From 8 aligned frames on. The CFA takes each pixel's own
+    // colour; the look works on the full colour, a pixel at a time instead of a 2x2 block.
+    bool fineStars = false;
+    bool greenOnDiagonal = false;  // the CFA's greens at positions 0 and 3 (GRBG, GBRG) instead of 1 and 2
     // A pixel clipped (>= clipFraction x white) in at least clipMinShare of its frames (and in 2 or more) comes out
     // at full scale (Dec 9): the average of clipped and unclipped frames is below white with the wrong colour, which
     // editors can't repair (pink stars); at full scale their highlight handling does. Fewer clipped frames are a
@@ -131,6 +137,7 @@ struct Result {
     // Astro look (Config::look): the JPEG's CFA (same codes as cfa), empty when off or not applied.
     std::vector<std::uint16_t> lookCfa;
     std::uint32_t lookBoxes = 0;
+    bool fineStars = false;   // the sky came from the raw samples (Config::fineStars)
     bool lookEvened = false;  // the sky's own slope was taken out (Config::lookEven)
     float lookMilkyWay = 0;   // what it came out as (Config::lookMilkyWay)
     int lookDegree = -1;
