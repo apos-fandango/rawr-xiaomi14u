@@ -1027,14 +1027,76 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
             dens[std::size_t(gy) * gw + gx] = 1.0f;
         }
         const int r = 8;  // ~60 binned px: the gap between stars in a sparse sky
+        // Dec 31 (the user's 3x: its corners came out as noise, without their stars): the reference frame's brightest
+        // stars leave whole corners out, which then passed for ground. The finished sky stack shows many more: points
+        // there that the fixed stack lacks, not alone. They count only in calm cells, as still as the sky round the bright
+        // stars: branches in the wind leave points too, and the treetops keep the verdict they had.
+        std::vector<float> deep(dens.size(), 0.0f), restless(dens.size(), 0.0f);
+        gaussianBlur(lvS, W2, H2, 3.0f, T);
+        gaussianBlur(lvG, W2, H2, 3.0f, T);
+        {
+            auto softS = Ls0, softG = Lg0;
+            gaussianBlur(softS, W2, H2, 4.0f, T);
+            gaussianBlur(softG, W2, H2, 4.0f, T);
+            std::vector<float> some;
+            for (std::size_t i = 0; i < Ls0.size(); i += 5) some.push_back(Ls0[i] - softS[i]);
+            const float limit = 6.0f * std::max(robustSigma(some), 1e-6f);
+            for (std::uint32_t y = 2; y + 2 < H2; ++y)
+                for (std::uint32_t x = 2; x + 2 < W2; ++x) {
+                    const std::size_t p = std::size_t(y) * W2 + x;
+                    const float high = Ls0[p] - softS[p];
+                    if (high < limit || lvG[p] < 0.8f * lvS[p]) continue;
+                    bool star = true;
+                    for (int dy = -2; dy <= 2 && star; ++dy)
+                        for (int dx = -2; dx <= 2; ++dx) {
+                            const std::size_t o = std::size_t(int(y) + dy) * W2 + std::size_t(int(x) + dx);
+                            if (Ls0[o] > Ls0[p] || Lg0[o] - softG[o] > 0.4f * high) {
+                                star = false;
+                                break;
+                            }
+                        }
+                    if (star) deep[std::size_t(std::min(gh - 1, y / kGrid)) * gw + std::min(gw - 1, x / kGrid)] = 1.0f;
+                }
+            std::vector<float> alone = deep, cell(dens.size()), skyCells;
+            for (int gy = 0; gy < int(gh); ++gy)
+                for (int gx = 0; gx < int(gw); ++gx) {
+                    const std::size_t k = std::size_t(gy) * gw + std::size_t(gx);
+                    int near = 0;
+                    if (alone[k] > 0.0f)
+                        for (int y = std::max(0, gy - r); y <= std::min(int(gh) - 1, gy + r); ++y)
+                            for (int x = std::max(0, gx - r); x <= std::min(int(gw) - 1, gx + r); ++x)
+                                near += alone[std::size_t(y) * gw + std::size_t(x)] > 0.0f;
+                    if (near < 4) deep[k] = 0.0f;
+                    float v[kGrid * kGrid];
+                    for (std::uint32_t y = 0; y < kGrid; ++y)
+                        for (std::uint32_t x = 0; x < kGrid; ++x)
+                            v[y * kGrid + x] = lvG[std::size_t(std::min(H2 - 1, std::uint32_t(gy) * kGrid + y)) * W2 +
+                                                   std::min(W2 - 1, std::uint32_t(gx) * kGrid + x)];
+                    std::nth_element(v, v + kGrid * kGrid / 2, v + kGrid * kGrid);
+                    cell[k] = v[kGrid * kGrid / 2];
+                }
+            deep = discFilter(deep, gw, gh, 6, true);
+            // Calm: as the cells between the bright stars (a star's way through its own is unrest too).
+            const auto close = maxFilter(dens, gw, gh, 4), at = maxFilter(dens, gw, gh, 1);
+            for (std::size_t k = 0; k < cell.size(); ++k)
+                if (close[k] > 0.0f && at[k] == 0.0f) skyCells.push_back(cell[k]);
+            const float calm = skyCells.empty() ? 0.0f : 1.8f * medianOf(skyCells);
+            // Unrest over 9 cells each way is trees or the like (a star's way and its glow are narrower): none up to 6
+            // cells round it either, the thin treetops.
+            for (std::size_t k = 0; k < deep.size(); ++k) restless[k] = cell[k] > calm ? -1.0f : 0.0f;
+            restless = maxFilter(restless, gw, gh, 4);  // of the negative: the smallest
+            for (auto& v : restless) v = -v;
+            restless = maxFilter(restless, gw, gh, 4 + 6);
+            for (std::size_t k = 0; k < deep.size(); ++k)
+                if (cell[k] > calm || restless[k] > 0.0f) deep[k] = 0.0f;
+        }
         dens = discFilter(dens, gw, gh, r, true);
         dens = discClose(dens, gw, gh, 2 * r);
+        for (std::size_t k = 0; k < dens.size(); ++k) dens[k] = std::max(dens[k], deep[k]);
         gaussianBlur(dens, gw, gh, float(r) / 2.0f, 1);
         const auto prior = resize(dens, gw, gh, W2, H2);
 
-        // 2) Which stack holds still (spread before rejection, so a passing star still counts).
-        gaussianBlur(lvS, W2, H2, 3.0f, T);
-        gaussianBlur(lvG, W2, H2, 3.0f, T);
+        // 2) Which stack holds still (lvS, lvG: the spread before rejection, so a passing star still counts).
         std::vector<float> coarse(mask.size());
         for (std::size_t i = 0; i < mask.size(); ++i) {
             // The prior only says "stars nearby"; it is dilated to bridge the gaps between them, so it is held to
@@ -1083,6 +1145,17 @@ Result stack(const Config& cfg, std::uint32_t frameCount, const ReadRows& read, 
         std::vector<float> ghost(dd.size());
         for (std::size_t i = 0; i < dd.size(); ++i)
             ghost[i] = std::clamp((std::fabs(dd[i]) / nsig - 4.0f) / 4.0f, 0.0f, 1.0f) * (1.0f - starmask[i]);
+        // Dec 31: only near the ground (48 binned px) and where it is restless. In the open sky the stacks disagree round every bright star, whose
+        // glow then came from the fixed stack: noise and a tail.
+        std::vector<float> groundCells(std::size_t(gw) * gh, 0.0f);
+        for (std::uint32_t y = 0; y < H2; ++y)
+            for (std::uint32_t x = 0; x < W2; ++x)
+                if (mask[std::size_t(y) * W2 + x] < 0.5f)
+                    groundCells[std::size_t(std::min(gh - 1, y / kGrid)) * gw + std::min(gw - 1, x / kGrid)] = 1.0f;
+        groundCells = maxFilter(groundCells, gw, gh, 6);
+        for (std::size_t k = 0; k < groundCells.size(); ++k) groundCells[k] = std::max(groundCells[k], restless[k]);
+        const auto nearGround = resize(groundCells, gw, gh, W2, H2);
+        for (std::size_t i = 0; i < ghost.size(); ++i) ghost[i] *= nearGround[i];
         ghost = maxFilter(ghost, W2, H2, 2);
         gaussianBlur(ghost, W2, H2, 3.0f, T);
         double skySum = 0;
