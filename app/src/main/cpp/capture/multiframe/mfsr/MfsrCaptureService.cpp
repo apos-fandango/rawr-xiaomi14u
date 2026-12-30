@@ -102,9 +102,10 @@ MfsrCaptureService::~MfsrCaptureService() {
 
 void MfsrCaptureService::configure(const Geometry& geometry, bool warmEnabled) {
     constexpr std::uint64_t kMaxWarmArenaBytes = 1536ull * 1024u * 1024u;  // 1.5 GiB
-    // Paulo Gonçalves (c74aee4d, via upstream #210): a merge that reads only its journal (every 50 MP burst) needs no
-    // camera. It keeps its engines and resets them itself when done, so the new lens or mode starts without waiting for
-    // the photo (user, Dec 30: 50 MP photo, then Video: the picture stood still and stretched until the photo was saved).
+    // Paulo Gonçalves (c74aee4d, via upstream #210): a merge that needs no camera keeps its engines and resets them
+    // itself when done, so the new lens or mode starts without waiting for the photo (user, Dec 30: 50 MP photo, then
+    // Video: the picture stood still and stretched until the photo was saved). His covers the bursts that read their
+    // journal (50 MP); here the 12 MP ones and long exposures too, see workerDetachable.
     if (workerDetachable()) {
         stopWarm();
         const std::uint64_t arena = warmEnabled ? estimateMergeArenaBytes(geometry.rawWidth, geometry.rawHeight,
@@ -342,7 +343,9 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                                                          -1, 0, 0, 1u);
     auto pending = std::make_shared<SpoolingWork>();
     pending->path = persistence::jobPath(filesDir_, work->baseDng.displayName);
-    pending->journalOnly = work->capture && work->capture->acquiredJournal != nullptr;
+    pending->needs = !work->capture || work->capture->pendingBracket ? CameraNeed::Frames
+                     : work->capture->acquiredJournal               ? CameraNeed::None
+                                                                    : CameraNeed::RingMemory;
     pending->work = std::move(work);
     pending->reservation = std::move(reservation);
     {
@@ -358,7 +361,7 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
             return requestId;
         }
         workerActive_ = true;
-        currentJournalOnly_ = pending->journalOnly;
+        currentNeeds_ = pending->needs;
     }
     if (workerThread_.joinable()) workerThread_.join();
     try {
@@ -376,7 +379,7 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                 }
                 {
                     std::lock_guard<std::mutex> lock(queueMutex_);
-                    currentJournalOnly_ = !live;
+                    currentNeeds_ = live ? CameraNeed::RingMemory : CameraNeed::None;
                 }
                 applyDeferredReset();
                 MultiframeWorkItem* originalItem = current->work.get();
@@ -535,11 +538,11 @@ std::uint64_t MfsrCaptureService::start(std::unique_ptr<PendingMultiframeCapture
                     if (arena != 0 && geometry.rawWidth != 0) warmNow(geometry.rawWidth, geometry.rawHeight, arena);
                 }
                 std::lock_guard<std::mutex> lock(queueMutex_);
-                currentJournalOnly_ = false;
+                currentNeeds_ = CameraNeed::Frames;
                 if (!queuedWork_.empty()) {
                     current = std::move(queuedWork_.front());
                     queuedWork_.pop_front();
-                    currentJournalOnly_ = current->journalOnly;
+                    currentNeeds_ = current->needs;
                 } else {
                     current.reset();
                     workerActive_ = false;
@@ -760,14 +763,19 @@ void MfsrCaptureService::stopWorker() noexcept {
 }
 
 bool MfsrCaptureService::workerDetachable() noexcept {
+    // A burst on the ring's own images (12 MP, long exposures) holds a share of the ring, which outlives the camera's:
+    // the merge can go on, but the old ring (~0.8 GB) stays beside the new camera's until it ends.
+    constexpr std::uint64_t kRingRoomBytes = 3072ull * 1024u * 1024u;
     std::lock_guard<std::mutex> lock(queueMutex_);
-    if (!workerActive_ || !currentJournalOnly_) return false;
-    for (const auto& queued : queuedWork_) {
-        if (queued->journalOnly) continue;
-        std::lock_guard<std::mutex> itemLock(queued->mutex);
-        if (!queued->ready || queued->live) return false;
-    }
-    return true;
+    if (!workerActive_) return false;
+    CameraNeed most = currentNeeds_;
+    for (const auto& queued : queuedWork_) most = std::max(most, queued->needs);
+    if (most == CameraNeed::Frames) return false;
+    if (most == CameraNeed::None) return true;
+    const std::uint64_t available = readMemAvailableBytes();
+    const bool room = available >= kRingRoomBytes;
+    LOGI("MULTIFRAME_DETACH_RING room=%d availMB=%.0f", room ? 1 : 0, double(available) / 1048576.0);
+    return room;
 }
 
 bool MfsrCaptureService::applyDeferredReset() noexcept {

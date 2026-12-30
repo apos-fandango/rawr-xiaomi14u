@@ -87,8 +87,8 @@ class MfsrCaptureService {
     void stopWarm() noexcept;
     // Merge pipelines, and the arena when the phone has the room. On the warm thread, or the worker's after a merge.
     void warmNow(std::uint32_t rawW, std::uint32_t rawH, std::uint64_t arenaBytes) noexcept;
-    // A camera restart doesn't wait for a merge that reads only its journal: the worker keeps the engines and resets
-    // them itself before its next burst or when it goes idle (deferredReset_).
+    // A camera restart doesn't wait for a merge that needs no camera: the worker keeps the engines and resets them
+    // itself before its next burst or when it goes idle (deferredReset_).
     bool workerDetachable() noexcept;
     bool applyDeferredReset() noexcept;
 
@@ -109,6 +109,9 @@ class MfsrCaptureService {
     // per-capture lifecycle bit-for-bit. Declared after filesDir_ for init
     // order; destroyed after the worker/spool threads join.
     develop::rendered::StillImageRenderer renderedStill_;
+    // What a burst still needs of the camera: nothing (its frames are in a journal: every full-size burst), the memory
+    // of the frame ring it shares, or frames still to come (HDR+ Bracketed).
+    enum class CameraNeed : std::uint8_t { None, RingMemory, Frames };
     struct SpoolingWork {
         std::unique_ptr<MultiframeWorkItem> work;
         std::shared_ptr<void> reservation;
@@ -120,9 +123,7 @@ class MfsrCaptureService {
         // frames while the journal is still being written. durable: the journal no longer reads the frames.
         bool selected = false;
         bool live = false;
-        // Known when the burst is queued: its frames are already in a journal (a full-size burst), so it never runs on
-        // the camera's live frames.
-        bool journalOnly = false;
+        CameraNeed needs = CameraNeed::Frames;  // set when the burst is queued
         std::atomic<bool> durable{false};
     };
     void spoolLoop();
@@ -140,7 +141,7 @@ class MfsrCaptureService {
     std::thread warmThread_;
     std::atomic<std::uint64_t> warmGeneration_{0};
     std::atomic<bool> workerActive_{false};
-    bool currentJournalOnly_ = false;      // queueMutex_: the worker's current burst needs no camera frames
+    CameraNeed currentNeeds_ = CameraNeed::Frames;  // queueMutex_: the worker's current burst
     std::uint64_t deferredWarmBytes_ = 0;  // queueMutex_: arena to lay out after the deferred reset, 0 = none
     std::atomic<bool> deferredReset_{false};
     std::chrono::steady_clock::time_point lastMergeBusy_ = std::chrono::steady_clock::now();
