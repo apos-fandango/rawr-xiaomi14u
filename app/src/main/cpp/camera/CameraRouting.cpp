@@ -2,6 +2,8 @@
 
 #include "camera/CameraProfileJson.h"
 
+#include <algorithm>
+
 namespace rawrcam::camera {
 
 namespace {
@@ -99,6 +101,44 @@ std::optional<LensRoute> routeForLens(const CameraProfile& profile, const std::s
     for (const auto& r : profile.lenses)
         if (r.lensId == lensId) return r;
     return std::nullopt;
+}
+
+float lensNameFactor(std::string_view name) {
+    while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
+    while (!name.empty() && name.back() == ' ') name.remove_suffix(1);
+    if (name.size() < 2 || (name.back() != 'x' && name.back() != 'X')) return 0.0f;
+    name.remove_suffix(1);
+    double value = 0.0, place = 0.0;   // place: of the next decimal, 0 before the point
+    if (name.front() == '.' || name.back() == '.') return 0.0f;
+    for (const char c : name) {
+        if (c == '.' && place == 0.0) {
+            place = 0.1;
+        } else if (c < '0' || c > '9') {
+            return 0.0f;
+        } else if (place > 0.0) {
+            value += (c - '0') * place;
+            place *= 0.1;
+        } else {
+            value = value * 10.0 + (c - '0');
+        }
+    }
+    return static_cast<float>(value);
+}
+
+void markInSensorZooms(CameraProfile& profile) {
+    const auto sensor = [](const LensRoute& r) -> const std::string& {
+        return r.physicalCameraId.empty() ? r.cameraId : r.physicalCameraId;
+    };
+    for (auto& lens : profile.lenses) {
+        lens.inSensorZoom = 1.0f;
+        const float factor = lensNameFactor(lens.lensId);
+        if (!(factor > 0.0f)) continue;
+        for (const auto& wider : profile.lenses) {
+            const float other = lensNameFactor(wider.lensId);
+            if (other > 0.0f && other < factor && sensor(wider) == sensor(lens))
+                lens.inSensorZoom = std::max(lens.inSensorZoom, factor / other);
+        }
+    }
 }
 
 LensRoute routeForCameraId(const CameraProfile& profile, const std::string& cameraId) {

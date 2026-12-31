@@ -69,7 +69,8 @@ struct CameraContextMetadata {
     std::array<float, 4> baselineBlackLevelPhysicalRggb{0, 0, 0, 0};
     float baselineWhiteLevel = 0.0f;
     StaticColorCalibration color{};
-    std::array<float, 2> sensorPhysicalSizeMm{0.0f, 0.0f};
+    std::array<float, 2> sensorPhysicalSizeMm{0.0f, 0.0f};  // of the part the lens uses (LensRoute::inSensorZoom)
+    float inSensorZoom = 1.0f;  // X14U fork: above 1 the camera sends a crop of its full-size readout, already remosaiced
     std::vector<float> availableFocalLengthsMm;
     std::vector<float> availableApertures;
     uint32_t lensShadingMapWidth = 0;

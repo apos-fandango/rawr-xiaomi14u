@@ -1224,6 +1224,7 @@ std::optional<CameraProfile> readProfile(const Json& root, std::string* error) {
         if (error) *error = "profile has no lenses";
         return std::nullopt;
     }
+    markInSensorZooms(profile);
     return profile;
 }
 

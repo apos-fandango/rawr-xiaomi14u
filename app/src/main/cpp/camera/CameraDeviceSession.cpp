@@ -275,6 +275,10 @@ std::optional<LensRoute> CameraDeviceSession::select(const LensRoute& requested,
     parsed->cfaPhotoQuality = route.photoRemosaic;
     parsed->profileDistortion = route.distortion;
     parsed->profileMirror = route.mirror;
+    if (route.inSensorZoom > 1.0f) {
+        parsed->inSensorZoom = route.inSensorZoom;
+        for (float& side : parsed->sensorPhysicalSizeMm) side /= route.inSensorZoom;
+    }
     if (const int repaired = color::repairPlaceholderForwardMatrices(parsed->color); repaired > 0)
         diag("CAMERA_FORWARD_MATRIX_PLACEHOLDER cameraId=" + route.cameraId + " lens=" + route.lensId +
              " replaced=" + std::to_string(repaired) + " source=color_matrix");

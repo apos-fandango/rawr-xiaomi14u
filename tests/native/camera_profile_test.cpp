@@ -34,6 +34,21 @@ void testGeometryGate() {
     assert(!isSupportedRawGeometry(16386, 4096));  // above maxImageDimension2D
 }
 
+// X14U (Dec 31): the 2x is a crop of the 1x's sensor (46 mm, not 23), the other lenses have their own.
+void testInSensorZoom() {
+    using rawrcam::camera::lensNameFactor;
+    assert(std::abs(lensNameFactor("3.2x") - 3.2f) < 1e-5f && lensNameFactor(" 1X ") == 1.0f && lensNameFactor("0.5x") == 0.5f);
+    for (const char* other : {"Front", "1xV", "50MP", "3x50MP", "x", ".x", "1.x", "1..2x", ""}) assert(lensNameFactor(other) == 0.0f);
+    std::string error;
+    const auto parsed = rawrcam::camera::parseCameraProfile(
+        R"({"id":"","schema":2,"lenses":[{"id":"0.5x","camera":{"id":"0","physical":"3"}},{"id":"1x","camera":{"id":"2"}},)"
+        R"({"id":"2x","camera":{"id":"0","physical":"2"}},{"id":"3.2x","camera":{"id":"4"}},)"
+        R"({"id":"3x50MP","camera":{"id":"4","physical":""}}]})", &error);
+    assert(parsed && parsed->lenses.size() == 5);
+    const float expected[] = {1.0f, 1.0f, 2.0f, 1.0f, 1.0f};
+    for (std::size_t i = 0; i < 5; ++i) assert(parsed->lenses[i].inSensorZoom == expected[i]);
+}
+
 // X14U (Dec 27): what the 1x runs as (diagnostics of that day): [dcp] and long exposures in Photo, neither in Video.
 void testRoutesTheRunningSessionTakesOver() {
     using rawrcam::camera::LensRoute;
@@ -574,6 +589,7 @@ void testOppoPhotoStreams() {
 }  // namespace
 
 int main() {
+    testInSensorZoom();
     // Wire values and EXIF composition agree for every rotation and reflection.
     constexpr uint16_t expected[4][8] = {
         {1, 2, 3, 4, 5, 6, 7, 8},

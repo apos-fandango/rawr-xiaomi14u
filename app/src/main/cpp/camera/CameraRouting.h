@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -114,6 +115,8 @@ struct LensRoute {
     std::string lensId;            // App lens id; also the capture-screen label.
     std::string cameraId;          // Camera2 id to open (logical, or a hidden/physical id).
     std::string physicalCameraId;  // Physical sub-camera of cameraId to stream from; empty for none.
+    // X14U fork: how much of its sensor's side the lens crops ("2x" on the 1x's sensor: 2), from the lens names; not in the JSON.
+    float inSensorZoom = 1.0f;
     geometry::RawStreamPreference preferredStream;
     // The stream actually configured. Zero until CameraDeviceSession::select
     // negotiates it against the camera's advertised RAW outputs.
@@ -323,6 +326,11 @@ struct CameraProfile {
     std::string id;
     std::vector<LensRoute> lenses;
 };
+
+// The factor a lens name states ("3.2x"); 0 for other names (Front, 1xV, 50MP). As ZoomChain.factorOf in the app.
+float lensNameFactor(std::string_view name);
+// Sets LensRoute::inSensorZoom of the lenses that crop a wider lens's sensor.
+void markInSensorZooms(CameraProfile& profile);
 
 // Which devices a built-in profile serves. Exact ro.product.model values win
 // over vendor property prefixes, which catch unlisted regional variants.

@@ -226,7 +226,13 @@ void MfsrCaptureJob::runStages(Published& published) {
     bool superResPlanned = false, superResShortOfMemory = false;
     std::optional<RefinedWindow> superResWindow;
     SuperRes::Grid superResGrid = SuperRes::wholeFrame(ctx.rawWidth, ctx.rawHeight);
-    if (work->tuning.superRes != 0 && job && work->tuning.mergeAlgorithm == kMergeAlgorithmRexture && !stripMode && !astro &&
+    // X14U: not on the in-sensor zoom (the 2x, 46 mm). The camera sends it already remosaiced from its 50 MP readout; pairs with
+    // and without showed twice the pixels and no more detail (Dec 31).
+    const float inSensorZoom =
+        job && job->referenceMetadata.cameraContext ? job->referenceMetadata.cameraContext->inSensorZoom : 1.0f;
+    if (work->tuning.superRes != 0 && inSensorZoom > 1.0f)
+        LOGI("MULTIFRAME_REXOLUTION_PLAN run=0 reason=in_sensor_zoom factor=%.2f", double(inSensorZoom));
+    if (work->tuning.superRes != 0 && inSensorZoom <= 1.0f && job && work->tuning.mergeAlgorithm == kMergeAlgorithmRexture && !stripMode && !astro &&
         (jpegRequested || mergedDng.outputFd.valid()) && SuperRes::supports(ctx.rawWidth, ctx.rawHeight)) {
         const float zoom = jpegRequested ? mergedJpeg.output.cropZoom : mergedDng.cropZoom;
         superResWindow = refinedWindow(ctx.rawWidth, ctx.rawHeight, zoom);
