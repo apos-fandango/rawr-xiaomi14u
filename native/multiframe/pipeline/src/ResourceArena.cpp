@@ -80,6 +80,13 @@ void ResourceArena::initialize(VkPhysicalDevice p, VkDevice d, const ScratchLayo
             ci.samples = VK_SAMPLE_COUNT_1_BIT;
             ci.tiling = VK_IMAGE_TILING_OPTIMAL;
             ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            // Rexolution reads these two through a sampler (upstream #257 allows it for every image). Sampling without
+            // the usage is invalid: software Vulkan didn't mind, the photos on the Adreno 750 came out black.
+            if (s.name == "linear_output" || s.name == "rx_fit_acc2") {
+                if ((fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) == 0)
+                    throw std::runtime_error("multiframe arena: sampled-image format unsupported: " + s.name);
+                ci.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+            }
             ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
             ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             ck(vkCreateImage(d, &ci, nullptr, &a.image), "multiframe arena: create image");
