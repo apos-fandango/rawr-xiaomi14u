@@ -138,6 +138,7 @@ void recordFineDetail(RenderResources& resources, RenderCommandSession& commands
         info.view = sourceView;
         for (int c = 0; c < 3; ++c) info.whiteBalance[c] = rendered.whiteBalanceRgb[c];
         info.strength = strength;
+        info.scale = 1.0f / std::max(rendered.lensFrameScale, 0.25f);   // Rexolution: image pixels per raw pixel
         info.noiseA = noise.a;
         info.noiseB = noise.b;
         if (shading.valid()) {

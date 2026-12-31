@@ -20,22 +20,25 @@
 layout(local_size_x = 16, local_size_y = 16) in;
 #include "fd_common.glsl"
 
-// Gaussian kernels (sigma 0.5 and 0.7 truncated at 4 sigma; sigma 1.5 at radius 4, renormalised), centre first.
-#define K5_0 0.786570726
-#define K5_1 0.106450772
-#define K5_2 0.000263865
-#define K7_0 0.569845784
-#define K7_1 0.205399653
-#define K7_2 0.009618931
-#define K7_3 0.000058525
+// Blur kernels, centre first: sigma 0.5 and 0.7 truncated at 4 sigma, stretched for a refined picture (FineDetail.cpp);
+// sigma 1.5 at radius 4 for the energy, renormalised.
+#define K5_0 pc.blur5.x
+#define K5_1 pc.blur5.y
+#define K5_2 pc.blur5.z
+#define K7_0 pc.blur7.x
+#define K7_1 pc.blur7.y
+#define K7_2 pc.blur7.z
+#define K7_3 pc.blur7.w
 #define KE_0 0.266559975
 #define KE_1 0.213444542
 #define KE_2 0.109586082
 #define KE_3 0.03607497
 #define KE_4 0.007614419
 // White-noise variance share of each band (sum of the squared 2D band kernel).
-const float FRAC0 = 0.1739520, FRAC1 = 0.0948078;
-const float GAIN0 = 2.5656244, GAIN1 = 2.0293136;
+#define FRAC0 pc.blur5.w
+#define FRAC1 pc.bands.x
+#define GAIN0 pc.bands.y
+#define GAIN1 pc.bands.z
 const float QSCALE = 16384.0;  // energies stored x QSCALE so noise-level values stay normal fp16
 
 const int TX = 16, TY = 16;           // output tile: texels x rows

@@ -38,6 +38,9 @@ struct FineDetailInfo {
     VkImageView view = VK_NULL_HANDLE;
     float whiteBalance[3] = {1.0f, 1.0f, 1.0f};  // camera RGB gains (only ratios matter)
     float strength = 1.0f;                      // 0 = off, 1 = the fitted curve, up to 2
+    // X14U fork: image pixels per raw pixel, 1 to 1.6 (Rexolution's finer grid). The curve is stretched by it, so the same
+    // details of the scene get the same boost, and eases off above what one raw pixel can show, where grain is most of it.
+    float scale = 1.0f;
     // Green-channel noise model of the image, normalised domain (green white balance 1): variance = a * x + b.
     float noiseA = 0.0f, noiseB = 0.0f;
     // Optional: read the model from a GPU buffer instead (two floats a, b at float index noiseModelIndex), e.g. a

@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -25,8 +27,11 @@ struct Push {
     float lumaWeights[4];
     float strength;
     float pad[3];
+    float blur7[4];
+    float blur5[4];
+    float bands[4];
 };
-static_assert(sizeof(Push) == 64, "fine detail push layout");
+static_assert(sizeof(Push) == 112, "fine detail push layout");
 
 constexpr std::uint32_t kApron = 7;  // fd_main: 3 px band blurs + 4 px energy blur
 constexpr std::uint32_t kTile = 16;
@@ -51,6 +56,48 @@ float greenGainAt(const FineDetailShading& sh, float x, float y, std::uint32_t i
     };
     const float top = g(x0, y0) + (g(x1, y0) - g(x0, y0)) * fx, bottom = g(x0, y1) + (g(x1, y1) - g(x0, y1)) * fx;
     return std::max(top + (bottom - top) * fy, 1e-3f);
+}
+
+// The two blurs and band gains per scale (FineDetailInfo::scale), in steps of 0.1. The first row is the original fit; the others are
+// least-squares fits of the same luma response over the raw pixel, down to x1.35 at the image's own finest detail from 1.3 on, held
+// close to the row before so that values in between work too.
+struct Curve {
+    float blur5[3], blur7[4], gain0, gain1;
+};
+constexpr Curve kCurves[] = {
+    {{0.786570726f, 0.106450772f, 0.000263865f}, {0.569845784f, 0.205399653f, 0.009618931f, 0.000058525f}, 2.5656244f, 2.0293136f},
+    {{0.839019f, 0.122005f, -0.041515f}, {0.490072f, 0.262210f, -0.000487f, -0.006759f}, 1.480240f, 2.473753f},
+    {{0.775467f, 0.160735f, -0.048469f}, {0.453467f, 0.287464f, -0.000590f, -0.013607f}, 1.042439f, 2.834333f},
+    {{0.673416f, 0.223625f, -0.060332f}, {0.408597f, 0.312218f, 0.001124f, -0.017641f}, 0.996418f, 3.233990f},
+    {{0.575013f, 0.277812f, -0.065318f}, {0.363561f, 0.323555f, 0.010461f, -0.015796f}, 1.247355f, 3.352443f},
+    {{0.522900f, 0.300047f, -0.061497f}, {0.326787f, 0.322939f, 0.026768f, -0.013101f}, 1.346625f, 3.281446f},
+    {{0.509186f, 0.298516f, -0.053109f}, {0.302540f, 0.310943f, 0.046758f, -0.008971f}, 1.370190f, 3.124977f},
+};
+void setCurve(Push& p, float scale) {
+    const float at = std::clamp((scale - 1.0f) * 10.0f, 0.0f, float(std::size(kCurves) - 1u));
+    const std::size_t i = std::min(std::size_t(at), std::size(kCurves) - 2u);
+    const float t = at - float(i);
+    const auto mix = [t](float a, float b) { return t == 0.0f ? a : a + (b - a) * t; };
+    const Curve &a = kCurves[i], &b = kCurves[i + 1u];
+    for (int k = 0; k < 3; ++k) p.blur5[k] = mix(a.blur5[k], b.blur5[k]);
+    for (int k = 0; k < 4; ++k) p.blur7[k] = mix(a.blur7[k], b.blur7[k]);
+    p.bands[1] = mix(a.gain0, b.gain0);
+    p.bands[2] = mix(a.gain1, b.gain1);
+    // White-noise variance share of each band: the sum of its squared 2D kernel.
+    p.blur5[3] = 0.1739520f;
+    p.bands[0] = 0.0948078f;
+    if (at == 0.0f) return;
+    double first = 0.0, second = 0.0;
+    for (int y = -3; y <= 3; ++y)
+        for (int x = -3; x <= 3; ++x) {
+            const int u = std::abs(x), v = std::abs(y);
+            const double narrow = u < 3 && v < 3 ? double(p.blur5[u]) * p.blur5[v] : 0.0, wide = double(p.blur7[u]) * p.blur7[v];
+            const double d = (u + v == 0 ? 1.0 : 0.0) - narrow, e = narrow - wide;
+            first += d * d;
+            second += e * e;
+        }
+    p.blur5[3] = float(first);
+    p.bands[0] = float(second);
 }
 
 struct Strip {
@@ -232,7 +279,7 @@ struct FineDetail::Impl {
         const float* wb = info.whiteBalance;
         if (!cmd || !info.image || !info.view || info.width < kTile || info.height < kTile) return false;
         if (!(wb[0] > 0.0f && wb[1] > 0.0f && wb[2] > 0.0f) || !std::isfinite(wb[0] + wb[1] + wb[2])) return false;
-        if (!(info.strength >= 0.0f && info.strength <= 2.0f)) return false;
+        if (!(info.strength >= 0.0f && info.strength <= 2.0f) || !std::isfinite(info.scale)) return false;
         if (!info.noiseModelBuffer && !(std::isfinite(info.noiseA) && std::isfinite(info.noiseB) && info.noiseA >= 0.0f))
             return false;
         const std::uint32_t W = info.width, H = info.height;
@@ -287,6 +334,7 @@ struct FineDetail::Impl {
         static constexpr float kRec709[3] = {0.2126f, 0.7152f, 0.0722f};
         for (int c = 0; c < 3; ++c) push.lumaWeights[c] = kRec709[c] * wb[c] / wb[1];
         push.strength = info.strength;
+        setCurve(push, info.scale);
         {
             VkMemoryBarrier before{};  // an earlier record in this command buffer has finished reading both buffers
             before.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;

@@ -11,6 +11,9 @@ layout(push_constant) uniform FdPush {
     vec4 lumaWeights;  // rgb: Rec.709 weights times the white balance (green = 1); a: unused
     float strength;    // 0 = off, 1 = the fitted curve
     float pad0, pad1, pad2;
+    vec4 blur7;        // the wider blur, centre first
+    vec4 blur5;        // rgb: the narrower one; a: white-noise variance share of the first band
+    vec4 bands;        // share of the second band, gain of the first, gain of the second
 } pc;
 
 layout(set = 0, binding = 0, rgba16f) uniform image2D rgbImage;

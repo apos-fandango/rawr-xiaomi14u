@@ -4,6 +4,7 @@
 // IN is the demosaiced pre-WB camera RGB (white = 1), raw half floats, 4 per pixel. The image is re-uploaded
 // before every run; OUT is the result of the last run. Prints the GPU time of each run and the median.
 // FD_STRIP_PIXELS=n sets the fine-detail scratch budget (forces strips on smaller images).
+// FD_SCALE=s sets the image pixels per raw pixel (Rexolution).
 // FD_LSC=map.f32:gw:gh passes a lens-shading map (gw x gh x [R, Ge, Go, B] float32, spanning the image).
 #include <algorithm>
 #include <cstdio>
@@ -150,6 +151,7 @@ int main(int argc, char** argv) {
                 info.strength = value;
                 info.noiseA = noiseA;
                 info.noiseB = noiseB;
+                if (const char* s = std::getenv("FD_SCALE")) info.scale = float(std::atof(s));
                 if (const char* s = std::getenv("FD_STRIP_PIXELS")) info.maxStripPixels = uint64_t(std::atoll(s));
                 if (!lsc.empty()) {
                     info.shading.gains = lsc.data();
