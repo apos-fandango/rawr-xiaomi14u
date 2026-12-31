@@ -16,6 +16,7 @@ struct PushConstants {  // as rx_fit.comp declares it
     float gain;                  // op 3: reference exposure / the companion's exposure
     float grainFloor;            // op 2: the step's gain where it is only noise (1 = no noise gain)
     float grainLo, grainHi;      // op 2: step energy over its modelled noise energy where the gain leaves the floor / reaches 1
+    std::int32_t keep;           // op 2: 1 = also leave what it adds in rx_fit_acc2, for Rexolution
 };
 static_assert(sizeof(PushConstants) <= 128);
 // One over-relaxed step: 2 recovers what three plain steps do (half-burst shared detail on a daylight street: brick, slats

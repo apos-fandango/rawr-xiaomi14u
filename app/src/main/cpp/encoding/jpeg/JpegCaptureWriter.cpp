@@ -273,8 +273,9 @@ bool JpegCaptureWriter::start(std::uint64_t requestId, const void* rgba8, std::s
     // X14U framing: the digital-zoom window then the aspect ratio, encoded in place (row pitch stays the full
     // width). A zoomed crop may be upscaled back to the unzoomed size on the worker (see below).
     int pitch = static_cast<int>(width * 4u);
-    const auto crop = stillCrop(width, height, context.cropZoom, context.cropAspect);
-    const auto unzoomed = aspectCrop(width, height, context.cropAspect);
+    const auto framing = stillFraming(width, height, context.cropZoom, context.cropAspect, context.refinedZoom);
+    const auto& crop = framing.crop;
+    const auto& unzoomed = framing.unzoomed;
     const bool upscale = context.upscaleZoom && context.cropZoom > 1.001f && unzoomed.width > crop.width;
     noteDigitalZoom(context);
     const auto* pixels = static_cast<const unsigned char*>(rgba8) +
@@ -492,9 +493,11 @@ bool JpegCaptureWriter::startUltraHdr(std::uint64_t requestId, const void* rgba8
             // contiguous copies (the map at its own scale, both planes when it carries capture colour).
             std::vector<unsigned char> croppedBase;
             std::vector<unsigned char> croppedMap;
-            const auto unzoomed = aspectCrop(width, height, context.cropAspect);
+            const auto framing = stillFraming(width, height, context.cropZoom, context.cropAspect, context.refinedZoom);
+            const auto& crop = framing.crop;
+            const auto& unzoomed = framing.unzoomed;
             noteDigitalZoom(context);
-            if (const auto crop = stillCrop(width, height, context.cropZoom, context.cropAspect); !crop.full(width, height)) {
+            if (!crop.full(width, height)) {
                 croppedBase = cropRgba8Planes(pixels, std::size_t(width) * height * 4u, width, height, crop.x, crop.y,
                                               crop.width, crop.height);
                 const auto mx = std::uint32_t(std::uint64_t(crop.x) * mapWidth / width);

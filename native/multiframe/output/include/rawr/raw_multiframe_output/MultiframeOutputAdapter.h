@@ -38,6 +38,8 @@ struct SensorClipParams {
     VkImageView refRawView = VK_NULL_HANDLE;
     std::uint32_t refWidth = 0;
     std::uint32_t refHeight = 0;
+    // The part of the reference frame this image shows (x, y, width, height); width 0: all of it. prepareRgb only.
+    std::array<std::uint32_t, 4> refWindow{};
     std::uint32_t cfa = 0;
     std::array<float, 4> blackByPhase{{0.0f, 0.0f, 0.0f, 0.0f}};
     float whiteLevel = 1.0f;

@@ -688,6 +688,7 @@ void RextureRecorder::recordFit(VkCommandBuffer c, std::int32_t op, VkImageView 
     p.grainFloor = config_.fullDetailStep ? 1.0f : rexture_fit::kStepGrainFloor;
     p.grainLo = rexture_fit::kStepGrainLo;
     p.grainHi = rexture_fit::kStepGrainHi;
+    p.keep = config_.keepDetailStep ? 1 : 0;
     const auto& weight = arena_.image(slot == 1 ? "rx_fit_w_b" : "rx_fit_w");
     const Extent2D grid = op == 3 ? weight.extent : out.extent;
     ImageBinding raw{0, rawU16, VK_IMAGE_LAYOUT_GENERAL};

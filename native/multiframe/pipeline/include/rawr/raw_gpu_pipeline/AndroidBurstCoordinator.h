@@ -1,5 +1,6 @@
 #pragma once
 #include <rawr/raw_gpu_pipeline/FrameParameters.h>
+#include <rawr/raw_gpu_pipeline/RextureSuperRes.h>
 #include <rawr/raw_merge_hdrplus_gpu/RawMergeHdrPlusGpu.h>
 #include <rawr/zsl_ring/RawImageRing.h>
 #include <vulkan/vulkan.h>
@@ -11,6 +12,7 @@
 #include <utility>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace rawr::raw_gpu_pipeline {
@@ -40,6 +42,8 @@ struct BurstStageTimings {
     double robustnessMs = 0.0;
     double accumulationMs = 0.0;
     double finalizeMs = 0.0;
+    double superResMs = 0.0;  // Rexolution: GPU time after the merge
+    double superResWallMs = 0.0;
     double noiseEstimateMs = 0.0;
     double totalMs = 0.0;
     // Companions whose alignment ran on the GPU (not supplied through setExternalFlow): their prepare + alignment/robustness chunks'
@@ -93,6 +97,12 @@ struct BurstRunResult {
     // memory; and how many known sites (setKnownWarmSites) were hidden with them.
     std::vector<std::int32_t> warmSites{};
     std::uint32_t warmKnown = 0;
+    // Rexolution (setRextureSuperRes): the merge refined on the finer grid, RGBA16F in the units of `output`; valid until
+    // releaseSuperRes() or the next run. Null when it was off or did not work out (superResError says why).
+    VkImageView superResView = VK_NULL_HANDLE;
+    VkImage superResImage = VK_NULL_HANDLE;
+    Extent2D superResExtent{};
+    std::string superResError{};
 };
 // Synchronous correctness executor. The app runs it on a background worker while
 // borrowing pinned RAW16 images from RawImageRing. It uses the app's existing Vulkan queue via Submit.
@@ -160,6 +170,8 @@ class AndroidBurstCoordinator final {
     // release it. Same reuse rules as initialize().
     // Merge algorithm id (MergeAlgorithm) the next warmAll / burst will lay its arena out for.
     std::uint32_t nextAlgorithmId() const noexcept { return static_cast<std::uint32_t>(lastAlgorithm_); }
+    // Bytes of the merge arena held right now (warmed, or kept from the last burst); 0 when there is none.
+    std::uint64_t heldArenaBytes() noexcept;
     void warmAll(VkPhysicalDevice physical, VkDevice device, std::uint32_t queueFamily, std::uint32_t width,
                  std::uint32_t height);
     // A live preview shares the GPU. Yield between the Rexture final image, grain and restoration passes.
@@ -172,6 +184,17 @@ class AndroidBurstCoordinator final {
     void setInitialWaitSemaphore(VkSemaphore semaphore) noexcept { initialWait_ = semaphore; }
     // Rexture detail fit (raw_merge_rexture_gpu::Config::detailRestore, "Rexturation") for the next run(); off by default.
     void setRextureDetailRestore(bool on) noexcept { rextureDetailRestore_ = on; }
+    // Rexolution (RextureSuperRes.h) for the next run(); off by default. The frames then stay in use until the end of the run:
+    // frameConsumed comes for all of them at once. Left out for frame sizes it does not support; of a burst with long frames
+    // it reads the normal ones only. A failure leaves the ordinary merge.
+    // grid: part of the frame and scale (none: all of it at 24 MP). For a part, superResImage holds only that part; `output` is
+    // the whole frame either way.
+    void setRextureSuperRes(bool on, std::optional<RextureSuperRes::Grid> grid = {}) noexcept {
+        rextureSuperRes_ = on;
+        rextureSuperResGrid_ = grid;
+    }
+    // Frees the refined image; the GPU must be done reading it.
+    void releaseSuperRes() noexcept { superRes_.releaseOutput(); }
     // Rexturation's step at full strength (raw_merge_rexture_gpu::Config::fullDetailStep) for the next run(); off by default.
     void setRextureFullDetailStep(bool on) noexcept { rextureFullDetailStep_ = on; }
     // Rexture moving-texture restore (raw_merge_rexture_gpu::Config::movingRestore) for the next run(); on by default.
@@ -277,6 +300,9 @@ class AndroidBurstCoordinator final {
     ExternalFlowFetch externalFlowFetch_{};
     bool rextureDebug_ = false, arenaRextureDebug_ = false;
     bool rextureDetailRestore_ = false;
+    bool rextureSuperRes_ = false;
+    std::optional<RextureSuperRes::Grid> rextureSuperResGrid_{};
+    RextureSuperRes superRes_{};
     bool rextureFullDetailStep_ = false;
     bool rextureMovingRestore_ = true;
     int rextureGrainEven_ = 1;

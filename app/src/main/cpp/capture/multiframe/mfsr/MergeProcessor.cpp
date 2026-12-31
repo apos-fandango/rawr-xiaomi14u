@@ -15,7 +15,8 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
     vulkan::VulkanContext& context, rawr::raw_gpu_pipeline::AndroidBurstCoordinator& coordinator, FrozenBurst& burst,
     uint32_t width, uint32_t height, uint32_t cfa, const MultiframeTuning& tuning, bool dumpRzslRequested,
     const rawr::raw_gpu_pipeline::AndroidBurstCoordinator::Submit& queueSubmit,
-    const rawr::raw_gpu_pipeline::AndroidBurstCoordinator::Submit& mergeSubmit) {
+    const rawr::raw_gpu_pipeline::AndroidBurstCoordinator::Submit& mergeSubmit,
+    const std::optional<rawr::raw_gpu_pipeline::RextureSuperRes::Grid>& superResGrid) {
     const bool useMfQueue = context.hasMultiframeQueue();
     // The noise model is fitted from the burst; the merges read only the CFA, the burst fit switch and the hot pixels.
     rawr::raw_merge_common::Config mergeConfig{};
@@ -69,6 +70,10 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
              moving ? 1 : 0, warmMean ? 1 : 0, warmMean && warmSearch ? 1 : 0, hotRule.on ? 1 : 0, double(hotRule.floor), double(hotRule.ratio));
     }
     coordinator.setRextureFullDetailStep(tuning.rextureDetailRestore == 2u);
+    const bool superRes = tuning.superRes != 0 && algorithm == rawr::raw_gpu_pipeline::MergeAlgorithm::Rexture;
+    coordinator.setRextureSuperRes(superRes, superResGrid);
+    const bool superRes = tuning.superRes != 0 && algorithm == rawr::raw_gpu_pipeline::MergeAlgorithm::Rexture;
+    coordinator.setRextureSuperRes(superRes);
     std::optional<std::uint32_t> firstLongFrame;
     const auto longCount = tuning.rextureLongFrameCount;
     if (tuning.mergeAlgorithm == kMergeAlgorithmRexture && longCount > 0u && longCount <= kMaxRextureLongFrames &&
@@ -128,6 +133,11 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
                         : rawr::raw_gpu_pipeline::AndroidBurstCoordinator::FrameLoad{},
         burst.snapshot != nullptr);
 
+    if (superRes && result.superResView)
+        LOGI("MULTIFRAME_REXOLUTION out=%ux%u gpuMs=%.1f wallMs=%.1f", result.superResExtent.width,
+             result.superResExtent.height, result.timings.superResMs, result.timings.superResWallMs);
+    else if (superRes)
+        LOGW("MULTIFRAME_REXOLUTION not run: %s", result.superResError.empty() ? "unsupported burst" : result.superResError.c_str());
     LOGI("MULTIFRAME_DEFECTS concealed=%u frames=%u reported=%zu warm=%u warmKnown=%u warmFrames=%u warmMs=%.1f",
          result.defectsConcealed, result.frameCount, mergeConfig.hotPixels.size() / 2, result.warmPixelsFound,
          result.warmKnown, result.warmFramesUsed, result.warmMs);

@@ -66,7 +66,8 @@ void recordPostDemosaic(RenderResources& resources, RenderCommandSession& comman
                 rendered.lensDistortion,
                 rendered.rationalLensDistortion ? rawr::post::StillDistortionCorrection::Model::Rational
                                                 : rawr::post::StillDistortionCorrection::Model::Camera2,
-                rendered.lensDistortionDenominator, rendered.lensOutputFocal, {0.0f, 0.0f}, 1.0f, rendered.lensMirror},
+                rendered.lensDistortionDenominator, rendered.lensOutputFocal, rendered.lensFrameOrigin,
+                rendered.lensFrameScale, rendered.lensMirror},
             commands.timingPool(), false, rendered.highlightReconstructionMethod, rendered.highlightThreshold,
             rendered.highlightCompression,
             // Film ignores tonemap render exposure; mirror its folded EV.

@@ -267,6 +267,8 @@ internal object CaptureRecipe {
             put("rextureDetailRestore",
                 v.multiframeRextureDetailRestore && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
             put("rextureGrain", v.multiframeRextureGrain.name)
+            put("rexolution",
+                v.multiframeRexolution && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
             put("rextureLongFrame",
                 v.multiframeRextureLongFrame && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture && value.maxFrames >= 3)
         })

@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 
+#include "encoding/OutputAspect.h"
 #include "color/UltraHdrParams.h"
 #include "encoding/LensMetadata.h"
 #include "encoding/OutputFd.h"
@@ -58,6 +59,8 @@ struct JpegCaptureContext {
     // Digital zoom crop factor (1 = none); upscaleZoom resizes the crop back to the uncropped size.
     float cropZoom = 1.0f;
     bool upscaleZoom = true;
+    // X14U: the render is Rexolution's image of the zoom's part (set by the merge job; not journaled).
+    std::optional<RefinedZoom> refinedZoom;
     // X14U "25MP": scale a full-size (50 MP) still's JPEG to half the area at the end (see OutputAspect.h).
     bool halfArea = false;
     // Filled by the writer when it scaled: the size before (for the description note).

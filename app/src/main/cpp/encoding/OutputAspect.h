@@ -90,6 +90,32 @@ inline CropRect stillCrop(std::uint32_t width, std::uint32_t height, float zoom,
     return a;
 }
 
+// X14U (Dec 31), Rexolution: a zoomed still that was rendered from a finer grid over the zoom's part of the frame alone (with a
+// margin). `frame`: the zoom's framing in that image; full*: the lens's own size, which a zoomed JPEG is saved at.
+struct RefinedZoom {
+    CropRect frame;
+    std::uint32_t fullWidth = 0, fullHeight = 0;
+};
+// Where such an image lies in the whole frame at its scale (even): for what a DNG says of the whole frame.
+struct RefinedPlace {
+    std::uint32_t fullWidth = 0, fullHeight = 0, x = 0, y = 0;
+};
+// What to cut out of a width x height render, and the size an enlarged zoom goes to.
+struct StillFraming {
+    CropRect crop, unzoomed;
+};
+inline StillFraming stillFraming(std::uint32_t width, std::uint32_t height, float zoom, float aspect,
+                                 const std::optional<RefinedZoom>& refined) noexcept {
+    if (!refined) return {stillCrop(width, height, zoom, aspect), aspectCrop(width, height, aspect)};
+    const auto& f = refined->frame;
+    if (f.width < 2 || f.height < 2 || f.x + f.width > width || f.y + f.height > height)
+        return {aspectCrop(width, height, aspect), aspectCrop(width, height, aspect)};
+    CropRect crop = aspectCrop(f.width, f.height, aspect);
+    crop.x += f.x;
+    crop.y += f.y;
+    return {crop, aspectCrop(refined->fullWidth, refined->fullHeight, aspect)};
+}
+
 // 35 mm equivalent of a digitally zoomed still: the lens's times the crop factor (EXIF FocalLengthIn35mmFilm).
 inline std::uint16_t zoomedFocalLength35mm(std::uint16_t lens35mm, float zoom) noexcept {
     if (!(zoom > 1.001f) || !std::isfinite(zoom)) return lens35mm;

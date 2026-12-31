@@ -56,8 +56,9 @@ struct RgbPreparePush {
     float whiteBalanceB;
     float noiseSlope;
     float noiseOffset;
+    std::uint32_t refX, refY, refW, refH;   // the part of the reference this image shows (prepare_rgb.comp)
 };
-static_assert(sizeof(RgbPreparePush) == 88);
+static_assert(sizeof(RgbPreparePush) == 104);
 static_assert(sizeof(RgbPreparePush) <= 128);
 
 }  // namespace
@@ -472,8 +473,9 @@ void MultiframeOutputAdapter::prepare(VkImageView mergedView, std::uint32_t lscW
     // RAW (1A sensor OR); a null view disables the sensor term in-shader,
     // so legacy callers keep derived-only behavior bit-for-bit.
     const bool useSensorClip =
-        sensorClip.refRawView != VK_NULL_HANDLE && sensorClip.refWidth == width_ &&
-        sensorClip.refHeight == height_ && sensorClip.refWidth >= 2 && sensorClip.refHeight >= 2 &&
+        sensorClip.refRawView != VK_NULL_HANDLE &&
+        (!packedCfa || (sensorClip.refWidth == width_ && sensorClip.refHeight == height_)) &&
+        sensorClip.refWidth >= 2 && sensorClip.refHeight >= 2 &&
         sensorClip.cfa <= 3u && std::isfinite(sensorClip.whiteLevel) && std::isfinite(sensorClip.clipThreshold);
     VkDescriptorImageInfo images[6] = {{VK_NULL_HANDLE, mergedView, VK_IMAGE_LAYOUT_GENERAL},
                                        {VK_NULL_HANDLE, rgbView_, VK_IMAGE_LAYOUT_GENERAL},
@@ -521,6 +523,13 @@ void MultiframeOutputAdapter::prepare(VkImageView mergedView, std::uint32_t lscW
     push.lscHeight = pushLscH;
     push.refWidth = useSensorClip ? sensorClip.refWidth : 0u;
     push.refHeight = useSensorClip ? sensorClip.refHeight : 0u;
+    const auto& part = sensorClip.refWindow;
+    const bool partial = useSensorClip && part[2] >= 2u && part[3] >= 2u && part[0] + part[2] <= sensorClip.refWidth &&
+                         part[1] + part[3] <= sensorClip.refHeight;
+    push.refX = partial ? part[0] : 0u;
+    push.refY = partial ? part[1] : 0u;
+    push.refW = partial ? part[2] : push.refWidth;
+    push.refH = partial ? part[3] : push.refHeight;
     push.cfa = useSensorClip ? sensorClip.cfa : 0u;
     if (sensorClip.cfaWithoutClip && sensorClip.cfa <= 3u) push.cfa = sensorClip.cfa;
     push.useSensorClip = useSensorClip ? 1u : 0u;

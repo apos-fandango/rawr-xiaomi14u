@@ -207,6 +207,8 @@ rawr_test(public_description_test
 rawr_test(cpu_align_policy_test
   "${RAWR_ROOT}/tests/native/cpu_align_policy_test.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/capture/multiframe/CpuAlignPolicy.cpp")
+rawr_test(rexolution_memory_plan_test "${RAWR_ROOT}/tests/native/rexolution_memory_plan_test.cpp")
+rawr_test(refined_dng_geometry_test "${RAWR_ROOT}/tests/native/refined_dng_geometry_test.cpp")
 rawr_test(multiframe_exif_test
   "${RAWR_ROOT}/tests/native/multiframe_exif_test.cpp"
   "${RAWR_ROOT}/app/src/main/cpp/capture/multiframe/MultiframeDescription.cpp")
@@ -385,6 +387,14 @@ add_subdirectory("${RAWR_ROOT}/native/multiframe/output" "${CMAKE_CURRENT_BINARY
 rawr_test(multiframe_site_chroma_bias_vulkan_test native/multiframe_site_chroma_bias_vulkan_test.cpp)
 target_include_directories(multiframe_site_chroma_bias_vulkan_test PRIVATE "${RAWR_ROOT}/native/vk_common/testing")
 target_link_libraries(multiframe_site_chroma_bias_vulkan_test PRIVATE raw_multiframe_output Vulkan::Vulkan)
+
+rawr_test(rexture_super_res_grid_test "${RAWR_ROOT}/tests/native/rexture_super_res_grid_test.cpp")
+target_include_directories(rexture_super_res_grid_test PRIVATE "${RAWR_ROOT}/native/multiframe/pipeline/include")
+target_link_libraries(rexture_super_res_grid_test PRIVATE Vulkan::Vulkan)
+
+rawr_test(refined_window_test "${RAWR_ROOT}/tests/native/refined_window_test.cpp")
+target_include_directories(refined_window_test PRIVATE "${RAWR_ROOT}/native/multiframe/pipeline/include")
+target_link_libraries(refined_window_test PRIVATE Vulkan::Vulkan)
 
 rawr_test(raw_reader_drain_test
   "${RAWR_ROOT}/tests/native/raw_reader_drain_test.cpp"

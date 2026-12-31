@@ -47,9 +47,15 @@ struct RectU32 {
     uint32_t top = 0, left = 0, bottom = 0, right = 0;
 };
 
-std::optional<GeometryMap> mapGeometry(const rawrcam::imaging::RawSnapshot& frame, bool reconstructedGeometry,
+std::optional<GeometryMap> mapGeometry(const rawrcam::imaging::RawSnapshot& stored, bool reconstructedGeometry,
+                                       const std::optional<RefinedPlace>& place,
                                        std::string* error) {
-    const SensorGeometry& g = frame.metadata.cameraContext->geometry;
+    const SensorGeometry& g = stored.metadata.cameraContext->geometry;
+    // X14U: a refined part of the frame is placed in the whole frame's grid.
+    const struct {
+        uint32_t width, height;
+        const rawrcam::metadata::FrameMetadataSnapshot& metadata;
+    } frame{place ? place->fullWidth : stored.width, place ? place->fullHeight : stored.height, stored.metadata};
     if (reconstructedGeometry) {
         return GeometryMap{0, 0, 0, 0, frame.height, frame.width, "multiframe_reconstruction"};
     }
@@ -240,7 +246,7 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         if (error) *error = "empty captured RAW";
         return std::nullopt;
     }
-    const auto gm = mapGeometry(frame, captureContext.reconstructedGeometry, error);
+    const auto gm = mapGeometry(frame, captureContext.reconstructedGeometry, captureContext.refinedPlace, error);
     if (!gm) return std::nullopt;
     const auto& ctx = *frame.metadata.cameraContext;
     const auto sensorCode = static_cast<uint32_t>(ctx.camera2Cfa);
@@ -269,6 +275,13 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
     const bool cropped = !frameCrop.full(activeW, activeH) && frameCrop.width >= 16u && frameCrop.height >= 16u;
     // The crop in stored-image pixels.
     const uint32_t cropLeft = uint32_t(gm->activeLeft) + frameCrop.x, cropTop = uint32_t(gm->activeTop) + frameCrop.y;
+    // X14U: where the stored data begins in that frame (a refined zoom holds only the zoom's part).
+    const auto& place = captureContext.refinedPlace;
+    if (place && (!cropped || cropLeft < place->x || cropTop < place->y || cropLeft + frameCrop.width > place->x + frame.width ||
+                  cropTop + frameCrop.height > place->y + frame.height)) {
+        if (error) *error = "refined zoom does not cover its frame";
+        return std::nullopt;
+    }
 
     // --- CFA ---
     p.cfa.present = 1;
@@ -402,6 +415,14 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         input.rowStrideBytes = frame.packedRowStrideBytes;
         input.colors = rawrcam::geometry::cfaColorIndices(activePattern);
         input.black = rawrcam::geometry::reorderRggbByCode(frame.metadata.blackLevelPhysicalRggb, activePattern);
+        if (place) {  // all of what is stored
+            const uint32_t pattern = rawrcam::geometry::shiftCfaPatternCode(storedPattern, place->x, place->y);
+            input.data = frame.raw16.data();
+            input.width = frame.width;
+            input.height = frame.height;
+            input.colors = rawrcam::geometry::cfaColorIndices(pattern);
+            input.black = rawrcam::geometry::reorderRggbByCode(frame.metadata.blackLevelPhysicalRggb, pattern);
+        }
         input.white = frame.metadata.effectiveWhiteLevel;
         if (const auto measured = measureCfaNoiseProfile(input)) {
             for (size_t i = 0; i < 6; ++i) raw.noise_profile[i] = (*measured)[i];
@@ -532,6 +553,7 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         char value[PROP_VALUE_MAX] = {};
         if (__system_property_get("debug.rawr.dng_fix_hot", value) > 0 && value[0] == '0') fixHot = false;
 #endif
+        if (captureContext.refinedGrid) fixHot = false;  // the merge left them out; their places are the sensor's
         if (!rawrcam::develop::hotPixelRule().on) fixHot = false;  // Dec 27: Settings → RAW → Hot pixel cleanup off
         const auto& camera = *frame.metadata.cameraContext;
         const std::string mapKey = camera.lensId.empty() ? camera.cameraId : camera.lensId;
@@ -562,7 +584,8 @@ std::optional<TinyDngWriteParams> makeTinyDngWriteParams(const rawrcam::imaging:
         const std::size_t fullRow = std::size_t(frame.width) * 2u;
         for (uint32_t y = 0; y < frameCrop.height; ++y)
             std::memcpy(cut.raw16.data() + std::size_t(y) * cut.packedRowStrideBytes,
-                        p.pixelData + (std::size_t(cropTop) + y) * fullRow + std::size_t(cropLeft) * 2u,
+                        p.pixelData + (std::size_t(cropTop - (place ? place->y : 0u)) + y) * fullRow +
+                            std::size_t(cropLeft - (place ? place->x : 0u)) * 2u,
                         cut.packedRowStrideBytes);
         if (!bindDngPixelPayload(p, cut, captureContext.compression, error)) return std::nullopt;
         p.packedPixels = std::move(cut.raw16);

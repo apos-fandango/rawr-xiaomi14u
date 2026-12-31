@@ -113,6 +113,7 @@ object HelpEntries {
         e("merges", HelpTopic.Shooting, "Merges: Rexture and HDR+", listOf("PROCESSING"), listOf(
             "Merging several frames lowers noise and keeps highlights. Rexture keeps fine texture and grain natural; HDR+ Quality is the classic merge. More frames give a cleaner result but take longer; single frame is fastest.",
             "With a shutter longer than the viewfinder's (a few seconds and up), the frames are taken after the press, one after another, so 30 frames at 30 s take 15 minutes. While they are taken the shutter shows a stop square: press it to stop, and the frames already taken are merged.",
+            "Rexolution (off) goes through the whole burst again for finer detail: 24 MP photos instead of 12, and zoomed photos such as 35 mm at full size from real detail instead of an enlarged crop. The merged DNG is finer too. It needs a steady, sharp burst of 12 MP Rexture frames; 50 MP photos stay as they are. Settings > Capture > Multiframe.",
             "Rexture Native RGB (on) makes the JPEG straight from the merged colours. Off, the Demosaic setting builds the colours again, which can leave fine grey dots in dark places under warm lamps but keeps slightly more of the finest detail in dim light. In good light the two look the same. The DNG doesn't change. Settings → Multiframe → Rexture Native RGB."
         ), "Merge and frame count beside the shutter.",
             listOf("rexture", "hdr+", "frames", "multi frame", "noise", "merge", "native rgb", "dots", "grain", "demosaic")),

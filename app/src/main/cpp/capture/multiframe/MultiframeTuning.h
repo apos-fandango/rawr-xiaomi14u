@@ -61,6 +61,9 @@ struct MultiframeTuning {
     // Appended (journal prefix-compatible): Rexture CPU alignment, 0 = Auto (by the GPU's measured alignment cost), 1 = always on,
     // 2 = off. Journals without it read Auto.
     std::uint32_t cpuAlignMode = 0;
+    // Appended (journal prefix-compatible): 1 = Rexolution, Rexture's merge refined on a finer grid (12.5 MP frames only).
+    // Journals without it read 0.
+    std::uint32_t superRes = 0;
 };
 
 }  // namespace rawrcam::capture::multiframe

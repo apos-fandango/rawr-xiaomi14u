@@ -91,6 +91,15 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
                 ) { dispatch.invoke(SetMultiframeRextureGrain(it)) }
                 SettingDivider()
                 SettingsSwitchRow(
+                    title = "Rexolution",
+                    checked = state.values.multiframeRexolution,
+                    supportingText = "Finer detail from the whole burst: 24 MP photos, and zoomed photos that aren't just enlarged. " +
+                        "For 12 MP Rexture merges; 50 MP photos stay as they are.",
+                    enabled = enabled,
+                    testTag = SettingsTestTags.row("Multiframe", "rexolution")
+                ) { dispatch.invoke(SetMultiframeRexolution(it)) }
+                SettingDivider()
+                SettingsSwitchRow(
                     title = "Long Frames",
                     checked = state.values.multiframeRextureLongFrame,
                     supportingText = "Experimental. Takes up to two longer exposures after the shutter for cleaner shadows on lenses that merge viewfinder frames. Maximum Frames includes the long frames.",

@@ -174,6 +174,10 @@ struct RenderedStillContext {
     bool rationalLensDistortion = false;
     std::array<float, 3> lensDistortionDenominator{0.0f, 0.0f, 0.0f};
     std::array<float, 2> lensOutputFocal{0.0f, 0.0f};
+    // X14U: this image is a part of the calibrated frame (Rexolution for a zoom): image pixel p is frame pixel
+    // lensFrameOrigin + (p + 0.5) * lensFrameScale - 0.5.
+    std::array<float, 2> lensFrameOrigin{0.0f, 0.0f};
+    float lensFrameScale = 1.0f;
     // Lens profile mirror (geometry::kLensMirror* bits), after undistort.
     uint32_t lensMirror = 0;
     // UltraHDR gain map (GPU-direct, still-capture only). When enabled, the

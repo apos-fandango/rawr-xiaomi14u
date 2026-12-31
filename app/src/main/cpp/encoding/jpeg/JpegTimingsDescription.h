@@ -37,7 +37,8 @@ inline std::string appendProcessingTimes(const JpegCaptureContext& c, double jpe
     const std::string description = withDescriptionNote(withDescriptionNote(
         withDescriptionNote(c.imageDescription, digitalZoomNote(c.cropZoom,
                                                                 lensMetadataForJpeg(c, generatedLens).focalLength35mm,
-                                                                c.upscaleZoom)),
+                                                                c.upscaleZoom && (!c.refinedZoom || c.refinedZoom->frame.width <
+                                                                                                        c.refinedZoom->fullWidth))),
         halfAreaNote(c.halfAreaFromWidth > 0, c.halfAreaFromWidth, c.halfAreaFromHeight)), c.isoGainNote);
     out << description;
     // One blank line before TIMINGS whether or not the settings block ends its last line.

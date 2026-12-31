@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "encoding/OutputAspect.h"
 #include "encoding/OutputFd.h"
 #include "metadata/GpsMetadata.h"
 #include "metadata/LevelMetadata.h"
@@ -42,6 +43,10 @@ struct DngCaptureContext {
     float cropAspect = 0.0f;
     // Digital zoom crop factor written into the default crop (1 = none).
     float cropZoom = 1.0f;
+    // X14U: Rexolution. The mosaic is on a finer grid than the sensor's: the learned hot pixels' places don't apply. With
+    // refinedPlace it also holds only the zoom's part of the frame, there; the geometry above is the whole frame's.
+    bool refinedGrid = false;
+    std::optional<RefinedPlace> refinedPlace;
     int64_t wallClockUnixMillis = 0;  // shutter-request wall clock
     int16_t utcOffsetMinutes = 0;
     std::string deviceMake;

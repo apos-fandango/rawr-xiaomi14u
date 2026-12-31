@@ -837,6 +837,11 @@ data class SettingsValues(
     /** Rexturation (Rexture's detail fit, native rx_fit pass; off by default in X14U, upstream #158 has it on): merged image, so it is in the DNG and the JPEG. */
     val multiframeRextureDetailRestore: Boolean = false,
     val multiframeRextureGrain: MultiframeRextureGrain = MultiframeRextureGrain.Full,
+    /**
+     * Rexolution (upstream #269): Rexture's merge refined on a finer grid from the whole burst, on 12.5 MP lenses: 24 MP, or a
+     * digital zoom's crop at up to 2x per side (JPEG and merged DNG). 50 MP and 25 MP photos are unaffected.
+     */
+    val multiframeRexolution: Boolean = false,
     val multiframeRextureLongFrame: Boolean = false,
     val multiframeCpuAlign: MultiframeCpuAlign = MultiframeCpuAlign.Auto,
     val multiframeTuning: MultiframeTuning = MultiframeTuning(),

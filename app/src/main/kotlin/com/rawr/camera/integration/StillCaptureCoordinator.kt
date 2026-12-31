@@ -353,7 +353,8 @@ class StillCaptureCoordinator(
                     multiframeChromaDenoise = current.multiframeChromaDenoise,
                     multiframeDetailRestore = current.multiframeRextureDetailRestore,
                     multiframeRextureFullStep = current.multiframeRextureGrain == com.rawr.camera.settings.model.MultiframeRextureGrain.Full,
-                    multiframeCpuAlign = current.multiframeCpuAlign.nativeId
+                    multiframeCpuAlign = current.multiframeCpuAlign.nativeId,
+                    multiframeRexolution = current.multiframeRexolution
                 )
             } else {
                 preview.requestRawStillCapture(
@@ -521,6 +522,10 @@ class StillCaptureCoordinator(
                 runCatching { outputs.recordFailure(requestId, parts.getOrNull(3).orEmpty()) }
             }
             val filmFallbackMemory = parts.getOrNull(4) == "1"
+            // The merge had too little memory for Rexolution.
+            if (parts.getOrNull(4) == "2") android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(application, "Too little memory for Rexolution", android.widget.Toast.LENGTH_LONG).show()
+            }
             val state = requestStates[requestId] ?: return@let
             if (filmFallbackMemory && state.jpegRequested) {
                 state.fallback = true
