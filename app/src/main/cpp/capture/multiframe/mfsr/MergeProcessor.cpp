@@ -72,8 +72,6 @@ rawr::raw_gpu_pipeline::BurstRunResult MergeProcessor::run(
     coordinator.setRextureFullDetailStep(tuning.rextureDetailRestore == 2u);
     const bool superRes = tuning.superRes != 0 && algorithm == rawr::raw_gpu_pipeline::MergeAlgorithm::Rexture;
     coordinator.setRextureSuperRes(superRes, superResGrid);
-    const bool superRes = tuning.superRes != 0 && algorithm == rawr::raw_gpu_pipeline::MergeAlgorithm::Rexture;
-    coordinator.setRextureSuperRes(superRes);
     std::optional<std::uint32_t> firstLongFrame;
     const auto longCount = tuning.rextureLongFrameCount;
     if (tuning.mergeAlgorithm == kMergeAlgorithmRexture && longCount > 0u && longCount <= kMaxRextureLongFrames &&
