@@ -21,6 +21,7 @@
 #include "mf_rx_superres_16.h"
 #include "mf_rx_superres_17.h"
 #include "mf_rx_superres_18.h"
+#include "mf_rx_superres_19.h"
 #include "mf_rx_superres_2.h"
 #include "mf_rx_superres_3.h"
 #include "mf_rx_superres_4.h"
@@ -34,7 +35,7 @@ namespace rawr::raw_gpu_pipeline {
 // In the shader's order.
 enum RextureSuperRes::Stage : std::uint32_t {
     kEnlargeRows, kEnlargeCols, kCompare, kSpread, kDetail, kBox, kStrength, kResidual, kColourSolve, kTotals, kDirection,
-    kPredict, kWriteBack, kApply, kMove, kSettle, kKeepFlow, kKeepTrust, kBrightness
+    kPredict, kWriteBack, kApply, kMove, kSettle, kKeepFlow, kKeepTrust, kBrightness, kRipple
 };
 struct RextureSuperRes::Push {
     std::int32_t org[2], win[2], osz[2], full[2], phase[2];
@@ -56,6 +57,7 @@ constexpr int kIterations = 3;     // 2 left coarser grain and more ripple along
 // Share of a step a dispatch over one full strip of 4 frames costs, in ms on Adreno 840; a step closes at kStepCost, so the
 // preview waits no longer than about a frame.
 constexpr double kStepCost = 16.0;
+constexpr std::uint32_t kPartFloats = 14;   // per 16 x 16 block of a strip: kRipple keeps that many, the dot products one
 constexpr VkFormat kHalf4 = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 struct GpuFrame {   // rx_superres.comp: Frame
@@ -263,7 +265,7 @@ void RextureSuperRes::createPipelines(VkDevice device) {
 #define RX_SR(n) {mf_rx_superres_##n##_spv, mf_rx_superres_##n##_spv_size}
     const struct { const unsigned char* code; std::size_t size; } code[kStages] = {
         RX_SR(0), RX_SR(1), RX_SR(2), RX_SR(3), RX_SR(4), RX_SR(5), RX_SR(6), RX_SR(7), RX_SR(8), RX_SR(9), RX_SR(10),
-        RX_SR(11), RX_SR(12), RX_SR(13), RX_SR(14), RX_SR(15), RX_SR(16), RX_SR(17), RX_SR(18)};
+        RX_SR(11), RX_SR(12), RX_SR(13), RX_SR(14), RX_SR(15), RX_SR(16), RX_SR(17), RX_SR(18), RX_SR(19)};
 #undef RX_SR
     for (std::uint32_t s = 0; s < kStages; ++s) {
         if (pipelines_[s]) continue;
@@ -315,7 +317,7 @@ void RextureSuperRes::prepare(VkPhysicalDevice physical, VkDevice device, std::u
         const VkDeviceSize trustWords = VkDeviceSize((trustWidth_ + 3u) / 4u) * trustHeight_;
         const VkDeviceSize blockWords = VkDeviceSize(blocksX_) * blocksY_ * 2u;
         frameTable_ = makeBuffer(sizeof(GpuFrame) * batches_ * 4u, false);
-        parts_ = makeBuffer(VkDeviceSize(groups(outWidth_)) * groups(outHeight_) * sizeof(float), true);
+        parts_ = makeBuffer(VkDeviceSize(groups(outWidth_)) * groups(outHeight_) * kPartFloats * sizeof(float), true);
         scalars_ = makeBuffer(8u * sizeof(float), true);
         const VkDeviceSize maskWords = (VkDeviceSize(width) * height + 31u) / 32u;
         kept_ = makeBuffer(((flowWords + trustWords + blockWords) * frames + maskWords) * sizeof(std::uint32_t), false);
@@ -678,6 +680,7 @@ void RextureSuperRes::planSteps(const Input& in) {
     const VkDescriptorSet apply = makeSet({near(0, direction_), near(1, smooth_), near(2, pull_)}, {out(0, applied_)});
     const VkDescriptorSet move = makeSet({near(0, direction_), near(1, applied_), near(2, smooth_), near(5, diagonal_)},
                                          {out(0, z_), out(1, residual_), out(2, solved_)});
+    const VkDescriptorSet ripple = makeSet({lin(0, z_)}, {});
     const VkDescriptorSet settle = makeSet({near(0, z_), {1, in.merged, linear_}}, {out(0, output_)});
 
     steps_.push_back({[this](VkCommandBuffer cmd) {   // the frames' maps, from the host-visible buffers into images
@@ -772,7 +775,8 @@ void RextureSuperRes::planSteps(const Input& in) {
             pass(0.6, kDirection, direction, ow, oh);
         }
         phase(Finish);
-        pass(0.9, kSettle, settle, ow, oh);
+        pass(1.0, kRipple, ripple, ow, oh);
+        pass(1.1, kSettle, settle, ow, oh);
     }
 }
 void RextureSuperRes::recordStep(VkCommandBuffer cmd, std::uint32_t step) {

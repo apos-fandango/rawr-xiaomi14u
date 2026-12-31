@@ -25,6 +25,7 @@
 #define KEEP_FLOW 16
 #define KEEP_TRUST 17
 #define BRIGHTNESS 18
+#define RIPPLE 19
 
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(push_constant) uniform P {
@@ -425,8 +426,92 @@ void main() {
 }
 #endif
 
+// The raw samples never agree perfectly (the two greens differ by about 0.1 %, light and leaves move a little), and what is left
+// over has the period of the colour filter: two raw pixels, along the rows and along the columns. The ordinary merge has it too, but
+// there it alternates from pixel to pixel; on the finer grid it shows as a faint mesh. Its frequency is known exactly, so RIPPLE
+// measures just that wave, per colour and block of 16 x 16 output pixels, and SETTLE takes it out. A pixel counts with at most a small
+// share of its own brightness: a hard edge would leave a wave beside itself otherwise.
+#if STAGE == RIPPLE || STAGE == SETTLE
+const int WAVE = 14;                 // floats per block: cosine and sine parts of both directions, weights
+const float WAVE_LIMIT = 0.10;       // what one pixel can count with
+const float WAVE_CAP = 0.06;         // and the most that is taken out, both as shares of the darkest value around
+#endif
+#if STAGE == RIPPLE
+TEX(0, z)
+shared vec3 sums4[4][256];
+shared vec2 sums2[256];
+void main() {
+    vec3 a[4] = vec3[4](vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
+    vec2 weight = vec2(0.0);
+    uint at = gl_LocalInvocationIndex;
+    if (!outside(p.osz)) {
+        vec2 px = 1.0 / vec2(p.osz);
+        vec3 v = texelFetch(z, I, 0).rgb;
+        float turn = 3.14159265 / S;
+        // Half the pixel less a quarter of those a raw pixel before and after: brightness and slopes cancel, the wave stays.
+        float keeps = 0.5 + 0.5 * abs(mix(cos(turn * floor(S)), cos(turn * ceil(S)), fract(S)));
+        for (int k = 0; k < 2; ++k) {
+            vec2 e = k == 0 ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+            vec3 b = textureLod(z, (vec2(I) + 0.5 - S * e) * px, 0.0).rgb, c = textureLod(z, (vec2(I) + 0.5 + S * e) * px, 0.0).rgb;
+            vec3 d = (0.5 * v - 0.25 * (b + c)) / keeps, mean = max(0.5 * v + 0.25 * (b + c), 0.0);
+            vec3 limit = WAVE_LIMIT * max(min(v, min(b, c)), 0.0) + 0.5 * sqrt(p.noiseA * p.wb.rgb * mean + p.noiseB * p.wb.rgb * p.wb.rgb);
+            vec3 q = min(limit / max(abs(d), 1e-7), 1.0);
+            float w = min(q.r, min(q.g, q.b)), angle = turn * float(k == 0 ? I.x : I.y);
+            a[2 * k] = d * w * cos(angle);
+            a[2 * k + 1] = d * w * sin(angle);
+            weight[k] = w;
+        }
+    }
+    for (int k = 0; k < 4; ++k) sums4[k][at] = a[k];
+    sums2[at] = weight;
+    barrier();
+    if (at != 0u) return;
+    int to = int(gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x) * WAVE;
+    for (int k = 0; k < 4; ++k) {
+        vec3 t = vec3(0.0);
+        for (int i = 0; i < 256; ++i) t += sums4[k][i];
+        for (int c = 0; c < 3; ++c) part[to + k * 3 + c] = t[c];
+    }
+    vec2 t = vec2(0.0);
+    for (int i = 0; i < 256; ++i) t += sums2[i];
+    part[to + 12] = t.x;
+    part[to + 13] = t.y;
+}
+#endif
+
 #if STAGE == SETTLE   // a light 3 x 3 smoothing of what the few steps left at the finest scale, and Rexturation's share; stores the strip's rows without the white balance
 TEX(0, z) TEX(1, merged) OUT(0, dst)
+shared vec3 waves[9][4];   // of the 3 x 3 blocks around this one, each smoothed over its own neighbours
+void gatherWaves() {
+    int at = int(gl_LocalInvocationIndex);
+    if (at < 9) {
+        ivec2 blocks = ivec2(gl_NumWorkGroups.xy), here = ivec2(gl_WorkGroupID.xy) + ivec2(at % 3, at / 3) - 1;
+        vec3 t[4] = vec3[4](vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
+        vec2 n = vec2(1e-6);
+        for (int j = 0; j < 9; ++j) {
+            ivec2 o = ivec2(j % 3, j / 3) - 1, b = clamp(clamp(here, ivec2(0), blocks - 1) + o, ivec2(0), blocks - 1);
+            float w = (o.x == 0 ? 0.5 : 0.25) * (o.y == 0 ? 0.5 : 0.25);
+            int from = (b.y * blocks.x + b.x) * WAVE;
+            for (int k = 0; k < 4; ++k) t[k] += w * vec3(part[from + k * 3], part[from + k * 3 + 1], part[from + k * 3 + 2]);
+            n += w * vec2(part[from + 12], part[from + 13]);
+        }
+        for (int k = 0; k < 4; ++k) waves[at][k] = 2.0 * t[k] / n[k >> 1];
+    }
+    barrier();
+}
+vec3 waveHere() {   // at this pixel, as the light smoothing below leaves it
+    vec2 g = (vec2(gl_LocalInvocationID.xy) + 0.5) / 16.0 + 0.5, f = fract(g);
+    ivec2 a = ivec2(g);
+    float turn = 3.14159265 / S;
+    vec4 angle = vec4(cos(turn * float(I.x)), sin(turn * float(I.x)), cos(turn * float(I.y)), sin(turn * float(I.y)));
+    vec3 t = vec3(0.0);
+    for (int j = 0; j < 4; ++j) {
+        ivec2 o = ivec2(j & 1, j >> 1);
+        float w = (o.x == 0 ? 1.0 - f.x : f.x) * (o.y == 0 ? 1.0 - f.y : f.y);
+        for (int k = 0; k < 4; ++k) t += w * angle[k] * waves[(a.y + o.y) * 3 + a.x + o.x][k];
+    }
+    return t * (0.834 + 0.166 * cos(turn));
+}
 // Beside a clipped pixel the samples only say "at least this bright": the steps ripple there, and the highlight repair, which
 // asks every pixel whether it is at the clip level, answers differently from one to the next. So the result fades to the
 // enlarged merge, which is steady there, within 4 pixels of a (nearly) clipped one.
@@ -441,6 +526,7 @@ vec3 enlargedMerge(vec2 at, vec2 px) {   // Catmull-Rom, from nine bilinear taps
            w3.y * (w0.x * textureLod(merged, vec2(a.x, d.y), 0.0).rgb + w12.x * textureLod(merged, vec2(b.x, d.y), 0.0).rgb + w3.x * textureLod(merged, d, 0.0).rgb);
 }
 void main() {
+    gatherWaves();
     ivec2 o = I + p.outOrg;
     if (outside(p.osz) || o.x < 0 || o.y < p.row0 || o.y >= p.row1 || o.x >= imageSize(dst).x) return;
     // Along hard edges a lone pixel may still stick out of all its neighbours (dots): there it stays within the second
@@ -459,6 +545,8 @@ void main() {
     if (max(hi.r, max(hi.g, hi.b)) > 3.0 * max(max(lo.r, max(lo.g, lo.b)), 0.0) + 0.004) v9[4] = clamp(mid9.rgb, lo2, hi2);
     vec3 t = vec3(REXTURATION * mid9.a);
     for (int k = 0; k < 9; ++k) t += (k % 3 == 1 ? 0.834 : 0.083) * (k / 3 == 1 ? 0.834 : 0.083) * v9[k];
+    vec3 cap = WAVE_CAP * max(min(lo, mid9.rgb), 0.0);
+    t -= clamp(waveHere(), -cap, cap);
     t = max(t, 0.0) / p.wb.rgb;
     vec2 at = vec2(p.org) + p.sub + (vec2(I) + 0.5) / S, px = 1.0 / vec2(p.full), mid = floor(at + 0.5);
     vec3 top = vec3(0.0), low = vec3(1e9);   // of the 4 x 4 merge pixels around

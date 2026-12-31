@@ -137,8 +137,8 @@ foreach(RAWR_MF_VARIANT IN LISTS RAWR_MF_VARIANTS)
     DEPENDS ${RAWR_MF_SRC} ${RAWR_RX_GLSL_ALL} VERBATIM)
   list(APPEND RAWR_MF_SPV_OUTPUTS ${RAWR_MF_OUT} ${RAWR_MF_HDR})
 endforeach()
-# Rexolution: one source, a pass per stage (0 .. 18, named at the top of the shader), symbols mf_rx_superres_<stage>_spv.
-foreach(RAWR_SR_STAGE RANGE 0 18)
+# Rexolution: one source, a pass per stage (0 .. 19, named at the top of the shader), symbols mf_rx_superres_<stage>_spv.
+foreach(RAWR_SR_STAGE RANGE 0 19)
   set(RAWR_SR_NAME mf_rx_superres_${RAWR_SR_STAGE})
   set(RAWR_SR_SRC ${RAWR_MF_DIR}/merge_rexture/shaders/rx_superres.comp)
   set(RAWR_SR_SPV ${RAWR_MF_SPV_DIR}/prod/rx_superres_${RAWR_SR_STAGE}.spv)

@@ -108,7 +108,7 @@ class RextureSuperRes final {
     };
     struct Push;
     enum Stage : std::uint32_t;
-    static constexpr std::uint32_t kStages = 19;
+    static constexpr std::uint32_t kStages = 20;
     static constexpr std::uint32_t kCollected = 2;   // groups of four frames one collecting pass takes (4: slower on Adreno)
     // Work images are needed from one phase of a strip to another; those that never meet share memory.
     enum Phase : int { Enlarge, Collect, Smooth, Prepare, Iterate, Finish };
