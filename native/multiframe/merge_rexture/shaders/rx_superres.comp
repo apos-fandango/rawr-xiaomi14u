@@ -68,6 +68,10 @@ layout(std430, binding = 27) buffer Kept { uint kept[]; };
 
 const float CHROMA_SMOOTH = 1.0;
 const float REXTURATION = 0.75;      // share of it that goes back: the medium detail then matches the 12.5 MP merge's
+// X14U: where things moved (twigs in the wind) only a frame or two count, too few samples for the finer grid: they came out as
+// dots, and thin things took the colour around them. There the result leans on the merge (0.3 and 4 before).
+const float PULL = 6.0;             // weight of the merge against one raw sample, with no frame counting
+const float FEW = 5.0;              // and the number of frames from which on it isn't needed
 const float PRECONDITION = 2.0;     // weight of the smoothness term in the per-pixel solve
 const vec3 L = vec3(0.25, 0.5, 0.25);
 
@@ -306,7 +310,7 @@ void main() {
     float left = p.unit * S * S / max(e.w, 1e-6 * p.unit), count = n.w * S * S;   // noise left in the merge, frames
     float floor_ = 6.0 * left;
     vec2 w = p.unit * CHROMA_SMOOTH / (max(e.yz - floor_, 0.0) + 0.25 * floor_);
-    vec3 k = p.unit * (0.3 * max(4.0 - count, 0.0) / 4.0 + 0.01) / n.xyz / (S * S);
+    vec3 k = p.unit * (PULL * max(FEW - count, 0.0) / FEW + 0.01) / n.xyz / (S * S);
     float share = ((S - 1.0) + 2.0 / 3.0) / (S * S);   // mean squared over mean footprint of a sample, per axis
     imageStore(smoothness, I, vec4(w, 0.0, 1.0));
     imageStore(diagonal, I, vec4(k + share * share * texelFetch(cover, I, 0).rgb + 1e-3 * e.w / 3.0, 1.0));
@@ -434,6 +438,7 @@ void main() {
 #if STAGE == RIPPLE || STAGE == SETTLE
 const int WAVE = 14;                 // floats per block: cosine and sine parts of both directions, weights
 const float WAVE_LIMIT = 0.10;       // what one pixel can count with
+const float WAVE_EDGE = 2.0;         // brighter neighbour at which it no longer counts
 const float WAVE_CAP = 0.06;         // and the most that is taken out, both as shares of the darkest value around
 #endif
 #if STAGE == RIPPLE
@@ -456,6 +461,9 @@ void main() {
             vec3 d = (0.5 * v - 0.25 * (b + c)) / keeps, mean = max(0.5 * v + 0.25 * (b + c), 0.0);
             vec3 limit = WAVE_LIMIT * max(min(v, min(b, c)), 0.0) + 0.5 * sqrt(p.noiseA * p.wb.rgb * mean + p.noiseB * p.wb.rgb * p.wb.rgb);
             vec3 q = min(limit / max(abs(d), 1e-7), 1.0);
+            // Beside something twice as bright a pixel shows that edge, not the wave.
+            vec3 hard = max(v, max(b, c)) / (max(min(v, min(b, c)), 0.0) + limit);
+            q *= clamp(2.0 - max(hard.r, max(hard.g, hard.b)) * 2.0 / WAVE_EDGE, 0.0, 1.0) + 1e-3;
             float w = min(q.r, min(q.g, q.b)), angle = turn * float(k == 0 ? I.x : I.y);
             a[2 * k] = d * w * cos(angle);
             a[2 * k + 1] = d * w * sin(angle);
