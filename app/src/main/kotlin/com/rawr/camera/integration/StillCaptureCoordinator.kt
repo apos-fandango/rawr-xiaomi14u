@@ -354,7 +354,7 @@ class StillCaptureCoordinator(
                     multiframeDetailRestore = current.multiframeRextureDetailRestore,
                     multiframeRextureFullStep = current.multiframeRextureGrain == com.rawr.camera.settings.model.MultiframeRextureGrain.Full,
                     multiframeCpuAlign = current.multiframeCpuAlign.nativeId,
-                    multiframeRexolution = current.multiframeRexolution
+                    multiframeRexolution = current.multiframeRexolution.nativeId
                 )
             } else {
                 preview.requestRawStillCapture(

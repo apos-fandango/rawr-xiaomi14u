@@ -11,32 +11,32 @@ layout(std430, binding = 3) buffer Stats {
     float blocks[];
 }
 stats;
-shared vec2 tile[24 * 24];
-shared vec2 horiz[24 * 16];
+shared vec2 tile[BLUR_TILE * BLUR_TILE];
+shared vec2 horiz[BLUR_TILE * 16];
 shared float sums[256];
 const float gauss[9] =
     float[9](.02763055, .06628225, .12383154, .18017382, .20416369, .18017382, .12383154, .06628225, .02763055);
 shared float columns[16];
 void main() {
     uint lane = gl_LocalInvocationIndex;
-    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 16 - 4;
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 16 - BLUR_APRON;
     ivec2 maxp = ivec2(pc.width, pc.height) - 1;
-    for (uint i = lane; i < 576; i += 256) {
-        ivec2 q = clamp(origin + ivec2(i % 24, i / 24), ivec2(0), maxp);
+    for (uint i = lane; i < BLUR_TILE * BLUR_TILE; i += 256) {
+        ivec2 q = clamp(origin + ivec2(i % BLUR_TILE, i / BLUR_TILE), ivec2(0), maxp);
         tile[i] = toLab(imageLoad(src, q).rgb).yz;
     }
     barrier();
-    for (uint i = lane; i < 384; i += 256) {
+    for (uint i = lane; i < BLUR_TILE * 16; i += 256) {
         uint x = i % 16, y = i / 16;
         vec2 a = vec2(0);
-        for (uint k = 0; k < 9; k++) a += gauss[k] * tile[y * 24 + x + k];
+        for (uint k = 0; k < 9; k++) a += gauss[k] * tile[y * BLUR_TILE + x + BLUR_TAP(k)];
         horiz[i] = a;
     }
     barrier();
     ivec2 local = ivec2(gl_LocalInvocationID.xy), p = ivec2(gl_GlobalInvocationID.xy);
-    vec2 lab = tile[(local.y + 4) * 24 + local.x + 4];
+    vec2 lab = tile[(local.y + BLUR_APRON) * BLUR_TILE + local.x + BLUR_APRON];
     vec2 blur = vec2(0);
-    for (int k = 0; k < 9; k++) blur += gauss[k] * horiz[(local.y + k) * 16 + local.x];
+    for (int k = 0; k < 9; k++) blur += gauss[k] * horiz[(local.y + BLUR_TAP(k)) * 16 + local.x];
     vec2 delta = lab - blur;
     // Scores are packed as half; keep extreme HDR outliers finite in both reductions.
     float score = min(dot(delta, delta) * hueWeight(lab), 65504.);

@@ -5,6 +5,7 @@ import com.rawr.camera.model.TonemapCatalog
 import com.rawr.camera.model.valueFor
 import com.rawr.camera.settings.model.LutStrengthSettings
 import com.rawr.camera.settings.model.MultiframeMergeAlgorithm
+import com.rawr.camera.settings.model.MultiframeRexolution
 import com.rawr.camera.settings.model.activeUserLutId
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.toLegacy
@@ -268,7 +269,7 @@ internal object CaptureRecipe {
                 v.multiframeRextureDetailRestore && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
             put("rextureGrain", v.multiframeRextureGrain.name)
             put("rexolution",
-                v.multiframeRexolution && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture)
+                if (value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture) v.multiframeRexolution.name else MultiframeRexolution.Off.name)
             put("rextureLongFrame",
                 v.multiframeRextureLongFrame && value.mergeAlgorithm == MultiframeMergeAlgorithm.Rexture && value.maxFrames >= 3)
         })

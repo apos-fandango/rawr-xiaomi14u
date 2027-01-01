@@ -5,7 +5,11 @@ layout(push_constant) uniform Pc {
     float strength;
     float threshold;
     float edgeMode;
+#ifdef FRINGE_FINE
+    float scale;  // image pixels per raw pixel
+#else
     uint pad0;
+#endif
     uint pad1;
     uint pad2;
     vec4 forwardRows[3];
@@ -87,3 +91,20 @@ float purpleChroma(vec2 ab) { return min(hueWeight(ab), 1.) * length(ab); }
 // (1-3 px lines) stay below the low end, edges of purple objects >= ~12 px
 // across reach the high end (tuned on twigs vs synthetic flowers on sky).
 const float kPurpleObjectLo = .38, kPurpleObjectHi = .48;
+// X14U (Jan 1): the windows of the two passes were tuned on the raw grid. With Rexolution a picture has up to 1.6 pixels per raw
+// pixel, so a fringe covers more pixels and passed for a purple object. The FRINGE_FINE build takes the same number of samples,
+// spread over the same piece of the scene. In the plain build these are the numbers the passes always had.
+#ifdef FRINGE_FINE
+const float kFineScale = 1.6;
+#define BLUR_APRON 6     // round(4 * 1.6)
+#define OBJECT_APRON 13  // round(8 * 1.6)
+int spread(int k) { return int(floor(float(k) * clamp(pc.scale, 1., kFineScale) + .5)); }
+#define BLUR_TAP(k) (BLUR_APRON + spread(int(k) - 4))
+#define OBJECT_TAP(k) (OBJECT_APRON + spread(int(k) - 8))
+#else
+#define BLUR_APRON 4
+#define OBJECT_APRON 8
+#define BLUR_TAP(k) k
+#define OBJECT_TAP(k) k
+#endif
+#define BLUR_TILE (16 + 2 * BLUR_APRON)

@@ -62,7 +62,7 @@ struct MultiframeTuning {
     // 2 = off. Journals without it read Auto.
     std::uint32_t cpuAlignMode = 0;
     // Appended (journal prefix-compatible): 1 = Rexolution, Rexture's merge refined on a finer grid (12.5 MP frames only).
-    // Journals without it read 0.
+    // Journals without it read 0. X14U (Jan 1): 2 = only for photos with a digital zoom (see rexolutionWanted).
     std::uint32_t superRes = 0;
 };
 

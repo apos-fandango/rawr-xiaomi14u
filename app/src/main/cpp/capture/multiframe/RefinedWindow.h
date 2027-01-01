@@ -21,6 +21,11 @@ struct RefinedWindow {
     encoding::RefinedPlace place;                        // the refined part in the whole frame at that scale (DNG)
 };
 
+// MultiframeTuning::superRes against the photo's digital zoom (1 = none): 1 refines every photo, 2 only zoomed ones.
+constexpr bool rexolutionWanted(std::uint32_t superRes, float zoom) noexcept {
+    return superRes == 1u || (superRes == 2u && zoom > 1.001f);
+}
+
 // Nothing: no zoom, or none the engine takes (the whole frame is refined to 24 MP then, or not at all).
 inline std::optional<RefinedWindow> refinedWindow(std::uint32_t rawWidth, std::uint32_t rawHeight, float zoom) noexcept {
     if (!(zoom > 1.001f) || !std::isfinite(zoom) || rawWidth < 1024u || rawHeight < 1024u) return std::nullopt;

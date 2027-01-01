@@ -154,6 +154,8 @@ class PostDemosaicProcessor final {
     // output is outputView(); the caller applies the tap itself (the video
     // tonemap does, with the same compression and exposure gain).
     void setDeferColoroppTone(bool defer) noexcept { deferColoroppTone_ = defer; }
+    // X14U: image pixels per raw pixel of the next record() (1, more with Rexolution), for the Lab defringe's windows.
+    void setImageScale(float scale) noexcept { imageScale_ = scale; }
     // Forwarded to the wavelet denoise (raw_denoise::DenoisePipeline::
     // setTileBoundary): lets the caller split the denoise into one GPU
     // submission per tile. Clear it after record() if it captures locals.
@@ -240,6 +242,7 @@ class PostDemosaicProcessor final {
     VkImageView finalView_ = VK_NULL_HANDLE;
     bool defringeEnabled_ = false;
     float defringeStrength_ = 0.0f;
+    float imageScale_ = 1.0f;
     float defringeEdgeThreshold_ = 0.02f;
     float defringeLumaFloor_ = 0.08f;
     // Highlight-guide predicate: one storage buffer holding the flag word at

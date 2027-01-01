@@ -635,6 +635,16 @@ enum class MultiframeRextureGrain(val nativeId: Int, val label: String) {
     Full(1, "Full texture")
 }
 
+/**
+ * X14U (Jan 1, user): which Rexture merges Rexolution refines. Zoomed: only photos with a digital zoom (28 mm, 35 mm, the pinch
+ * or the ruler, on any lens), where it replaces an enlarged crop; All: the whole frame to 24 MP as well, as the switch did.
+ */
+enum class MultiframeRexolution(val nativeId: Int, val label: String) {
+    Off(0, "Off"),
+    Zoomed(2, "Zoomed photos"),
+    All(1, "All photos")
+}
+
 enum class MultiframeNumericParameter {
     MaxFrames
 }
@@ -841,7 +851,7 @@ data class SettingsValues(
      * Rexolution (upstream #269): Rexture's merge refined on a finer grid from the whole burst, on 12.5 MP lenses: 24 MP, or a
      * digital zoom's crop at up to 2x per side (JPEG and merged DNG). 50 MP and 25 MP photos are unaffected.
      */
-    val multiframeRexolution: Boolean = false,
+    val multiframeRexolution: MultiframeRexolution = MultiframeRexolution.Off,
     val multiframeRextureLongFrame: Boolean = false,
     val multiframeCpuAlign: MultiframeCpuAlign = MultiframeCpuAlign.Auto,
     val multiframeTuning: MultiframeTuning = MultiframeTuning(),

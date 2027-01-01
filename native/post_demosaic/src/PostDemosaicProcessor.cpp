@@ -1027,7 +1027,7 @@ void PostDemosaicProcessor::record(VkCommandBuffer cmd, VkImage sourceImage, VkI
                              0, nullptr, 0, nullptr, 2, pre);
         if (cameraToSrgbRowMajor) {
             if (!labDefringe_) labDefringe_ = std::make_unique<LabDefringe>(physicalDevice_, device_, width_, height_);
-            labDefringe_->record(cmd, correctedView, targetView, cameraToSrgbRowMajor, defringeStrength_);
+            labDefringe_->record(cmd, correctedView, targetView, cameraToSrgbRowMajor, defringeStrength_, imageScale_);
         } else {
             // Legacy camera-RGB defringe for callers without a color matrix.
             VkDescriptorImageInfo di[2]{{VK_NULL_HANDLE, correctedView, VK_IMAGE_LAYOUT_GENERAL},

@@ -16,12 +16,12 @@ layout(std430, binding = 3) readonly buffer Stats {
 stats;
 // 24x24 tile (16x16 group plus a 4-pixel apron) for the 9x9 chroma average:
 // a*w, b*w, w. Before that, .w holds XYZ Y for the brightness-step test.
-shared vec4 abw[576];
+shared vec4 abw[BLUR_TILE * BLUR_TILE];
 // Purple chroma over a 32x32 tile (16x16 group plus an 8-pixel apron) for the
 // 17x17 purple-object test. The 24x24 tile above lies inside it. Before that,
 // its first 384 entries hold the 9-wide row maxima of Y (shared memory is
 // what limits occupancy for the many groups that only copy).
-const int kObjectRadius = 8, kObjectTile = 16 + 2 * kObjectRadius, kApron = kObjectRadius - 4;
+const int kObjectRadius = 8, kObjectTile = 16 + 2 * OBJECT_APRON, kApron = OBJECT_APRON - BLUR_APRON;
 shared float ps[kObjectTile * kObjectTile];
 #define ls(i) abw[i].w
 #define rowMax ps
@@ -48,16 +48,19 @@ void main() {
         if (valid) imageStore(dst, p, orig);
         return;
     }
-    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 16 - 4;
-    for (uint i = lane; i < 576; i += 256) {
-        ivec2 q = clamp(origin + ivec2(i % 24, i / 24), ivec2(0), maxp);
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * 16 - BLUR_APRON;
+    for (uint i = lane; i < BLUR_TILE * BLUR_TILE; i += 256) {
+        ivec2 q = clamp(origin + ivec2(i % BLUR_TILE, i / BLUR_TILE), ivec2(0), maxp);
         ls(i) = (cameraToXyz * imageLoad(original, q).rgb).y;
     }
     barrier();
-    for (uint i = lane; i < 384; i += 256) {
-        uint row = (i / 16) * 24 + i % 16;
+    for (uint i = lane; i < BLUR_TILE * 16; i += 256) {
+        uint row = (i / 16) * BLUR_TILE + i % 16;
         float m = ls(row);
-        for (uint k = 1; k < 9; k++) m = max(m, ls(row + k));
+#ifdef FRINGE_FINE
+        m = ls(row + BLUR_TAP(0));
+#endif
+        for (uint k = 1; k < 9; k++) m = max(m, ls(row + BLUR_TAP(k)));
         rowMax[i] = m;
     }
     barrier();
@@ -65,7 +68,7 @@ void main() {
     // below .10, which leaves the pixel unchanged, so such pixels stop here.
     float centerY = (cameraToXyz * orig.rgb).y;
     float maxY = centerY;
-    for (int k = 0; k < 9; k++) maxY = max(maxY, rowMax[(local.y + k) * 16 + local.x]);
+    for (int k = 0; k < 9; k++) maxY = max(maxY, rowMax[(local.y + BLUR_TAP(k)) * 16 + local.x]);
     candidate = candidate && (pc.edgeMode <= 0. || maxY - centerY > .10);
     if (candidate) {
         uint slot = atomicAdd(candidateCount, 1);
@@ -79,17 +82,17 @@ void main() {
         return;
     }
     // Neighbor chroma for groups that can change: one Lab conversion per texel.
-    ivec2 objectOrigin = ivec2(gl_WorkGroupID.xy) * 16 - kObjectRadius;
+    ivec2 objectOrigin = ivec2(gl_WorkGroupID.xy) * 16 - OBJECT_APRON;
     for (uint i = lane; i < uint(kObjectTile * kObjectTile); i += 256) {
         ivec2 t = ivec2(int(i) % kObjectTile, int(i) / kObjectTile);
         ivec2 q = clamp(objectOrigin + t, ivec2(0), maxp);
         vec2 ab = toLab(imageLoad(original, q).rgb).yz;
         ps[i] = purpleChroma(ab);
         ivec2 inner = t - kApron;
-        if (all(greaterThanEqual(inner, ivec2(0))) && all(lessThan(inner, ivec2(24)))) {
+        if (all(greaterThanEqual(inner, ivec2(0))) && all(lessThan(inner, ivec2(BLUR_TILE)))) {
             vec2 h = unpackHalf2x16(packHalf2x16(clamp(ab, vec2(-65504.), vec2(65504.))));
             float w = 1. / max(scoreAt(q) + stats.mean, 1e-8);
-            abw[inner.y * 24 + inner.x] = vec4(h.x * w, h.y * w, w, 0.);
+            abw[inner.y * BLUR_TILE + inner.x] = vec4(h.x * w, h.y * w, w, 0.);
         }
     }
     barrier();
@@ -113,8 +116,8 @@ void main() {
     // empty window), so the object factor below is unchanged.
     int mass = 0;
     for (int y = 0; y < kSide; y++) {
-        int row = (at.y + y) * kObjectTile + at.x;
-        for (int x = 0; x < kSide; x++) mass += ps[row + x] < similar ? 0 : 1;
+        int row = (at.y + OBJECT_TAP(y)) * kObjectTile + at.x;
+        for (int x = 0; x < kSide; x++) mass += ps[row + OBJECT_TAP(x)] < similar ? 0 : 1;
         if (mass >= kObjectMassHi) {
             mass = kArea;
             break;
@@ -134,7 +137,7 @@ void main() {
     float norm = 0.;
     for (int y = 0; y < 9; y++)
         for (int x = 0; x < 9; x++) {
-            vec4 v = abw[(at.y + y) * 24 + at.x + x];
+            vec4 v = abw[(at.y + BLUR_TAP(y)) * BLUR_TILE + at.x + BLUR_TAP(x)];
             sum += v.xy;
             norm += v.z;
         }

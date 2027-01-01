@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
                 "usage: lab_defringe_validate INPUT OUTPUT WIDTH HEIGHT MATRIX.txt STRENGTH ITERATIONS");
         uint32_t w = std::stoul(argv[3]), h = std::stoul(argv[4]);
         float strength = std::stof(argv[6]);
+        const float imageScale = argc > 8 ? std::stof(argv[8]) : 1.0f;  // image pixels per raw pixel
         int count = std::stoi(argv[7]);
         if (!w || !h || count < 1) throw std::runtime_error("invalid geometry/iterations");
         std::array<float, 9> matrix{};
@@ -162,7 +163,7 @@ int main(int argc, char** argv) {
                 begin(cb);
                 vkCmdResetQueryPool(cb, queries, 0, 6);
                 vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, queries, 0);
-                lab.record(cb, src.v, dst.v, matrix.data(), strength);
+                lab.record(cb, src.v, dst.v, matrix.data(), strength, imageScale);
                 vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, queries, 1);
                 submit(c, cb);
                 uint64_t t[6]{};

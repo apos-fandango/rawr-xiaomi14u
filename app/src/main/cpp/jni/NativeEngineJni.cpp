@@ -149,7 +149,7 @@ rawrcam::capture::multiframe::MultiframeTuning multiframeTuning(JNIEnv* env, jfl
     if (count >= 32) {
         jfloat superRes = 0.0f;
         env->GetFloatArrayRegion(values, 31, 1, &superRes);
-        if (!(superRes == 0.0f || superRes == 1.0f)) return {};
+        if (!(superRes == 0.0f || superRes == 1.0f || superRes == 2.0f)) return {};
         out.superRes = static_cast<std::uint32_t>(superRes);
     }
     return out;

@@ -74,6 +74,12 @@ foreach(STAGE prepare reduce reconstruct)
     FLAGS --target-env=vulkan1.1 -O -I${CMAKE_CURRENT_LIST_DIR}/shaders
     DEPENDS ${CMAKE_CURRENT_LIST_DIR}/shaders/lab_defringe_common.glsl)
 endforeach()
+# X14U: the same two passes for a picture on a finer grid than the raw's (Rexolution).
+foreach(STAGE prepare reconstruct)
+  pd_embed(lab_defringe_${STAGE}_fine ${CMAKE_CURRENT_LIST_DIR}/shaders/lab_defringe_${STAGE}.comp
+    FLAGS --target-env=vulkan1.1 -O -DFRINGE_FINE -I${CMAKE_CURRENT_LIST_DIR}/shaders
+    DEPENDS ${CMAKE_CURRENT_LIST_DIR}/shaders/lab_defringe_common.glsl)
+endforeach()
 add_library(post_demosaic STATIC src/PostDemosaicProcessor.cpp src/LabDefringe.cpp src/StillNoiseProbe.cpp ${PD_HEADERS})
 add_library(rawr::post_demosaic ALIAS post_demosaic)
 target_include_directories(post_demosaic PUBLIC include PRIVATE ${PD_GEN})

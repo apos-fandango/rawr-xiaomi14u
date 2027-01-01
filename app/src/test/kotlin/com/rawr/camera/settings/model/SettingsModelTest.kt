@@ -744,12 +744,15 @@ class SettingsModelTest {
     @Test fun rexolutionIsOffByDefaultAndPersistable() {
         var persisted: SettingsValues? = null
         val controller = PersistentSettingsController(onValuesChanged = { persisted = it })
-        assertEquals(false, controller.state.value.values.multiframeRexolution)
+        assertEquals(MultiframeRexolution.Off, controller.state.value.values.multiframeRexolution)
 
-        controller.dispatch(SetMultiframeRexolution(true))
+        controller.dispatch(SetMultiframeRexolution(MultiframeRexolution.Zoomed))
 
-        assertEquals(true, controller.state.value.values.multiframeRexolution)
-        assertEquals(true, persisted?.multiframeRexolution)
+        assertEquals(MultiframeRexolution.Zoomed, controller.state.value.values.multiframeRexolution)
+        assertEquals(MultiframeRexolution.Zoomed, persisted?.multiframeRexolution)
+        // The native side reads these ids (MultiframeTuning::superRes): 0 = off, 1 = every photo, 2 = zoomed photos.
+        assertEquals(listOf(0, 2, 1), MultiframeRexolution.entries.map { it.nativeId })
+        assertEquals(listOf("Off", "Zoomed photos", "All photos"), MultiframeRexolution.entries.map { it.label })
     }
 
     @Test fun multiframeRextureGrainDefaultsToFullAndIsPersistable() {

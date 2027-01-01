@@ -12,8 +12,10 @@ class LabDefringe final {
     ~LabDefringe();
     LabDefringe(const LabDefringe&) = delete;
     LabDefringe& operator=(const LabDefringe&) = delete;
+    // imageScale: image pixels per raw pixel (X14U, Rexolution: up to 1.6). The windows then cover the same piece of the scene; at 1
+    // the passes are the ones they always were.
     void record(VkCommandBuffer cmd, VkImageView source, VkImageView target, const float* cameraToSrgbRowMajor,
-                float strength);
+                float strength, float imageScale = 1.0f);
     uint64_t allocatedBytes() const noexcept;
     // Validation only: when set, record() writes 4 timestamps (before and after each
     // of the 3 dispatches) starting at query `first`. The caller resets the queries.

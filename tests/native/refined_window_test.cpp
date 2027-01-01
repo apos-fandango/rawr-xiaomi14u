@@ -18,6 +18,13 @@ static void check(bool ok, const char* what, double zoom) {
 int main() {
     constexpr std::uint32_t W = 4096, H = 3072;
     check(!refinedWindow(W, H, 1.0f), "no zoom, no part", 1.0);
+    // The setting: 0 off, 1 every photo, 2 zoomed photos.
+    for (const float zoom : {1.0f, 1.0005f, 28.f / 23.f, 6.0f}) {
+        check(!rexolutionWanted(0, zoom), "off", zoom);
+        check(rexolutionWanted(1, zoom), "every photo", zoom);
+        check(rexolutionWanted(2, zoom) == (zoom > 1.01f), "zoomed photos only", zoom);
+    }
+    check(!rexolutionWanted(2, NAN), "a broken zoom counts as none", 0.0);
     check(!refinedWindow(W, H, NAN), "a broken zoom", 0.0);
     for (const float zoom : {1.05f, 28.f / 23.f, 35.f / 23.f, 1.6f, 1.75f, 2.0f, 50.f / 23.f, 3.0f, 6.0f}) {
         const auto w = refinedWindow(W, H, zoom);

@@ -6,7 +6,9 @@
 #include <stdexcept>
 
 #include "lab_defringe_prepare.h"
+#include "lab_defringe_prepare_fine.h"
 #include "lab_defringe_reconstruct.h"
+#include "lab_defringe_reconstruct_fine.h"
 #include "lab_defringe_reduce.h"
 #include "rawr/vk/OwnedImage.h"
 
@@ -18,7 +20,8 @@ void check(VkResult r) {
 struct Push {
     uint32_t width, height;
     float strength, threshold = 13.0f, edgeMode = 1.0f;
-    uint32_t pad[3]{};
+    float scale = 0.0f;  // read by the fine passes only
+    uint32_t pad[2]{};
     float forward[3][4]{}, inverse[3][4]{};
 };
 static_assert(sizeof(Push) == 128);
@@ -61,6 +64,7 @@ struct LabDefringe::Impl {
     VkDescriptorPool pool = VK_NULL_HANDLE;
     VkDescriptorSet sets[2]{};
     VkPipeline pipelines[3]{};
+    VkPipeline finePipelines[3]{};  // [1] stays empty: the reduction is the same
     bool initialized = false;
     VkQueryPool timestamps = VK_NULL_HANDLE;
     uint32_t firstTimestamp = 0;
@@ -115,24 +119,7 @@ struct LabDefringe::Impl {
                                               lab_defringe_reconstruct_spv};
             const size_t lengths[] = {lab_defringe_prepare_spv_size, lab_defringe_reduce_spv_size,
                                       lab_defringe_reconstruct_spv_size};
-            for (int i = 0; i < 3; ++i) {
-                VkShaderModuleCreateInfo si{};
-                si.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-                si.codeSize = lengths[i];
-                si.pCode = reinterpret_cast<const uint32_t*>(shaders[i]);
-                VkShaderModule module{};
-                check(vkCreateShaderModule(d, &si, nullptr, &module));
-                VkComputePipelineCreateInfo ci{};
-                ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-                ci.layout = layout;
-                ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-                ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-                ci.stage.module = module;
-                ci.stage.pName = "main";
-                auto result = vkCreateComputePipelines(d, VK_NULL_HANDLE, 1, &ci, nullptr, &pipelines[i]);
-                vkDestroyShaderModule(d, module, nullptr);
-                check(result);
-            }
+            for (int i = 0; i < 3; ++i) pipelines[i] = createPipeline(shaders[i], lengths[i]);
             VkDescriptorPoolSize ps[] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2}};
             VkDescriptorPoolCreateInfo pi{};
             pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -152,9 +139,37 @@ struct LabDefringe::Impl {
             throw;
         }
     }
+    VkPipeline createPipeline(const unsigned char* code, size_t length) {
+        VkShaderModuleCreateInfo si{};
+        si.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        si.codeSize = length;
+        si.pCode = reinterpret_cast<const uint32_t*>(code);
+        VkShaderModule module{};
+        check(vkCreateShaderModule(device, &si, nullptr, &module));
+        VkComputePipelineCreateInfo ci{};
+        ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        ci.layout = layout;
+        ci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        ci.stage.module = module;
+        ci.stage.pName = "main";
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        const auto result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &ci, nullptr, &pipeline);
+        vkDestroyShaderModule(device, module, nullptr);
+        check(result);
+        return pipeline;
+    }
+    void ensureFine() {
+        if (!finePipelines[0])
+            finePipelines[0] = createPipeline(lab_defringe_prepare_fine_spv, lab_defringe_prepare_fine_spv_size);
+        if (!finePipelines[2])
+            finePipelines[2] = createPipeline(lab_defringe_reconstruct_fine_spv, lab_defringe_reconstruct_fine_spv_size);
+    }
     void cleanup() noexcept {
         if (pool) vkDestroyDescriptorPool(device, pool, nullptr);
         for (auto p : pipelines)
+            if (p) vkDestroyPipeline(device, p, nullptr);
+        for (auto p : finePipelines)
             if (p) vkDestroyPipeline(device, p, nullptr);
         if (layout) vkDestroyPipelineLayout(device, layout, nullptr);
         if (dsl) vkDestroyDescriptorSetLayout(device, dsl, nullptr);
@@ -163,8 +178,14 @@ struct LabDefringe::Impl {
         rawr::vk::destroyOwnedImage(device, scores);
     }
     ~Impl() { cleanup(); }
-    void record(VkCommandBuffer cmd, VkImageView source, VkImageView target, const float* camera, float strength) {
+    void record(VkCommandBuffer cmd, VkImageView source, VkImageView target, const float* camera, float strength,
+                float imageScale) {
         auto pc = parameters(width, height, strength, camera);
+        const bool fine = std::isfinite(imageScale) && imageScale > 1.01f;
+        if (fine) {
+            ensureFine();
+            pc.scale = imageScale;
+        }
         VkImageMemoryBarrier ib{};
         ib.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         ib.image = scores.image;
@@ -205,7 +226,7 @@ struct LabDefringe::Impl {
         if (timestamps)
             vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, timestamps, firstTimestamp);
         for (int i = 0; i < 3; ++i) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines[i]);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, fine && i != 1 ? finePipelines[i] : pipelines[i]);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &sets[i == 2 ? 1 : 0], 0,
                                     nullptr);
             vkCmdDispatch(cmd, i == 1 ? 1 : (width + 15) / 16, i == 1 ? 1 : (height + 15) / 16, 1);
@@ -220,8 +241,8 @@ LabDefringe::LabDefringe(VkPhysicalDevice p, VkDevice d, uint32_t w, uint32_t h)
     : impl_(std::make_unique<Impl>(p, d, w, h)) {}
 LabDefringe::~LabDefringe() = default;
 void LabDefringe::record(VkCommandBuffer cmd, VkImageView source, VkImageView target, const float* camera,
-                         float strength) {
-    impl_->record(cmd, source, target, camera, strength);
+                         float strength, float imageScale) {
+    impl_->record(cmd, source, target, camera, strength, imageScale);
 }
 uint64_t LabDefringe::allocatedBytes() const noexcept { return impl_->bytes; }
 void LabDefringe::setTimestampQueries(VkQueryPool pool, uint32_t first) noexcept {

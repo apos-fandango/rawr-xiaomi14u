@@ -230,12 +230,16 @@ void MfsrCaptureJob::runStages(Published& published) {
     // and without showed twice the pixels and no more detail (Dec 31).
     const float inSensorZoom =
         job && job->referenceMetadata.cameraContext ? job->referenceMetadata.cameraContext->inSensorZoom : 1.0f;
-    if (work->tuning.superRes != 0 && inSensorZoom > 1.0f)
+    const float photoZoom = jpegRequested ? mergedJpeg.output.cropZoom : mergedDng.cropZoom;
+    // X14U (Jan 1, user): "Zoomed photos" leaves photos without a digital zoom to the ordinary merge.
+    const bool rexolution = rexolutionWanted(work->tuning.superRes, photoZoom);
+    if (work->tuning.superRes != 0 && !rexolution)
+        LOGI("MULTIFRAME_REXOLUTION_PLAN run=0 reason=no_zoom zoom=%.3f", double(photoZoom));
+    if (rexolution && inSensorZoom > 1.0f)
         LOGI("MULTIFRAME_REXOLUTION_PLAN run=0 reason=in_sensor_zoom factor=%.2f", double(inSensorZoom));
-    if (work->tuning.superRes != 0 && inSensorZoom <= 1.0f && job && work->tuning.mergeAlgorithm == kMergeAlgorithmRexture && !stripMode && !astro &&
+    if (rexolution && inSensorZoom <= 1.0f && job && work->tuning.mergeAlgorithm == kMergeAlgorithmRexture && !stripMode && !astro &&
         (jpegRequested || mergedDng.outputFd.valid()) && SuperRes::supports(ctx.rawWidth, ctx.rawHeight)) {
-        const float zoom = jpegRequested ? mergedJpeg.output.cropZoom : mergedDng.cropZoom;
-        superResWindow = refinedWindow(ctx.rawWidth, ctx.rawHeight, zoom);
+        superResWindow = refinedWindow(ctx.rawWidth, ctx.rawHeight, photoZoom);
         if (superResWindow) superResGrid = superResWindow->grid;
         const std::uint64_t frames = job->loadFrame ? std::uint64_t(ctx.rawWidth) * ctx.rawHeight * sizeof(std::uint16_t) *
                                                           job->frames.size()
@@ -248,7 +252,7 @@ void MfsrCaptureJob::runStages(Published& published) {
         superResShortOfMemory = !plan.run;
         LOGI("MULTIFRAME_REXOLUTION_PLAN run=%d neededMB=%.0f availMB=%.0f heldArenaMB=%.0f zoom=%.2f part=%ux%u scale=%.3f",
              superResPlanned ? 1 : 0, double(plan.needed) / (1024.0 * 1024.0), double(memAvailable) / (1024.0 * 1024.0),
-             double(heldArena) / (1024.0 * 1024.0), double(zoom), superResGrid.width, superResGrid.height, superResGrid.scale);
+             double(heldArena) / (1024.0 * 1024.0), double(photoZoom), superResGrid.width, superResGrid.height, superResGrid.scale);
     }
     const bool dumpRzslRequested = work->dumpRzslRequested;
     {

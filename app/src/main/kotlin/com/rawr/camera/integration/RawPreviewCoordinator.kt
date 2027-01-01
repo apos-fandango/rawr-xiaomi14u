@@ -692,7 +692,7 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
         multiframeDetailRestore: Boolean = false,
         multiframeRextureFullStep: Boolean = false,
         multiframeCpuAlign: Int = 0,
-        multiframeRexolution: Boolean = false,
+        multiframeRexolution: Int = 0,
         distortionCorrectionEnabled: Boolean,
         filmDescription: String?,
         defringeEnabled: Boolean,
@@ -741,11 +741,11 @@ class RawPreviewCoordinator(application: Application) : AutoCloseable {
             mergedDngDisplayName,
             jpegDisplayName,
             dumpRzslRequested,
-            // Tuning contract + chroma-denoise flag (JNI index 22) + merge values (23-28) + Rexture detail restoration (29; 0 off, 1 on, 2 on with the step at full strength) + CPU alignment mode (30) + Rexolution (31).
+            // Tuning contract + chroma-denoise flag (JNI index 22) + merge values (23-28) + Rexture detail restoration (29; 0 off, 1 on, 2 on with the step at full strength) + CPU alignment mode (30) + Rexolution (31; 0 off, 1 every photo, 2 zoomed photos).
             multiframeTuning.sanitized().let { tuning ->
                 tuning.nativeValues() + (if (multiframeChromaDenoise) 1f else 0f) + tuning.nativeMergeValues() +
                     (if (!multiframeDetailRestore) 0f else if (multiframeRextureFullStep) 2f else 1f) + multiframeCpuAlign.coerceIn(0, 2).toFloat() +
-                    (if (multiframeRexolution) 1f else 0f)
+                    multiframeRexolution.coerceIn(0, 2).toFloat()
             },
             multiframeBaseFrameMode.nativeId,
             distortionCorrectionEnabled,

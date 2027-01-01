@@ -57,6 +57,7 @@ void recordPostDemosaic(RenderResources& resources, RenderCommandSession& comman
     // ~400 ms of GPU work and stalled the viewfinder as one submit.
     resources.postDemosaic().setDenoiseTileBoundary([&] { commands.submitAndRestart("denoise-tile"); });
     resources.postDemosaic().setDeferColoroppTone(sdrToneTapUnused(rendered));
+    resources.postDemosaic().setImageScale(1.0f / std::max(rendered.lensFrameScale, 0.25f));  // above 1 with Rexolution
     try {
         resources.postDemosaic().record(
             commands.command(), sourceImage, sourceView, clipStateImage, clipStateView, rendered.whiteBalanceRgb,

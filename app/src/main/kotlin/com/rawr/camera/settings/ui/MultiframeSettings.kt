@@ -90,12 +90,19 @@ internal fun MultiframeSettings(state: SettingsUiState, dispatch: SettingsDispat
                     testTag = SettingsTestTags.row("Multiframe", "rexturation_grain")
                 ) { dispatch.invoke(SetMultiframeRextureGrain(it)) }
                 SettingDivider()
-                SettingsSwitchRow(
+                DropdownChoiceRow(
                     title = "Rexolution",
-                    checked = state.values.multiframeRexolution,
-                    supportingText = "Finer detail from the whole burst: 24 MP photos, and zoomed photos that aren't just enlarged. " +
-                        "For 12 MP Rexture merges; 50 MP photos stay as they are.",
+                    selected = state.values.multiframeRexolution,
+                    values = MultiframeRexolution.entries,
+                    label = { it.label },
                     enabled = enabled,
+                    optionText = {
+                        when (it) {
+                            MultiframeRexolution.Off -> "Merges as usual"
+                            MultiframeRexolution.Zoomed -> "28 mm, 35 mm and other zooms: real detail instead of an enlarged crop"
+                            MultiframeRexolution.All -> "Zoomed photos, and 24 MP photos without zoom. Files are much larger"
+                        }
+                    },
                     testTag = SettingsTestTags.row("Multiframe", "rexolution")
                 ) { dispatch.invoke(SetMultiframeRexolution(it)) }
                 SettingDivider()

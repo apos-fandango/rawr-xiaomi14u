@@ -37,6 +37,7 @@ import com.rawr.camera.model.OverlayMode
 import com.rawr.camera.model.ScopeType
 import com.rawr.camera.model.TonemapControlContract
 import com.rawr.camera.settings.model.DenoiseConfig
+import com.rawr.camera.settings.model.MultiframeRexolution
 import com.rawr.camera.settings.model.MultiframeTuning
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.KeyframeInterval
@@ -648,7 +649,9 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
             multiframeRextureNativeRgb = p[Keys.multiframeRextureNativeRgb] ?: d.multiframeRextureNativeRgb,
             multiframeRextureDetailRestore = p[Keys.multiframeRextureDetailRestore] ?: d.multiframeRextureDetailRestore,
             multiframeRextureGrain = enumOrDefault(p[Keys.multiframeRextureGrain], d.multiframeRextureGrain),
-            multiframeRexolution = p[Keys.multiframeRexolution] ?: d.multiframeRexolution,
+            // The switch of Dec 31 (on = every photo) until the choice has been saved once.
+            multiframeRexolution = enumOrDefault(p[Keys.multiframeRexolutionFor],
+                if (p[Keys.multiframeRexolution] == true) MultiframeRexolution.All else d.multiframeRexolution),
             multiframeRextureLongFrame = p[Keys.multiframeRextureLongFrame] ?: d.multiframeRextureLongFrame,
             multiframeTuning =
                 MultiframeTuning(
@@ -934,7 +937,8 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         p[Keys.multiframeRextureNativeRgb] = v.multiframeRextureNativeRgb
         p[Keys.multiframeRextureDetailRestore] = v.multiframeRextureDetailRestore
         p[Keys.multiframeRextureGrain] = v.multiframeRextureGrain.name
-        p[Keys.multiframeRexolution] = v.multiframeRexolution
+        p[Keys.multiframeRexolutionFor] = v.multiframeRexolution.name
+        p[Keys.multiframeRexolution] = v.multiframeRexolution == MultiframeRexolution.All  // what x14u-2026.12.31 reads
         p[Keys.multiframeRextureLongFrame] = v.multiframeRextureLongFrame
         // Noise-profile selection was removed (always burst-fitted).
         p.remove(Keys.multiframeNoiseProfile)
@@ -1271,6 +1275,7 @@ class SettingsPreferencesRepository(context: Context, private val defaults: Sett
         val multiframeRextureDetailRestore = booleanPreferencesKey("multiframe_rexture_detail_restore")
         val multiframeRextureGrain = stringPreferencesKey("multiframe_rexture_grain")
         val multiframeRexolution = booleanPreferencesKey("multiframe_rexolution")
+        val multiframeRexolutionFor = stringPreferencesKey("multiframe_rexolution_for")
         val multiframeRextureLongFrame = booleanPreferencesKey("multiframe_rexture_long_frame")
         val camera2NoiseModelEnabled = booleanPreferencesKey("camera2_noise_model_enabled")
         val multiframeNoiseProfile = stringPreferencesKey("multiframe_noise_profile")
