@@ -1,5 +1,7 @@
 #include "capture/multiframe/MultiframeFrameRing.h"
 
+#include "capture/multiframe/QuickPhotos.h"
+
 #include <algorithm>
 #include <iterator>
 
@@ -14,7 +16,8 @@ constexpr std::uint64_t kStaleNs = 250'000'000u;
 
 MultiframeFrameRing::MultiframeFrameRing(VkPhysicalDevice physical, VkDevice device, std::uint32_t width,
                                          std::uint32_t height, std::size_t capacity)
-    : ring_(std::make_shared<rawr::zsl_ring::RawImageRing>(physical, device, width, height, capacity)) {}
+    : ring_(std::make_shared<rawr::zsl_ring::RawImageRing>(physical, device, width, height, capacity)),
+      capacity_(capacity) {}
 
 bool MultiframeFrameRing::observeSubmit(VkCommandBuffer command, VkImage rawCopyImage, std::uint64_t timestampNs,
                                         const rawrcam::metadata::FrameMetadataSnapshot& metadata,
@@ -126,7 +129,7 @@ std::optional<FrozenBurst> MultiframeFrameRing::freezeFrame(std::uint64_t frameI
     return out;
 }
 
-std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames) {
+std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames, std::size_t keepFree) {
     if (!ring_) return std::nullopt;
     FrozenBurst out;
     const std::size_t requested = std::clamp<std::size_t>(maxFrames, 2u, 30u);
@@ -160,6 +163,11 @@ std::optional<FrozenBurst> MultiframeFrameRing::freeze(std::size_t maxFrames) {
         it = other ? drop(it) : std::next(it);
     }
     while (out.refs.size() > requested) drop(out.refs.begin());
+    if (keepFree != 0u && !out.refs.empty()) {
+        const auto newestMeta = metadata_.find(out.refs.back().frameId);
+        if (newestMeta != metadata_.end() && newestMeta->second.exposureTimeNs <= kQuickPhotosMaxExposureNs)
+            keepPlacesFree(*ring_, capacity_, *out.snapshot, out.refs, keepFree);
+    }
     if (out.refs.size() < 2u) return std::nullopt;
     // Under sustained pressure use a fresh single frame, not an old pinned burst.
     if (latestInputTimestampNs_ > out.refs.back().timestampNs &&

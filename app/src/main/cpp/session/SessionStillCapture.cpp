@@ -7,6 +7,7 @@
 #include "capture/CaptureRequest.h"
 #include "capture/BurstLimits.h"
 #include "capture/multiframe/MergeExposure.h"
+#include "capture/multiframe/QuickPhotos.h"
 #include "capture/persistence/CaptureJob.h"
 #include "capture/single/RawBufferPool.h"
 #include "develop/render/DenoiseProfile.h"
@@ -378,7 +379,9 @@ uint32_t SessionEngine::collectMultiframeBurst(uint32_t maxFrames, bool rextureL
     auto* controller = cameraControls_.controller();
     std::unique_lock<std::mutex> lock(mu_);
     auto& multiframe = capture_.multiframe();
-    const uint32_t normalCount = multiframe.prepareExperimentalMultiframeOnShutter(limit);
+    // Paulo (Rawr 17U): with earlier photos still being made, leaves places for the next ones (QuickPhotos.h).
+    const uint32_t normalCount =
+        multiframe.prepareExperimentalMultiframeOnShutter(limit, capture::multiframe::quickPhotosKeep());
     if (normalCount < 2u || !rextureLongFrame || limit < 3u || !controller) return normalCount;
     const auto base = multiframe.preparedReferenceMetadata();
     if (!base || base->sensitivity <= 0 || base->exposureTimeNs <= 0) return normalCount;

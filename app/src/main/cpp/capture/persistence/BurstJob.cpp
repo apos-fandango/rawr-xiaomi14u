@@ -64,6 +64,10 @@ void saveBurstFrames(const std::string& path, CaptureJob& job, multiframe::Froze
                      const vulkan::VulkanContext& vk, std::mutex& mutex, multiframe::CpuFlowAligner* cpuFlow) {
     const auto started = std::chrono::steady_clock::now();
     double readbackMs = 0.0;
+    // Rawr 17U fork: frame i is off the ring's image (FramePins.h).
+    const auto saved = [&](size_t i) {
+        if (burst.pins) burst.pins->saved(i);
+    };
     if (burst.acquiredJournal) {
         burst.acquiredJournal->commit(path, job);
         const double totalMs =
@@ -108,6 +112,7 @@ void saveBurstFrames(const std::string& path, CaptureJob& job, multiframe::Froze
         const auto begin = std::chrono::steady_clock::now();
         adapter.readBaseInto(burst.frames[i].raw.image, pixels);
         readbackMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+        saved(i);
         if (cpuFlow) cpuFlow->offer(i, pixels);
     });
     const double totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
