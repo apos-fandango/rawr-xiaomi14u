@@ -5,6 +5,7 @@ import com.rawr.camera.settings.model.FilmSimLook
 import com.rawr.camera.settings.model.LensMirror
 import com.rawr.camera.settings.model.SettingsValues
 import com.rawr.camera.settings.model.VideoStabilize
+import com.rawr.camera.settings.model.effectiveLensProfiles
 import com.rawr.camera.settings.model.videoFpsOrDefault
 
 /**
