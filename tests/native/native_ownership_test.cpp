@@ -139,6 +139,28 @@ int main() {
     assert(consumedImages == unsigned(depth) && consumedMetadata == 8);
     assert(observed.images == 2 && observed.metadata == 1);
     assert(imagesDeleted == 3 + depth && closed(stale));
+    // X14U: at rest (Rawr hidden, nothing being saved) the worker hardly ticks, and still takes what arrives at once.
+    {
+        std::atomic<unsigned> ticks{0}, arrived{0};
+        imaging::FrameIngressQueue resting([&](imaging::FrameIngressQueue::Event event, imaging::FrameIngressQueue::Drops) {
+            ++(std::holds_alternative<std::monostate>(event.payload) ? ticks : arrived);
+        });
+        resting.start();
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        assert(ticks > 5);
+        resting.setLowPowerIdle(true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        const unsigned before = ticks;
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        assert(ticks == before);
+        assert(resting.enqueue(metadata::FrameMetadataSnapshot{}));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        assert(arrived == 1);
+        resting.setLowPowerIdle(false);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        assert(ticks > before + 5);
+        resting.stop();
+    }
     int rejected = newFd();
     queue.enqueue(frame(2 + depth + 2, rejected, 300, 10));
     assert(closed(rejected) && imagesDeleted == 4 + depth);
@@ -153,7 +175,7 @@ int main() {
         lease.resetFence(replacement);
         assert(closed(splitFd) && lease.fence() == replacement);
         image.reset();
-        assert(imagesDeleted == 6);
+        assert(imagesDeleted == 6 - 1 + depth);
     }
     // Pairer: replacement, trim, matching, and destruction release each lease once.
     {
@@ -161,19 +183,19 @@ int main() {
         int replaced = newFd(), oldest = newFd(), matchedFd = newFd(), pending = newFd();
         pairer.putImage(500, imaging::RawFrameLease(frame(7, replaced, 500, 10)));
         pairer.putImage(500, imaging::RawFrameLease(frame(8, oldest, 500, 10)));
-        assert(closed(replaced) && imagesDeleted == 7);
+        assert(closed(replaced) && imagesDeleted == 7 - 1 + depth);
         pairer.putImage(600, imaging::RawFrameLease(frame(9, matchedFd, 600, 10)));
         pairer.putImage(700, imaging::RawFrameLease(frame(10, pending, 700, 10)));
-        assert(pairer.trim(2, 3) == 1 && closed(oldest) && imagesDeleted == 8);
+        assert(pairer.trim(2, 3) == 1 && closed(oldest) && imagesDeleted == 8 - 1 + depth);
         pairer.putMetadata(600, {});
         {
             imaging::MatchedFrame matched{};
             assert(pairer.takeMatched(600, &matched) && matched.image.fence() == matchedFd);
-            assert(imagesDeleted == 8);
+            assert(imagesDeleted == 8 - 1 + depth);
         }
-        assert(closed(matchedFd) && imagesDeleted == 9 && !closed(pending));
+        assert(closed(matchedFd) && imagesDeleted == 9 - 1 + depth && !closed(pending));
     }
-    assert(imagesDeleted == 10);
+    assert(imagesDeleted == 10 - 1 + depth);
     // Device objects: reverse creation order; appended and moved objects are destroyed once.
     {
         const auto device = fakeHandle<VkDevice>(99);

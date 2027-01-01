@@ -28,6 +28,9 @@ class FrameIngressQueue final {
     FrameIngressQueue& operator=(const FrameIngressQueue&) = delete;
     void start();
     void stop();
+    // X14U (Jan 1): no timer ticks but one every [kHiddenTick], for a hidden app with no capture work left. Anything that
+    // arrives still wakes the worker at once.
+    static constexpr std::chrono::milliseconds kHiddenTick{5000};
     void setLowPowerIdle(bool idle);
     void enqueue(AcquiredRawFrame frame);
     bool enqueue(const metadata::FrameMetadataSnapshot& metadata);

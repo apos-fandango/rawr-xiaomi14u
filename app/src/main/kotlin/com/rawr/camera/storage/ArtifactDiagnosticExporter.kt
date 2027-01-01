@@ -592,6 +592,7 @@ class ArtifactDiagnosticExporter(private val context: Context) {
                 "rawrcam_internal_runtime_trace.txt",
                 // X14U (Dec 22): the power readout's log (com.rawr.camera.integration.PowerMonitor).
                 com.rawr.camera.integration.PowerMonitor.LOG_FILE,
+                com.rawr.camera.integration.HiddenUse.LOG_FILE,
                 // X14U (Dec 25): BALANCE > Motion's readings (numbers only; session/SceneMotionFeed.cpp).
                 "rawr_motion_log.csv"
             )

@@ -76,7 +76,7 @@ void FrameIngressQueue::run() {
             // Real frames/metadata and lifecycle changes always wake promptly.
             // Only empty timer ticks slow down, after the owner has retired
             // preview and confirmed no detached capture work remains.
-            changed_.wait_for(lock, std::chrono::milliseconds(idle ? 100 : 10),
+            changed_.wait_for(lock, idle ? kHiddenTick : std::chrono::milliseconds(10),
                              [this, idle] { return stopped_ || !queue_.empty() || lowPowerIdle_ != idle; });
             if (stopped_ && queue_.empty()) return;
             if (!queue_.empty()) {

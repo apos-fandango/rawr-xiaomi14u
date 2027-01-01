@@ -16,12 +16,15 @@ object AppVisibility {
     private val mutable = MutableStateFlow(true)
     val visible: StateFlow<Boolean> = mutable
     private var registered = false
+    private var app: Application? = null
 
     /** Call before the first activity's onStart (the camera's view model does). */
     @Synchronized
     fun init(application: Application) {
         if (registered) return
         registered = true
+        app = application
+        HiddenUse.returned(application)  // a new process: Android may have closed the one that left the screen
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) = change { showing.add(activity) }
             override fun onActivityStopped(activity: Activity) = change { showing.remove(activity) }
@@ -39,6 +42,7 @@ object AppVisibility {
         if (now != mutable.value) {
             mutable.value = now
             android.util.Log.i("RawrPower", "APP_VISIBLE $now")
+            app?.let { if (now) HiddenUse.returned(it) else HiddenUse.left(it) }
         }
     }
 

@@ -319,6 +319,12 @@ void SessionEngine::detachPresentationSurface() noexcept {
         vulkanContext_.waitIdle();
     }
     swapchainRenderer_.destroySwapchain();
+    // X14U (Jan 1, user: about half of a night's battery use was Rawr's): the frame worker rests whenever the screen is gone
+    // and nothing is being taken or saved. It did so only with multiframe off, and ticked 100 times a second otherwise.
+    if (!hqStillDetachedWorkActive()) {
+        ingressQueue_.setLowPowerIdle(true);
+        SESSION_LOGI("INGRESS_RESTS hidden=1");
+    }
     // Surface retirement already follows Camera2 retirement and the GPU idle
     // wait above. A detached still defers this entire function until done.
     // Keep multiframe lifecycle outside this single-frame optimization.
@@ -326,7 +332,6 @@ void SessionEngine::detachPresentationSurface() noexcept {
         try {
             realtime_.coordinator().releaseCompletedSlots(true);
             realtime_.releaseIdlePreviewResources();
-            ingressQueue_.setLowPowerIdle(true);
             appendDiagnostic("PREVIEW_BACKGROUND_RESOURCES_RELEASED");
         } catch (const std::exception& error) {
             // Detachment is noexcept. Device loss must not turn this optional
