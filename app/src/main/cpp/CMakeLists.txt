@@ -396,6 +396,9 @@ target_compile_features(rawrcam_dng_capture PRIVATE cxx_std_20)
 target_include_directories(rawrcam_dng_capture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ../../../../native/tinydng)
 target_link_libraries(rawrcam_dng_capture PRIVATE rawr_tinydng rawrcam_turbojpeg)
 target_compile_options(rawrcam_dng_capture PRIVATE -Wall -Wextra -Wpedantic -Werror)
+# X14U (Jan 1): CPU loops over every pixel (preview, hot pixels, packing). At -O0 the preview alone took 0.64 s of each DNG
+# on the user's phone, and the next photo of a quick series waits for it.
+target_compile_options(rawrcam_dng_capture PRIVATE $<$<CONFIG:Debug>:-O2>)
 
 # DNG-to-DNG conversion (lossless re-encode, Bayer downscales), probe and RAW
 # thumbnails for the renderer's DNG library.
@@ -545,6 +548,9 @@ endif()
 # Full-size burst remosaic is inline in SessionEngine.cpp. Keep device Debug
 # timing representative of optimized CPU loops without changing the algorithm.
 set_source_files_properties(session/SessionEngine.cpp
+  PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+# X14U (Jan 1): finding and hiding hot pixels walks the whole RAW (part of the 0.6-0.8 s each DNG took before its preview).
+set_source_files_properties(develop/HotPixelConceal.cpp develop/HotPixelLearn.cpp develop/HotPixelMemory.cpp
   PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 # X14U BALANCE > Motion: the movement check runs ~15 times a second on the CPU (inline in this file); at -O0 it takes ten
 # times as long, most of one core (user's log, Dec 25: the app went from 4 to 14 % of all cores).
