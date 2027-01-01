@@ -142,6 +142,7 @@ import com.rawr.camera.settings.model.videoDynamicRange
 import com.rawr.camera.settings.model.withDynamicRange
 import com.rawr.camera.model.AGX_STRIP_EXPOSURE_KEY
 import com.rawr.camera.settings.model.withMaster
+import com.rawr.camera.video.videoFilmOff
 import com.rawr.camera.settings.model.MyPanelItem
 import com.rawr.camera.settings.model.MyPanelSettings
 import com.rawr.camera.settings.model.RawrMetering
@@ -769,13 +770,15 @@ internal fun X14uCaptureLayout(
         toolsOpen = open
         toolsChoice = null
     }
-    val film = state.filmSimEnabled && !isVideo && filmQuick != null
+    // X14U (Jan 1, 2027): film in video too; null where it is recorded, else why not (the badge over the picture).
+    val videoFilmOff = if (isVideo) settingsNow?.videoFilmOff(state.videoCrop.digitalZoom) else null
+    val film = state.filmSimEnabled && videoFilmOff == null && filmQuick != null
     // X14U Rextone step 3: the look engine is on (renderProfiles carries the look and the library's looks).
     val lookEngine = renderProfiles.look != null && !renderProfiles.log
     // X14U (Dec 22, user): a tone look's COLOUR tab (saturation, vibrance, brilliance, chroma); a film look has none.
     val lookColour = lookEngine && renderProfiles.look?.filmOn != true
     // X14U (Nov 29): the FILM plate is the only film control (its strip leads with OFF), so it works with film off too.
-    val filmAvailable = !isVideo && filmQuick != null
+    val filmAvailable = videoFilmOff == null && filmQuick != null
     val lutStrengths by com.rawr.camera.settings.model.LutStrengthSettings.strengths.collectAsState()
     // The recipe editor takes the exposure row (film cells) and the slot (their editors), its header above.
     val filmEditing = filmEdit != null && film
@@ -1563,7 +1566,7 @@ internal fun X14uCaptureLayout(
     val filmRecipeActions = LocalCaptureExtras.current.filmRecipeActions
     val lookCards = LocalCaptureExtras.current.lookCards
     val lookCardActions = LocalCaptureExtras.current.lookCardActions
-    // Film off or video while the recipe editor is open: it closes, the film settings stay as they are.
+    // Film off (or left out of this video size) while the recipe editor is open: it closes, the film settings stay as they are.
     LaunchedEffect(film) {
         if (!film && filmEdit != null) {
             filmRecipeActions.finishEdit()
@@ -2106,7 +2109,7 @@ internal fun X14uCaptureLayout(
         // X14U (Dec 21): hidden recipes are skipped.
         val items = filmRecipes.visible
         if (lookEngine) stepLook(steps, false, false)
-        else if (!isVideo && items.isNotEmpty()) {
+        else if (filmAvailable && !(isVideo && videoLocked) && items.isNotEmpty()) {
             val on = state.filmSimEnabled
             val cur = if (!on) -1 else items.indexOfFirst { it.id == filmRecipes.activeId }
             val next = (cur + steps).coerceIn(if (allowOff) -1 else 0, items.lastIndex)
@@ -2315,11 +2318,11 @@ internal fun X14uCaptureLayout(
             }
             com.rawr.camera.settings.model.GripButton.FiftyMp -> gripFiftyMp()
             com.rawr.camera.settings.model.GripButton.Hdr -> if (!isVideo) dispatch(com.rawr.camera.architecture.ToggleMultiframe)
-            com.rawr.camera.settings.model.GripButton.Film -> if (!isVideo) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
+            com.rawr.camera.settings.model.GripButton.Film -> if (filmAvailable && !(isVideo && videoLocked)) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
             com.rawr.camera.settings.model.GripButton.NextPreset -> stepPreset(1, true)
             com.rawr.camera.settings.model.GripButton.NextFilmRecipe -> if (lookEngine) stepLook(1, true, true) else {
                 val items = filmRecipes.visible
-                if (!isVideo && items.isNotEmpty()) {
+                if (filmAvailable && !(isVideo && videoLocked) && items.isNotEmpty()) {
                     if (!state.filmSimEnabled) dispatch(com.rawr.camera.architecture.ToggleFilmSim)
                     else {
                         val cur = items.indexOfFirst { it.id == filmRecipes.activeId }
@@ -2680,6 +2683,8 @@ internal fun X14uCaptureLayout(
                             if (tools.horizonFollow) "LEVEL FOLLOW" else if (tools.horizonLock) "LEVEL LOCK" else null,
                             if (stabBadge) "STAB" else null
                         ).joinToString(" · ") else null,
+                        // Jan 1: film is on and this recording can't have it: why.
+                        videoFilmOff?.takeIf { settingsNow?.filmOn() == true }?.badge,
                         if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"
                         else if (timedReady) "TIMED ${timedBurstShort(timedSettings)}" else null,
                         // Dec 13: exposure bracketing: the set the shutter takes (shutter span around the meter, ISO fixed).

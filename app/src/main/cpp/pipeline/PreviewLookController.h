@@ -49,6 +49,12 @@ class PreviewLookController final {
     const tonemap::TonemapParams& toneParams() const noexcept { return tonemapParams_; }
     tonemap::TonemapEngine* tone() const noexcept { return tonemap_.get(); }
     std::shared_ptr<spektrafilm_native::SpektraFilm> acquireFilm() const;
+    // X14U (Jan 1, from Paulo's 36a35cb6): film in video. An engine for frames of [width] x [height] (the viewfinder's
+    // holds half the preview). Blocking (~1 s), any thread; throws on failure.
+    std::shared_ptr<spektrafilm_native::SpektraFilm> createVideoFilm(const spektrafilm_native::FilmLook& look,
+                                                                     uint32_t width, uint32_t height) const;
+    // Whether an engine built for [a] also serves [b] (the same film, paper and other baked choices).
+    static bool filmBakeMatches(const spektrafilm_native::FilmLook& a, const spektrafilm_native::FilmLook& b) noexcept;
     // Configuration/profile/suppression methods require the session transition gate.
     bool selectProfile(tonemap_integration::ColorRenderProfile profile, std::string importedProfileId);
     // Settings > Experimental > Look Engine. Returns false when the tone engine could not be rebuilt.
@@ -88,7 +94,8 @@ class PreviewLookController final {
     };
     bool canPrepareFilm() const noexcept;
     bool needsFilmRebuild(const spektrafilm_native::FilmLook& look) const noexcept;
-    PreparedFilm prepareFilm(const spektrafilm_native::FilmLook& look, uint32_t width, uint32_t height) const;
+    PreparedFilm prepareFilm(const spektrafilm_native::FilmLook& look, uint32_t width, uint32_t height,
+                             bool wholeFrame = false) const;
     bool preparedFilmFits(const PreparedFilm& prepared) const noexcept;
     void installPreparedFilm(PreparedFilm prepared);
     bool applyFilmSimState(bool enabled, const spektrafilm_native::FilmLook& bakedLook, bool isLookUpdate = false);

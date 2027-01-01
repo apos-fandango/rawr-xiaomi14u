@@ -138,6 +138,10 @@ void VideoProcessingResources::beginRecording() {
     // A new recording: no slot has a previous frame's plan.
     if (dynamicRange_)
         for (uint32_t slot = 0; slot < rawrcam::imaging::kRealtimeFramesInFlight; ++slot) dynamicRange_->skip(slot);
+    lastFresh_.fill(false);
+    // The look as it is now, ahead of the first frame (Paulo's bb57d258: its tables take 20 to 70 ms).
+    if (fastLookSync_)
+        if (const auto look = requestedLook()) fastLookSync_->sync(*look);
 }
 VideoProcessingResources::Prepared VideoProcessingResources::prepare(rawrcam::vulkan::VulkanContext& context,
                                                                      const ProcessingKey& key,
@@ -151,7 +155,9 @@ VideoProcessingResources::Prepared VideoProcessingResources::prepare(rawrcam::vu
                                                   videoMonitorExtent(key.width, key.height).width,
                                                   videoMonitorExtent(key.width, key.height).height,
                                                   VK_FORMAT_R8G8B8A8_UNORM,
-                                                  VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+                                                  // TRANSFER_DST: film in video blits its frame in (VideoFilm).
+                                                  VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                                      VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     out.dummyMonitor = rawrcam::vulkan::createOwnedImage(context.physicalDevice(), context.device(), 1, 1,
                                                          VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_STORAGE_BIT);
     VkQueryPoolCreateInfo queryInfo{};
@@ -207,6 +213,7 @@ VideoProcessingResources::Prepared VideoProcessingResources::prepare(rawrcam::vu
         }
     }
     out.lookSync = makeLookSync(*out.tonemap, renderLut);
+    if (out.fastBake) out.fastLookSync = makeLookSync(*out.fastBake, renderLut);
     // X14U (Dec 23, user's 4K30 take): the DCP stages and the look's Local tone / Dehaze stage were built on the first
     // recorded frame, holding the render thread ~1.1 s (31 frames dropped at the start). Built here instead, before
     // the take; a failure leaves them to be built on demand as before.
@@ -235,6 +242,7 @@ void VideoProcessingResources::install(Prepared&& prepared) {
     lookSync_ = std::move(prepared.lookSync);
     demosaic_ = std::move(prepared.demosaic);
     fastBake_ = std::move(prepared.fastBake);
+    fastLookSync_ = std::move(prepared.fastLookSync);
     fast_ = std::move(prepared.fast);
     fastForced_ = prepared.fastForced;
     post_ = std::move(prepared.post);
@@ -263,6 +271,7 @@ void VideoProcessingResources::release() noexcept {
     lookSync_.reset();
     tonemap_.reset();
     fast_.reset();
+    fastLookSync_.reset();
     fastBake_.reset();
     for (auto& stage : post_) stage.reset();
     demosaic_.reset();
@@ -286,7 +295,11 @@ void VideoProcessingResources::updateRenderLut(const rawrcam::tonemap_integratio
     if (recording) check(context_.waitIdle(), "video LUT wait");
     lookSync_.reset();
     tonemap_ = makeTonemap(context_, processingKey_.outputFormat, renderLut);
-    if (fastBake_) fastBake_ = makeTonemap(context_, VK_FORMAT_R16G16B16A16_SFLOAT, renderLut);
+    if (fastBake_) {
+        fastLookSync_.reset();
+        fastBake_ = makeTonemap(context_, VK_FORMAT_R16G16B16A16_SFLOAT, renderLut);
+        fastLookSync_ = makeLookSync(*fastBake_, renderLut);
+    }
     lookSync_ = makeLookSync(*tonemap_, renderLut);
 }
 void VideoProcessingResources::collectStageTiming(uint32_t frameSlot) {
@@ -314,6 +327,9 @@ void VideoProcessingResources::collectStageTiming(uint32_t frameSlot) {
     }
     ++stageSamples_;
     totalPeak_.add(steadyNs(), total);
+    lastToneMs_[frameSlot] = stage[7];
+    lastTotalMs_[frameSlot] = total;
+    lastFresh_[frameSlot] = true;
     // Recording-only GPU cost per stage, every 2 s at 60 fps (averages since record start).
     if (stageSamples_ % 120 == 0)
         __android_log_print(ANDROID_LOG_INFO, "RawrNativeVideo", "VIDEO_GPU_STAGES %s", stageTimingJson().c_str());

@@ -45,6 +45,7 @@
 #include "presentation/SwapchainRenderer.h"
 #include "session/SessionFrameCallbacks.h"
 #include "local_tone/ExposureFusion.h"
+#include "video/VideoFilmCache.h"
 #include "video/VideoSession.h"
 #include "vulkan/VulkanContext.h"
 
@@ -344,6 +345,26 @@ class SessionEngine {
     rawrcam::video::VideoSession videoSession_{
         vulkanContext_, mu_, [this] { return VkExtent2D{realtime_.rawWidth(), realtime_.rawHeight()}; },
         [this] { return look_.videoRenderLut(); }, [this](const std::string& line) { appendDiagnostic(line); }};
+    // X14U (Jan 1): film in video. The recording's film engine, built ahead while Video is open with film on.
+    void prepareVideoFilm();
+    std::atomic<uint64_t> videoFilmSize_{0};  // recording size asked for, width << 32 | height; 0 outside Video
+    rawrcam::video::VideoFilmCache videoFilm_{
+        [this](const spektrafilm_native::FilmLook& look, uint32_t width, uint32_t height) {
+            // Opened in Video with film on, the GPU device may still be on its way.
+            for (int tries = 0; tries < 15; ++tries) {
+                {
+                    std::lock_guard<std::mutex> lock(mu_);
+                    if (vulkanContext_.device()) break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            }
+            return look_.createVideoFilm(look, width, height);
+        },
+        [](const spektrafilm_native::FilmLook& a, const spektrafilm_native::FilmLook& b) {
+            return pipeline::PreviewLookController::filmBakeMatches(a, b);
+        },
+        [this] { (void)vulkanContext_.waitIdle(); },
+        [](const char* line) { __android_log_print(ANDROID_LOG_WARN, "RawrNativeVideo", "%s", line); }};
     // Armed idle-preview crop output size (mu_). Zero disables.
     uint32_t videoCropOutWidth_ = 0;
     uint32_t videoCropOutHeight_ = 0;

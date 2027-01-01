@@ -43,10 +43,13 @@ fun SettingsValues.videoProfileMode(): VideoProfileMode =
 fun SettingsValues.videoProfileAllows(feature: VideoProfileFeature): Boolean =
     VideoProfiles.decode(videoProfiles).allows(videoProfileMode(), feature)
 
-fun SettingsValues.toVideoImageSettings(): VideoImageSettings {
+/** [zoom]: the digital focal length, which decides whether film is recorded ([videoFilmOff]). */
+fun SettingsValues.toVideoImageSettings(zoom: Float = 1f): VideoImageSettings {
     val profile = VideoProfiles.decode(videoProfiles)
     val mode = videoProfileMode()
-    fun on(feature: VideoProfileFeature) = profile.allows(mode, feature)
+    // X14U (Jan 1): film at 4K and Open Gate records in one pass, without these features.
+    val onePass = filmTakesOnePass(zoom)
+    fun on(feature: VideoProfileFeature) = !onePass && profile.allows(mode, feature)
     return VideoImageSettings(
         videoLensShadingEnabled,
         videoHighlightEnabled && on(VideoProfileFeature.Highlight),
@@ -70,7 +73,7 @@ fun SettingsValues.toVideoImageSettings(): VideoImageSettings {
  * takes its highlight method, threshold and compression from here, and in Photo it was given Video's: Photo's own values
  * changed the photo and not the picture on screen. In Video, Video's; a take always gets [toVideoImageSettings].
  */
-fun SettingsValues.toViewfinderImageSettings(): VideoImageSettings = toVideoImageSettings().let {
+fun SettingsValues.toViewfinderImageSettings(zoom: Float = 1f): VideoImageSettings = toVideoImageSettings(zoom).let {
     if (isVideo) it else it.copy(
         highlightEnabled = photoHighlightEnabled,
         highlightMethod = photoHighlightMethod,

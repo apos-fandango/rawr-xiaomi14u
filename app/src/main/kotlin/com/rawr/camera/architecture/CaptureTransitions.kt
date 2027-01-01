@@ -413,8 +413,8 @@ object CaptureTransitions {
 
     /**
      * Compact EV button in full Manual drives render exposure instead of the
-     * read-only meter, while the regular tonemap owns the render (Film Sim off
-     * or Video) and is not LOG, where render exposure is ignored.
+     * read-only meter: with Film Sim off, and in Video either way (the film
+     * takes render exposure too), but not in LOG, where it is ignored.
      */
     fun evAdjustsRenderExposure(state: CaptureUiState): Boolean =
         state.exposureControl.mode == ExposureMode.Manual &&

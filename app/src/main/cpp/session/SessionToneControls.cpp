@@ -127,11 +127,17 @@ void SessionEngine::setColorMode(const std::string& mode) {
     appendDiagnostic("COLOR_MODE mode=" + colorMode_ + " owner=native_color_module");
 }
 
-void SessionEngine::setFilmSimEnabled(bool enabled) { look_.setFilmSimEnabled(enabled); }
+void SessionEngine::setFilmSimEnabled(bool enabled) {
+    look_.setFilmSimEnabled(enabled);
+    prepareVideoFilm();
+}
 
 void SessionEngine::setViewfinderDivisor(uint32_t divisor) { look_.setViewfinderDivisor(divisor); }
 
-void SessionEngine::setFilmSimLook(const spektrafilm_native::FilmLook& look) { look_.setFilmSimLook(look); }
+void SessionEngine::setFilmSimLook(const spektrafilm_native::FilmLook& look) {
+    look_.setFilmSimLook(look);
+    prepareVideoFilm();
+}
 
 void SessionEngine::setQuickToneNativeValue(int target, float value) { look_.setQuickToneNativeValue(target, value); }
 

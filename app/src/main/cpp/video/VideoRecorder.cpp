@@ -55,10 +55,11 @@ rawr::post::StillDistortionCorrection VideoRecorder::distortionFor(const rawrcam
     return c.correction;
 }
 // Look engine: the look's Dynamic Range stage, as in the viewfinder (the slot's previous frame's plan), measured on
-// the post-demosaic image and applied to it and to the SDR copy the tonemap reads (when distinct).
-void VideoRecorder::recordDynamicRange(VkCommandBuffer command, uint32_t frameSlot,
-                                       rawr::post::PostDemosaicProcessor& stage, const std::array<float, 9>& cameraToAp1,
-                                       const tonemap::TonemapParams& params) {
+// the first image and applied to it and to the second when there is one. The image is the caller's: the full path's
+// post-demosaic image (the second is the SDR copy the tonemap reads, when distinct) or the fast path's small one.
+void VideoRecorder::recordDynamicRange(VkCommandBuffer command, uint32_t frameSlot, uint32_t width, uint32_t height,
+                                       rawr::local_tone::ImageRef first, rawr::local_tone::ImageRef second,
+                                       const std::array<float, 3>& luma) {
     const auto look = resources_.requestedLook();
     const auto dr = look ? tonemap_integration::decodeDynamicRange(*look) : tonemap_integration::LookDynamicRange{};
     if (!look || !dr.active()) {
@@ -71,13 +72,11 @@ void VideoRecorder::recordDynamicRange(VkCommandBuffer command, uint32_t frameSl
                 __android_log_print(ANDROID_LOG_WARN, "RawrNativeVideo", "%s", line.c_str());
             });
     develop::rendered::DynamicRangeTargets targets{};
-    targets.width = output_.extent_.width;
-    targets.height = output_.extent_.height;
-    targets.first = {stage.outputImage(), stage.outputView()};
-    if (stage.sdrOutputImage() != VK_NULL_HANDLE && stage.sdrOutputImage() != stage.outputImage())
-        targets.second = {stage.sdrOutputImage(), stage.sdrOutputView()};
-    const auto luma =
-        develop::rendered::dynamicRangeLuma(cameraToAp1, params.aePostGain * std::exp2(params.exposureEV));
+    targets.width = width;
+    targets.height = height;
+    targets.first = first;
+    if (second.image != VK_NULL_HANDLE && second.image != first.image) targets.second = second;
+    targets.seed = develop::rendered::viewfinderToneStats.load();
     resources_.dynamicRange_->recordRealtime(command, frameSlot, targets, luma, dr);
 }
 void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t imageIndex, uint32_t rawWidth,
@@ -119,6 +118,9 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
     if (!monitorEnabled) resources_.dummyMonitorInitialized_ = true;
     // The slot's previous submission has retired before the slot is reused.
     resources_.collectStageTiming(frameSlot);
+    film_.collect(frameSlot, resources_.lastFresh_[frameSlot], resources_.lastToneMs_[frameSlot],
+                  resources_.lastTotalMs_[frameSlot]);
+    resources_.lastFresh_[frameSlot] = false;
     const VkQueryPool stagePool = resources_.stagePools_[frameSlot];
     vkCmdResetQueryPool(command, stagePool, 0, resources_.kStageQueries);
     vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, stagePool, 12);
@@ -167,6 +169,18 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
         rawrcam::video::videoModeFps().load(std::memory_order_relaxed) > 30 && output_.extent_.width > 2560u;
     const bool fastSize = output_.extent_.width > 2560u;
     const bool dcpOn = dcp && rawrcam::video::videoProfileDcp().load(std::memory_order_relaxed);
+    // X14U (Jan 1): film is a display look, so LOG keeps its own picture.
+    const bool filmAsked = film_.on() && params.renderTransform != tonemap::RenderTransform::Log;
+    // The look's Local tone runs inside the fast pass (VideoFastPath's LocalTonePass); until then Range and Shadows were
+    // in the viewfinder and missing from the file. Dehaze moves each colour on its own, which a gain can't carry: 4K at
+    // up to 30 fps takes the full path for it, 4K60 and Open Gate (no time for that path) leave it out as before. With
+    // film it runs on the film's small image.
+    const auto fastLook = resources_.fastBake_ && resources_.fastBake_->lookEngine()
+                              ? resources_.requestedLook()
+                              : std::optional<tonemap_integration::LookSpec>{};
+    const auto fastRange =
+        fastLook ? tonemap_integration::decodeDynamicRange(*fastLook) : tonemap_integration::LookDynamicRange{};
+    const bool fastTone = fastLook && fastRange.localLaplacian();
     const char* fastReason = nullptr;
     if (!resources_.fast_ || !resources_.fastBake_)
         fastReason = "unavailable";
@@ -180,7 +194,7 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
         fastReason = "denoise";
     else if (resources_.processingKey_.fccSteps != 0u || resources_.processingKey_.defringeStrength > 0.0f)
         fastReason = "fcc_defringe";
-    else if (dcpOn)
+    else if (dcpOn && !filmAsked)  // with film the profile runs on the film's small image
         fastReason = "dcp";
     // The fast path can't mirror; at 4K60 a front lens records unmirrored rather than through the full path.
     else if (lensDistortion || (!fastRate && lensMirror != 0u))
@@ -188,12 +202,66 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
     else if (rawrcam::geometry::horizonSampling().active ||
              rawrcam::geometry::stabilizerEnabled().load(std::memory_order_relaxed))
         fastReason = "horizon_or_stabilise";
+    else if (fastLook && fastRange.dehaze() && !filmAsked && !fastRate && output_.extent_.width <= 3840u)
+        fastReason = "dehaze";
+    else if (fastTone && !resources_.fast_->localToneAvailable())
+        fastReason = "local_tone";
+    else if (filmAsked && !resources_.fast_->filmAvailable())
+        fastReason = "film";
+    // Film: inside the fast pass, or after the full path's stages at 1080p. A 4K frame has no room for the full path and
+    // the film (~27 of 33 ms without it), so there the film stays out rather than drop frames.
+    const bool film = filmAsked && (!fastReason || !fastSize);
     if (!resources_.fastLogged_) {
         resources_.fastLogged_ = true;
-        __android_log_print(ANDROID_LOG_INFO, "RawrNativeVideo", "VIDEO_FAST_PATH active=%d reason=%s rate60=%d",
-                            fastReason ? 0 : 1, fastReason ? fastReason : "none", fastRate ? 1 : 0);
+        __android_log_print(ANDROID_LOG_INFO, "RawrNativeVideo", "VIDEO_FAST_PATH active=%d reason=%s rate60=%d localTone=%d shadows=%.0f range=%.1f",
+                            fastReason ? 0 : 1, fastReason ? fastReason : "none", fastRate ? 1 : 0, fastTone ? 1 : 0,
+                            double(fastRange.shadows), double(fastRange.target));
     }
+    if (film_.on() && !filmLogged_) {
+        filmLogged_ = true;
+        const VkExtent2D size = film_.size(output_.extent_);
+        __android_log_print(ANDROID_LOG_INFO, "RawrNativeVideo",
+                            "VIDEO_FILM state=%s film=%d paper=%d out=%ux%u filmed=%ux%u path=%s dcp=%d",
+                            film ? "on" : "off_for_this_recording", film_.look().film, film_.look().paper,
+                            output_.extent_.width, output_.extent_.height, size.width, size.height,
+                            fastReason ? "full" : "fast", dcpOn ? 1 : 0);
+    }
+    const auto toneLuma =
+        develop::rendered::dynamicRangeLuma(cameraToAp1, params.aePostGain * std::exp2(params.exposureEV));
+    const auto recordDcp = [&](VkCommandBuffer cmd, uint32_t width, uint32_t height, VkImageView first,
+                               VkImageView second, bool profileCurve) {
+        auto& processor = resources_.dcp_[frameSlot];
+        if (!processor) processor = std::make_unique<develop::rendered::DcpRenderStage>(
+            resources_.context_.physicalDevice(), resources_.context_.device(), true);
+        processor->record(cmd, dcp, rawFrame.cameraToLinearSrgb, dcpWeight1, width, height, first, second, profileCurve);
+    };
     if (!fastReason) {
+        if (fastLook && resources_.fastLookSync_) resources_.fastLookSync_->sync(*fastLook);
+        VideoFastPath::LocalTonePass tonePass{};
+        const bool filmDehaze = film && fastLook && fastRange.dehaze();
+        const bool smallTone = fastTone || filmDehaze;
+        if (smallTone) {
+            tonePass.luma = toneLuma;
+            tonePass.run = [&](VkCommandBuffer cmd, VkImage image, VkImageView view, uint32_t width, uint32_t height) {
+                recordDynamicRange(cmd, frameSlot, width, height, {image, view}, {}, toneLuma);
+            };
+        } else if (resources_.dynamicRange_) {
+            resources_.dynamicRange_->skip(frameSlot);
+        }
+        VideoFastPath::FilmPass filmPass{};
+        if (film) {
+            const VkExtent2D size = film_.size(output_.extent_);
+            filmPass.width = size.width;
+            filmPass.height = size.height;
+            filmPass.recoloured = dcpOn || filmDehaze;
+            if (dcpOn)
+                filmPass.edit = [&](VkCommandBuffer cmd, VkImageView view, uint32_t width, uint32_t height) {
+                    recordDcp(cmd, width, height, view, VK_NULL_HANDLE, !resources_.tonemap_->lookEngine());
+                };
+            filmPass.run = [&, size](VkCommandBuffer cmd, uint32_t slot, VkImageView input, VkImageView filmed) {
+                return film_.run(cmd, slot, input, filmed, size, rawFrame.cameraToLinearSrgb, params);
+            };
+        }
         tonemap::TonemapRecordInfo bakeTone{};
         bakeTone.cameraToWorkingColumnMajor3x3 = cameraToAp1.data();
         bakeTone.params = params;
@@ -203,7 +271,8 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
         resources_.fast_->record(command, frameSlot, developedFrame, *resources_.demosaic_, *resources_.fastBake_,
                                  bakeTone, target, output_.context_.queueFamily(),
                                  monitorEnabled ? resources_.monitor_[frameSlot].view : resources_.dummyMonitor_.view,
-                                 monitorEnabled, stagePool, 0, 0, bool(sceneMeter));
+                                 monitorEnabled, stagePool, 0, 0, bool(sceneMeter), smallTone ? &tonePass : nullptr,
+                                 film ? &filmPass : nullptr);
         // Dec 21 (user: AE stood still while recording): the fast path hands the meter its small image.
         if (sceneMeter) {
             const auto meterImage = resources_.fast_->meterImage(frameSlot);
@@ -294,15 +363,13 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
                  std::max(params.aePostGain * std::exp2(params.exposureEV), 1.0e-6f), shading, rawFrame.cfa, denoise,
                  geometry, rawFrame.cameraToLinearSrgb.data());
     // X14U: DCP only where the real-time profile allows it.
-    if (dcpOn) {
-        auto& processor = resources_.dcp_[frameSlot];
-        if (!processor) processor = std::make_unique<develop::rendered::DcpRenderStage>(
-            resources_.context_.physicalDevice(), resources_.context_.device(), true);
-        processor->record(command, dcp, rawFrame.cameraToLinearSrgb, dcpWeight1,
-            output_.extent_.width, output_.extent_.height, stage.outputView(), stage.sdrOutputView(),
-            !resources_.tonemap_->lookEngine());
-    }
-    if (resources_.tonemap_->lookEngine()) recordDynamicRange(command, frameSlot, stage, cameraToAp1, params);
+    if (dcpOn)
+        recordDcp(command, output_.extent_.width, output_.extent_.height, stage.outputView(), stage.sdrOutputView(),
+                  !resources_.tonemap_->lookEngine());
+    if (resources_.tonemap_->lookEngine())
+        recordDynamicRange(command, frameSlot, output_.extent_.width, output_.extent_.height,
+                           {stage.outputImage(), stage.outputView()}, {stage.sdrOutputImage(), stage.sdrOutputView()},
+                           toneLuma);
     timing.markVideoPostDone(command, frameSlot);
     vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, stagePool, 14);
     if (splitSubmit) command = splitSubmit(command);
@@ -341,7 +408,13 @@ void VideoRecorder::record(VkCommandBuffer command, uint32_t frameSlot, uint32_t
             if (dcp) look->profileToneCurve = dcp->toneCurve;
             resources_.lookSync_->sync(*look);
         }
-    resources_.tonemap_->record(tone);
+    // Film in the tonemap's place; the tonemap when the film can't run this frame.
+    VideoFilm::Target filmTarget{output_.images_[imageIndex], output_.views_[imageIndex], output_.outputFormat_,
+                                 output_.extent_, VK_NULL_HANDLE, {tone.monitor.width, tone.monitor.height}};
+    if (monitorEnabled) filmTarget.monitor = resources_.monitor_[frameSlot].image;
+    if (!film || !film_.recordFull(command, frameSlot, stage.sdrOutputView(), filmTarget, rawFrame.cameraToLinearSrgb,
+                                   params))
+        resources_.tonemap_->record(tone);
     vkCmdWriteTimestamp(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, stagePool, 15);
     resources_.stagePending_[frameSlot] = true;
     if (output_.yuv()) {

@@ -248,26 +248,36 @@ bool PreviewLookController::canPrepareFilm() const noexcept {
 }
 
 bool PreviewLookController::needsFilmRebuild(const spektrafilm_native::FilmLook& look) const noexcept {
-    return !film_ || look.film != filmLookBaked_.film || look.paper != filmLookBaked_.paper ||
-           look.rgbToRawMethod != filmLookBaked_.rgbToRawMethod ||
-           look.inputColorSpace != filmLookBaked_.inputColorSpace ||
-           look.outputColorSpace != filmLookBaked_.outputColorSpace || look.grainModel != filmLookBaked_.grainModel ||
-           look.cameraUvFilterEnabled != filmLookBaked_.cameraUvFilterEnabled ||
-           look.cameraUvCutNm != filmLookBaked_.cameraUvCutNm ||
-           look.cameraIrFilterEnabled != filmLookBaked_.cameraIrFilterEnabled ||
-           look.cameraIrCutNm != filmLookBaked_.cameraIrCutNm || filmArenaDim(previewWidth_) > filmArenaW_ ||
+    return !film_ || !filmBakeMatches(look, filmLookBaked_) || filmArenaDim(previewWidth_) > filmArenaW_ ||
            filmArenaDim(previewHeight_) > filmArenaH_;
 }
 
+bool PreviewLookController::filmBakeMatches(const spektrafilm_native::FilmLook& a,
+                                            const spektrafilm_native::FilmLook& b) noexcept {
+    return a.film == b.film && a.paper == b.paper && a.rgbToRawMethod == b.rgbToRawMethod &&
+           a.inputColorSpace == b.inputColorSpace && a.outputColorSpace == b.outputColorSpace &&
+           a.grainModel == b.grainModel && a.cameraUvFilterEnabled == b.cameraUvFilterEnabled &&
+           a.cameraUvCutNm == b.cameraUvCutNm && a.cameraIrFilterEnabled == b.cameraIrFilterEnabled &&
+           a.cameraIrCutNm == b.cameraIrCutNm;
+}
+
+std::shared_ptr<spektrafilm_native::SpektraFilm> PreviewLookController::createVideoFilm(
+    const spektrafilm_native::FilmLook& look, uint32_t width, uint32_t height) const {
+    return prepareFilm(look, width, height, true).engine;
+}
+
 PreviewLookController::PreparedFilm PreviewLookController::prepareFilm(const spektrafilm_native::FilmLook& look,
-                                                                       uint32_t width, uint32_t height) const {
-    SESSION_LOGI("FILM_CREATE_BEGIN arena=%ux%u", filmArenaDim(width), filmArenaDim(height));
+                                                                       uint32_t width, uint32_t height,
+                                                                       bool wholeFrame) const {
+    const auto arenaDim = [wholeFrame](uint32_t side) { return filmArenaDim(wholeFrame ? 2u * side : side); };
+    SESSION_LOGI("FILM_CREATE_BEGIN arena=%ux%u", arenaDim(width), arenaDim(height));
     if (!assetManager_) {
         throw std::runtime_error("FilmSim: asset manager not set (call setAssetManager first)");
     }
     if (width == 0 || height == 0) {
         throw std::runtime_error("FilmSim: no preview geometry (configure camera first)");
     }
+    if (!vulkanContext_.device()) throw std::runtime_error("FilmSim: no GPU device yet");
     // RGBA16F blit (half-res linear -> quarter-res film input) must be supported.
     VkFormatProperties linearProps{};
     vkGetPhysicalDeviceFormatProperties(vulkanContext_.physicalDevice(), VK_FORMAT_R16G16B16A16_SFLOAT, &linearProps);
@@ -292,8 +302,8 @@ PreviewLookController::PreparedFilm PreviewLookController::prepareFilm(const spe
     filmCreate.queue = vulkanContext_.queue();
     filmCreate.queueFamilyIndex = vulkanContext_.queueFamily();
     filmCreate.maxFramesInFlight = rawrcam::imaging::kRealtimeFramesInFlight;
-    filmCreate.maxWidth = filmArenaDim(width);
-    filmCreate.maxHeight = filmArenaDim(height);
+    filmCreate.maxWidth = arenaDim(width);
+    filmCreate.maxHeight = arenaDim(height);
     // Bake with every effect enable forced on (real grain model kept): the
     // preview pre-holds all scratch so on/off toggles and sliders stay
     // instant with no rebuild. Only a grain-model flip reallocates (see

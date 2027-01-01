@@ -12,6 +12,9 @@
 #include <string>
 #include <vector>
 
+#include "video_fast_film_nv12.h"
+#include "video_fast_film_p010.h"
+#include "video_fast_low.h"
 #include "video_fast_yuv_nv12.h"
 #include "video_fast_yuv_p010.h"
 #include "vulkan/HostMemory.h"
@@ -36,8 +39,10 @@ struct Params {
     float shaper[4];
     uint32_t yuv0[4];
     uint32_t yuv1[4];
+    float localTone[4];
 };
-static_assert(sizeof(Params) == 64);
+static_assert(sizeof(Params) == 80);
+constexpr uint32_t kBindings = 10;
 constexpr VkDeviceSize kMaxLscBytes = 256 * 1024;
 // Shaper domain: white-balanced camera RGB in [0, kShaperMax], log2 with a
 // linear toe below kShaperToe. HL off clamps every channel to the lowest WB
@@ -138,13 +143,15 @@ VideoFastPath::VideoFastPath(VkPhysicalDevice physical, VkDevice device, uint32_
         sampler.maxLod = 0.0f;
         check(vkCreateSampler(device, &sampler, nullptr, &sampler_), "fast path sampler");
 
-        // Binding 7 (Dec 21): the scene meter's image.
-        const VkDescriptorType types[8] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                           VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                           VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                           VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
-        VkDescriptorSetLayoutBinding bindings[8]{};
-        for (uint32_t i = 0; i < 8; ++i) {
+        // Binding 7 (Dec 21): the scene meter's image. 8 and 9 (Jan 1): the small linear image, sampled and written.
+        const VkDescriptorType types[kBindings] = {
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+            VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
+        VkDescriptorSetLayoutBinding bindings[kBindings]{};
+        for (uint32_t i = 0; i < kBindings; ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorType = types[i];
             bindings[i].descriptorCount = 1;
@@ -152,7 +159,7 @@ VideoFastPath::VideoFastPath(VkPhysicalDevice physical, VkDevice device, uint32_
         }
         VkDescriptorSetLayoutCreateInfo layoutInfo{};
         layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        layoutInfo.bindingCount = 8;
+        layoutInfo.bindingCount = kBindings;
         layoutInfo.pBindings = bindings;
         check(vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &setLayout_), "fast path set layout");
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Push)};
@@ -164,27 +171,42 @@ VideoFastPath::VideoFastPath(VkPhysicalDevice physical, VkDevice device, uint32_
         pipelineLayout.pPushConstantRanges = &range;
         check(vkCreatePipelineLayout(device, &pipelineLayout, nullptr, &pipelineLayout_), "fast path layout");
 
-        VkShaderModuleCreateInfo module{};
-        module.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-        module.codeSize = tenBit ? video_fast_yuv_p010_spv_size : video_fast_yuv_nv12_spv_size;
-        module.pCode = reinterpret_cast<const uint32_t*>(tenBit ? video_fast_yuv_p010_spv : video_fast_yuv_nv12_spv);
-        VkShaderModule shader = VK_NULL_HANDLE;
-        check(vkCreateShaderModule(device, &module, nullptr, &shader), "fast path shader");
-        VkComputePipelineCreateInfo pipeline{};
-        pipeline.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-        pipeline.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        pipeline.stage.module = shader;
-        pipeline.stage.pName = "main";
-        pipeline.layout = pipelineLayout_;
-        const VkResult created = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &pipeline_);
-        vkDestroyShaderModule(device, shader, nullptr);
-        check(created, "fast path pipeline");
+        const auto makePipeline = [&](const unsigned char* code, size_t size, VkPipeline& out, const char* what) {
+            VkShaderModuleCreateInfo module{};
+            module.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+            module.codeSize = size;
+            module.pCode = reinterpret_cast<const uint32_t*>(code);
+            VkShaderModule shader = VK_NULL_HANDLE;
+            check(vkCreateShaderModule(device, &module, nullptr, &shader), what);
+            VkComputePipelineCreateInfo pipeline{};
+            pipeline.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+            pipeline.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+            pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+            pipeline.stage.module = shader;
+            pipeline.stage.pName = "main";
+            pipeline.layout = pipelineLayout_;
+            const VkResult created = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &out);
+            vkDestroyShaderModule(device, shader, nullptr);
+            if (created != VK_SUCCESS) out = VK_NULL_HANDLE;
+            check(created, what);
+        };
+        makePipeline(tenBit ? video_fast_yuv_p010_spv : video_fast_yuv_nv12_spv,
+                     tenBit ? video_fast_yuv_p010_spv_size : video_fast_yuv_nv12_spv_size, pipeline_,
+                     "fast path pipeline");
+        // Optional: without them a take with Local tone uses the full path and one with film has no film.
+        try {
+            makePipeline(video_fast_low_spv, video_fast_low_spv_size, lowPipeline_, "fast path low pipeline");
+            makePipeline(tenBit ? video_fast_film_p010_spv : video_fast_film_nv12_spv,
+                         tenBit ? video_fast_film_p010_spv_size : video_fast_film_nv12_spv_size, filmPipeline_,
+                         "fast path film pipeline");
+        } catch (const std::exception& e) {
+            __android_log_print(ANDROID_LOG_WARN, "RawrNativeVideo", "VIDEO_FAST_FILM_UNAVAILABLE %s", e.what());
+        }
 
-        VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * kSlots},
+        VkDescriptorPoolSize sizes[4] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 * kSlots},
                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * kSlots},
                                          {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kSlots},
-                                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSlots}};
+                                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * kSlots}};
         VkDescriptorPoolCreateInfo poolInfo{};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         poolInfo.maxSets = kSlots;
@@ -219,12 +241,19 @@ void VideoFastPath::destroy() noexcept {
     for (auto& b : lsc_) destroyHostBuffer(b);
     destroyHostBuffer(gridUpload_);
     if (pool_) vkDestroyDescriptorPool(device_, pool_, nullptr);
-    if (pipeline_) vkDestroyPipeline(device_, pipeline_, nullptr);
+    for (VkPipeline* p : {&pipeline_, &filmPipeline_, &lowPipeline_}) {
+        if (*p) vkDestroyPipeline(device_, *p, nullptr);
+        *p = VK_NULL_HANDLE;
+    }
+    for (auto* images : {&low_, &filmed_})
+        for (auto& slot : *images) {
+            rawrcam::vulkan::destroyOwnedImage(device_, slot.image);
+            slot = {};
+        }
     if (pipelineLayout_) vkDestroyPipelineLayout(device_, pipelineLayout_, nullptr);
     if (setLayout_) vkDestroyDescriptorSetLayout(device_, setLayout_, nullptr);
     if (sampler_) vkDestroySampler(device_, sampler_, nullptr);
     pool_ = VK_NULL_HANDLE;
-    pipeline_ = VK_NULL_HANDLE;
     pipelineLayout_ = VK_NULL_HANDLE;
     setLayout_ = VK_NULL_HANDLE;
     sampler_ = VK_NULL_HANDLE;
@@ -235,11 +264,29 @@ void VideoFastPath::destroy() noexcept {
     for (auto& image : meter_) rawrcam::vulkan::destroyOwnedImage(device_, image);
 }
 
+void VideoFastPath::readySlotImage(VkCommandBuffer command, SlotImage& slot, uint32_t width, uint32_t height) {
+    const bool fresh = slot.image.image == VK_NULL_HANDLE || slot.width != width || slot.height != height;
+    if (fresh) {
+        rawrcam::vulkan::destroyOwnedImage(device_, slot.image);
+        slot = {};
+        slot.image = rawrcam::vulkan::createOwnedImage(physical_, device_, width, height, VK_FORMAT_R16G16B16A16_SFLOAT,
+                                                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+        slot.width = width;
+        slot.height = height;
+    }
+    // Written again: this slot's previous frame sampled it.
+    VkImageMemoryBarrier writable =
+        imageBarrier(slot.image.image, fresh ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
+                     VK_IMAGE_LAYOUT_GENERAL, fresh ? 0 : VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1, &writable);
+}
+
 void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const VideoDemosaic::Frame& frame,
                            const VideoDemosaic& geometry, tonemap::TonemapEngine& bake,
                            tonemap::TonemapRecordInfo tone, const EncoderTarget& target, uint32_t queueFamily,
                            VkImageView monitorView, bool monitorEnabled, VkQueryPool stagePool, int32_t shiftX,
-                           int32_t shiftY, bool meter) {
+                           int32_t shiftY, bool meter, const LocalTonePass* localTone, const FilmPass* film) {
     if (frameSlot >= kSlots || !target.buffer || (!frame.rawBuffer && !frame.rawView) || frame.cfa > 3u ||
         frame.white <= 0.0f)
         throw std::invalid_argument("video fast path frame invalid");
@@ -284,6 +331,17 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
                              nullptr, 0, nullptr, 1, &reuse);
     }
+    // X14U (Jan 1): Local tone and film work on a small linear image of the frame; the film then takes the LUT's place.
+    const bool filmMode = film != nullptr && film->run && film->width && film->height && filmAvailable();
+    const bool toneMode = localTone != nullptr && localTone->run && localToneAvailable();
+    const bool lowMode = filmMode || toneMode;
+    const bool editMode = filmMode && film->edit;
+    const uint32_t lowWidth = filmMode ? film->width : std::max(1u, width_ / 4u);
+    const uint32_t lowHeight = filmMode ? film->height : std::max(1u, height_ / 4u);
+    auto& low = low_[frameSlot];
+    auto& filmed = filmed_[frameSlot];
+    if (lowMode) readySlotImage(command, low, lowWidth, lowHeight);
+    if (filmMode) readySlotImage(command, filmed, lowWidth, lowHeight);
     tone.commandBuffer = command;
     tone.input = {grid_.view, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_LAYOUT_GENERAL, n, n * n};
     tone.output = {lut_.view, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_LAYOUT_GENERAL, n, n * n};
@@ -291,7 +349,7 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
                     (n * n + 1u) / 2u};
     tone.monitorEnabled = false;
     tone.frameSlot = frameSlot;
-    bake.record(tone);
+    if (!filmMode) bake.record(tone);
     VkImageMemoryBarrier baked = imageBarrier(lut_.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                                               VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
     // The encoder owned the buffer before: take it back (contents are rewritten).
@@ -328,17 +386,24 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
     params.yuv1[0] = target.swapUV;
     params.yuv1[1] = monitorEnabled ? 1u : 0u;
     params.yuv1[2] = meter ? 1u : 0u;
+    params.yuv1[3] = filmMode && film->recoloured ? 1u : 0u;
+    const std::array<float, 3> luma = toneMode ? localTone->luma : std::array<float, 3>{0.25f, 0.5f, 0.25f};
+    for (size_t c = 0; c < 3; ++c) params.localTone[c] = luma[c];
+    params.localTone[3] = toneMode ? 1.0f : 0.0f;
     std::memcpy(params_[frameSlot].mapped, &params, sizeof(params));
 
     VkDescriptorImageInfo raw{VK_NULL_HANDLE, useBuffer ? dummyRaw_.view : frame.rawView, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorBufferInfo rawBuffer{useBuffer ? frame.rawBuffer : lsc_[frameSlot].buffer, 0, VK_WHOLE_SIZE};
     VkDescriptorBufferInfo uniform{params_[frameSlot].buffer, 0, sizeof(Params)};
     VkDescriptorBufferInfo lsc{lsc_[frameSlot].buffer, 0, VK_WHOLE_SIZE};
-    VkDescriptorImageInfo lut{sampler_, lut_.view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo lut{sampler_, filmMode ? filmed.image.view : lut_.view, VK_IMAGE_LAYOUT_GENERAL};
+    // Unused without the small image, but every binding needs a valid view.
+    VkDescriptorImageInfo lowSampled{sampler_, lowMode ? low.image.view : lut_.view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo lowWritten{VK_NULL_HANDLE, lowMode ? low.image.view : grid_.view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorBufferInfo encoder{target.buffer, 0, VK_WHOLE_SIZE};
     VkDescriptorImageInfo monitor{VK_NULL_HANDLE, monitorView, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo meterOut{VK_NULL_HANDLE, meter_[frameSlot].view, VK_IMAGE_LAYOUT_GENERAL};
-    std::array<VkWriteDescriptorSet, 8> writes{};
+    std::array<VkWriteDescriptorSet, kBindings> writes{};
     for (uint32_t i = 0; i < writes.size(); ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = sets_[frameSlot];
@@ -361,6 +426,10 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
     writes[6].pImageInfo = &monitor;
     writes[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     writes[7].pImageInfo = &meterOut;
+    writes[8].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[8].pImageInfo = &lowSampled;
+    writes[9].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    writes[9].pImageInfo = &lowWritten;
     vkUpdateDescriptorSets(device_, uint32_t(writes.size()), writes.data(), 0, nullptr);
 
     Push push{};
@@ -384,7 +453,35 @@ void VideoFastPath::record(VkCommandBuffer command, uint32_t frameSlot, const Vi
     push.lscWidth = frame.lensShadingWidth;
     push.lscHeight = frame.lensShadingHeight;
     push.monitorEnabled = monitorEnabled ? 1u : 0u;
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
+    const auto written = [&](VkImage image) {
+        VkImageMemoryBarrier b = imageBarrier(image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                                              VK_ACCESS_SHADER_WRITE_BIT,
+                                              VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0,
+                             nullptr, 0, nullptr, 1, &b);
+    };
+    if (lowMode) {
+        // The small image; the DCP profile, Local tone and the film engine on it; the pass below samples the result.
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, lowPipeline_);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1, &sets_[frameSlot], 0,
+                                nullptr);
+        vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+        vkCmdDispatch(command, (lowWidth + 15u) / 16u, (lowHeight + 15u) / 16u, 1);
+        written(low.image.image);
+        if (editMode) {
+            film->edit(command, low.image.view, lowWidth, lowHeight);
+            written(low.image.image);
+        }
+        if (toneMode) {
+            localTone->run(command, low.image.image, low.image.view, lowWidth, lowHeight);
+            written(low.image.image);
+        }
+        if (filmMode) {
+            (void)film->run(command, frameSlot, low.image.view, filmed.image.view);
+            written(filmed.image.image);
+        }
+    }
+    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, filmMode ? filmPipeline_ : pipeline_);
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1, &sets_[frameSlot], 0,
                             nullptr);
     vkCmdPushConstants(command, pipelineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);

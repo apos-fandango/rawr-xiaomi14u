@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 #include <tonemap/TonemapEngine.h>
@@ -34,12 +35,33 @@ class VideoFastPath final {
         VkBuffer buffer = VK_NULL_HANDLE;
         uint32_t yOffsetWords = 0, yStrideWords = 0, cOffsetWords = 0, cStrideWords = 0, swapUV = 0;
     };
+    // X14U (Jan 1, from Paulo's 36a35cb6 and bb57d258): what the pass does through a small linear image of the frame (the
+    // RAW binned per colour, white balanced; RGBA16F, GENERAL, its alpha to be left alone). Both hooks record into the
+    // command buffer and may bind their own pipelines; barriers before and after them are this class's.
+    // Local tone: [run] filters that image in place and the RAW -> YUV pass gives each pixel the gain found there.
+    // [luma]: camera colour -> the filter's luminance. Without film the image is a quarter of the frame a side.
+    struct LocalTonePass {
+        std::array<float, 3> luma{};
+        std::function<void(VkCommandBuffer, VkImage, VkImageView, uint32_t width, uint32_t height)> run;
+    };
+    // Film: the image is [width] x [height]; [edit] (optional) is a DCP profile on it, ahead of Local tone; [run] has the
+    // Spektrafilm engine film it (false: nothing recorded, the slot's previous film frame stays). The RAW -> YUV pass
+    // then gives each pixel the film's colour and tone with its own luminance detail, in place of the tone LUT.
+    struct FilmPass {
+        uint32_t width = 0, height = 0;
+        bool recoloured = false;  // a step before the film moves the small image's colours (the profile, Dehaze)
+        std::function<void(VkCommandBuffer, VkImageView, uint32_t width, uint32_t height)> edit;
+        std::function<bool(VkCommandBuffer, uint32_t slot, VkImageView input, VkImageView output)> run;
+    };
+    bool localToneAvailable() const noexcept { return lowPipeline_ != VK_NULL_HANDLE; }
+    bool filmAvailable() const noexcept { return lowPipeline_ != VK_NULL_HANDLE && filmPipeline_ != VK_NULL_HANDLE; }
     // `tone` carries the frame's matrix, params and highlight tap; its command
     // buffer, input, output, monitor and slot are filled in here.
     void record(VkCommandBuffer command, uint32_t frameSlot, const VideoDemosaic::Frame& frame,
                 const VideoDemosaic& geometry, tonemap::TonemapEngine& bake, tonemap::TonemapRecordInfo tone,
                 const EncoderTarget& target, uint32_t queueFamily, VkImageView monitorView, bool monitorEnabled, VkQueryPool stagePool,
-                int32_t shiftX = 0, int32_t shiftY = 0, bool meter = false);
+                int32_t shiftX = 0, int32_t shiftY = 0, bool meter = false,
+                const LocalTonePass* localTone = nullptr, const FilmPass* film = nullptr);
 
     // X14U (Dec 21, after Paulo's 36a35cb6): the scene meter's image for [slot] (auto exposure while recording),
     // written by record() with [meter]: a quarter-size linear camera-colour image (RGBA16F, GENERAL, ready for
@@ -82,6 +104,16 @@ class VideoFastPath final {
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkPipeline filmPipeline_ = VK_NULL_HANDLE;  // the same pass with the film sampled in place of the LUT
+    VkPipeline lowPipeline_ = VK_NULL_HANDLE;   // RAW -> the small linear image
+    // Per frame slot, made on first use and again when the size asked for changes (the film's, with its governor): the
+    // slot's previous frame has finished by then.
+    struct SlotImage {
+        rawrcam::vulkan::OwnedImage image{};
+        uint32_t width = 0, height = 0;
+    };
+    std::array<SlotImage, kSlots> low_{}, filmed_{};
+    void readySlotImage(VkCommandBuffer command, SlotImage& slot, uint32_t width, uint32_t height);
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, kSlots> sets_{};
     std::array<HostBuffer, kSlots> params_{};

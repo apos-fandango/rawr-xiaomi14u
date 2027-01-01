@@ -27,9 +27,27 @@ layout(std140, binding = 2) uniform FastParams {
     vec4 gains;   // rgb: WB gains; w: common channel ceiling (HL off clamp)
     vec4 shaper;  // x: toe offset c; y: log2(c); z: 1 / (log2(max + c) - log2(c)); w: LUT size n
     uvec4 yuv0;   // yOffsetWords, yStrideWords, cOffsetWords, cStrideWords
-    uvec4 yuv1;   // swapUV, monitorEnabled, meterEnabled
+    uvec4 yuv1;   // swapUV, monitorEnabled, meterEnabled, the small image recoloured (DCP profile, Dehaze; film only)
+    vec4 localTone;  // rgb: camera colour -> luminance (Local tone's, else the detail's); w: Local tone on
 } fp;
+// X14U (Jan 1, from Paulo's 36a35cb6 and bb57d258): Local tone and film in this pass, both through a small linear image
+// of the frame. Variants:
+// VIDEO_FAST_FILM_LOW - makes that small image (lowOut): each of its pixels the RAW of a 4x4 (or 2x2) block around its
+//   centre binned per colour (no demosaic), lens shading and white balance as below;
+// (none) - the RAW -> YUV pass; with Local tone each pixel gets the gain that filter found on the small image (lowIn);
+// VIDEO_FAST_FILM - the same pass with the Spektrafilm engine's film of the small image (filmLow) in place of the tone
+//   LUT: each pixel the film's colour and tone with its own luminance detail.
+#if defined(VIDEO_FAST_FILM_LOW)
+layout(binding = 9, rgba16f) uniform writeonly image2D lowOut;
+#else
+// The small linear image, after the DCP profile (film only) and Local tone; alpha: the log2 luminance it had before.
+layout(binding = 8) uniform sampler2D lowIn;
+#if defined(VIDEO_FAST_FILM)
+layout(binding = 4) uniform sampler2D filmLow;  // the film frame, display-encoded RGBA16F
+#else
 layout(binding = 4) uniform sampler2D toneLut;  // n x (n * n), RGBA16F, linear filtering
+#endif
+#endif
 #if YUV_10BIT
 layout(std430, binding = 5) writeonly buffer EncoderBuffer { uint words[]; } dst;
 #else
@@ -60,6 +78,64 @@ vec3 fastWhiteBalance(vec3 camera) {
     return min(wb, vec3(fp.gains.w));
 }
 
+#if defined(VIDEO_FAST_FILM_LOW)
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 lowSize = imageSize(lowOut);
+    if (p.x >= lowSize.x || p.y >= lowSize.y) return;
+    vec2 scale = vec2(pc.outWidth, pc.outHeight) / vec2(lowSize);
+    int side = scale.x >= 3.0 ? 4 : 2;
+    vec2 source = vec2(pc.cropX, pc.cropY) + (vec2(p) + 0.5) * scale;
+    // An even origin keeps the CFA phase (the crop is even).
+    ivec2 origin = ivec2(source - 0.5 * float(side) + 0.5) & ~1;
+    vec3 sum = vec3(0.0);
+    vec3 count = vec3(0.0);
+    for (int y = 0; y < side; ++y) {
+        for (int x = 0; x < side; ++x) {
+            ivec2 q = videoMirrored(origin + ivec2(x, y));
+            int channel = videoChannelAbs(q);
+            int k = channel == 0 ? 0 : (channel == 3 ? 2 : 1);
+            sum[k] += videoRawAt(q, videoCodeAt(q));
+            count[k] += 1.0;
+        }
+    }
+    // One lens-shading gain per block (a grid step spans hundreds of pixels); green the mean of its two rows' channels.
+    ivec2 centre = origin + side / 2;
+    vec3 gain = 0.5 * (videoGainAt(centre) + videoGainAt(centre + ivec2(0, 1)));
+    vec3 wb = fastWhiteBalance(sum / max(count, vec3(1.0)) * gain);
+    // Alpha keeps the pixel's log2 luminance; the DCP profile and Local tone then edit this image in place and leave
+    // alpha alone, so the pass below has both sides of their gain.
+    imageStore(lowOut, p, vec4(wb, log2(max(dot(wb, fp.localTone.rgb), 1.0 / 65536.0))));
+}
+#else
+
+// The look's Local tone in this pass: its gain is brought back to full size by the four small pixels around, each
+// counting less the further its luminance is from the pixel's own, so an edge between shade and sun keeps the gain of
+// its own side.
+vec4 gToneGain, gToneLuma, gToneWeight;
+void toneCell(vec2 uv) {
+    if (fp.localTone.w <= 0.0) return;
+    vec2 size = vec2(textureSize(lowIn, 0));
+    vec2 at = uv * size - 0.5;
+    vec2 f = fract(at);
+    vec2 corner = (floor(at) + 1.0) / size;
+    vec4 after = textureGather(lowIn, corner, 0) * fp.localTone.r + textureGather(lowIn, corner, 1) * fp.localTone.g +
+                 textureGather(lowIn, corner, 2) * fp.localTone.b;
+    gToneLuma = textureGather(lowIn, corner, 3);
+    gToneGain = log2(max(after, vec4(1.0e-7))) - gToneLuma;
+    // The filter's floor: a pixel at or under it is black before and after.
+    gToneGain = mix(gToneGain, vec4(0.0), lessThanEqual(gToneLuma, vec4(-15.9)));
+    // textureGather's order: (0, 1), (1, 1), (1, 0), (0, 0).
+    gToneWeight = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+}
+float localToneEv(vec3 wb) {
+    vec4 d = gToneLuma - log2(max(dot(wb, fp.localTone.rgb), 1.0 / 65536.0));
+    vec4 w = gToneWeight * (exp2(-d * d) + 1.0e-3);
+    return dot(w, gToneGain) / max(dot(w, vec4(1.0)), 1.0e-6);
+}
+vec3 localTone(vec3 wb) { return fp.localTone.w > 0.0 ? wb * exp2(localToneEv(wb)) : wb; }
+
+#if !defined(VIDEO_FAST_FILM)
 vec3 fastTone(vec3 wb) {
     float n = fp.shaper.w;
     vec3 s = clamp((log2(wb + fp.shaper.x) - fp.shaper.y) * fp.shaper.z, 0.0, 1.0);
@@ -75,6 +151,7 @@ vec3 fastTone(vec3 wb) {
     vec3 b = textureLod(toneLut, vec2(uv.x, uv.y + k1 * n) * inv, 0.0).rgb;
     return clamp(mix(a, b, t), 0.0, 1.0);
 }
+#endif
 
 uint p010(float v, float offset, float range) { return uint(clamp(round(offset + range * v), 0.0, 1023.0)) << 6u; }
 uint u8(float v, float offset, float range) { return uint(clamp(round(offset + range * v), 0.0, 255.0)); }
@@ -87,6 +164,20 @@ void main() {
     if (outPixel.x >= int(pc.outWidth) || outPixel.y >= int(pc.outHeight)) return;
     ivec2 base = ivec2(pc.cropX, pc.cropY) + outPixel;
     videoLoadCellPlane(base);
+    vec2 cellUv = (vec2(outPixel) + 1.0) / vec2(pc.outWidth, pc.outHeight);
+    toneCell(cellUv);
+#ifdef VIDEO_FAST_FILM
+    // The film at this cell (linear light) and the luminance of the image the engine filmed there.
+    const vec3 kDetail = vec3(0.25, 0.5, 0.25);
+    vec3 filmLinear = pow(clamp(textureLod(filmLow, cellUv, 0.0).rgb, 0.0, 1.0), vec3(2.4));
+    // With a DCP profile or Dehaze the small image's colours are no longer the pixel's own: the detail is then the pixel
+    // against the small image as it was before them (alpha), and Local tone's edges are its gain at the pixel against the
+    // one the film already has.
+    bool edited = fp.yuv1.w != 0u;
+    vec4 low = textureLod(lowIn, cellUv, 0.0);
+    float filmedLuma = (edited ? exp2(low.a) : dot(max(low.rgb, vec3(0.0)), kDetail)) + 1.0e-4;
+    float filmedEv = edited && fp.localTone.w > 0.0 ? dot(gToneWeight, gToneGain) : 0.0;
+#endif
     float luma[4];
     vec3 sum = vec3(0.0);
     vec3 cameraSum = vec3(0.0);
@@ -95,7 +186,17 @@ void main() {
             ivec2 q = base + ivec2(dx, dy);
             vec3 camera = videoPixelRgb(dx, dy, videoCachedAt(q)) * videoGainAt(q);
             cameraSum += camera;
-            vec3 encoded = fastTone(fastWhiteBalance(camera));
+            vec3 toned = fastWhiteBalance(camera);
+#ifdef VIDEO_FAST_FILM
+            // The pixel's own luminance against the filmed image's: the detail, applied in linear light.
+            float own = dot(toned, fp.localTone.rgb);
+            if (!edited) own = dot(localTone(toned), kDetail);
+            else if (fp.localTone.w > 0.0) own *= exp2(localToneEv(toned) - filmedEv);
+            float detail = clamp((own + 1.0e-4) / filmedLuma, 0.25, 4.0);
+            vec3 encoded = pow(clamp(filmLinear * detail, 0.0, 1.0), vec3(1.0 / 2.4));
+#else
+            vec3 encoded = fastTone(localTone(toned));
+#endif
             luma[dy * 2 + dx] = dot(kLuma, encoded);
             sum += encoded;
         }
@@ -125,3 +226,4 @@ void main() {
     if (fp.yuv1.y != 0u) imageStore(monitorImage, cell, vec4(average, 1.0));
     if (fp.yuv1.z != 0u && ((cell.x | cell.y) & 1) == 0) imageStore(meterImage, cell >> 1, vec4(cameraSum * 0.25, 1.0));
 }
+#endif  // !VIDEO_FAST_FILM_LOW

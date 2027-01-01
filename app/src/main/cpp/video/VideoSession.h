@@ -120,6 +120,11 @@ class VideoSession final {
     }
     // The lens profile mirror (geometry::kLensMirror* bits) of those frames.
     void setLensMirror(uint32_t mirror) { lensMirror_ = mirror; }
+    // Film in video (VideoFilm): after start(), until stop().
+    void setFilm(std::shared_ptr<spektrafilm_native::SpektraFilm> engine, const spektrafilm_native::FilmLook& look,
+                 uint32_t fps) {
+        recorder_.setFilm(std::move(engine), look, fps);
+    }
     void setDcpProfile(color::DcpProfilePtr profile, float weight1) {
         dcpProfile_ = std::move(profile);
         dcpWeight1_ = weight1;

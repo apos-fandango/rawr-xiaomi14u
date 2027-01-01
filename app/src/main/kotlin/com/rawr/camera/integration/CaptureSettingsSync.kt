@@ -5,6 +5,9 @@ import com.rawr.camera.architecture.SetControlSurfaceStyle
 import com.rawr.camera.architecture.SyncToneControls
 import com.rawr.camera.model.CaptureMode
 import com.rawr.camera.settings.model.*
+import com.rawr.camera.video.filmShows
+import com.rawr.camera.video.forVideo
+import com.rawr.camera.video.toVideoImageSettings
 import com.rawr.camera.video.toViewfinderImageSettings
 import com.rawr.camera.video.VideoProfileFeature
 import com.rawr.camera.video.videoProfileAllows
@@ -106,22 +109,21 @@ internal class CaptureSettingsSync(
         syncSetting({ it.persistZslRingEnabled }) { previewCoordinator.setPersistZslRingEnabled(it) }
         syncSetting({ it.photoLensShadingEnabled }) { previewCoordinator.setLensShadingCorrectionEnabled(it) }
         // The viewfinder frames what the current mode saves.
-        syncSetting({
-            if (it.isVideo) it.videoDistortionCorrectionEnabled && it.videoProfileAllows(VideoProfileFeature.LensCorrection)
-            else it.distortionCorrectionEnabled
+        syncZoomed({ it, zoom ->
+            if (it.isVideo) it.toVideoImageSettings(zoom).distortionEnabled else it.distortionCorrectionEnabled
         }) {
             previewCoordinator.setDistortionCorrectionEnabled(it)
         }
         // Idle video uses RawPreview until recording supplies the monitor
         // image. Match its recovery switch to the recorder, including when
         // entering/leaving Video; photo recovery can alter LOG highlights.
-        syncSetting({
-            if (it.isVideo) it.videoHighlightEnabled && it.videoProfileAllows(VideoProfileFeature.Highlight) else it.photoHighlightEnabled
+        syncZoomed({ it, zoom ->
+            if (it.isVideo) it.toVideoImageSettings(zoom).highlightEnabled else it.photoHighlightEnabled
         }) {
             previewCoordinator.setHighlightReconstructionEnabled(it)
         }
         syncSetting({ it.videoProfileAllows(VideoProfileFeature.Dcp) }) { previewCoordinator.setVideoProfileDcp(it) }
-        syncSetting({ it.toViewfinderImageSettings() }) {
+        syncZoomed({ it, zoom -> it.toViewfinderImageSettings(zoom) }) {
             previewCoordinator.setVideoImageSettings(it)
             // FCC and defringe are part of the prewarmed pipeline.
             prewarmVideo()
@@ -150,10 +152,10 @@ internal class CaptureSettingsSync(
         syncSetting({ it.renderProfileSyncKey() }) { (profile, id, _) ->
             previewCoordinator.setColorRenderProfile(profile, id)
         }
-        // Film simulation is a photo look; the Video viewfinder must not apply it.
-        syncSetting({ it.filmOn() && !it.isVideo }) { previewCoordinator.setFilmSim(it) }
+        // X14U (Jan 1): film in video too, where it is recorded (videoFilmOff says where not).
+        syncZoomed({ it, zoom -> it.filmShows(zoom) }) { previewCoordinator.setFilmSim(it) }
         syncSetting({ it.viewfinderDivisor }) { previewCoordinator.setViewfinderDivisor(it) }
-        syncSetting({ it.filmValues() }) { look ->
+        syncSetting({ if (it.isVideo) it.filmValues().forVideo() else it.filmValues() }) { look ->
             previewCoordinator.setFilmSimLook(look.toFloatArray(), look.toIntArray())
         }
         syncSetting({ it.peakingSensitivityId }) { id ->
@@ -179,6 +181,16 @@ internal class CaptureSettingsSync(
 
     private fun <T> syncSetting(select: (SettingsValues) -> T, apply: suspend (T) -> Unit) {
         syncStream(values.map(select).distinctUntilChanged(), apply)
+    }
+
+    /** A setting that also depends on Video's digital focal length, which is the capture screen's. */
+    private fun <T> syncZoomed(select: (SettingsValues, Float) -> T, apply: suspend (T) -> Unit) {
+        syncStream(
+            kotlinx.coroutines.flow.combine(
+                values, controller.state.map { it.videoCrop.digitalZoom }.distinctUntilChanged(), select
+            ).distinctUntilChanged(),
+            apply
+        )
     }
 
     private fun <T> syncStream(source: Flow<T>, apply: suspend (T) -> Unit) {

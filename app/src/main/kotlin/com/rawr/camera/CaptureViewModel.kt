@@ -70,6 +70,7 @@ import com.rawr.camera.settings.model.storedValue
 import com.rawr.camera.settings.preferences.SettingsPreferencesStore
 import com.rawr.camera.storage.GalleryMediaStore
 import com.rawr.camera.video.VideoResolutionMode
+import com.rawr.camera.video.forVideo
 import com.rawr.camera.video.toVideoImageSettings
 import com.rawr.camera.video.videoProfileAllows
 import java.util.concurrent.atomic.AtomicLong
@@ -148,7 +149,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         levelSensor.setActive(active)
         powerMonitor.setActive(active)
     }
-    fun videoImageSettings(): com.rawr.camera.video.VideoImageSettings = latestSettings.toVideoImageSettings()
+    fun videoImageSettings(): com.rawr.camera.video.VideoImageSettings =
+        latestSettings.toVideoImageSettings(controller.state.value.videoCrop.digitalZoom)
     fun videoEncoderConfig(): com.rawr.camera.settings.model.VideoEncoderConfig = latestSettings.videoEncoder.sanitized()
     /** Microphone setup for the video-mode meter; follows Settings edits. */
     val videoAudioInput: StateFlow<com.rawr.camera.video.VideoAudioInput> = settingsEditor.state
@@ -1623,7 +1625,8 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         mutableFilmSimQuick.value = next.toFilmSimQuickState()
-        previewCoordinator.setFilmSimLook(next.filmValues().toFloatArray(), next.filmValues().toIntArray())
+        val shown = next.filmValues().let { if (next.isVideo) it.forVideo() else it }
+        previewCoordinator.setFilmSimLook(shown.toFloatArray(), shown.toIntArray())
     }
 
     /** Rail edits go through settings; CaptureSettingsSync projects them onto the preview and stills. */

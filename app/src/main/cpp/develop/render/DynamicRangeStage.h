@@ -2,6 +2,7 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <mutex>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -45,6 +46,7 @@ struct DynamicRangeTargets {
     std::uint32_t width = 0, height = 0;
     rawr::local_tone::ImageRef first;   // measured and receives the result (the scene-linear / HDR image)
     rawr::local_tone::ImageRef second;  // optional distinct copy (the SDR display copy): same gain / transmission
+    rawr::local_tone::LlfStats seed;    // used while the slot has none of its own (a recording's first frames)
 };
 
 struct DynamicRangeRecord {
@@ -55,6 +57,25 @@ struct DynamicRangeRecord {
     rawr::local_tone::LlfStats stats;  // the statistics the applied plan came from
     rawr::local_tone::LlfPlan plan;
 };
+
+// The viewfinder's last statistics, for a recording's first frames (Paulo's bb57d258): each slot applies its previous
+// frame's plan, so the first three came out without Local tone. Invalid while Local tone is off.
+class ViewfinderToneStats final {
+   public:
+    void store(const rawr::local_tone::LlfStats& stats) noexcept {
+        std::lock_guard<std::mutex> lock(mutex_);
+        stats_ = stats;
+    }
+    rawr::local_tone::LlfStats load() const noexcept {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return stats_;
+    }
+
+   private:
+    mutable std::mutex mutex_;
+    rawr::local_tone::LlfStats stats_{};
+};
+inline ViewfinderToneStats viewfinderToneStats;
 
 class DynamicRangeStage final {
    public:

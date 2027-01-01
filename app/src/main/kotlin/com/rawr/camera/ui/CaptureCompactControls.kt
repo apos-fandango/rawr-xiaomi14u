@@ -107,7 +107,7 @@ private fun CompactStripStack(
         // Exactly one render owner is surfaced: Film Sim's preset/look strip
         // when ON, otherwise the regular tonemap profile/PARAMS strip. Both
         // share the same strip language and the same bottom slot geometry.
-        // Video mode always shows the tonemap strip (film controls hidden).
+        // LOG video always shows the tonemap strip (film stays out of it).
         if (state.filmSimEnabled && filmQuick != null && !forceTonemapStrip) {
             FilmStrip(
                 quick = filmQuick,

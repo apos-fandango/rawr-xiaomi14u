@@ -55,7 +55,13 @@ void VideoSession::releaseProcessing() noexcept {
     if (!ready()) resources_.release();
 }
 void VideoSession::updateRenderLut(const rawrcam::tonemap_integration::RenderTransformLut* lut) { resources_.updateRenderLut(lut, ready()); }
-void VideoSession::stop() noexcept { output_.stop(); }
+void VideoSession::stop() noexcept {
+    output_.stop();
+    if (recorder_.filmSet()) {
+        (void)context_.waitIdle();  // the last frames may still run the engine
+        recorder_.setFilm(nullptr, {}, 0);
+    }
+}
 bool VideoSession::acquire(uint32_t slot, uint32_t* index) { return output_.acquire(slot, index); }
 VkResult VideoSession::present(VkQueue queue, uint32_t slot, uint32_t index, uint64_t presentTimeNs) {
     return output_.present(queue, slot, index, presentTimeNs);

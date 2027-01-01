@@ -98,7 +98,7 @@ internal fun PhysicalCaptureLayout(
                         .align(Alignment.TopCenter),
                     slotFrame = photoFrame,
                     forceCompact = isVideo,
-                    forceTonemapStrip = isVideo,
+                    forceTonemapStrip = isVideo && state.videoLogEnabled,
                     filmQuick = filmQuick,
                     onFilmEvent = onFilmEvent,
                     quick = quick.copy(locked = isVideo && videoLocked),

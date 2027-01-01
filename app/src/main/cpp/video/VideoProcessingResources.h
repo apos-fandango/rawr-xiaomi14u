@@ -63,6 +63,9 @@ class VideoProcessingResources final {
         std::unique_ptr<VideoDemosaic> demosaic;
         // utalpt's one-pass fast path (RAW -> encoder YUV) and the RGBA16F tonemap that bakes its LUT.
         std::unique_ptr<tonemap::TonemapEngine> fastBake;
+        // After fastBake: destroyed first. Keeps it in step with the look (a look changed after it was built did not
+        // reach the file).
+        std::unique_ptr<rawrcam::tonemap_integration::LookEngineSync> fastLookSync;
         std::unique_ptr<VideoFastPath> fast;
         bool fastForced = false;  // debug.rawr.enc_fast 1: fast path at any frame rate
         std::array<std::unique_ptr<rawr::post::PostDemosaicProcessor>, rawrcam::imaging::kRealtimeFramesInFlight>
@@ -114,6 +117,7 @@ class VideoProcessingResources final {
     std::optional<rawrcam::tonemap_integration::LookSpec> requestedLook_;
     std::unique_ptr<VideoDemosaic> demosaic_;
     std::unique_ptr<tonemap::TonemapEngine> fastBake_;
+    std::unique_ptr<rawrcam::tonemap_integration::LookEngineSync> fastLookSync_;
     std::unique_ptr<VideoFastPath> fast_;
     bool fastLogged_ = false;
     bool fastForced_ = false;
@@ -136,6 +140,9 @@ class VideoProcessingResources final {
     uint64_t monitorSamples_ = 0;
     std::array<bool, rawrcam::imaging::kRealtimeFramesInFlight> stagePending_{};
     std::array<double, kStageCount> stageSumMs_{};
+    // The slot's last collected frame: its tone stage (the film, when it ran) and its total (VideoFilm's governor).
+    std::array<double, rawrcam::imaging::kRealtimeFramesInFlight> lastToneMs_{}, lastTotalMs_{};
+    std::array<bool, rawrcam::imaging::kRealtimeFramesInFlight> lastFresh_{};
     uint64_t stageSamples_ = 0;
     rawrcam::diagnostics::RecentPeak totalPeak_;
     double timestampPeriodNs_ = 1.0;
