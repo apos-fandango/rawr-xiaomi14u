@@ -178,6 +178,8 @@ struct RenderedStillContext {
     // lensFrameOrigin + (p + 0.5) * lensFrameScale - 0.5.
     std::array<float, 2> lensFrameOrigin{0.0f, 0.0f};
     float lensFrameScale = 1.0f;
+    // X14U: image pixels per raw pixel: above 1 with Rexolution, zoomed or whole frame (lensFrameScale stays 1 for a whole frame).
+    float rawPixelScale = 1.0f;
     // Lens profile mirror (geometry::kLensMirror* bits), after undistort.
     uint32_t lensMirror = 0;
     // UltraHDR gain map (GPU-direct, still-capture only). When enabled, the

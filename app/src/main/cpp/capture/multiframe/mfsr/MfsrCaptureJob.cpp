@@ -1479,6 +1479,7 @@ void MfsrCaptureJob::runStages(Published& published) {
                     job->referenceMetadata, mergedJpeg.develop.lensShadingCorrectionEnabled);
                 // X14U: a refined zoom is a part of the frame: the shading of that part, and the lens calibration placed in it.
                 const bool refinedZoom = superRes && superResWindow;
+                if (superRes) renderedContext.rawPixelScale = float(superResGrid.scale);
                 if (refinedZoom)
                     renderedContext.lensShading =
                         shadingInWindow(renderedContext.lensShading, superResGrid, ctx.rawWidth, ctx.rawHeight);
