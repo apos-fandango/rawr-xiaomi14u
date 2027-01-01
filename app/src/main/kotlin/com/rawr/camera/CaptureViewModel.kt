@@ -35,6 +35,7 @@ import com.rawr.camera.settings.architecture.SetFilmSimFlag
 import com.rawr.camera.settings.architecture.SetFilmSimNumericValue
 import com.rawr.camera.settings.architecture.capturePreferences
 import com.rawr.camera.settings.architecture.editActiveProfileTone
+import com.rawr.camera.settings.architecture.openedIn
 import com.rawr.camera.settings.architecture.withAgxDefault
 import com.rawr.camera.settings.architecture.withAgxValue
 import com.rawr.camera.settings.architecture.withCapturePreferenceChanges
@@ -109,6 +110,11 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     val previewCoordinator = RawPreviewCoordinator(application)
     private val settingsDefaults = SettingsCatalog.initialState().values
     private val settingsEditor = SettingsPreferencesStore.editor(application, settingsDefaults)
+    init {
+        // Paulo (Rawr 17U): opened from cold as Android's camera (CameraIntentActivity), the screen starts in Photo, so the switch in
+        // MainActivity.onResume changed nothing and a saved Video, read a moment later, came back. The saved mode gets the asked one.
+        CameraIntentRequest.mode?.let { mode -> settingsEditor.update { it.openedIn(mode) } }
+    }
 
     /** X14U: what the camera and captures use: global settings with the active lens's overrides applied. */
     private val latestSettings: SettingsValues get() = settingsEditor.state.value.withLensOverrides(runAs = shotRunsAsLens)

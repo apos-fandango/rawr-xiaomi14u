@@ -93,6 +93,10 @@ internal fun SettingsValues.withCapturePreferenceChanges(
     selfTimer = if (before.selfTimer != after.selfTimer) after.selfTimer else selfTimer
 ).let { if (before.filmSimEnabled != after.filmSimEnabled) it.withFilmOn(after.filmSimEnabled) else it }
 
+/** Opened in [mode] by Android (a camera shortcut), whatever mode was used last. */
+internal fun SettingsValues.openedIn(mode: com.rawr.camera.model.CaptureMode): SettingsValues =
+    if (captureModeForId(captureModeId) == mode) this else copy(captureModeId = mode.persistedId())
+
 internal fun SettingsValues.capturePreferences() = com.rawr.camera.architecture.RestoreCapturePreferences(
     jpegEnabled = jpegEnabled,
     dngEnabled = dngEnabled,
