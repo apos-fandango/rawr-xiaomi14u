@@ -37,6 +37,7 @@ import com.rawr.camera.settings.model.savingActiveLook
 import com.rawr.camera.settings.model.savingLookAsNew
 import com.rawr.camera.settings.model.selectingLook
 import com.rawr.camera.settings.ui.LookConfirmDialog
+
 import com.rawr.camera.settings.ui.LookNameDialog
 import com.rawr.camera.ui.CaptureColors
 import com.rawr.camera.ui.LocalCaptureHaptics
