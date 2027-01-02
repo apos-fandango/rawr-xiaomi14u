@@ -1084,14 +1084,14 @@ private fun ExportsView(burst: BurstInfo, exports: List<BurstExports.Export>, la
 }
 
 @Composable
-private fun Badge(text: String, color: Color = CaptureColors.Accent) {
+internal fun Badge(text: String, color: Color = CaptureColors.Accent) {
     Text(text, color = color, fontSize = 10.sp, letterSpacing = 1.sp, fontFamily = Mono,
         modifier = Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
 }
 
 /** A bar item: a symbol over its label (accent when it's the open one). */
 @Composable
-private fun BarItem(symbol: String, label: String, accent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun BarItem(symbol: String, label: String, accent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val tint = when {
         !enabled -> Color.White.copy(alpha = .3f)
         accent -> CaptureColors.Accent
@@ -1435,7 +1435,7 @@ private fun LegendKey(color: Color, label: String, narrow: Boolean = false) {
  * Snapseed…). The frame lives in Rawr's private storage, so it's lent read-only through a content link
  * (FileProvider, res/xml/shared_file_paths.xml). False when the file can't be shared.
  */
-private fun developWith(context: Context, dng: java.io.File): Boolean {
+internal fun developWith(context: Context, dng: java.io.File): Boolean {
     val uri = runCatching {
         androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", dng)
     }.getOrNull() ?: return false

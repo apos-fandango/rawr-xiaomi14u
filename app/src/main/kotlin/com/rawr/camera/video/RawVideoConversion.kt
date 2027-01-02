@@ -14,7 +14,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.MediaStore
-import android.provider.OpenableColumns
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.rawr.camera.BuildConfig
@@ -79,34 +78,47 @@ object RawVideoConversion {
         } ?: emptyList()
     }.getOrDefault(emptyList())
 
-    fun clipFromUri(context: Context, uri: Uri): Clip {
-        var name = "clip.rraw"
-        var size = 0L
-        runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null,
-                null)?.use { c -> if (c.moveToFirst()) { name = c.getString(0) ?: name; size = c.getLong(1) } }
-        }
-        return Clip(uri, name, size)
-    }
+    /** Where a clip's DNGs go. */
+    fun dngFolder(clip: Clip) = "$FOLDER/${clip.name.removeSuffix(".rraw")}_CinemaDNG/"
 
-    @Synchronized fun start(context: Context, clip: Clip) {
-        if (stateFlow.value.running) return
+    /** How many DNGs a clip's folder holds. */
+    fun dngs(context: Context, clip: Clip): Int = runCatching {
+        context.contentResolver.query(MediaStore.Files.getContentUri("external"), arrayOf(MediaStore.Files.FileColumns._ID),
+            "${MediaStore.Files.FileColumns.RELATIVE_PATH} = ? AND ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?",
+            arrayOf(dngFolder(clip), "%.dng"), null)?.use { it.count }
+    }.getOrNull() ?: 0
+
+    /** What a conversion did; [complete]: every frame (and the sound) is there. */
+    private class Outcome(val message: String, val complete: Boolean)
+
+    /** [deleteAfter]: the .rraw goes once every DNG is written. False when another conversion is running. */
+    @Synchronized fun start(context: Context, clip: Clip, deleteAfter: Boolean = false): Boolean {
+        if (stateFlow.value.running) return false
         val app = context.applicationContext
         val lj92 = compressed(app)
         cancelled.set(false)
         stateFlow.value = State(running = true, clip = clip.name, message = "Opening")
         RawVideoConvertService.start(app)
         worker = Thread({
-            val result = runCatching { convert(app, clip, lj92) }
-            stateFlow.value = stateFlow.value.copy(running = false, message = result.fold(
-                { it }, { "Failed: ${it.message}" }))
+            val message = runCatching {
+                val outcome = convert(app, clip, lj92)
+                if (!deleteAfter || !outcome.complete) outcome.message
+                else if (RawClips.delete(app, listOf(clip)) == 1) "${outcome.message}, RAW clip deleted"
+                else "${outcome.message}, RAW clip kept"
+            }.getOrElse { "Couldn't convert: ${it.message}" }
+            android.util.Log.i("RawrRawVideo", "RAW_VIDEO_CONVERT ${clip.name} deleteAfter=$deleteAfter: $message")
+            stateFlow.value = stateFlow.value.copy(running = false, message = message)
             RawVideoConvertService.stop(app)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_LONG).show()
+            }
         }, "RawVideoConvert").apply { start() }
+        return true
     }
 
     fun cancel() = cancelled.set(true)
 
-    private fun convert(context: Context, clip: Clip, lj92: Boolean): String {
+    private fun convert(context: Context, clip: Clip, lj92: Boolean): Outcome {
         val resolver = context.contentResolver
         val fd = requireNotNull(resolver.openFileDescriptor(clip.uri, "r")) { "Cannot open ${clip.name}" }.detachFd()
         val handle = RawVideoConvertNative.nativeOpen(fd)
@@ -119,7 +131,11 @@ object RawVideoConversion {
             val frames = timeline.optInt("outputs", info.optInt("frames"))
             val filled = timeline.optInt("filled")
             val base = clip.name.removeSuffix(".rraw")
-            val folder = "$FOLDER/${base}_CinemaDNG/"
+            val folder = dngFolder(clip)
+            // A conversion before this one (stopped, or with the other kind of DNG): replaced, not added to.
+            runCatching {
+                resolver.delete(MediaStore.Files.getContentUri("external"), "${MediaStore.Files.FileColumns.RELATIVE_PATH} = ?", arrayOf(folder))
+            }
             stateFlow.value = stateFlow.value.copy(total = frames, message = "Converting")
             // Keeps the DNGs out of the gallery.
             runCatching { create(context, folder, ".nomedia")?.let { u -> resolver.openOutputStream(u)?.close() } }
@@ -149,7 +165,7 @@ object RawVideoConversion {
             }
             threads.forEach { it.join() }
             firstError[0]?.let { error(it) }
-            if (cancelled.get()) return "Cancelled at ${done.get()} of $frames frames"
+            if (cancelled.get()) return Outcome("Stopped at ${done.get()} of $frames frames", false)
             var wav = ""
             if (info.optLong("audioBytes") > 0) {
                 wav = runCatching {
@@ -159,10 +175,11 @@ object RawVideoConversion {
                     }
                 }.fold({ if (it.isEmpty()) " + WAV" else " (WAV failed: $it)" }, { " (WAV failed: ${it.message})" })
             }
-            val truncated = if (info.optBoolean("truncated")) " (the recording ended early: its whole frames)" else ""
-            val fill = if (filled > 0) " ($filled missed frames filled with the one before, camera at " +
-                "%.1f fps)".format(timeline.optDouble("measuredFps")) else ""
-            return "$frames DNGs$fill$wav in $folder$truncated"
+            android.util.Log.i("RawrRawVideo", "RAW_VIDEO_CONVERTED frames=$frames filled=$filled " +
+                "cameraFps=${timeline.optDouble("measuredFps")} truncated=${info.optBoolean("truncated")} wav=$wav")
+            val written = dngs(context, clip)
+            return Outcome(if (written < frames) "$written of $frames DNGs saved" else "$frames DNGs$wav saved",
+                written >= frames && !wav.contains("failed"))
         } finally {
             RawVideoConvertNative.nativeClose(handle)
         }

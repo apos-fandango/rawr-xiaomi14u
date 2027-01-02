@@ -208,6 +208,10 @@ class MainActivity : ComponentActivity() {
             val night by captureViewModel.night.collectAsStateWithLifecycle()
             val captureModeNow by androidx.compose.runtime.remember { captureViewModel.controller.state.map { it.captureMode } }
                 .collectAsStateWithLifecycle(CaptureMode.Photo)
+            val rawVideoOn by com.rawr.camera.video.RawVideoSettings.on.collectAsStateWithLifecycle()
+            val latestRawClip by captureViewModel.latestRawClip.collectAsStateWithLifecycle()
+            val rawClips = rawVideoOn && captureModeNow == CaptureMode.Video
+            androidx.compose.runtime.LaunchedEffect(rawClips) { if (rawClips) captureViewModel.refreshLatestRawClip() }
             // Dec 11: timed runs live in Burst, whose thumbnail already shows the last burst or timed run.
             val timedThumb = false
             androidx.compose.runtime.LaunchedEffect(timedThumb) { if (timedThumb) captureViewModel.refreshLatestGalleryImage() }
@@ -252,9 +256,11 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     // Burst: the last burst (its cover) and the burst viewer; other modes the last photo.
-                    latestImageUri = if (burst || timedThumb) latestBurst else latestGalleryImage,
+                    // Video with RAW video on: the last RAW clip and their own screen (Jan 2, user).
+                    latestImageUri = if (rawClips) latestRawClip else if (burst || timedThumb) latestBurst else latestGalleryImage,
                     onOpenLatestImage = {
-                        if (burst || timedThumb) startActivity(com.rawr.camera.burst.BurstViewerActivity.intent(this@MainActivity,
+                        if (rawClips) startActivity(com.rawr.camera.video.RawClipsActivity.intent(this@MainActivity))
+                        else if (burst || timedThumb) startActivity(com.rawr.camera.burst.BurstViewerActivity.intent(this@MainActivity,
                             captureViewModel.latestBurstFolder))
                         // No Rawr photo to show (none yet, or all in the trash): the phone's gallery app (from utalpt
                         // dd748e6b by Paulo Gonçalves).

@@ -63,6 +63,11 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
             android:label="Bursts" />
+        <activity
+            android:name=".video.RawClipsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:label="RAW videos" />
         <service android:name=".video.RawVideoConvertService" android:exported="false" android:foregroundServiceType="dataSync|mediaProcessing" />
         <service android:name=".burst.BurstJobService" android:exported="false" android:foregroundServiceType="dataSync|mediaProcessing" />
         <service android:name=".renderer.library.DngConvertService" android:exported="false" android:foregroundServiceType="dataSync|mediaProcessing" />

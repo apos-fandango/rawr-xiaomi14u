@@ -285,7 +285,8 @@ object HelpEntries {
         e("raw-video", HelpTopic.Video, "RAW video", listOf("VIDEO"), listOf(
             "In testing. Records what the sensor sees instead of a finished video: every frame, compressed without loss, with the sound. Looks, film, LOG, zoom and stabilisation aren't in the file; you grade it afterwards. Pick OPEN in the size menu for the whole 4:3 sensor.",
             "Files are very large, about 15 GB a minute at 30 fps on the 1x. They are saved as .rraw in Documents/Rawr RAW. Recording stops by itself, and the clip is kept, when the storage is nearly full.",
-            "To edit a clip, convert it to CinemaDNG below the switch: a folder with a DNG for each frame and the sound as a WAV, for DaVinci Resolve and similar apps."
+            "While it's on, the gallery button in Video opens your RAW videos. There you play them (without sound), develop a single frame, convert a clip or delete it; hold one in the list to select several.",
+            "To edit a clip, convert it to CinemaDNG: a folder with a DNG for each frame and the sound as a WAV, for DaVinci Resolve and similar apps. Convert can delete the .rraw afterwards. Deleting a clip leaves its DNG folder alone."
         ), "Settings → Video Encoder → RAW Video.", listOf("raw", "rraw", "cinemadng", "dng", "davinci", "resolve", "grading", "lossless"), SettingsSection.VideoEncoder),
         e("realtime-profiles", HelpTopic.Video, "Real-time profiles", listOf("VIDEO"), listOf(
             "Each video mode lists which processing runs while recording. Fewer features keep heavy modes (4K60, Open Gate) smooth; with all off they use the fast one-pass path."

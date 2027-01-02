@@ -304,18 +304,9 @@ private fun VideoProfilesGroup(state: SettingsUiState, dispatch: SettingsDispatc
 private fun RawVideoGroup() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val on by com.rawr.camera.video.RawVideoSettings.on.collectAsState()
-    val conversion = com.rawr.camera.video.RawVideoConversion
-    val state by conversion.state.collectAsState()
-    var lj92 by remember { androidx.compose.runtime.mutableStateOf(conversion.compressed(context)) }
-    // Off the main thread: the media query can take seconds after large recordings.
-    val clips by androidx.compose.runtime.produceState(
-        initialValue = emptyList<com.rawr.camera.video.RawVideoConversion.Clip>(), state.running
-    ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { conversion.clips(context).take(12) }
-    }
     SettingsGroup(
         title = "RAW Video",
-        description = "In testing. The sensor's own frames, losslessly compressed: one .rraw file in Documents/Rawr RAW, about 15 GB a minute at 30 fps. Looks, film, LOG and stabilisation aren't in it. Convert a clip to CinemaDNG to edit it."
+        description = "In testing. The sensor's own frames, losslessly compressed: one .rraw file in Documents/Rawr RAW, about 15 GB a minute at 30 fps. Looks, film, LOG and stabilisation aren't in it."
     ) {
         SettingsSwitchRow(
             title = "Record RAW",
@@ -324,25 +315,8 @@ private fun RawVideoGroup() {
             testTag = "raw_video_on"
         ) { com.rawr.camera.video.RawVideoSettings.set(it) }
         SettingDivider()
-        SettingsSwitchRow(
-            title = "Compressed CinemaDNG",
-            checked = lj92,
-            supportingText = "Opens in DaVinci Resolve and Adobe apps. Off: about 2.5 times larger, for apps that can't read it.",
-            testTag = "raw_video_lj92"
-        ) { lj92 = it; conversion.setCompressed(context, it) }
-        if (state.running) {
-            SettingDivider()
-            SettingsRow("Converting", value = if (state.total > 0) "${state.done} of ${state.total}, tap to cancel" else state.message,
-                onClick = { conversion.cancel() })
-        } else if (state.message.isNotEmpty()) {
-            SettingDivider()
-            SettingsRow("Last conversion", supportingText = state.message)
-        }
-        clips.forEach { clip ->
-            SettingDivider()
-            SettingsRow(clip.name, value = "%.1f GB, convert".format(java.util.Locale.US, clip.bytes / 1e9), enabled = !state.running,
-                onClick = { conversion.start(context, clip) })
-        }
+        SettingsRow("RAW videos", value = "Open", supportingText = "Play, convert to CinemaDNG or delete them. The gallery button in Video opens them too while this is on.",
+            onClick = { context.startActivity(com.rawr.camera.video.RawClipsActivity.intent(context)) })
     }
 }
 

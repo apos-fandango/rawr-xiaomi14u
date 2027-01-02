@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Files Rawr lends to another app for one open (read-only content links): burst frames for Develop with. -->
+<!-- Files Rawr lends to another app for one open (read-only content links): burst and RAW video frames for Develop with. -->
 <paths>
     <files-path name="burst" path="burst_frames/" />
+    <files-path name="raw" path="raw_frames/" />
 </paths>

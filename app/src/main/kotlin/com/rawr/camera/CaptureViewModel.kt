@@ -267,6 +267,17 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     @Volatile var latestBurstFolder: String? = null
         private set
 
+    /** Video with RAW video on: the last RAW clip's picture on the gallery button (null: none yet). */
+    private val latestRawClipFlow = kotlinx.coroutines.flow.MutableStateFlow<Uri?>(null)
+    val latestRawClip: StateFlow<Uri?> = latestRawClipFlow
+    fun refreshLatestRawClip() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val app = getApplication<Application>()
+            latestRawClipFlow.value = com.rawr.camera.video.RawVideoConversion.clips(app).firstOrNull()
+                ?.let { com.rawr.camera.video.RawClips.thumbnail(app, it) }?.let(Uri::fromFile)
+        }
+    }
+
     /** The gallery button takes files: a frame inside a long burst shows as a small JPEG of it. */
     private fun burstThumbnail(cover: java.io.File): Uri? =
         (if (cover is com.rawr.camera.burst.PackedFrame) com.rawr.camera.burst.LongBurst.cover(getApplication(), cover) else cover)
@@ -1237,6 +1248,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope.launch {
                 kotlinx.coroutines.delay(600)
                 refreshLatestGalleryImage()
+                if (com.rawr.camera.video.RawVideoSettings.on.value) refreshLatestRawClip()
             }
             if (recordingOptions.inspectOutput) {
                 recordingOptions = recordingOptions.copy(inspectOutput = false)
@@ -1587,6 +1599,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         }
         // Back from the burst viewer (bursts deleted there): the burst thumbnail and its count follow the library.
         // With the timed burst on, the thumbnail shows the last run the same way.
+        if (com.rawr.camera.video.RawVideoSettings.on.value && controller.state.value.captureMode == CaptureMode.Video) refreshLatestRawClip()
         if (burstFlow.value || com.rawr.camera.burst.TimedBurstSettings.values.value.enabled) viewModelScope.launch(Dispatchers.IO) {
             val latest = com.rawr.camera.burst.BurstStore.latest(getApplication())
             latestBurstFolder = latest?.folder

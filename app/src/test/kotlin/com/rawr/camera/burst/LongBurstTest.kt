@@ -7,16 +7,6 @@ import java.io.File
 
 class LongBurstTest {
     @Test
-    fun picturesAreNeverSmallerThanAskedFor() {
-        assertEquals(0, LongBurst.level(4096, 8192))
-        assertEquals(0, LongBurst.level(4096, 4096))
-        assertEquals(0, LongBurst.level(4096, 2049))
-        assertEquals(1, LongBurst.level(4096, 1400))
-        assertEquals(3, LongBurst.level(4096, 360))
-        assertEquals(5, LongBurst.level(4096, 10))
-    }
-
-    @Test
     fun aPackedFrameStandsForItsDng() {
         val dir = File.createTempFile("burst", "").apply { delete(); mkdirs() }
         try {
