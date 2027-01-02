@@ -61,6 +61,7 @@ class RawFrameIngress final {
         uint64_t lastTimestampNs = 0;
     };
     ReaderStats readerStats_;
+    uint32_t rawVideoViewfinderSkip_ = 0;  // X14U: RAW video above 30 fps, the viewfinder at half rate
     FrameCallback frameCallback_;
     Diagnostic diagnostic_;
     Diagnostic pipelineAudit_;

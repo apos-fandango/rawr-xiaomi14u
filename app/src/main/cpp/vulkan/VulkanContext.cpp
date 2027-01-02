@@ -1,4 +1,5 @@
 #include "VulkanContext.h"
+#include "SharedComputeDevice.h"
 
 #include <cstring>
 #include <iterator>
@@ -226,6 +227,13 @@ void VulkanContext::createDeviceForSurface(VkSurfaceKHR surface) {
         hasMultiframeQueue_ = mfQueue_ != VK_NULL_HANDLE;
     }
     mfLowPriority_ = hasMultiframeQueue_ && queuePolicy.stillQueueLowPriority();
+    // X14U (Jan 2, from Paulo's 17U fork): lend the viewfinder's device (not the offline renderer's) to RAW video's GPU
+    // encoder.
+    if (surface != VK_NULL_HANDLE) {
+        SharedComputeDevice::instance().publish(
+            {physical_, device_, queueFamily_, hasMultiframeQueue_ ? mfQueue_ : queue_,
+             hasMultiframeQueue_ ? &multiframeSubmission_.mutex() : &primarySubmission_.mutex()});
+    }
     __android_log_print(ANDROID_LOG_INFO, "RawrCamNative",
                         "GPU_QUEUE_POLICY vendor=0x%x queues=%u previewPriority=%.1f stillPriority=%.1f",
                         properties.vendorID, createdQueues, queuePolicy.priorities[0], queuePolicy.priorities[1]);
@@ -282,6 +290,7 @@ VkResult VulkanContext::waitIdle() const {
 }
 
 void VulkanContext::destroyDevice() {
+    if (device_ != VK_NULL_HANDLE) SharedComputeDevice::instance().withdraw(device_);
     dispatch::releasePipelineCache(device_);
     if (device_ != VK_NULL_HANDLE) vkDestroyDevice(device_, nullptr);
     device_ = VK_NULL_HANDLE;

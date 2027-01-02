@@ -10,6 +10,10 @@
 
 #include "imaging/FrameLimits.h"
 
+#ifdef __ANDROID__
+#include "video/RawVideoWriter.h"
+#endif
+
 namespace rawrcam::imaging {
 namespace {
 constexpr const char* kTag = "RawrCamNative";
@@ -161,6 +165,18 @@ void RawFrameIngress::drainLocked(AImageReader* reader) {
         }
 
         recordReaderStats(static_cast<uint64_t>(timestamp));
+#ifdef __ANDROID__  // the host reader test builds this file without the writer
+        // X14U (Jan 2, from Paulo's 17U fork): RAW video copies every frame here, in sensor order, before the viewfinder
+        // takes it; above 30 fps the viewfinder takes every other frame (half its GPU and memory work).
+        if (auto& writer = video::RawVideoWriter::instance(); writer.active()) {
+            writer.offerFrame(image, ahb, fenceFd, timestamp);
+            if (writer.viewfinderEvery() > 1 && (rawVideoViewfinderSkip_++ % writer.viewfinderEvery()) != 0u) {
+                if (fenceFd >= 0) close(fenceFd);
+                AImage_delete(image);
+                continue;
+            }
+        }
+#endif
         if (frameCallback_) {
             frameCallback_(AcquiredRawFrame{image, ahb, fenceFd, static_cast<uint64_t>(timestamp), generation_});
         } else {

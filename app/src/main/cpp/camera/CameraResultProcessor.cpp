@@ -10,6 +10,10 @@
 #include "metadata/CameraMetadataReader.h"
 #include "metadata/MetadataDiagnostics.h"
 
+#ifdef __ANDROID__
+#include "video/RawVideoWriter.h"
+#endif
+
 namespace rawrcam::camera {
 void CameraResultProcessor::reset() {
     resultState_.reset();
@@ -125,6 +129,21 @@ CameraResultActions CameraResultProcessor::process(const CameraRequest* requestC
         if (metadataLogCount_ < 3) diag("FRAME_METADATA_REJECT error=" + error);
         return actions;
     }
+#ifdef __ANDROID__
+    // X14U (Jan 2, from Paulo's 17U fork): RAW video keeps each frame's levels and colour with the frame (the DNGs' tags).
+    if (video::RawVideoWriter::instance().active()) {
+        std::array<float, 3> neutral = frame->neutralColorPoint;
+        if (!frame->hasNeutralColorPoint) {
+            const auto& g = frame->colorCorrectionGainsRggb;
+            const float green = 0.5f * (g[1] + g[2]);
+            neutral = {g[0] > 0 ? green / g[0] : 0.0f, 1.0f, g[3] > 0 ? green / g[3] : 0.0f};
+        }
+        video::RawVideoWriter::instance().offerMeta(int64_t(frame->timestampNs), frame->blackLevelPhysicalRggb,
+                                                    frame->effectiveWhiteLevel, neutral, frame->sensitivity,
+                                                    frame->exposureTimeNs, &frame->lensShadingMap,
+                                                    frame->lensShadingMapWidth, frame->lensShadingMapHeight);
+    }
+#endif
     // Viewfinder results only: a still that borrowed colour must not seed it.
     if (!provenance || provenance->optimizedStillRequestId == 0) lastColor_ = *frame;
     if (acceptAuditCount_ < 6) {

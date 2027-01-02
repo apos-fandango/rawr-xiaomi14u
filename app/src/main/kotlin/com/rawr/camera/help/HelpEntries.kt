@@ -276,6 +276,11 @@ object HelpEntries {
         e("record-locked", HelpTopic.Video, "Hold to record locked", listOf("VIDEO"), listOf(
             "Hold the record button to record with exposure, focus and white balance locked."
         ), null, listOf("lock", "exposure lock", "focus lock")),
+        e("raw-video", HelpTopic.Video, "RAW video", listOf("VIDEO"), listOf(
+            "In testing. Records what the sensor sees instead of a finished video: the whole frame, every frame, compressed without loss, with the sound. Looks, film, LOG, zoom and stabilisation aren't in the file; you grade it afterwards. Pick OPEN in the size menu to see the whole frame while you film.",
+            "Files are very large, 10 GB a minute or more at 30 fps. They are saved as .rraw in Documents/Rawr RAW. Recording stops by itself, and the clip is kept, when the storage is nearly full.",
+            "To edit a clip, convert it to CinemaDNG below the switch: a folder with a DNG for each frame and the sound as a WAV, for DaVinci Resolve and similar apps."
+        ), "Settings → Video Encoder → RAW Video.", listOf("raw", "rraw", "cinemadng", "dng", "davinci", "resolve", "grading", "lossless"), SettingsSection.VideoEncoder),
         e("realtime-profiles", HelpTopic.Video, "Real-time profiles", listOf("VIDEO"), listOf(
             "Each video mode lists which processing runs while recording. Fewer features keep heavy modes (4K60, Open Gate) smooth; with all off they use the fast one-pass path."
         ), "Settings → Video Encoder → real-time profiles.", listOf("4k60", "frame drops", "performance", "profile"), SettingsSection.VideoEncoder),

@@ -771,6 +771,7 @@ internal fun X14uCaptureLayout(
         toolsChoice = null
     }
     // X14U (Jan 1, 2027): film in video too; null where it is recorded, else why not (the badge over the picture).
+    val rawVideoOn by com.rawr.camera.video.RawVideoSettings.on.collectAsState()
     val videoFilmOff = if (isVideo) settingsNow?.videoFilmOff(state.videoCrop.digitalZoom) else null
     val film = state.filmSimEnabled && videoFilmOff == null && filmQuick != null
     // X14U Rextone step 3: the look engine is on (renderProfiles carries the look and the library's looks).
@@ -2683,6 +2684,8 @@ internal fun X14uCaptureLayout(
                             if (tools.horizonFollow) "LEVEL FOLLOW" else if (tools.horizonLock) "LEVEL LOCK" else null,
                             if (stabBadge) "STAB" else null
                         ).joinToString(" · ") else null,
+                        // Jan 2: RAW video on (Settings > Video): the file is the sensor's frames, not this picture.
+                        "RAW VIDEO".takeIf { isVideo && rawVideoOn },
                         // Jan 1: film is on and this recording can't have it: why.
                         videoFilmOff?.takeIf { settingsNow?.filmOn() == true }?.badge,
                         if (timedRun.running) "TIMED · ${timedRun.shots} / ${if (timedRun.total > 0) "${timedRun.total}" else "∞"}"

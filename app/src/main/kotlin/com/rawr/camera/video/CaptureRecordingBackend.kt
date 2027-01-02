@@ -35,6 +35,19 @@ internal class CaptureRecordingBackend(
         preview.setAgxParameters(imageSettings.activeAgxValues())
         // The Activity stays portrait-locked; freeze the physical posture at shutter press.
         val deviceRotationDegrees = preview.captureDeviceRotationDegrees
+        // X14U (Jan 2, from Paulo's 17U fork): RAW video records the sensor's frames, no encoder.
+        if (RawVideoSettings.on.value) {
+            val raw = RawVideoRecorder(application, preview)
+            return withContext(Dispatchers.IO) {
+                try {
+                    raw.start(selectedFps, deviceRotationDegrees, encoder.audioMuted, imageSettings.videoDistortionCorrectionEnabled)
+                    raw
+                } catch (e: Exception) {
+                    runCatching { raw.close() }
+                    throw e
+                }
+            }
+        }
         val recorder = NativeVideoRecorder(application, preview)
         return withContext(Dispatchers.IO) {
             try {
