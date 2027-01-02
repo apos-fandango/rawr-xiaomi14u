@@ -49,7 +49,9 @@ data class BurstInfo(
     /** Dec 18 (user): what made the run: Burst, Timed (Burst's intervalometer), or Night's STAR TRAILS / ASTRO. */
     val kind: RunKind = if (intervalS > 0) RunKind.Timed else RunKind.Burst,
     /** Dec 18: a night run's frame exposure in seconds (0 = unknown; then the frames' EXIF tells). */
-    val frameS: Double = 0.0
+    val frameS: Double = 0.0,
+    /** Jan 2, 2027: a long burst's one file (its frames' DNGs are [PackedFrame]s); null for a burst of files. */
+    val packed: File? = null
 ) {
     val isTimed: Boolean get() = intervalS > 0
     /** Astro's own runs (STAR TRAILS, STARS): their exports go to DCIM/Rawr Astro (DCIM/Rawr Night before Dec 23). */
@@ -97,11 +99,14 @@ object BurstStore {
         // A merged (timed burst) photo has its base DNG and the merged one: the merged one goes with the JPEG.
         fun pick(files: List<java.io.File>, ext: String) = files.filter { it.extension.equals(ext, true) }
             .maxByOrNull { if (it.nameWithoutExtension.contains("_MF")) 1 else 0 }
-        val frames = numbered.keys.sorted().map { n ->
+        val json = runCatching { JSONObject(manifestFile(context, folder).readText()) }.getOrNull()
+        val packed = LongBurst.file(dir).takeIf { it.length() > 0 }
+        val frames = if (packed != null) {
+            LongBurst.frames(packed, json?.optInt("liveFrames", 0)?.takeIf { it > 0 } ?: LongBurst.count(packed))
+        } else numbered.keys.sorted().map { n ->
             val files = numbered.getValue(n)
             BurstFrame(n, pick(files, "jpg"), pick(files, "dng"))
         }
-        val json = runCatching { JSONObject(manifestFile(context, folder).readText()) }.getOrNull()
         val press = json?.optInt("pressNumber", 1) ?: 1
         return BurstInfo(
             folder = folder,
@@ -117,7 +122,8 @@ object BurstStore {
             bracketEvs = json?.optJSONArray("bracketEv")?.let { a -> List(a.length()) { a.optDouble(it) } },
             bracketTripod = json?.optBoolean("bracketTripod", true) ?: true,
             kind = RunKind.of(json?.optString("kind"), folder, json?.optInt("intervalS", 0) ?: 0),
-            frameS = json?.optDouble("frameS", 0.0)?.takeIf { it.isFinite() } ?: 0.0
+            frameS = json?.optDouble("frameS", 0.0)?.takeIf { it.isFinite() } ?: 0.0,
+            packed = packed
         )
     }
 
@@ -152,8 +158,21 @@ object BurstStore {
 
     fun deleteFrames(context: Context, folder: String, numbers: Set<Int>) {
         val info = load(context, folder) ?: return
+        if (info.packed != null) return  // one file: [keepOnly]
         info.frames.filter { it.number in numbers }.forEach { frame -> frame.jpeg?.delete(); frame.dng?.delete() }
         if (load(context, folder)?.frames.isNullOrEmpty()) deleteBurst(context, folder)
+    }
+
+    /** Jan 2, 2027: Keep on a long burst: the kept frames become a RAW burst of DNG files. "" or why nothing changed. */
+    fun keepOnly(context: Context, folder: String, numbers: Set<Int>, progress: (Int, Int) -> Boolean): String {
+        val info = load(context, folder) ?: return "The burst can't be read"
+        val failed = LongBurst.keepOnly(info, numbers, progress)
+        if (failed.isEmpty()) runCatching {
+            val file = manifestFile(context, folder)
+            val json = runCatching { JSONObject(file.readText()) }.getOrElse { JSONObject() }
+            file.writeText(json.put("format", "Raw").put("liveFrames", numbers.size).toString(2))
+        }
+        return failed
     }
 
     /**
@@ -178,6 +197,7 @@ object BurstStore {
     }
 
     fun deleteBurst(context: Context, folder: String) {
+        LongBurst.release(File(framesRoot(context), folder))
         File(framesRoot(context), folder).deleteRecursively()
         manifestFile(context, folder).delete()
         // The small playback pictures [decodePlayback] kept for it.
@@ -186,7 +206,7 @@ object BurstStore {
 
     /** What deleting [folders] frees, in bytes. */
     fun bytes(context: Context, folders: Collection<String>): Long =
-        folders.sumOf { folder -> File(framesRoot(context), folder).listFiles().orEmpty().sumOf { it.length() } }
+        folders.sumOf { folder -> File(framesRoot(context), folder).walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
     /** "1.2 GB", "340 MB". */
     fun sizeText(bytes: Long): String =
@@ -219,7 +239,13 @@ object BurstStore {
                         put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
                     val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching
-                    resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+                    if (file is PackedFrame) {
+                        val failed = resolver.openFileDescriptor(uri, "rw")?.use { LongBurst.writeDng(file, it.fd) } ?: "no file"
+                        if (failed.isNotEmpty()) {
+                            resolver.delete(uri, null, null)
+                            error(failed)
+                        }
+                    } else resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
                     resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
                     done++
                 }
@@ -250,6 +276,7 @@ object BurstStore {
 
     /** A sampled bitmap for [file] (ImageDecoder; EXIF orientation applied), longest side about [maxSide]. */
     fun decode(file: File, maxSide: Int): Bitmap? = runCatching {
+        if (file is PackedFrame) return@runCatching LongBurst.decode(file, maxSide)
         if (file.length() == 0L) return@runCatching null
         // ImageDecoder applies the EXIF orientation (BitmapFactory didn't: frames showed turned).
         if (file.extension.equals("jpg", true)) {
@@ -312,7 +339,7 @@ object BurstStore {
                 decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_LOW_RAM
             }
         } else {
-            decode(file, maxSide) ?: return@runCatching null
+            decode(file, if (file is PackedFrame) maxSide * 7 / 10 else maxSide) ?: return@runCatching null
         }
         if (decoded.config == Bitmap.Config.RGB_565) decoded
         else decoded.copy(Bitmap.Config.RGB_565, false)?.also { decoded.recycle() } ?: decoded

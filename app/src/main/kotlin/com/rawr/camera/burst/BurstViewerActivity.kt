@@ -286,12 +286,14 @@ private fun BurstLibrary(bursts: List<BurstInfo>, list: androidx.compose.foundat
                         val days = info.rawDaysLeft()
                         Text(
                             when {
+                                info.packed != null -> "Long burst · RAW only"
                                 info.format == "Raw" -> "RAW only"
                                 days == null -> if (info.frames.any { it.dng != null }) "RAW kept" else "JPEG"
                                 else -> "RAW $days ${if (days == 1) "day" else "days"} left"
                             },
                             color = Muted, fontSize = 12.sp
                         )
+                        info.packed?.let { Text(BurstStore.sizeText(it.length()), color = Muted, fontSize = 12.sp) }
                     }
                     if (selecting) Box(
                         Modifier.padding(end = 6.dp).size(24.dp)
@@ -352,6 +354,8 @@ private fun BurstViewer(folder: String, previous: (() -> Unit)?, next: (() -> Un
     var selecting by remember { mutableStateOf(false) }
     var selected by remember(folder) { mutableStateOf(setOf<Int>()) }
     var confirmKeep by remember { mutableStateOf(false) }
+    // A long burst's Keep runs as a job and turns the burst into files: read again when it ends.
+    var rebuilt by remember(folder) { mutableStateOf(false) }
     val frame = burst.frames[index]
     val strip = rememberLazyListState()
     LaunchedEffect(index) { strip.animateScrollToItem((index - 3).coerceAtLeast(0)) }
@@ -418,6 +422,16 @@ private fun BurstViewer(folder: String, previous: (() -> Unit)?, next: (() -> Un
     // export opens the exports view on it (the newest is shown first).
     var jobRan by remember(folder) { mutableStateOf(false) }
     LaunchedEffect(job != null) { if (job != null) jobRan = true }
+    LaunchedEffect(job == null, rebuilt) {
+        if (job == null && rebuilt) {
+            delay(300L)  // just asked for: the job may not have started yet
+            if (BurstJobs.state.value == null) {
+                rebuilt = false
+                position = 0
+                reload++
+            }
+        }
+    }
     LaunchedEffect(folder, job == null, reload) {
         if (job == null) {
             val before = exports.size
@@ -474,11 +488,12 @@ private fun BurstViewer(folder: String, previous: (() -> Unit)?, next: (() -> Un
                         "%.1f s".format(Locale.US, burst.lengthSeconds),
                         if (burst.preFrames > 0) "${burst.preFrames} before the shutter" else null,
                         when {
-                            burst.format == "Raw" -> "RAW only"
+                            burst.packed != null || burst.format == "Raw" -> "RAW only"
                             days != null -> "RAW $days ${if (days == 1) "day" else "days"}"
                             burst.frames.any { it.dng != null } -> "RAW kept"
                             else -> null
-                        }
+                        },
+                        burst.packed?.let { BurstStore.sizeText(it.length()) }
                     ).joinToString(" · "),
                     color = Muted, fontSize = 11.sp
                 )
@@ -662,7 +677,13 @@ private fun BurstViewer(folder: String, previous: (() -> Unit)?, next: (() -> Un
                 BarItem("✓", "Select", enabled = !busy) { playing = false; selecting = true; selected = setOf(frame.number) }
                 BarItem("◎", "Develop", enabled = frame.dng != null && !busy) {
                     val dng = frame.dng ?: return@BarItem
-                    if (!developWith(context, dng)) toast("Couldn't open the RAW")
+                    scope.launch {
+                        // A long burst's frame is taken out of the file first.
+                        val file = withContext(Dispatchers.IO) {
+                            burst.packed?.let { LongBurst.real(dng, LongBurst.developDir(it)) } ?: dng.takeIf { it !is PackedFrame }
+                        }
+                        if (file == null || !developWith(context, file)) toast("Couldn't open the RAW")
+                    }
                 }
                 BarItem("▣", "Video", accent = sheet == "video", enabled = !busy) { playing = false; sheet = "video" }
                 BarItem("≡", "Stack", accent = sheet == "stack", enabled = !busy) { playing = false; sheet = "stack" }
@@ -803,7 +824,17 @@ private fun BurstViewer(folder: String, previous: (() -> Unit)?, next: (() -> Un
             confirmButton = {
                 TextButton(onClick = {
                     confirmKeep = false
-                    scope.launch {
+                    if (burst.packed != null) {
+                        // One file: the kept frames are written out as DNGs, then the file goes.
+                        val keep = selected
+                        rebuilt = true
+                        selecting = false
+                        selected = emptySet()
+                        runJob(if (keep.size == 1) "Keeping 1 frame" else "Keeping ${keep.size} frames") { progress ->
+                            BurstStore.keepOnly(context.applicationContext, folder, keep, progress)
+                                .ifEmpty { if (keep.size == 1) "1 frame kept as DNG" else "${keep.size} frames kept as DNGs" }
+                        }
+                    } else scope.launch {
                         withContext(Dispatchers.IO) { BurstStore.deleteFrames(context, folder, drop) }
                         selecting = false
                         selected = emptySet()

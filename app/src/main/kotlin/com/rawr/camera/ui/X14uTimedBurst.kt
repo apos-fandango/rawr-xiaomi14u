@@ -154,7 +154,7 @@ internal class TimedRun {
         TimedBurstSettings.runFormat = when (com.rawr.camera.burst.BurstSettings.format.value) {
             com.rawr.camera.burst.BurstFormat.Jpeg -> com.rawr.camera.model.CaptureOutputFormat.Jpeg
             com.rawr.camera.burst.BurstFormat.JpegDng -> com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg
-            com.rawr.camera.burst.BurstFormat.Raw -> com.rawr.camera.model.CaptureOutputFormat.Dng
+            com.rawr.camera.burst.BurstFormat.Raw, com.rawr.camera.burst.BurstFormat.Long -> com.rawr.camera.model.CaptureOutputFormat.Dng
         }
         intervalS = settings.intervalS
         // Written now too, so a run cut short (the app closed) still opens as a timed run.

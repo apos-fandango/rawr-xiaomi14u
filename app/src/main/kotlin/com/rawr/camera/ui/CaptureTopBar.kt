@@ -200,7 +200,8 @@ internal fun CaptureTopBar(
                             contentDescription = when (burstFormat) {
                                 com.rawr.camera.burst.BurstFormat.Jpeg -> "Burst saves JPEG (RAW kept privately for 7 days). Tap for RAW and JPEG."
                                 com.rawr.camera.burst.BurstFormat.JpegDng -> "Burst saves RAW and JPEG. Tap for RAW only."
-                                com.rawr.camera.burst.BurstFormat.Raw -> "Burst saves RAW only, developed later. Tap for JPEG."
+                                com.rawr.camera.burst.BurstFormat.Raw -> "Burst saves RAW only, developed later. Tap for long bursts."
+                                com.rawr.camera.burst.BurstFormat.Long -> "Long burst: RAW only, up to 300 frames in one file. Tap for JPEG."
                             }
                         },
                     contentPadding = PaddingValues(0.dp)
@@ -210,6 +211,7 @@ internal fun CaptureTopBar(
                             com.rawr.camera.burst.BurstFormat.Jpeg -> "JPEG"
                             com.rawr.camera.burst.BurstFormat.JpegDng -> "RAW +\nJPEG"
                             com.rawr.camera.burst.BurstFormat.Raw -> "RAW"
+                            com.rawr.camera.burst.BurstFormat.Long -> "RAW\nLONG"
                         },
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         lineHeight = 13.sp,

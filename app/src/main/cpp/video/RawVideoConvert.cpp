@@ -27,6 +27,10 @@ struct Tiff {
     std::vector<Entry> entries;
     std::vector<Entry> exif;  // Rawr 17U fork: the Exif IFD, where Android's readers look for the photo's date; empty: none
 
+    // X14U: a JPEG preview as IFD1, behind the values (empty: none).
+    std::vector<uint8_t> previewJpeg;
+    uint32_t previewWidth = 0, previewHeight = 0;
+
     template <typename T>
     static void put(std::vector<uint8_t>& v, T x) {
         const auto* p = reinterpret_cast<const uint8_t*>(&x);
@@ -75,7 +79,28 @@ struct Tiff {
         std::sort(exif.begin(), exif.end(), byTag);
         const uint32_t exifOffset = 8 + ifdSize(entries);
         if (!exif.empty()) find(34665)->data = longBytes(exifOffset);
-        const uint32_t dataOffset = exifOffset + (exif.empty() ? 0u : ifdSize(exif));
+        const uint32_t headEnd = exifOffset + (exif.empty() ? 0u : ifdSize(exif));
+        Tiff one;  // the same entries as in the photos' DNGs
+        if (!previewJpeg.empty()) {
+            const auto at = [&] { return headEnd + ifdSize(one.entries); };
+            const auto bytes = uint32_t(previewJpeg.size());
+            one.longs(254, {1});
+            one.longs(256, {previewWidth});
+            one.longs(257, {previewHeight});
+            one.shorts(258, {8, 8, 8});
+            one.shorts(259, {7});
+            one.shorts(262, {6});
+            one.longs(273, {0});
+            one.shorts(277, {3});
+            one.longs(278, {previewHeight});
+            one.longs(279, {bytes});
+            one.longs(513, {0});
+            one.longs(514, {bytes});
+            one.find(273)->data = longBytes(at());
+            one.find(513)->data = longBytes(at());
+        }
+        const uint32_t dataOffset = previewJpeg.empty() ? headEnd
+            : (headEnd + ifdSize(one.entries) + uint32_t(previewJpeg.size()) + 1u) & ~1u;
         patch(*this, dataOffset);
         std::vector<uint8_t> out;
         out.reserve(dataOffset);
@@ -85,6 +110,13 @@ struct Tiff {
         put<uint32_t>(out, 8);
         putIfd(out, entries);
         if (!exif.empty()) putIfd(out, exif);
+        if (!previewJpeg.empty()) {
+            const uint32_t next = uint32_t(out.size());
+            std::memcpy(out.data() + 8 + 2 + entries.size() * 12, &next, 4);
+            putIfd(out, one.entries);
+            out.insert(out.end(), previewJpeg.begin(), previewJpeg.end());
+            out.resize(dataOffset, 0);
+        }
         return out;
     }
     static std::vector<uint8_t> longBytes(uint32_t v) {
@@ -691,7 +723,8 @@ bool RawVideoConverter::thumbnail(size_t index, int shift, std::vector<uint32_t>
 }
 
 bool RawVideoConverter::writeDng(size_t index, int outFd, bool compressed, std::string& error,
-                                 const std::vector<uint16_t>* merged, double levelScale, int64_t exposureOverrideNs) {
+                                 const std::vector<uint16_t>* merged, double levelScale, int64_t exposureOverrideNs,
+                                 const Preview* preview) {
     if (merged) compressed = false;
     if (timeline_.empty()) setParams(params_);
     if (index >= timeline_.size()) {
@@ -764,6 +797,11 @@ bool RawVideoConverter::writeDng(size_t index, int outFd, bool compressed, std::
     }
 
     Tiff t;
+    if (preview && !preview->jpeg.empty()) {
+        t.previewJpeg = preview->jpeg;
+        t.previewWidth = preview->width;
+        t.previewHeight = preview->height;
+    }
     t.longs(254, {0});
     t.longs(256, {width});
     t.longs(257, {height});

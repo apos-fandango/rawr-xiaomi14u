@@ -211,6 +211,28 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         previewCoordinator.armPrecapture(frames, 1000 / fps.coerceIn(1, 60))
     }
 
+    private val longBurstFpsGate = kotlinx.coroutines.sync.Mutex()
+    private var longBurstFps = false
+
+    /**
+     * Long bursts chosen in Burst: the camera holds 30 fps from now on, as a video does, so the exposure seen is the one
+     * the frames get (in the dark Photo's viewfinder runs slower) and a press starts on a steady camera.
+     */
+    fun holdLongBurstFps(on: Boolean) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            longBurstFpsGate.lock()
+            try {
+                if (on) longBurstFps = previewCoordinator.beginVideoFps(30)
+                else if (longBurstFps) {
+                    longBurstFps = false
+                    previewCoordinator.endVideoFps()
+                }
+            } finally {
+                longBurstFpsGate.unlock()
+            }
+        }
+    }
+
     fun precaptureHeld(): Int = previewCoordinator.precaptureHeld()
 
     /** A burst run's manifest (files/bursts/<folder>.json): times, press frame, speed, pre-capture count. */
@@ -245,10 +267,15 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
     @Volatile var latestBurstFolder: String? = null
         private set
 
+    /** The gallery button takes files: a frame inside a long burst shows as a small JPEG of it. */
+    private fun burstThumbnail(cover: java.io.File): Uri? =
+        (if (cover is com.rawr.camera.burst.PackedFrame) com.rawr.camera.burst.LongBurst.cover(getApplication(), cover) else cover)
+            ?.let(Uri::fromFile)
+
     private fun refreshLatestBurst() {
         val latest = com.rawr.camera.burst.BurstStore.latest(getApplication())
         latestBurstFolder = latest?.folder
-        latestBurstFlow.value = latest?.coverFrame?.view?.let(Uri::fromFile)
+        latestBurstFlow.value = latest?.coverFrame?.view?.let(::burstThumbnail)
     }
 
     /** Private burst RAW older than the keep time goes (files/burst_raw/<folder>/). */
@@ -1142,6 +1169,18 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
             },
             onLensSelected = { lensId -> settingsEditor.update { it.copy(lastLensId = lensId) } },
             onBurstFinished = ::writeBurstManifest,
+            openLongBurst = { folder, every, frames ->
+                val rotation = previewCoordinator.captureDeviceRotationDegrees
+                val dir = java.io.File(com.rawr.camera.burst.BurstStore.framesRoot(application), folder)
+                com.rawr.camera.video.RawVideoRecorder(application, previewCoordinator).also {
+                    it.start(30, rotation, burstFrames = frames, burstEvery = every, file = com.rawr.camera.burst.LongBurst.file(dir))
+                }
+            },
+            onLongBurstFailed = { why ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(application, why, android.widget.Toast.LENGTH_LONG).show()
+                }
+            },
             onCapturePreferencesChanged = { before, after ->
                 // HDR+ is remembered per lens. Mode and LOG switches change what tone settings mean, so they edit
                 // the global settings directly.
@@ -1551,7 +1590,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         if (burstFlow.value || com.rawr.camera.burst.TimedBurstSettings.values.value.enabled) viewModelScope.launch(Dispatchers.IO) {
             val latest = com.rawr.camera.burst.BurstStore.latest(getApplication())
             latestBurstFolder = latest?.folder
-            latestBurstFlow.value = latest?.coverFrame?.view?.let(Uri::fromFile)
+            latestBurstFlow.value = latest?.coverFrame?.view?.let(::burstThumbnail)
             withContext(Dispatchers.Main) {
                 controller.dispatch(com.rawr.camera.architecture.SyncBurstLastCount(latest?.frames?.size ?: 0))
             }

@@ -31,7 +31,11 @@ import org.json.JSONObject
  */
 class RawVideoRecorder(private val context: Context, private val preview: RawPreviewCoordinator) : VideoRecording {
     private var uri: Uri? = null
+    private var target: java.io.File? = null
     private var running = false
+    /** Frames in the file, once closed. */
+    var written = 0
+        private set
     private var audio: AudioRecord? = null
     private var audioThread: Thread? = null
     @Volatile private var audioOn = false
@@ -41,13 +45,18 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
     /**
      * [burstFrames]: a short .rraw without sound, that many frames at the camera's [fps] / [burstEvery], with Photo's own
      * viewfinder left on; 0 = a RAW video. [burstIntervalMs]: milliseconds between them (0 = at a frame rate).
+     * [file]: into this file of Rawr's own storage (a long burst) instead of Documents/Rawr RAW; the 30 fps it needs stay
+     * on then, since Burst holds them while long bursts are chosen.
      */
     @Synchronized fun start(fps: Int, deviceRotationDegrees: Int, muted: Boolean = false, distortionCorrection: Boolean = false,
-                            burstFrames: Int = 0, burstEvery: Int = 1, burstIntervalMs: Int = 0) {
+                            burstFrames: Int = 0, burstEvery: Int = 1, burstIntervalMs: Int = 0, file: java.io.File? = null) {
         check(!running) { "Video recording already active" }
         val rotation = preview.videoRotationDegrees(deviceRotationDegrees)
         check(rotation >= 0) { "Camera orientation is not ready for recording" }
-        check(freeBytes() >= MIN_FREE_BYTES * 2) { "Not enough free storage for RAW video" }
+        // A burst: what its frames can take at most (16 bits a sample never happens; ~12 MB is the largest seen).
+        check(freeBytes() >= if (file != null) MIN_FREE_BYTES + burstFrames * 13_000_000L else MIN_FREE_BYTES * 2) {
+            if (file != null) "Not enough free storage for a long burst" else "Not enough free storage for RAW video"
+        }
         check(preview.beginVideoFps(fps)) { "RAW camera could not lock $fps fps" }
         val chosen = fps
         try {
@@ -55,6 +64,7 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
             val rawWidth = snapshot.optInt("rawWidth")
             val rawHeight = snapshot.optInt("rawHeight")
             check(rawWidth > 0 && rawHeight > 0) { "RAW stream size unknown" }
+            check(file == null || rawWidth.toLong() * rawHeight <= 16_000_000L) { "Long bursts need the 12 MP RAW" }
             val captureTime = CaptureTime.snapshot()
             val burst = burstFrames > 0
             val name = CaptureFileNames.baseName(captureTime) + (if (burst) "_BURST" else "") + ".rraw"
@@ -64,11 +74,15 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
                 put(MediaStore.Files.FileColumns.RELATIVE_PATH, "Documents/Rawr RAW")
                 put(MediaStore.Files.FileColumns.IS_PENDING, 1)
             }
-            uri = checkNotNull(context.contentResolver.insert(MediaStore.Files.getContentUri("external"), values)) {
+            target = file
+            if (file == null) uri = checkNotNull(context.contentResolver.insert(MediaStore.Files.getContentUri("external"), values)) {
                 "Could not create $name in Documents/Rawr RAW"
             }
-            val fd = requireNotNull(context.contentResolver.openFileDescriptor(requireNotNull(uri), "rw"))
-                .use { it.detachFd() }
+            val fd = if (file != null) {
+                file.parentFile?.mkdirs()
+                android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_CREATE or
+                    android.os.ParcelFileDescriptor.MODE_TRUNCATE or android.os.ParcelFileDescriptor.MODE_READ_WRITE).detachFd()
+            } else requireNotNull(context.contentResolver.openFileDescriptor(requireNotNull(uri), "rw")).use { it.detachFd() }
             val header = header(snapshot, chosen, rotation, captureTime.wallClockUnixMillis)
             // Settings > Video's lens correction: the CinemaDNGs then carry the lens profile's distortion (WarpRectilinear).
             header.put("distortionCorrection", distortionCorrection)
@@ -83,6 +97,8 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
             // the raw-frame area the lens shading maps in the META records span (the image: the whole
             // width, the rows above the mode's padding).
             header.put("shadingMapArea", JSONObject().put("x", 0).put("y", 0).put("width", rawWidth).put("height", area.rows))
+            // A burst is over in seconds and shares the memory with Photo (the user's 943 frames never had more than 5 waiting).
+            RawVideoNative.nativeQueueMb(if (burst) 1024 else 0)
             check(RawVideoNative.nativeStart(fd, header.toString(), rawWidth.toLong() * rawHeight * 2, chosen,
                     area.rows, area.width, area.x)) {
                 "RAW writer did not start"
@@ -101,7 +117,9 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
             android.util.Log.i("RawrRawVideo",
                 "RAW video $rawWidth x $rawHeight at $chosen fps, area ${area.width}x${area.rows} from column ${area.x} -> $name ${thermal()}")
         } catch (error: Throwable) {
-            runCatching { preview.endVideoFps() }
+            if (file == null) runCatching { preview.endVideoFps() }
+            file?.delete()
+            file?.parentFile?.delete()  // the burst's folder, if it is empty
             uri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
             uri = null
             throw error
@@ -234,11 +252,12 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
         stopAudio()
         val result = runCatching { JSONObject(RawVideoNative.nativeStop()) }.getOrDefault(JSONObject())
         android.util.Log.i("RawrRawVideo", "RAW video stopped: $result ${thermal()}")
-        runCatching { preview.endVideoFps() }
-        val target = uri
-        if (target != null) {
+        written = result.optJSONObject("stats")?.optInt("written") ?: 0
+        if (target == null) runCatching { preview.endVideoFps() }
+        val saved = uri
+        if (saved != null) {
             runCatching {
-                context.contentResolver.update(target,
+                context.contentResolver.update(saved,
                     ContentValues().apply { put(MediaStore.Files.FileColumns.IS_PENDING, 0) }, null, null)
             }
         }
@@ -285,6 +304,8 @@ internal object RawVideoNative {
     @JvmStatic external fun nativeViewfinderHidden()
     /** Photo's BURST drive: keep 1 camera frame in [every], [maxFrames] at most. */
     @JvmStatic external fun nativeBurst(every: Int, maxFrames: Int)
+    /** X14U: the next recording's frame queue in MB (0 = RAW video's own 2 GB). */
+    @JvmStatic external fun nativeQueueMb(mb: Int)
     @JvmStatic external fun nativeStop(): String
     @JvmStatic external fun nativeStats(): String
 }

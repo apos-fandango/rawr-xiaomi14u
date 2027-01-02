@@ -37,6 +37,8 @@ data class CaptureExtras(
     val onSetBurst: (Boolean) -> Unit = {},
     /** Burst pre-capture: arm the ring (seconds, fps; 0 seconds = off) and how many frames it holds now. */
     val onArmPrecapture: (Int, Int) -> Unit = { _, _ -> },
+    /** X14U long burst (Jan 2): the camera holds 30 fps while long bursts are chosen. */
+    val onLongBurstFps: (Boolean) -> Unit = {},
     val precaptureHeld: () -> Int = { 0 },
     /** Delete the files of a Pano frame by its name tag. */
     val onPanoUndo: (String) -> Unit = {},

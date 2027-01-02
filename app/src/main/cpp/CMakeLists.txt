@@ -478,6 +478,7 @@ add_library(rawrcam_native SHARED
   jni/RawVideoJni.cpp
   video/RawVideoWriter.cpp
   video/RawVideoConvert.cpp
+  video/RawVideoPicture.cpp
   video/RawVideoGpu.cpp
   jni/NativeAvRecorderJni.cpp
   jni/JavaBackendSpikeJni.cpp
@@ -491,8 +492,8 @@ add_dependencies(rawrcam_native rawrcam_shader_headers)
 
 # X14U (Jan 2, from Paulo's 17U fork): RAW video decodes its first frame back with tinydng and writes the CinemaDNGs.
 target_include_directories(rawrcam_native PRIVATE ../../../../native/tinydng)
-target_link_libraries(rawrcam_native PRIVATE rawr_tinydng)
-set_source_files_properties(video/RawVideoWriter.cpp video/RawVideoConvert.cpp video/RawVideoGpu.cpp PROPERTIES COMPILE_OPTIONS "-O3")
+target_link_libraries(rawrcam_native PRIVATE rawr_tinydng jnigraphics)
+set_source_files_properties(video/RawVideoWriter.cpp video/RawVideoConvert.cpp video/RawVideoPicture.cpp video/RawVideoGpu.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 
 # CPU image loops must remain optimized in debug builds used for device validation.
 set_source_files_properties(renderer/LinearResample.cpp renderer/DngSource.cpp renderer/SceneKeyMeter.cpp renderer/RendererEngine.cpp

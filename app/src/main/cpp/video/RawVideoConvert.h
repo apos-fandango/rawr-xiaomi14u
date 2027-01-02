@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <mutex>
 
 namespace rawrcam::video {
 
@@ -87,6 +88,25 @@ class RawVideoConverter final {
      */
     bool thumbnail(size_t index, int shift, std::vector<uint32_t>& argb, uint32_t& outWidth, uint32_t& outHeight,
                    std::string& error);
+    // X14U long burst (Jan 2, 2027): the burst viewer shows a long burst straight from its .rraw.
+    /** The sequence is the frames as they were taken: none filled in, none left out. Returns how many. */
+    size_t useEveryFrame();
+    /** A frame's size at [level] (0 = every pixel, 1 = half a side, 2 = a quarter, ...); false past the last frame. */
+    bool pictureSize(size_t index, int level, uint32_t& width, uint32_t& height) const;
+    /**
+     * Frame [index] as an sRGB picture (R, G, B, A bytes, [strideBytes] a row): black level, lens shading, the frame's
+     * white balance, the camera's matrix, clipped highlights to white, and one brightness for the whole burst (from its
+     * middle frame), so that playing or exporting it doesn't flicker. Not turned. Any thread, several at a time.
+     */
+    bool picture(size_t index, int level, uint8_t* rgba, size_t strideBytes, std::string& error);
+    /** A DNG with [jpeg] as its preview: galleries read that one (X14U_FEATURES, "DNGs in Android galleries"). */
+    struct Preview {
+        std::vector<uint8_t> jpeg;
+        uint32_t width = 0, height = 0;
+    };
+    bool writeDngWithPreview(size_t index, int outFd, const Preview& preview, std::string& error) {
+        return writeDng(index, outFd, true, error, nullptr, 1.0, 0, &preview);
+    }
     /** The audio as a WAV, aligned to the first frame (silence before the first chunk). Bytes written, -1 = error. */
     int64_t writeWav(int outFd, std::string& error);
 
@@ -111,7 +131,11 @@ class RawVideoConverter final {
     };
     bool readAt(uint64_t offset, void* dst, size_t bytes) const;
     bool writeDng(size_t index, int outFd, bool compressed, std::string& error, const std::vector<uint16_t>* merged,
-                  double levelScale, int64_t exposureOverrideNs);
+                  double levelScale, int64_t exposureOverrideNs, const Preview* preview = nullptr);
+    bool develop(size_t index, int level, float expose, uint8_t* rgba, size_t strideBytes, double* meanGreen,
+                 std::string& error) const;
+    std::mutex exposeMutex_;
+    float expose_ = 0;  // picture()'s brightness; 0 = not measured yet
     // Header "burstIntervalMs" (DRIVE on INTERVAL): the frames' own spacing lays the sequence, not the frame rate.
     int intervalMs_ = 0;
     const Meta* metaFor(int64_t ts) const;

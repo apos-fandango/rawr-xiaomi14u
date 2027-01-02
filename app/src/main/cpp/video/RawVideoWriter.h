@@ -65,6 +65,8 @@ class RawVideoWriter final {
         burstMax_.store(maxFrames, std::memory_order_relaxed);
     }
     /** The viewfinder takes 1 frame in this many while recording (debug.rawr.rawvideo.vfskip; 2 above 30 fps). */
+    /** X14U: the next recording's frame queue in MB; 0 = the default. */
+    void setQueueMb(int mb) noexcept { queueMb_.store(mb > 0 ? std::clamp(mb, 256, 4096) : 0); }
     [[nodiscard]] uint32_t viewfinderEvery() const noexcept { return vfEvery_.load(std::memory_order_relaxed); }
     /** The RAW viewfinder is hidden under the monitor: it only needs frames for metering (unless the property says). */
     void setViewfinderHidden() {
@@ -180,6 +182,7 @@ class RawVideoWriter final {
     double copyMsTotal_ = 0, copyMsMax_ = 0;
     int workerCount_ = 8, workerNice_ = 5;
     std::atomic<uint32_t> vfEvery_{1};
+    std::atomic<int> queueMb_{0};
     // Rawr 17U fork, Photo's BURST drive: keep 1 camera frame in burstEvery_, burstMax_ frames at most (0 = no end).
     std::atomic<uint32_t> burstEvery_{1}, burstMax_{0}, burstKept_{0}, burstSeen_{0};
     bool viewfinderPropertySet_ = false;

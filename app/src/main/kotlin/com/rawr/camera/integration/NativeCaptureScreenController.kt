@@ -32,6 +32,10 @@ class NativeCaptureScreenController(
     private val foregroundToken: () -> Any?,
     /** X14U Burst: a run (with its pre-capture frames) was handed to saving. */
     private val onBurstFinished: (BurstRun) -> Unit = {},
+    /** X14U long burst (Jan 2, 2027): records (folder, 1 camera frame in N, most frames) into the folder's one file. */
+    private val openLongBurst: (String, Int, Int) -> com.rawr.camera.video.RawVideoRecorder = { _, _, _ -> error("No long bursts here") },
+    /** A long burst that couldn't start or ended early: why. */
+    private val onLongBurstFailed: (String) -> Unit = {},
     /** No accepted photo is being taken or saved, and none holds the camera (its polling frees it). */
     private val stillsIdle: () -> Boolean = { true }
 ) : CaptureScreenController {
@@ -1193,6 +1197,10 @@ class NativeCaptureScreenController(
             return
         }
         if (burstJob?.isActive == true || bracketJob?.isActive == true) return
+        if (action.burstFormat == com.rawr.camera.burst.BurstFormat.Long.name) {
+            startLongBurst(action)
+            return
+        }
         val token = foregroundToken() ?: return
         burstRefused.set(false)
         val now = java.util.Date()
@@ -1266,7 +1274,67 @@ class NativeCaptureScreenController(
     }
 
     private fun stopBurst() {
-        burstJob?.cancel()
+        if (longBurst) longBurstStop = true else burstJob?.cancel()
+    }
+
+    // ---- X14U long burst (Jan 2, 2027; the recorder is Paulo Gonçalves' RAW video, 17U fork) ------------------
+    // The camera's frames go straight into one lossless file, so up to 300 at 30 fps fit. Held like a burst; a press
+    // too short for the recorder to start still gets its first frame.
+    @Volatile private var longBurst = false
+    @Volatile private var longBurstStop = false
+
+    private fun startLongBurst(action: StartBurst) {
+        val token = foregroundToken() ?: return
+        val now = java.util.Date()
+        val tag = "_BURST" + java.text.SimpleDateFormat("yyyyMMddHHmmssSSS", java.util.Locale.US).format(now)
+        val folder = "BURST_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(now)
+        longBurst = true
+        longBurstStop = false
+        update { it.copy(burst = it.burst.copy(running = true, shots = 0, fps = action.fps, limit = action.limit,
+            stoppedFull = false, startedAtMs = android.os.SystemClock.uptimeMillis(), preFrames = 0)) }
+        coordinator.setStillDevelopPaused(true)
+        burstJob = scope.launch {
+            var recorder: com.rawr.camera.video.RawVideoRecorder? = null
+            var failure: String? = null
+            var startedMs = 0L
+            try {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    recorder = openLongBurst(folder, (30 / action.fps.coerceIn(1, 30)).coerceAtLeast(1), action.limit)
+                }
+                // The speed shown counts from here (the press itself waits for the recorder).
+                startedMs = android.os.SystemClock.uptimeMillis()
+                update { it.copy(burst = it.burst.copy(startedAtMs = startedMs)) }
+                while (true) {
+                    val stats = withContext(Dispatchers.IO) { recorder?.stats() } ?: break
+                    val kept = stats.optInt("burstKept")
+                    if (kept != state.value.burst.shots) update { it.copy(burst = it.burst.copy(shots = kept)) }
+                    failure = stats.optString("failure").takeIf { it.isNotEmpty() && it != "null" }
+                    val waited = android.os.SystemClock.uptimeMillis() - startedMs
+                    if (kept >= action.limit || failure != null || foregroundToken() !== token) break
+                    if (longBurstStop && (kept > 0 || waited > 2_500L)) break
+                    delay(50L)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e.message ?: "The long burst couldn't start"
+            } finally {
+                withContext(NonCancellable) {
+                    val liveMs = if (startedMs > 0) android.os.SystemClock.uptimeMillis() - startedMs else 0L
+                    withContext(Dispatchers.IO) { runCatching { recorder?.close() }.onFailure { failure = failure ?: it.message } }
+                    val written = recorder?.written ?: 0
+                    coordinator.setStillDevelopPaused(false)
+                    android.util.Log.i("RawrCamCapture", "LONG_BURST_RUN fps=${action.fps} frames=$written of ${action.limit} " +
+                        "ms=$liveMs failure=$failure")
+                    if (written > 0) onBurstFinished(BurstRun(folder, tag, action.fps, now.time, liveMs, 0, 1, written,
+                        action.burstFormat, true))
+                    failure?.let(onLongBurstFailed)
+                    longBurst = false
+                    update { it.copy(burst = it.burst.copy(running = false, shots = written, lastCount = written,
+                        stoppedFull = failure != null, preFrames = 0)) }
+                }
+            }
+        }
     }
 
     // ---- X14U exposure bracket (Dec 13) ----------------------------------------------------------------------

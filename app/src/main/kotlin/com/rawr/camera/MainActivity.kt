@@ -297,6 +297,7 @@ class MainActivity : ComponentActivity() {
                     onSetBurst = captureViewModel::setBurst,
                     onArmPrecapture = captureViewModel::armPrecapture,
                     precaptureHeld = captureViewModel::precaptureHeld,
+                    onLongBurstFps = captureViewModel::holdLongBurstFps,
                     onPanoUndo = captureViewModel::deletePanoFrame,
                     onPanoMerge = captureViewModel::mergePano,
                     onPanoToneHold = captureViewModel::setPanoToneHold,

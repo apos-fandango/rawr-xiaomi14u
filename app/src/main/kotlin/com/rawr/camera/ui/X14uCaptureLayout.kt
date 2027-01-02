@@ -897,7 +897,7 @@ internal fun X14uCaptureLayout(
         val k = X14uPickerState.key
         val fits = when (k) {
             X14uPickerState.NIGHT_TIME -> pickerMode == "night"
-            X14uPickerState.BURST_FPS, X14uPickerState.BURST_PRE -> pickerMode == "burst" && !bracketOn
+            X14uPickerState.BURST_FPS, X14uPickerState.BURST_PRE, X14uPickerState.BURST_FRAMES -> pickerMode == "burst" && !bracketOn
             // Dec 13: the panel holds On / Off itself, so it stays open with bracketing off.
             X14uPickerState.BURST_BRACKET -> pickerMode == "burst"
             else -> true
@@ -1006,9 +1006,13 @@ internal fun X14uCaptureLayout(
     // shots (merge and frames as in Photo), so no pre-capture ring.
     val timedSettings by com.rawr.camera.burst.TimedBurstSettings.values.collectAsState()
     val burstTimed = burst && timedSettings.enabled
-    val ringOn = burst && !burstTimed && !bracketOn && burstPre > 0 && !state.burst.running &&
+    // Jan 2: a long burst has no frames from before the press (and its recorder uses the memory the ring would).
+    val longBurst = burst && !burstTimed && !bracketOn && burstFormat == com.rawr.camera.burst.BurstFormat.Long
+    val ringOn = burst && !burstTimed && !bracketOn && !longBurst && burstPre > 0 && !state.burst.running &&
         screenStarted.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     val extrasForRing = LocalCaptureExtras.current
+    val longBurstReady = longBurst && screenStarted.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    LaunchedEffect(longBurstReady, state.selectedLensId) { extrasForRing.onLongBurstFps(longBurstReady) }
     LaunchedEffect(ringOn, burstPre, burstFps, state.selectedLensId) {
         if (ringOn) extrasForRing.onArmPrecapture(burstPre, burstFps)
         else if (!state.burst.running) extrasForRing.onArmPrecapture(0, burstFps)
@@ -3037,7 +3041,7 @@ internal fun X14uCaptureLayout(
                     closeAll()
                     cropOpen = open
                 },
-                burstFormat = if (burst) burstFormat else null,
+                burstFormat = if (burst) com.rawr.camera.burst.BurstSettings.formatFor(burstFormat, !burstTimed && !bracketOn) else null,
                 interval = if (burst) TopBarInterval(timedSettings.enabled, timedRun.running) {
                     val open = !timedOpen
                     closeAll()
@@ -3049,7 +3053,12 @@ internal fun X14uCaptureLayout(
                     closeAll()
                     if (open) X14uPickerState.key = X14uPickerState.BURST_BRACKET
                 } else null,
-                onBurstFormat = com.rawr.camera.burst.BurstSettings::cycleFormat,
+                onBurstFormat = {
+                    com.rawr.camera.burst.BurstSettings.cycleFormat(long = !burstTimed && !bracketOn)
+                    // The speeds differ, and PRE and FRAMES share a place: an open row of choices closes.
+                    if (X14uPickerState.key in setOf(X14uPickerState.BURST_FPS, X14uPickerState.BURST_PRE, X14uPickerState.BURST_FRAMES))
+                        X14uPickerState.key = null
+                },
                 togglesFarRight = burst || pano || night,
                 flash = topBarFlash
             )
@@ -6204,7 +6213,9 @@ private fun X14uShutterRow(
                 } else if (burst && !burstTimed) {
                     X14uBurstShutter(
                         burst = state.burst,
-                        fps = com.rawr.camera.burst.BurstSettings.fps.collectAsState().value,
+                        fps = (if (com.rawr.camera.burst.BurstSettings.format.collectAsState().value ==
+                            com.rawr.camera.burst.BurstFormat.Long) com.rawr.camera.burst.BurstSettings.longFps
+                            else com.rawr.camera.burst.BurstSettings.fps).collectAsState().value,
                         orientation = orientation,
                         onStart = { dispatch(com.rawr.camera.burst.BurstControl.start()) },
                         onStop = { dispatch(com.rawr.camera.architecture.StopBurst) }
@@ -6437,10 +6448,20 @@ private fun pickerEditor(): X14uEditor? {
             }
         }
         X14uPickerState.BURST_FPS -> {
-            val fps by com.rawr.camera.burst.BurstSettings.fps.collectAsState()
-            val speeds = com.rawr.camera.burst.BurstSettings.SPEEDS
+            val long = com.rawr.camera.burst.BurstSettings.format.collectAsState().value == com.rawr.camera.burst.BurstFormat.Long
+            val fps by (if (long) com.rawr.camera.burst.BurstSettings.longFps else com.rawr.camera.burst.BurstSettings.fps).collectAsState()
+            val speeds = if (long) com.rawr.camera.burst.BurstSettings.LONG_SPEEDS else com.rawr.camera.burst.BurstSettings.SPEEDS
             X14uEditor.Chips(speeds.map { "$it fps" }, speeds.indexOf(fps)) { i ->
-                com.rawr.camera.burst.BurstSettings.setFps(speeds[i])
+                if (long) com.rawr.camera.burst.BurstSettings.setLongFps(speeds[i])
+                else com.rawr.camera.burst.BurstSettings.setFps(speeds[i])
+                X14uPickerState.key = null
+            }
+        }
+        X14uPickerState.BURST_FRAMES -> {
+            val frames by com.rawr.camera.burst.BurstSettings.longFrames.collectAsState()
+            val counts = com.rawr.camera.burst.BurstSettings.LONG_FRAMES
+            X14uEditor.Chips(counts.map { "$it" }, counts.indexOf(frames)) { i ->
+                com.rawr.camera.burst.BurstSettings.setLongFrames(counts[i])
                 X14uPickerState.key = null
             }
         }

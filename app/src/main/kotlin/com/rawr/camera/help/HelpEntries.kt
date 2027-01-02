@@ -276,6 +276,12 @@ object HelpEntries {
         e("record-locked", HelpTopic.Video, "Hold to record locked", listOf("VIDEO"), listOf(
             "Hold the record button to record with exposure, focus and white balance locked."
         ), null, listOf("lock", "exposure lock", "focus lock")),
+        e("long-burst", HelpTopic.Shooting, "Long burst", listOf("MODE"), listOf(
+            "In testing. Up to 300 frames in one go, 30 a second, as RAW only. In Burst, tap the format button in the top bar until it says RAW LONG. Hold the shutter to shoot; let go to stop, or it stops by itself at the number of frames beside the shutter.",
+            "It keeps no frames from before the press, and it takes much space: about 2.5 GB for 300 frames. In dim light the camera stays at 30 frames a second, so photos there need a higher ISO.",
+            "In the burst viewer it works like any burst. The pictures there have plain colours; your look comes when you develop a frame. Keep writes the frames you picked as DNGs and deletes the rest."
+        ), "In Burst mode, the format button at the left of the top bar. FPS and FRAMES beside the shutter.",
+            listOf("burst", "300", "raw", "sequence", "action", "fps", "long")),
         e("raw-video", HelpTopic.Video, "RAW video", listOf("VIDEO"), listOf(
             "In testing. Records what the sensor sees instead of a finished video: every frame, compressed without loss, with the sound. Looks, film, LOG, zoom and stabilisation aren't in the file; you grade it afterwards. Pick OPEN in the size menu for the whole 4:3 sensor.",
             "Files are very large, about 15 GB a minute at 30 fps on the 1x. They are saved as .rraw in Documents/Rawr RAW. Recording stops by itself, and the clip is kept, when the storage is nearly full.",

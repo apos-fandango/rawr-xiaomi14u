@@ -326,5 +326,13 @@ internal object RawVideoConvertNative {
     @JvmStatic external fun nativeMerge(handle: Long, first: Int, count: Int, combine: Int, fd: Int): String
     /** Burst viewer: {width, height, 0xAARRGGBB pixels...} of DNG [index] at 1 pixel per 2^[shift] CFA quads a side. */
     @JvmStatic external fun nativeThumbnail(handle: Long, index: Int, shift: Int): IntArray
+    /** X14U long burst: the sequence is the frames as taken (after [nativeSetup]); how many. */
+    @JvmStatic external fun nativeEveryFrame(handle: Long): Int
+    /** {width, height} of a frame halved [level] times, or empty. */
+    @JvmStatic external fun nativePictureSize(handle: Long, index: Int, level: Int): IntArray
+    /** Draws it into [bitmap] (ARGB_8888, [nativePictureSize]); "" or why not. */
+    @JvmStatic external fun nativePicture(handle: Long, index: Int, level: Int, bitmap: android.graphics.Bitmap): String
+    /** [nativeDng] (compressed) with a JPEG preview of [width] x [height]. */
+    @JvmStatic external fun nativeDngWithPreview(handle: Long, index: Int, fd: Int, jpeg: ByteArray?, width: Int, height: Int): String
     @JvmStatic external fun nativeClose(handle: Long)
 }

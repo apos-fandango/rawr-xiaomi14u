@@ -206,3 +206,61 @@ extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_video_RawVideoConvertNati
                                                                                              jlong handle) {
     delete converter(handle);
 }
+
+// X14U long burst (Jan 2, 2027): the burst viewer's frames (video/RawVideoPicture.cpp).
+#include <android/bitmap.h>
+
+extern "C" JNIEXPORT jint JNICALL Java_com_rawr_camera_video_RawVideoConvertNative_nativeEveryFrame(JNIEnv*, jclass,
+                                                                                                   jlong handle) {
+    return jint(converter(handle)->useEveryFrame());
+}
+
+extern "C" JNIEXPORT jintArray JNICALL Java_com_rawr_camera_video_RawVideoConvertNative_nativePictureSize(
+    JNIEnv* env, jclass, jlong handle, jint index, jint level) {
+    uint32_t w = 0, h = 0;
+    if (!converter(handle)->pictureSize(size_t(std::max(0, int(index))), int(level), w, h)) return env->NewIntArray(0);
+    jintArray out = env->NewIntArray(2);
+    if (!out) return nullptr;
+    const jint size[2] = {jint(w), jint(h)};
+    env->SetIntArrayRegion(out, 0, 2, size);
+    return out;
+}
+
+// "" when drawn into [bitmap] (ARGB_8888, of nativePictureSize), else why not.
+extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_video_RawVideoConvertNative_nativePicture(
+    JNIEnv* env, jclass, jlong handle, jint index, jint level, jobject bitmap) {
+    std::string error;
+    uint32_t w = 0, h = 0;
+    AndroidBitmapInfo info{};
+    void* pixels = nullptr;
+    if (!converter(handle)->pictureSize(size_t(std::max(0, int(index))), int(level), w, h)) error = "no such frame";
+    else if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS || info.width != w ||
+             info.height != h || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888)
+        error = "bitmap size";
+    else if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS || !pixels)
+        error = "bitmap locked";
+    else {
+        converter(handle)->picture(size_t(index), int(level), static_cast<uint8_t*>(pixels), info.stride, error);
+        AndroidBitmap_unlockPixels(env, bitmap);
+    }
+    return env->NewStringUTF(error.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_com_rawr_camera_video_RawVideoConvertNative_nativeDngWithPreview(
+    JNIEnv* env, jclass, jlong handle, jint index, jint fd, jbyteArray jpeg, jint width, jint height) {
+    rawrcam::video::RawVideoConverter::Preview preview;
+    if (jpeg && width > 0 && height > 0) {
+        preview.jpeg.resize(size_t(env->GetArrayLength(jpeg)));
+        env->GetByteArrayRegion(jpeg, 0, jsize(preview.jpeg.size()), reinterpret_cast<jbyte*>(preview.jpeg.data()));
+        preview.width = uint32_t(width);
+        preview.height = uint32_t(height);
+    }
+    std::string error;
+    converter(handle)->writeDngWithPreview(size_t(std::max(0, int(index))), fd, preview, error);
+    return env->NewStringUTF(error.c_str());
+}
+
+// The frame queue of the next recording, in MB (a long burst shares the memory with Photo); 0 = RAW video's own.
+extern "C" JNIEXPORT void JNICALL Java_com_rawr_camera_video_RawVideoNative_nativeQueueMb(JNIEnv*, jclass, jint mb) {
+    rawrcam::video::RawVideoWriter::instance().setQueueMb(int(mb));
+}

@@ -79,6 +79,8 @@ internal object X14uPickerState {
     const val NIGHT_TIME = "pick.night_time"
     const val BURST_FPS = "pick.burst_fps"
     const val BURST_PRE = "pick.burst_pre"
+    /** Jan 2: a long burst's most frames, in PRE's place. */
+    const val BURST_FRAMES = "pick.burst_frames"
     /** Dec 13: exposure bracketing's panel (frames and the two-handle ruler); a tap on the picture closes it. */
     const val BURST_BRACKET = "pick.burst_bracket"
     var key by mutableStateOf<String?>(null)

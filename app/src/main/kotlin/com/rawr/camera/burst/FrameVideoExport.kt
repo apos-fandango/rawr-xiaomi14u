@@ -60,8 +60,29 @@ object FrameVideoExport {
         }
     }
 
-    private fun measureSteady(files: List<File>, progress: (Int, Int) -> Boolean): Steady? {
+    private fun measureSteady(context: Context, frames: List<File>, progress: (Int, Int) -> Boolean): Steady? {
         if (!FrameStackNative.available) return null
+        if (frames.none { it is PackedFrame }) return measureSteady(frames, progress)
+        // Jan 2: a long burst's frames are no files: measured on half-size pictures of them (the shifts go by the
+        // pictures' own size, as the frames drawn from them do).
+        val dir = File(context.cacheDir, "steady_${System.currentTimeMillis()}").apply { mkdirs() }
+        return try {
+            val small = frames.mapIndexed { i, frame ->
+                if (!progress(i, frames.size * 2)) return null
+                File(dir, "%04d.jpg".format(java.util.Locale.US, i)).also { out ->
+                    BurstStore.decode(frame, 2048)?.let { b ->
+                        out.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                        b.recycle()
+                    }
+                }
+            }
+            measureSteady(small) { done, total -> progress(total + done, total * 2) }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun measureSteady(files: List<File>, progress: (Int, Int) -> Boolean): Steady? {
         val r = FrameStackNative.shifts(files.map { it.absolutePath }.toTypedArray(), object : FrameStackNative.Progress {
             override fun onProgress(done: Int, total: Int) = progress(done, total)
         })
@@ -86,7 +107,7 @@ object FrameVideoExport {
         if (files.size < 2) return Result(null, "Needs at least 2 frames")
         val used = if (options.format == Format.Gif) files.take(GIF_MAX_FRAMES) else files
         // Measured first (its own pass on the progress bar); null: not asked, or the scene can't be measured.
-        val steady = if (options.steady) measureSteady(used, progress) else null
+        val steady = if (options.steady) measureSteady(context, used, progress) else null
         return when (options.format) {
             Format.Gif -> exportGif(context, info, used, options, steady, progress)
             else -> exportMp4(context, info, used, options, steady, progress)

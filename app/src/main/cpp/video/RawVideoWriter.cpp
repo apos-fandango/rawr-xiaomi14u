@@ -173,7 +173,7 @@ bool RawVideoWriter::start(int fd, const std::string& headerJson, size_t maxFram
     // slots as its input buffers: the camera's frames are copied once, straight to where the GPU reads them.
     gpuWanted_ = intProperty("debug.rawr.rawvideo.gpu", 1, 0, 1) == 1;
     const size_t kQueueBudgetBytes =
-        size_t(intProperty("debug.rawr.rawvideo.buffermb", kQueueBudgetMbDefault, 256, 4096)) << 20;
+        size_t(intProperty("debug.rawr.rawvideo.buffermb", queueMb_.load() > 0 ? queueMb_.load() : kQueueBudgetMbDefault, 256, 4096)) << 20;
     bool gpuOk = false;
     std::string gpuWhy;
     slotsInvalid_.store(false);

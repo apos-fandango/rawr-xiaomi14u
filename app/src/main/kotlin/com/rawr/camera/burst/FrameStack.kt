@@ -164,7 +164,10 @@ object FrameStack {
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: return Result(null, "Can't save the photo")
             resolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } }
-            copyExif(context, if (fromRaw) dngs.first() else files.first(), uri, how)
+            val exifFrom = if (fromRaw) dngs.first() else files.first()
+            val taken = File(context.cacheDir, "stack_exif_${System.currentTimeMillis()}")
+            copyExif(context, LongBurst.real(exifFrom, taken) ?: exifFrom, uri, how)
+            taken.deleteRecursively()
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             return Result(uri, "Saved: $how" + if (fromRaw) " (from the DNGs)" else "")
         } finally {

@@ -145,7 +145,10 @@ internal fun X14uBurstToggles(
     pillModifier: Modifier,
     preFill: Float = 0f
 ) {
-    val fps by com.rawr.camera.burst.BurstSettings.fps.collectAsState()
+    // Jan 2 (user, approved mockup): long bursts: their own speeds, and how many frames in PRE's place.
+    val long = com.rawr.camera.burst.BurstSettings.format.collectAsState().value == com.rawr.camera.burst.BurstFormat.Long
+    val longFrames by com.rawr.camera.burst.BurstSettings.longFrames.collectAsState()
+    val fps by (if (long) com.rawr.camera.burst.BurstSettings.longFps else com.rawr.camera.burst.BurstSettings.fps).collectAsState()
     val pre by com.rawr.camera.burst.BurstSettings.pre.collectAsState()
     val classic = isClassicStyle()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -159,8 +162,18 @@ internal fun X14uBurstToggles(
             minWidth = SidePillWidth,
             modifier = pillModifier
         )
+        if (long) CompactSidePill(
+            icon = com.rawr.camera.ui.icons.Icons.Outlined.Layers,
+            label = "$longFrames FRAMES",
+            active = true,
+            testTag = "capture_x14u_burst_frames",
+            contentDescription = "Long burst, $longFrames frames at most. Tap to choose.",
+            onClick = { if (enabled) X14uPickerState.toggle(X14uPickerState.BURST_FRAMES) },
+            minWidth = SidePillWidth,
+            modifier = pillModifier
+        )
         val fill = if (pre > 0) preFill.coerceIn(0f, 1f) else 0f
-        Box(contentAlignment = if (classic) Alignment.Center else Alignment.BottomCenter) {
+        if (!long) Box(contentAlignment = if (classic) Alignment.Center else Alignment.BottomCenter) {
             CompactSidePill(
                 icon = X14uIcons.History,
                 label = if (pre > 0) "PRE ${pre}S" else "PRE OFF",

@@ -6,8 +6,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Burst file format: light-developed JPEG, JPEG + DNG, or RAW (DNG) only (developed later, frame by frame). */
-enum class BurstFormat(val label: String) { Jpeg("JPEG"), JpegDng("JPEG+DNG"), Raw("RAW") }
+/**
+ * Burst file format: light-developed JPEG, JPEG + DNG, or RAW (DNG) only (developed later, frame by frame). Long (Jan 2,
+ * 2027): RAW only, every frame of a long run in one file ([LongBurst]), without frames from before the press.
+ */
+enum class BurstFormat(val label: String) { Jpeg("JPEG"), JpegDng("JPEG+DNG"), Raw("RAW"), Long("RAW LONG") }
 
 /**
  * X14U Burst mode settings (kept across launches): pre-capture length, speed, file format. The speed and PRE buttons
@@ -24,7 +27,15 @@ object BurstSettings {
     /** A JPEG-only burst keeps its RAW privately this long (full-quality develop later). */
     const val RAW_KEEP_DAYS = 7
 
+    /** Long: the camera runs at 30, so every frame, every second or every third one; and how many at most. */
+    val LONG_SPEEDS = listOf(10, 15, 30)
+    val LONG_FRAMES = listOf(60, 100, 200, 300)
+
     private var prefs: SharedPreferences? = null
+    private val longFpsFlow = MutableStateFlow(LONG_SPEEDS.last())
+    private val longFramesFlow = MutableStateFlow(LONG_FRAMES.last())
+    val longFps: StateFlow<Int> = longFpsFlow.asStateFlow()
+    val longFrames: StateFlow<Int> = longFramesFlow.asStateFlow()
     private val fpsFlow = MutableStateFlow(DEFAULT_FPS)
     private val formatFlow = MutableStateFlow(BurstFormat.Jpeg)
     private val preFlow = MutableStateFlow(DEFAULT_PRE)
@@ -40,6 +51,8 @@ object BurstSettings {
         fpsFlow.value = p.getInt("fps", DEFAULT_FPS).takeIf { it in SPEEDS } ?: DEFAULT_FPS
         formatFlow.value = p.getString("format", null)?.let { name -> BurstFormat.entries.firstOrNull { it.name == name } }
             ?: if (p.getBoolean("dng", false)) BurstFormat.JpegDng else BurstFormat.Jpeg
+        longFpsFlow.value = p.getInt("longFps", LONG_SPEEDS.last()).takeIf { it in LONG_SPEEDS } ?: LONG_SPEEDS.last()
+        longFramesFlow.value = p.getInt("longFrames", LONG_FRAMES.last()).takeIf { it in LONG_FRAMES } ?: LONG_FRAMES.last()
         preFlow.value = p.getInt("pre", DEFAULT_PRE).takeIf { it in PRE_SECONDS } ?: DEFAULT_PRE
     }
 
@@ -49,8 +62,12 @@ object BurstSettings {
         prefs?.edit()?.putInt("fps", next)?.apply()
     }
 
-    fun cycleFormat() {
-        val next = BurstFormat.entries[(formatFlow.value.ordinal + 1) % BurstFormat.entries.size]
+    /** What the next run saves: a timed run or a bracket set is never Long, it saves RAW then. */
+    fun formatFor(format: BurstFormat, long: Boolean) = if (format == BurstFormat.Long && !long) BurstFormat.Raw else format
+
+    fun cycleFormat(long: Boolean) {
+        val choices = BurstFormat.entries.filter { long || it != BurstFormat.Long }
+        val next = choices[(choices.indexOf(formatFor(formatFlow.value, long)) + 1) % choices.size]
         formatFlow.value = next
         prefs?.edit()?.putString("format", next.name)?.apply()
     }
@@ -60,6 +77,18 @@ object BurstSettings {
         if (v !in SPEEDS) return
         fpsFlow.value = v
         prefs?.edit()?.putInt("fps", v)?.apply()
+    }
+
+    fun setLongFps(v: Int) {
+        if (v !in LONG_SPEEDS) return
+        longFpsFlow.value = v
+        prefs?.edit()?.putInt("longFps", v)?.apply()
+    }
+
+    fun setLongFrames(v: Int) {
+        if (v !in LONG_FRAMES) return
+        longFramesFlow.value = v
+        prefs?.edit()?.putInt("longFrames", v)?.apply()
     }
 
     fun setPre(v: Int) {
@@ -82,7 +111,7 @@ object BurstSettings {
 object BurstControl {
     fun start(): com.rawr.camera.architecture.StartBurst = BracketSettings.values.value.takeIf { it.enabled }?.let { b ->
         // Exposure bracket (Dec 13): a numbered JPEG + DNG set for merging (RAW only when Burst is set to RAW).
-        val raw = BurstSettings.format.value == BurstFormat.Raw
+        val raw = BurstSettings.formatFor(BurstSettings.format.value, long = false) == BurstFormat.Raw
         com.rawr.camera.architecture.StartBurst(
             fps = BurstSettings.fps.value,
             format = if (raw) com.rawr.camera.model.CaptureOutputFormat.Dng else com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg,
@@ -91,13 +120,18 @@ object BurstControl {
             burstFormat = if (raw) BurstFormat.Raw.name else BurstFormat.JpegDng.name,
             bracketEvs = b.evs()
         )
-    } ?: com.rawr.camera.architecture.StartBurst(
+    } ?: if (BurstSettings.format.value == BurstFormat.Long) com.rawr.camera.architecture.StartBurst(
+        fps = BurstSettings.longFps.value,
+        format = com.rawr.camera.model.CaptureOutputFormat.Dng,
+        limit = BurstSettings.longFrames.value,
+        burstFormat = BurstFormat.Long.name
+    ) else com.rawr.camera.architecture.StartBurst(
         fps = BurstSettings.fps.value,
         // Every frame keeps a (private) DNG so the viewer can develop it in full quality; a JPEG burst's DNGs go
         // after RAW_KEEP_DAYS, JPEG+DNG keeps them.
         format = when (BurstSettings.format.value) {
             BurstFormat.Jpeg, BurstFormat.JpegDng -> com.rawr.camera.model.CaptureOutputFormat.DngAndJpeg
-            BurstFormat.Raw -> com.rawr.camera.model.CaptureOutputFormat.Dng
+            BurstFormat.Raw, BurstFormat.Long -> com.rawr.camera.model.CaptureOutputFormat.Dng
         },
         limit = BurstSettings.MAX_SHOTS,
         pre = BurstSettings.pre.value > 0,
