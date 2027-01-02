@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rawr.camera.model.BurstUiState
 import com.rawr.camera.model.Orientation
+import com.rawr.camera.ui.icons.outlined.Layers
 import com.rawr.camera.ui.icons.outlined.BurstMode
 
 /**
