@@ -72,9 +72,10 @@ object HelpEntries {
         ), "Plan: Smooth / Light trails. Length: on the time row above the shutter.",
             listOf("long exp", "motion blur", "light trails", "car lights", "water", "waterfall", "clouds", "smooth", "nd")),
         e("burst", HelpTopic.Shooting, "Burst", listOf("MODE"), listOf(
-            "Hold the shutter to shoot at 10, 20 or 30 fps. PRE keeps the 1–3 seconds before you pressed. Bursts go to a private store with a viewer, where you pick frames and develop them in Rawr or another editor, or export a video or GIF."
+            "Hold the shutter to shoot at 10, 20 or 30 fps. PRE keeps the 1–3 seconds before you pressed. Bursts go to a private store with a viewer, where you pick frames and develop them in Rawr or another editor, or export a video or GIF.",
+            "In the viewer's list, hold a burst to select it, tap others to add them, and Delete removes them together after asking once. Exported photos stay. Inside a burst, « and » go to the one above and below it in the list; back in the list, the one you saw last is outlined."
         ), "FPS and PRE beside the shutter; format in the top bar.",
-            listOf("continuous", "sports", "action", "fps", "pre-capture", "sequence")),
+            listOf("continuous", "sports", "action", "fps", "pre-capture", "sequence", "delete bursts", "burst viewer", "next burst")),
         e("timed-burst", HelpTopic.Shooting, "Timed burst", listOf("BURST"), listOf(
             "Takes frames at a set interval, for time-lapses and slow changes. In Burst mode, tap the Timed burst button in the top bar, left of the chevron. The photos are saved in Burst's format (the button beside it: JPEG, RAW + JPEG or RAW).",
             "Use a tripod. Start after waits 3–60 seconds before the first photo, so the shake from your press and a tripod head's settling die out. OIS (the lens's stabiliser) is off while a run goes: on a tripod it lets the picture jump slightly from one photo to the next.",

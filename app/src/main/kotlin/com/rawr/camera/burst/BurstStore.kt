@@ -180,7 +180,22 @@ object BurstStore {
     fun deleteBurst(context: Context, folder: String) {
         File(framesRoot(context), folder).deleteRecursively()
         manifestFile(context, folder).delete()
+        // The small playback pictures [decodePlayback] kept for it.
+        File(context.cacheDir, "burst_playback/$folder").deleteRecursively()
     }
+
+    /** What deleting [folders] frees, in bytes. */
+    fun bytes(context: Context, folders: Collection<String>): Long =
+        folders.sumOf { folder -> File(framesRoot(context), folder).listFiles().orEmpty().sumOf { it.length() } }
+
+    /** "1.2 GB", "340 MB". */
+    fun sizeText(bytes: Long): String =
+        if (bytes >= 1_000_000_000L) "%.1f GB".format(java.util.Locale.US, bytes / 1e9)
+        else "${(bytes + 999_999L) / 1_000_000L} MB"
+
+    /** The run [step] places further down the list ([folders], newest first) than [folder]; null at its end. */
+    fun neighbour(folders: List<String>, folder: String, step: Int): String? =
+        folders.indexOf(folder).takeIf { it >= 0 }?.let { folders.getOrNull(it + step) }
 
     /**
      * Copies the frames to DCIM/Rawr Bursts/<folder>/ (JPEG, or the DNG of a RAW-only frame) so every gallery sees

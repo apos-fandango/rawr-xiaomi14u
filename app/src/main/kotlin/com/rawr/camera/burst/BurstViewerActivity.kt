@@ -170,31 +170,75 @@ private fun BurstScreen(start: Pair<String?, Int>, onExit: () -> Unit) {
     LaunchedEffect(refresh) {
         bursts = withContext(Dispatchers.IO) { BurstStore.cleanup(context); BurstStore.list(context) }
     }
+    // X14U (Jan 2, ideas from Paulo's burst viewer): the list stays where it was while a run is open, with the one seen
+    // last outlined; the viewer's « » go to the run above and below it in the list.
+    val list = rememberLazyListState()
+    var last by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize().background(Bg)) {
         val open = folder
         if (open == null) {
             BackHandler(onBack = onExit)
-            BurstLibrary(bursts, onOpen = { folder = it }, onDelete = { f ->
-                BurstStore.deleteBurst(context, f); refresh++
+            BurstLibrary(bursts, list, last, onOpen = { folder = it }, onDelete = { folders ->
+                bursts = bursts.filter { it.folder !in folders }
+                scope.launch {
+                    withContext(Dispatchers.IO) { folders.forEach { BurstStore.deleteBurst(context, it) } }
+                    refresh++
+                }
             }, onExit = onExit)
         } else {
+            LaunchedEffect(open) { last = open }
+            val folders = bursts.map { it.folder }
+            fun to(step: Int): (() -> Unit)? = BurstStore.neighbour(folders, open, step)?.let { next -> { folder = next } }
             BackHandler { folder = null; refresh++ }
-            BurstViewer(open, onBack = { folder = null; refresh++ })
+            androidx.compose.runtime.key(open) {
+                BurstViewer(open, previous = to(-1), next = to(1), onBack = { folder = null; refresh++ })
+            }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BurstLibrary(bursts: List<BurstInfo>, onOpen: (String) -> Unit, onDelete: (String) -> Unit, onExit: () -> Unit) {
-    var confirmDelete by remember { mutableStateOf<String?>(null) }
+private fun BurstLibrary(bursts: List<BurstInfo>, list: androidx.compose.foundation.lazy.LazyListState, last: String?,
+                         onOpen: (String) -> Unit, onDelete: (Set<String>) -> Unit, onExit: () -> Unit) {
+    val context = LocalContext.current
+    // Jan 2 (after Paulo's): hold a run to select it, tap others, Delete asks once. Before, a hold deleted one at a time.
+    var ticked by remember { mutableStateOf(setOf<String>()) }
+    val selecting = ticked.isNotEmpty()
+    var confirmDelete by remember { mutableStateOf(false) }
+    val size by androidx.compose.runtime.produceState<Long?>(null, ticked) {
+        value = if (ticked.isEmpty()) null else withContext(Dispatchers.IO) { BurstStore.bytes(context, ticked) }
+    }
+    val working = BurstJobs.state.collectAsState().value?.let { BurstJobs.folder }
+    fun tick(folder: String) {
+        if (folder == working) Toast.makeText(context, "Still working on this one", Toast.LENGTH_SHORT).show()
+        else ticked = if (folder in ticked) ticked - folder else ticked + folder
+    }
+    BackHandler(enabled = selecting) { ticked = emptySet() }
+    // Back from a run reached with « », or opened straight from the camera: where it is in the list, if out of view.
+    LaunchedEffect(last, bursts.isEmpty()) {
+        val at = bursts.indexOfFirst { it.folder == last }
+        if (at >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == at }) list.scrollToItem(at)
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("←  Back", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable(onClick = onExit))
-            Spacer(Modifier.weight(1f))
-            Text("Bursts and timed runs", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.width(56.dp))
+            if (selecting) {
+                val all = bursts.map { it.folder }.filter { it != working }.toSet()
+                Text("Cancel", color = Color.White, fontSize = 16.sp,
+                    modifier = Modifier.width(72.dp).clickable { ticked = emptySet() }.testTag("burst_list_cancel"))
+                Text("${ticked.size} selected", color = CaptureColors.Accent, fontSize = 18.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+                Text(if (ticked == all) "None" else "All", color = Color.White, fontSize = 16.sp, maxLines = 1,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    modifier = Modifier.width(72.dp).clickable { ticked = if (ticked == all) emptySet() else all }.testTag("burst_list_all"))
+            } else {
+                Text("←  Back", color = Color.White, fontSize = 16.sp, maxLines = 1,
+                    modifier = Modifier.width(72.dp).clickable(onClick = onExit))
+                Text("Bursts and timed runs", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(72.dp))
+            }
         }
         if (bursts.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -202,11 +246,19 @@ private fun BurstLibrary(bursts: List<BurstInfo>, onOpen: (String) -> Unit, onDe
             }
             return@Column
         }
-        LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(bursts, key = { it.folder }) { info ->
+                val on = info.folder in ticked
+                val edge = when {
+                    on -> CaptureColors.Accent
+                    info.folder == last && !selecting -> Muted
+                    else -> Color.Transparent
+                }
                 Row(
                     Modifier.fillMaxWidth().background(Card, RoundedCornerShape(14.dp))
-                        .combinedClickable(onClick = { onOpen(info.folder) }, onLongClick = { confirmDelete = info.folder })
+                        .border(if (on) 2.dp else 1.dp, edge, RoundedCornerShape(14.dp))
+                        .combinedClickable(onClick = { if (selecting) tick(info.folder) else onOpen(info.folder) },
+                            onLongClick = { tick(info.folder) })
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -241,24 +293,38 @@ private fun BurstLibrary(bursts: List<BurstInfo>, onOpen: (String) -> Unit, onDe
                             color = Muted, fontSize = 12.sp
                         )
                     }
+                    if (selecting) Box(
+                        Modifier.padding(end = 6.dp).size(24.dp)
+                            .background(if (on) CaptureColors.Accent else Color.Transparent, CircleShape)
+                            .border(1.5.dp, if (on) CaptureColors.Accent else Muted, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) { if (on) Text("✓", color = Color(0xFF1A1A1A), fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                 }
             }
         }
+        if (selecting) Text(
+            "Delete ${ticked.size}" + (size?.let { " · ${BurstStore.sizeText(it)}" } ?: ""),
+            color = Color(0xFF1A1A1A), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+                .background(CaptureColors.Accent, RoundedCornerShape(14.dp))
+                .clickable { confirmDelete = true }.testTag("burst_list_delete").padding(vertical = 14.dp)
+        )
     }
-    confirmDelete?.let { f ->
+    if (confirmDelete && selecting) {
         AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete this burst?") },
-            text = { Text("All its frames are deleted. Exported photos stay.") },
-            confirmButton = { TextButton(onClick = { onDelete(f); confirmDelete = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } }
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(if (ticked.size == 1) "Delete this one?" else "Delete these ${ticked.size}?") },
+            text = { Text("All frames are deleted" + (size?.let { " (${BurstStore.sizeText(it)})" } ?: "") + ". Exported photos stay.") },
+            confirmButton = { TextButton(onClick = { onDelete(ticked); ticked = emptySet(); confirmDelete = false }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BurstViewer(folder: String, onBack: () -> Unit) {
+private fun BurstViewer(folder: String, previous: (() -> Unit)?, next: (() -> Unit)?, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var info by remember { mutableStateOf<BurstInfo?>(null) }
@@ -394,7 +460,8 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                     // Dec 18 (user): the run says what it is (STAR TRAILS / ASTRO from Night, TIMED, BURST).
                     if (burst.isTimed) "${burst.kind.label} ${clock.format(Date(burst.startedAt))} · ${burst.frames.size} × ${burst.intervalS} s"
                     else "BURST ${clock.format(Date(burst.startedAt))} · ${burst.frames.size} × ${burst.fps} fps",
-                    color = Color.White, fontFamily = Mono, fontSize = 13.sp
+                    // Jan 2: « » took room: one line also beside them in landscape's narrow column.
+                    color = Color.White, fontFamily = Mono, fontSize = if (landscape) 10.5.sp else 13.sp, maxLines = 1
                 )
                 val days = burst.rawDaysLeft()
                 Text(
@@ -416,7 +483,12 @@ private fun BurstViewer(folder: String, onBack: () -> Unit) {
                     color = Muted, fontSize = 11.sp
                 )
             }
-            Spacer(Modifier.width(34.dp))
+            // The run above / below in the list; dim at its ends and while frames are being selected.
+            listOf(Triple("«", previous, "burst_previous"), Triple("»", next, "burst_next")).forEach { (sign, go, tag) ->
+                val open = go != null && !selecting
+                Text(sign, color = Color.White.copy(alpha = if (open) 1f else .25f), fontSize = 24.sp,
+                    modifier = Modifier.clickable(enabled = open) { go?.invoke() }.padding(horizontal = 9.dp).testTag(tag))
+            }
         }
     }
         // The frame (tap: select it while selecting). Pinch to zoom, drag to pan, double tap: 3x there / back to fit.
