@@ -867,6 +867,13 @@ bool RawVideoConverter::writeDng(size_t index, int outFd, bool compressed, std::
     matrix(50723, p.calibration1);
     matrix(50724, p.calibration2);
     t.rationals(50728, false, {neutral[0], neutral[1], neutral[2]});
+    if (preview) {
+        // X14U: Android's RAW decoder takes the picture's size from DefaultCropSize, as the photos' DNGs have it; without
+        // it a DNG with a preview opens as the preview, 512 x 384 (the user's first kept frames, Jan 2).
+        t.longs(50719, {0, 0});
+        t.longs(50720, {width, height});
+        t.longs(50829, {0, 0, height, width});
+    }
     if (p.illuminant1 > 0) t.shorts(50778, {uint32_t(p.illuminant1)});
     if (p.illuminant2 > 0) t.shorts(50779, {uint32_t(p.illuminant2)});
     matrix(50964, p.forwardMatrix1);

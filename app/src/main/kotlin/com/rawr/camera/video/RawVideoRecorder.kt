@@ -251,7 +251,9 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
         running = false
         stopAudio()
         val result = runCatching { JSONObject(RawVideoNative.nativeStop()) }.getOrDefault(JSONObject())
-        android.util.Log.i("RawrRawVideo", "RAW video stopped: $result ${thermal()}")
+        val line = "RAW video stopped: $result ${thermal()}"
+        android.util.Log.i("RawrRawVideo", line)
+        keepLine((if (target != null) "burst " else "clip ") + line)
         written = result.optJSONObject("stats")?.optInt("written") ?: 0
         if (target == null) runCatching { preview.endVideoFps() }
         val saved = uri
@@ -266,18 +268,33 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
         }
     }
 
+    /**
+     * X14U (Jan 2): the last recordings' numbers in a file of their own, which Export Diagnostic Bundle includes: other
+     * apps' lines push ours out of Android's log within minutes (the user's first long burst left none).
+     */
+    private fun keepLine(line: String) {
+        runCatching {
+            val log = java.io.File(context.filesDir, LOG_FILE)
+            val kept = if (log.exists()) log.readLines().takeLast(LOG_LINES - 1) else emptyList()
+            val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
+            log.writeText((kept + "$time $line").joinToString("\n", postfix = "\n"))
+        }.onFailure { android.util.Log.w("RawrRawVideo", "log file: $it") }
+    }
+
     /** Heat at the start and end of a recording (status 0 none .. 6 shutdown; headroom 1.0 = throttling). */
     private fun thermal(): String = runCatching {
         val pm = context.getSystemService(android.os.PowerManager::class.java)
         "thermalStatus=${pm.currentThermalStatus} headroom=%.2f".format(pm.getThermalHeadroom(0))
     }.getOrDefault("")
 
-    private companion object {
-        const val AUDIO_RATE = 48_000
-        const val MIN_FREE_BYTES = 2_000_000_000L
+    companion object {
+        const val LOG_FILE = "rawr_rawvideo_log.txt"
+        private const val LOG_LINES = 40
+        private const val AUDIO_RATE = 48_000
+        private const val MIN_FREE_BYTES = 2_000_000_000L
         /** Sound counted as lost once its hand-over is this much later than its place by the sample count. */
-        const val LOST_NS = 200_000_000L
-        const val CHUNK_BYTES = 48_000 / 50 * 4  // 20 ms of stereo 16-bit
+        private const val LOST_NS = 200_000_000L
+        private const val CHUNK_BYTES = 48_000 / 50 * 4  // 20 ms of stereo 16-bit
     }
 }
 

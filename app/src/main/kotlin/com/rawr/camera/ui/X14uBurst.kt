@@ -165,7 +165,8 @@ internal fun X14uBurstToggles(
         )
         if (long) CompactSidePill(
             icon = com.rawr.camera.ui.icons.Icons.Outlined.Layers,
-            label = "$longFrames FRAMES",
+            // Two lines on a Classic / Bronze cap, as Photo's FRAMES (the user's screenshot, Jan 2: cut off on one).
+            label = if (classic) "$longFrames\nFRAMES" else "$longFrames FRAMES",
             active = true,
             testTag = "capture_x14u_burst_frames",
             contentDescription = "Long burst, $longFrames frames at most. Tap to choose.",
