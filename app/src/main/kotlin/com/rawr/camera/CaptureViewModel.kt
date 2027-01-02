@@ -1599,7 +1599,7 @@ class CaptureViewModel(application: Application) : AndroidViewModel(application)
         }
         // Back from the burst viewer (bursts deleted there): the burst thumbnail and its count follow the library.
         // With the timed burst on, the thumbnail shows the last run the same way.
-        if (com.rawr.camera.video.RawVideoSettings.on.value && controller.state.value.captureMode == CaptureMode.Video) refreshLatestRawClip()
+        if (com.rawr.camera.video.RawVideoSettings.on.value && controller.state.value.captureMode == com.rawr.camera.model.CaptureMode.Video) refreshLatestRawClip()
         if (burstFlow.value || com.rawr.camera.burst.TimedBurstSettings.values.value.enabled) viewModelScope.launch(Dispatchers.IO) {
             val latest = com.rawr.camera.burst.BurstStore.latest(getApplication())
             latestBurstFolder = latest?.folder
