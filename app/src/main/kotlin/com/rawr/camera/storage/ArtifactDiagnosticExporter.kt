@@ -148,6 +148,11 @@ class ArtifactDiagnosticExporter(private val context: Context) {
                         file.inputStream().buffered().use { it.copyTo(z) }
                         z.closeEntry()
                     }
+                    com.rawr.camera.integration.BatteryNames.read(context)?.let {
+                        z.putNextEntry(java.util.zip.ZipEntry(com.rawr.camera.integration.BatteryNames.FILE))
+                        z.write(it.toByteArray())
+                        z.closeEntry()
+                    }
                     if (logcat != null) {
                         z.putNextEntry(java.util.zip.ZipEntry("logcat.txt"))
                         z.write(deviceHeader().toByteArray())
