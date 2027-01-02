@@ -17,7 +17,9 @@ class PersistentSettingsController(
     initialState: SettingsUiState = SettingsCatalog.initialState(),
     private val defaults: SettingsValues = SettingsCatalog.initialState().values,
     private val onValuesChanged: (SettingsValues) -> Unit = {},
-    private val valuesEditor: SettingsEditor? = null
+    private val valuesEditor: SettingsEditor? = null,
+    /** X14U: the values to keep after an action (action, before, after); the renderer's editor keeps look and profile alike. */
+    private val settle: (SettingsAction, SettingsValues, SettingsValues) -> SettingsValues = { _, _, after -> after }
 ) : SettingsController {
     private val mutableState = MutableStateFlow(initialState)
     override val state: StateFlow<SettingsUiState> = mutableState.asStateFlow()
@@ -26,7 +28,10 @@ class PersistentSettingsController(
         val before = mutableState.value
         fun reduce(state: SettingsUiState): SettingsUiState = when (action) {
             is SettingsPresentationAction -> SettingsReducer.reduce(state, action)
-            is SettingsApplicationAction -> applyApplicationAction(state, action)
+            is SettingsApplicationAction -> applyApplicationAction(state, action).let {
+                val settled = settle(action, state.values, it.values)
+                if (settled == it.values) it else it.withValues(settled)
+            }
         }
         val editor = valuesEditor
         val after = if (editor != null && action is SettingsApplicationAction &&

@@ -1023,7 +1023,12 @@ data class SettingsValues(
         val lutId = l.technicalLutId.takeIf { l.tonemap == LookTonemap.TechnicalLut }
         return copy(look = l, colorRenderProfile = profile, selectedUserLutProfileId = lutId,
             videoColorRenderProfile = profile, videoUserLutProfileId = lutId,
-            filmSimEnabled = l.filmOn, filmSimLook = l.film, selectedFilmPresetId = l.filmPresetId)
+            filmSimEnabled = l.filmOn, filmSimLook = l.film, selectedFilmPresetId = l.filmPresetId).let { v ->
+            // The look's own AgX (the recipe writes the app's preset and values).
+            val agx = l.agx.takeIf { profile == ColorRenderProfile.AgX } ?: return@let v
+            v.copy(agxPreset = agx.preset, agxValues = v.agxValues + (agx.preset to agx.values),
+                selectedAgxLookId = v.selectedAgxLookId.takeIf { id -> v.agxLooks.any { it.id == id && it.base == agx.preset && it.values == agx.values } })
+        }
     }
 
     // Film simulation: with the look engine on it belongs to the look; the global fields are the pre-engine setting.

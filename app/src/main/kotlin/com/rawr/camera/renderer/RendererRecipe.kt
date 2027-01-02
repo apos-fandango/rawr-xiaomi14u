@@ -116,7 +116,9 @@ internal object RendererRecipe {
     }.getOrDefault(0.0).takeIf { it.isFinite() && it > 0.0 && it <= 8.0 } ?: 0.0
 
     fun startingDraft(source: String, library: SettingsValues, captured: Boolean): String {
-        val snapshot = if (captured) decode(source, library) else library.copy(captureModeId = "photo")
+        // X14U (Jan 2, user): a DNG from elsewhere (or out of a long burst) opens in the look in use; the profile fields
+        // the recipe is written from are older than looks and could say something else.
+        val snapshot = if (captured) decode(source, library) else library.copy(captureModeId = "photo").lookResolved()
         return JSONObject(encode(snapshot)).apply {
             val metadata = JSONObject(source)
             sourceKeys.forEach { key -> if (metadata.has(key)) put(key, metadata.get(key)) }

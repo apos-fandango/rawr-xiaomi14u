@@ -22,7 +22,8 @@ internal class RendererEditorSession(
     private fun createController(initial: SettingsValues): SettingsController = PersistentSettingsController(
         SettingsCatalog.initialState().copy(values = initial),
         defaults = initial,
-        onValuesChanged = ::publish
+        onValuesChanged = ::publish,
+        settle = ::lookAndProfileAlike
     ).apply { dispatch(OpenSection(SettingsSection.ImageTone)) }
 
     private fun publish(values: SettingsValues) {

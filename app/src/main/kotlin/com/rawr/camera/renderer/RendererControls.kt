@@ -441,7 +441,7 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                     }
                 } else {
                     val profiles=listOf("RAWR","sRGB")+v.userLutProfiles.map{it.name}
-                    EditorChoice("Profile",v.activeProfileLabel(),profiles){when(it){0->send(SetColorRenderProfile(ColorRenderProfile.RawrBase));1->send(SetColorRenderProfile(ColorRenderProfile.SRgb));else->send(SelectUserLutProfile(v.userLutProfiles[it-2].id))}}
+                    EditorChoice("Profile",v.editorProfileLabel(),profiles){when(it){0->send(SetColorRenderProfile(ColorRenderProfile.RawrBase));1->send(SetColorRenderProfile(ColorRenderProfile.SRgb));else->send(SelectUserLutProfile(v.userLutProfiles[it-2].id))}}
                     EditorSection("Contrast") {
                         listOf(ImageToneNumericParameter.Contrast, ImageToneNumericParameter.MidtonePivot).forEach { tone(it) }
                     }
