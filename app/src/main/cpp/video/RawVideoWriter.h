@@ -157,6 +157,11 @@ class RawVideoWriter final {
     std::vector<Slot*> free_;
     std::deque<Slot*> full_;
     std::deque<Record> records_;
+    // X14U: METAs waiting for their frame, and how far the last frames' samples were shifted (flushMetaLocked).
+    std::deque<Record> pendingMeta_;
+    std::deque<std::pair<int64_t, int>> frameShift_;
+    uint64_t shiftedFrames_ = 0;
+    void flushMetaLocked(bool all);
     std::deque<Job> jobs_;
     std::deque<std::unique_ptr<Frame>> inflight_;
     std::vector<std::unique_ptr<uint8_t[]>> outBuffers_;

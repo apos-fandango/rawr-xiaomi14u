@@ -315,7 +315,7 @@ private fun RawVideoGroup() {
     }
     SettingsGroup(
         title = "RAW Video",
-        description = "In testing. The sensor's own frames, losslessly compressed: one .rraw file in Documents/Rawr RAW, 10 GB a minute or more at 30 fps. Looks, film, LOG and stabilisation aren't in it. Convert a clip to CinemaDNG to edit it."
+        description = "In testing. The sensor's own frames, losslessly compressed: one .rraw file in Documents/Rawr RAW, about 15 GB a minute at 30 fps. Looks, film, LOG and stabilisation aren't in it. Convert a clip to CinemaDNG to edit it."
     ) {
         SettingsSwitchRow(
             title = "Record RAW",

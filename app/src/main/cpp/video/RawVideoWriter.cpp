@@ -130,6 +130,32 @@ uint32_t tileRowsFor(uint32_t height) {
     uint32_t r = (height + 15) / 16;
     return r + (r & 1u);
 }
+// X14U (Jan 2, 2027): the 14-bit modes' samples are 12-bit codes times 4 (every one of the user's 943-frame test): two bits
+// a sample that only noise-like differences are spent on. True when [rows] rows (every [step]th) leave them empty.
+bool lowBitsEmpty(const uint8_t* src, size_t stride, uint32_t samples, uint32_t rows, uint32_t step) {
+    uint16_t seen = 0;
+    for (uint32_t y = 0; y < rows; y += step) {
+        const auto* s = reinterpret_cast<const uint16_t*>(src + size_t(y) * stride);
+        for (uint32_t x = 0; x < samples; ++x) seen = uint16_t(seen | s[x]);
+        if (seen & 3u) return false;
+    }
+    return true;
+}
+
+// Copies with the two low bits dropped; false when a sample had one (the caller then copies it as it is).
+bool copyWithoutLowBits(uint8_t* dst, const uint8_t* src, size_t stride, uint32_t samples, uint32_t rows) {
+    uint16_t seen = 0;
+    for (uint32_t y = 0; y < rows; ++y) {
+        const auto* s = reinterpret_cast<const uint16_t*>(src + size_t(y) * stride);
+        auto* d = reinterpret_cast<uint16_t*>(dst) + size_t(y) * samples;
+        for (uint32_t x = 0; x < samples; ++x) {
+            seen = uint16_t(seen | s[x]);
+            d[x] = uint16_t(s[x] >> 2);
+        }
+        if (seen & 3u) return false;
+    }
+    return true;
+}
 }  // namespace
 
 RawVideoWriter& RawVideoWriter::instance() {
@@ -188,6 +214,9 @@ bool RawVideoWriter::start(int fd, const std::string& headerJson, size_t maxFram
         free_.clear();
         full_.clear();
         records_.clear();
+        pendingMeta_.clear();
+        frameShift_.clear();
+        shiftedFrames_ = 0;
         jobs_.clear();
         inflight_.clear();
         outFree_.clear();
@@ -371,6 +400,7 @@ void RawVideoWriter::offerFrame(AImage* image, AHardwareBuffer* ahb, int acquire
     uint32_t rows = uint32_t(height);
     // Only the image's rows are kept (the slots may hold no more: the GPU's are sized to them); checked once known.
     const uint32_t hinted = imageRowsHint_ > 0 ? std::min<uint32_t>(rows, uint32_t(imageRowsHint_)) : rows;
+    int shift = 0;
     bool ok = size_t(rowBytes) * hinted <= slotBytes_ && uint32_t(stride) >= srcRowBytes;
     const auto copyStart = std::chrono::steady_clock::now();
     // A GPU-backed slot is only written while the device lends its memory (see the release in start()).
@@ -397,6 +427,9 @@ void RawVideoWriter::offerFrame(AImage* image, AHardwareBuffer* ahb, int acquire
             rows = kept;
             if (size_t(rowBytes) * rows > slotBytes_) {
                 ok = false;
+            } else if (bits == 16 && lowBitsEmpty(src + colOffset, size_t(stride), keptWidth, rows, 256) &&
+                       copyWithoutLowBits(slot->mem, src + colOffset, size_t(stride), keptWidth, rows)) {
+                shift = 2;
             } else if (colOffset == 0 && uint32_t(stride) == rowBytes) {
                 std::memcpy(slot->mem, src, size_t(rowBytes) * rows);
             } else {
@@ -430,6 +463,10 @@ void RawVideoWriter::offerFrame(AImage* image, AHardwareBuffer* ahb, int acquire
     slot->rowBytes = rowBytes;
     slot->bits = bits;
     slot->timestampNs = timestampNs;
+    if (shift) ++shiftedFrames_;
+    frameShift_.emplace_back(timestampNs, shift);
+    while (frameShift_.size() > 64) frameShift_.pop_front();
+    flushMetaLocked(false);
     if (format_.empty())
         format_ = (bits == 10 ? "RAW10 " : "RAW16 ") + std::to_string(keptWidth) + "x" + std::to_string(rows) +
                   (rows < uint32_t(height) || keptWidth < uint32_t(width)
@@ -468,8 +505,34 @@ void RawVideoWriter::offerMeta(int64_t timestampNs, const std::array<float, 4>& 
         ++shadingMaps_;
     }
     ++metas_;
-    records_.push_back(std::move(r));
+    pendingMeta_.push_back(std::move(r));
+    flushMetaLocked(false);
     cv_.notify_all();
+}
+
+// X14U: a META's levels are those of its frame as it is stored, so it waits for the frame (a result can come first). A
+// result whose frame was not kept goes out with the last frame's shift once 8 newer ones wait behind it, or at the end.
+void RawVideoWriter::flushMetaLocked(bool all) {
+    while (!pendingMeta_.empty()) {
+        Record& r = pendingMeta_.front();
+        int shift = -1;
+        for (auto it = frameShift_.rbegin(); it != frameShift_.rend() && shift < 0; ++it)
+            if (it->first == r.timestampNs) shift = it->second;
+        if (shift < 0) {
+            if (!all && pendingMeta_.size() <= 8) return;
+            shift = frameShift_.empty() ? 0 : frameShift_.back().second;
+        }
+        if (shift > 0) {
+            float levels[5];  // black R, Gr, Gb, B, then white
+            std::memcpy(levels, r.payload.data(), sizeof(levels));
+            const float k = float(1 << shift);
+            for (int i = 0; i < 4; ++i) levels[i] /= k;
+            levels[4] = std::floor(levels[4] / k);
+            std::memcpy(r.payload.data(), levels, sizeof(levels));
+        }
+        records_.push_back(std::move(r));
+        pendingMeta_.pop_front();
+    }
 }
 
 void RawVideoWriter::offerAudio(const uint8_t* data, size_t bytes, int64_t timestampNs) {
@@ -941,7 +1004,7 @@ std::string RawVideoWriter::stats() const {
       << ",\"currentFps\":" << (seconds > 0 && received_ > 1 ? double(received_ - 1) / seconds : 0.0)
       << ",\"encoderLatencyMs\":" << encodeMsLast_ << ",\"encoderLatencyPeakMs\":" << encodeMsMax_
       << ",\"latencyMsAvg\":" << (encoded_ ? encodeMsTotal_ / double(encoded_) : 0.0)
-      << ",\"verify\":\"" << verify_ << "\""
+      << ",\"verify\":\"" << verify_ << "\",\"emptyBitsDropped\":" << shiftedFrames_
       << ",\"gpu\":\"" << gpuState_ << "\",\"gpuFrames\":" << gpuFrames_
       << ",\"gpuMsAvg\":" << (gpuFrames_ ? gpuMsTotal_ / double(gpuFrames_) : 0.0) << ",\"gpuMsPeak\":" << gpuMsMax_
       << ",\"writeMsPeak\":" << writeMsMax_ << ",\"writeMBpsMin1s\":" << writeMBpsMin_
@@ -960,9 +1023,10 @@ std::string RawVideoWriter::stats() const {
 std::string RawVideoWriter::stop() {
     if (!writer_.joinable()) return "{\"ok\":false,\"failure\":\"not recording\"}";
     active_.store(false, std::memory_order_release);
-    stopping_.store(true);
     {
         std::lock_guard lock(mutex_);
+        flushMetaLocked(true);
+        stopping_.store(true);
         cv_.notify_all();
     }
     writer_.join();

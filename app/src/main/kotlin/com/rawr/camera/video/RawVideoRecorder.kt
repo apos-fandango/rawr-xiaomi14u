@@ -89,7 +89,15 @@ class RawVideoRecorder(private val context: Context, private val preview: RawPre
             }
             running = true
             if (burst) RawVideoNative.nativeBurst(burstEvery.coerceAtLeast(1), burstFrames)
-            if (!burst && !muted) startAudio()
+            if (!burst) {
+                if (!muted) startAudio()
+                // Why a file has no sound (the user's first take, Jan 2, had none and the log didn't say).
+                android.util.Log.i("RawrRawVideo", "RAW_VIDEO_SOUND " + when {
+                    muted -> "off: muted in Settings or with the microphone key"
+                    audio == null -> "off: the microphone could not be opened"
+                    else -> "on"
+                })
+            }
             android.util.Log.i("RawrRawVideo",
                 "RAW video $rawWidth x $rawHeight at $chosen fps, area ${area.width}x${area.rows} from column ${area.x} -> $name ${thermal()}")
         } catch (error: Throwable) {
