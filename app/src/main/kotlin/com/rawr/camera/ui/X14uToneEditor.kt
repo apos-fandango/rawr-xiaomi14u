@@ -125,7 +125,7 @@ class LookHistogram(
     }
 }
 
-private enum class ToneSection(val title: String, val tab: LookTab, val parts: List<String>) {
+internal enum class ToneSection(val title: String, val tab: LookTab, val parts: List<String>) {
     Spatial("SPATIAL", LookTab.Spatial, listOf("Local tone", "Dehaze")),
     Colour("COLOUR", LookTab.Colour, listOf("Wheels", "Balance", "Equalizer", "Limit")),
     Curves("CURVES", LookTab.Curves, emptyList()),
@@ -134,7 +134,7 @@ private enum class ToneSection(val title: String, val tab: LookTab, val parts: L
 }
 
 /** One setting of the tone editor as a row. */
-private sealed interface ToneRow {
+internal sealed interface ToneRow {
     val key: String
     val label: String
     val changed: Boolean
@@ -207,11 +207,11 @@ private fun LookSettings.row(c: LookControl, label: String, unit: String = "", d
     }
 }
 
-private val EqColours = listOf("Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Lavender", "Magenta")
+internal val EqColours = listOf("Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Lavender", "Magenta")
 /** The equalizer's nodes on the hue strip (degrees, darktable's default placement) and their swatches. */
 private val EqHues = listOf(20f, 50f, 90f, 140f, 190f, 230f, 270f, 320f)
 
-private fun eqControl(mode: Int, colour: Int): LookControl =
+internal fun eqControl(mode: Int, colour: Int): LookControl =
     LookControl.valueOf(listOf("EqHue", "EqSat", "EqBright")[mode] + EqColours[colour])
 
 /** How far out (0..1) a wheel draws a chroma: its square root, so the small chromas used most get the room. */
@@ -223,7 +223,7 @@ private const val WHEEL_SPEED = .35f
 /** The colour wheels: Global, Shadows, Mid (darktable "power"), Highlights. */
 private val WheelNames = listOf("Global", "Shadows", "Mid", "Highs")
 private val WheelKeys = listOf("Global", "Shadows", "Power", "Highlights")
-private fun wheelControl(wheel: Int, what: String) = LookControl.valueOf("Cb" + WheelKeys[wheel] + what)
+internal fun wheelControl(wheel: Int, what: String) = LookControl.valueOf("Cb" + WheelKeys[wheel] + what)
 
 @Composable
 internal fun X14uToneEditorPanel(
@@ -477,7 +477,7 @@ private fun ToneEditorBody(
 }
 
 /** The rows of a section's part (the drawn wheels, strip and graphs come with their own). */
-private fun toneRows(
+internal fun toneRows(
     look: LookSettings,
     section: ToneSection,
     part: String?,
@@ -724,7 +724,7 @@ private fun ToneEditorRow(
 
 /** A small row of even chips (L R G B, HUE / SATURATION / BRIGHTNESS). */
 @Composable
-private fun ToneChips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+internal fun ToneChips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
     val classic = isClassicStyle()
     val haptics = LocalCaptureHaptics.current
     val accent = CaptureColors.Accent
@@ -756,7 +756,7 @@ private fun hueColor(deg: Float, sat: Float = .75f, value: Float = .9f) =
  * Its luminance, hue and chroma are rows under it for exact values.
  */
 @Composable
-private fun ToneWheels(look: LookSettings, wheel: Int, onWheel: (Int) -> Unit, onPush: (Float, Float) -> Unit) {
+internal fun ToneWheels(look: LookSettings, wheel: Int, onWheel: (Int) -> Unit, onPush: (Float, Float) -> Unit) {
     val classic = isClassicStyle()
     val haptics = LocalCaptureHaptics.current
     val accent = CaptureColors.Accent
@@ -838,7 +838,7 @@ private fun ToneWheels(look: LookSettings, wheel: Int, onWheel: (Int) -> Unit, o
  * line = unchanged). Tap a node to choose it (its row below gives the exact value), drag one up or down to change it.
  */
 @Composable
-private fun ToneEqualizerStrip(look: LookSettings, mode: Int, selected: Int, onSelect: (Int) -> Unit, onSet: (Int, Float) -> Unit) {
+internal fun ToneEqualizerStrip(look: LookSettings, mode: Int, selected: Int, onSelect: (Int) -> Unit, onSet: (Int, Float) -> Unit) {
     val classic = isClassicStyle()
     val haptics = LocalCaptureHaptics.current
     val accent = CaptureColors.Accent
@@ -897,7 +897,7 @@ private fun ToneEqualizerStrip(look: LookSettings, mode: Int, selected: Int, onS
  * tap straightens the curve ([identity]).
  */
 @Composable
-private fun ToneCurveGraph(
+internal fun ToneCurveGraph(
     points: List<CurvePoint>,
     identity: List<CurvePoint>,
     span: ClosedFloatingPointRange<Float>,

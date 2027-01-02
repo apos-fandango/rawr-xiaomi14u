@@ -61,7 +61,7 @@ private val EditorMuted = Color.White.copy(alpha = .55f)
 
 @Composable
 internal fun EditorNumber(label: String, value: Float, min: Float, max: Float, step: Float = .01f,
-                          reset: Float = value, change: (Float) -> Unit) {
+                          reset: Float = value, digits: Int? = null, unit: String = "", change: (Float) -> Unit) {
     var entry by remember { mutableStateOf<String?>(null) }
     val latestChange by rememberUpdatedState(change)
     val latestValue by rememberUpdatedState(value)
@@ -79,13 +79,13 @@ internal fun EditorNumber(label: String, value: Float, min: Float, max: Float, s
         latestChange(next)
     }
     val color = CaptureColors.AccentSoft
-    val decimals = when { step >= 1f -> 0; step >= .1f -> 1; step >= .01f -> 2; else -> 3 }
+    val decimals = digits ?: when { step >= 1f -> 0; step >= .1f -> 1; step >= .01f -> 2; else -> 3 }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(label, style = EditorLabelStyle, color = EditorMuted,
                 modifier = Modifier.weight(1f).clickable { entry = value.toString() }.padding(vertical = 4.dp))
-            Text(String.format(java.util.Locale.US, "%.$decimals" + "f", value),
+            Text(String.format(java.util.Locale.US, "%.$decimals" + "f", value) + unit,
                 style = EditorValueStyle, color = color, textAlign = TextAlign.End,
                 modifier = Modifier.clickable { entry = value.toString() }.padding(vertical = 4.dp))
         }
@@ -96,7 +96,9 @@ internal fun EditorNumber(label: String, value: Float, min: Float, max: Float, s
                 setProgress { set(it); true }
             }.pointerInput(min, max, step) {
                 // X14U (Dec 14, user: every slider resets on a double tap, as in Settings).
-                detectTapGestures(onDoubleTap = { haptics.sliderTick(); lastHaptic = latestReset; set(latestReset) }) {
+                detectTapGestures(onDoubleTap = { haptics.sliderTick(); lastHaptic = latestReset
+                    // A look's defaults need not lie on the slider's steps.
+                    if (digits != null) latestChange(latestReset) else set(latestReset) }) {
                     lastHaptic = latestValue
                     haptics.sliderTick()
                     val inset = 6.dp.toPx()
@@ -194,14 +196,14 @@ internal fun EditorToggle(label: String, checked: Boolean, change: (Boolean) -> 
 }
 
 @Composable
-private fun EditorNested(content: @Composable () -> Unit) {
+internal fun EditorNested(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 4.dp).drawBehind {
         drawLine(CaptureColors.StrongLine, Offset.Zero, Offset(0f, size.height), 1.dp.toPx())
     }.padding(start = 12.dp, bottom = 4.dp)) { content() }
 }
 
 @Composable
-private fun EditorSection(title: String, content: @Composable () -> Unit) {
+internal fun EditorSection(title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
         Text(title.uppercase(java.util.Locale.ROOT), style = EditorHeadingStyle, color = EditorMuted,
             modifier = Modifier.padding(bottom = 6.dp))
@@ -210,7 +212,7 @@ private fun EditorSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun EditorGroup(title: String, enabled: Boolean? = null, onEnabled: (Boolean) -> Unit = {}, content: @Composable () -> Unit) {
+internal fun EditorGroup(title: String, enabled: Boolean? = null, onEnabled: (Boolean) -> Unit = {}, changed: Boolean = false, content: @Composable () -> Unit) {
     var expanded by rememberSaveable(title) { mutableStateOf(false) }
     val stateHolder = rememberSaveableStateHolder()
     Column(Modifier.fillMaxWidth()) {
@@ -218,9 +220,12 @@ private fun EditorGroup(title: String, enabled: Boolean? = null, onEnabled: (Boo
             Row(Modifier.weight(1f).heightIn(min = 44.dp).clickable { expanded = !expanded }
                 .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
                 .padding(vertical = 8.dp, horizontal = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title.uppercase(java.util.Locale.ROOT), style = EditorHeadingStyle,
-                    color = if (expanded) CaptureColors.AccentSoft else Color.White.copy(alpha = .8f),
-                    modifier = Modifier.weight(1f))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title.uppercase(java.util.Locale.ROOT), style = EditorHeadingStyle,
+                        color = if (expanded) CaptureColors.AccentSoft else Color.White.copy(alpha = .8f))
+                    if (changed) Box(Modifier.padding(start = 7.dp).size(5.dp).testTag("renderer_changed_$title")
+                        .background(CaptureColors.Accent, androidx.compose.foundation.shape.CircleShape))
+                }
                 Icon(com.rawr.camera.ui.icons.Icons.Rounded.ChevronRight, null, tint = EditorMuted,
                     modifier = Modifier.padding(horizontal = 10.dp).size(18.dp).rotate(if (expanded) 90f else 0f))
             }
@@ -244,7 +249,7 @@ private fun EditorGroup(title: String, enabled: Boolean? = null, onEnabled: (Boo
 @Composable
 internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch: SettingsDispatch,
                               job: RenderJob, resolution: (Double)->Unit, importLut: (String?)->Unit,
-                              shadowLift: (AutoKeyExposure)->Unit = {}, localTone: (Float)->Unit = {}) {
+                              shadowLift: (AutoKeyExposure)->Unit = {}, localTone: (Float)->Unit = {}, openedLook: LookSettings = v.effectiveLook()) {
     fun send(a: SettingsAction)=dispatch.invoke(a)
     @Composable fun tone(p: ImageToneNumericParameter) {
         val s=p.reviewSpec();val t=v.activeImageTone()
@@ -256,6 +261,98 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
             else->t.valueFor(p.tonemapDescriptor())
         }
         EditorNumber(s.label,value,s.minimum,s.maximum,s.step,s.defaultValue){send(SetNumericValue(p,it))}
+    }
+    @Composable fun filmControls() {
+        val presets = v.orderedFilmPresets()
+        val presetLabel = v.selectedFilmPreset()?.name?.let {
+            if (v.isFilmPresetModified()) "$it · Modified" else it
+        } ?: "Custom"
+        EditorChoice("Preset", presetLabel, presets.map { it.name }) {
+            send(SelectFilmPreset(presets[it].id))
+        }
+        RendererFilmPresetActions(v, dispatch)
+        FilmSimCatalog.sections.filter { it.section != FilmSimSection.Output }.forEach { section -> RendererFilmGroup(section.section, v.filmValues(), dispatch) {
+            section.subsections.forEach { sub ->
+              // The group header toggle already owns these enables.
+              val controls = sub.controls.filterNot { it is FilmControl.Flag && it.flag in headerOwnedFilmFlags }
+              if (controls.isEmpty()) return@forEach
+              val title = if (sub.title == "Setup" && section.section == FilmSimSection.Diffusion)
+                  if (sub.key.startsWith("camera")) "Camera setup" else "Print setup" else sub.title
+              EditorGroup(title) {
+                controls.forEach { control -> when(control) {
+                    is FilmControl.Numeric -> { val s=FilmSimSpecs.forParameter(control.parameter)
+                        EditorNumber(s.label,v.filmValues().numericValue(s.parameter),s.minimum,s.maximum,s.step,v.filmNumericBase(s.parameter)){send(SetFilmSimNumericValue(s.parameter,it))} }
+                    is FilmControl.Discrete -> { val options=control.field.options()
+                        EditorChoice(editorDisplayName(control.field.name),options.getOrElse(v.filmValues().discretePosition(control.field)){"Custom"},options){send(SetFilmSimDiscreteValue(control.field,control.field.storedValue(it)))} }
+                    is FilmControl.Flag -> EditorToggle(editorDisplayName(control.flag.name),v.filmValues().flagValue(control.flag)){send(SetFilmSimFlag(control.flag,it))}
+                } }
+              }
+            }
+        } }
+    }
+    @Composable fun agxParameters() {
+        AgxSection.entries.forEach { section ->
+            val groups = AgxGroup.entries.filter { it.section == section }
+            val title = when (section) {
+                AgxSection.Range -> "Input range"
+                AgxSection.Curve -> "Tone curve"
+                AgxSection.Look -> "Look"
+                AgxSection.Primaries -> "Color primaries"
+            }
+            EditorGroup(title) {
+                groups.forEach { group ->
+                    @Composable fun parameters() {
+                        AgxCatalog.all.filter { it.group == group }.forEach { spec ->
+                            EditorNumber(spec.shortLabel,
+                                v.activeAgxValues().valueOf(spec.parameter),
+                                spec.minimum, spec.maximum, spec.step,
+                                v.activeAgxDefaults().valueOf(spec.parameter)) { send(SetAgxValue(spec.parameter, it)) }
+                        }
+                    }
+                    if (groups.size == 1) parameters()
+                    else EditorGroup(when (group) {
+                        AgxGroup.Curve -> "Basic"
+                        AgxGroup.AdvancedCurve -> "Advanced"
+                        AgxGroup.Before -> "Before tone mapping"
+                        AgxGroup.After -> "After tone mapping"
+                        else -> group.title
+                    }) { parameters() }
+                }
+            }
+        }
+    }
+    @Composable fun profileTone() {
+        EditorSection("Contrast") {
+            listOf(ImageToneNumericParameter.Contrast, ImageToneNumericParameter.MidtonePivot).forEach { tone(it) }
+        }
+        EditorGroup("Tonal range") {
+            listOf(ImageToneNumericParameter.BlackToe, ImageToneNumericParameter.Shadows,
+                ImageToneNumericParameter.Highlights, ImageToneNumericParameter.ShoulderWhitePoint).forEach { tone(it) }
+        }
+        EditorGroup("Color") {
+            tone(ImageToneNumericParameter.Saturation)
+            tone(ImageToneNumericParameter.Vibrance)
+            tone(ImageToneNumericParameter.ColorRenderingStrength)
+        }
+        v.userLutProfiles.firstOrNull { it.id == v.selectedUserLutProfileId }?.let { profile ->
+            EditorGroup("LUT profile") {
+                EditorChoice("Input gamut",profile.inputGamut.label,LutGamut.entries.map{it.label}){send(SetUserLutInputGamut(profile.id,LutGamut.entries[it]))}
+                EditorChoice("Input transfer",profile.inputTransfer.label,LutTransfer.entries.map{it.label}){send(SetUserLutInputTransfer(profile.id,LutTransfer.entries[it]))}
+                EditorChoice("Output gamut",profile.outputGamut.label,LutGamut.entries.map{it.label}){send(SetUserLutOutputGamut(profile.id,LutGamut.entries[it]))}
+                EditorChoice("Output transfer",profile.outputTransfer.label,LutTransfer.entries.map{it.label}){send(SetUserLutOutputTransfer(profile.id,LutTransfer.entries[it]))}
+                EditorChoice("After LUT",profile.afterLut.label,AfterLutAction.entries.map{it.label}){send(SetUserLutAfterAction(profile.id,AfterLutAction.entries[it]))}
+                profile.stages.forEach { lut ->
+                    EditorChoice(lut.fileName,"Edit",listOf("Move up","Move down","Remove")){when(it){
+                        0->send(MoveUserLutStage(profile.id,lut.id,-1))
+                        1->send(MoveUserLutStage(profile.id,lut.id,1))
+                        else->send(RemoveUserLutStage(profile.id,lut.id))
+                    }}
+                }
+            }
+        }
+    }
+    @Composable fun importLutButton() {
+        TextButton(onClick={importLut(v.selectedUserLutProfileId)}){Text("+ Import LUT",style=EditorHeadingStyle,color=CaptureColors.AccentSoft)}
     }
     val scroll = rememberScrollState()
     // Padding is inside the scroll surface so the empty gutter also accepts scroll gestures.
@@ -286,7 +383,8 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 EditorSection("White balance") {
                     tone(ImageToneNumericParameter.WbTemperature);tone(ImageToneNumericParameter.WbTint)
                 }
-                EditorSection("Dynamic range") {
+                // X14U (Jan 2, user): with looks on the look's Local tone does this work (RENDER); this did nothing.
+                if (!v.lookEngineEnabled) EditorSection("Dynamic range") {
                 // Dynamic Range, as the camera's: local (exposure fusion), the global
                 // curve or off. It runs before the Tone Mapping below (RAWR, AgX, film).
                 val shadows = RendererRecipe.localToneShadows(job.draft)
@@ -371,7 +469,10 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 EditorToggle("Denoise",denoise is DenoiseConfig.Wavelet){send(SetPhotoDenoiseEnabled(it))}
                 }
             }
-            RendererStage.RENDER -> {
+            RendererStage.RENDER -> if (v.lookEngineEnabled) {
+                RendererLookStage(v, openedLook, dispatch, film = { filmControls() }, agx = { agxParameters() },
+                    lutProfile = { profileTone() }, importLut = { importLutButton() })
+            } else {
                 val mode=if(v.filmOn())"Film Sim" else if(v.colorRenderProfile==ColorRenderProfile.AgX)"AgX" else "RAWR"
                 EditorChoice("Tone Mapping",mode,listOf("RAWR","AgX","Film Sim")){
                     send(SetFilmSimEnabled(it==2))
@@ -382,95 +483,15 @@ internal fun RendererControls(stage: RendererStage, v: SettingsValues, dispatch:
                 key(mode) {
                 modeState.SaveableStateProvider(mode) {
                 if(v.filmOn()) {
-                    val presets = v.orderedFilmPresets()
-                    val presetLabel = v.selectedFilmPreset()?.name?.let {
-                        if (v.isFilmPresetModified()) "$it · Modified" else it
-                    } ?: "Custom"
-                    EditorChoice("Preset", presetLabel, presets.map { it.name }) {
-                        send(SelectFilmPreset(presets[it].id))
-                    }
-                    RendererFilmPresetActions(v, dispatch)
-                    FilmSimCatalog.sections.filter { it.section != FilmSimSection.Output }.forEach { section -> RendererFilmGroup(section.section, v.filmValues(), dispatch) {
-                        section.subsections.forEach { sub ->
-                          // The group header toggle already owns these enables.
-                          val controls = sub.controls.filterNot { it is FilmControl.Flag && it.flag in headerOwnedFilmFlags }
-                          if (controls.isEmpty()) return@forEach
-                          val title = if (sub.title == "Setup" && section.section == FilmSimSection.Diffusion)
-                              if (sub.key.startsWith("camera")) "Camera setup" else "Print setup" else sub.title
-                          EditorGroup(title) {
-                            controls.forEach { control -> when(control) {
-                                is FilmControl.Numeric -> { val s=FilmSimSpecs.forParameter(control.parameter)
-                                    EditorNumber(s.label,v.filmValues().numericValue(s.parameter),s.minimum,s.maximum,s.step,v.filmNumericBase(s.parameter)){send(SetFilmSimNumericValue(s.parameter,it))} }
-                                is FilmControl.Discrete -> { val options=control.field.options()
-                                    EditorChoice(editorDisplayName(control.field.name),options.getOrElse(v.filmValues().discretePosition(control.field)){"Custom"},options){send(SetFilmSimDiscreteValue(control.field,control.field.storedValue(it)))} }
-                                is FilmControl.Flag -> EditorToggle(editorDisplayName(control.flag.name),v.filmValues().flagValue(control.flag)){send(SetFilmSimFlag(control.flag,it))}
-                            } }
-                          }
-                        }
-                    } }
+                    filmControls()
                 } else if(v.colorRenderProfile==ColorRenderProfile.AgX) {
                     RendererAgxLookControls(v, dispatch)
-                    AgxSection.entries.forEach { section ->
-                        val groups = AgxGroup.entries.filter { it.section == section }
-                        val title = when (section) {
-                            AgxSection.Range -> "Input range"
-                            AgxSection.Curve -> "Tone curve"
-                            AgxSection.Look -> "Look"
-                            AgxSection.Primaries -> "Color primaries"
-                        }
-                        EditorGroup(title) {
-                            groups.forEach { group ->
-                                @Composable fun parameters() {
-                                    AgxCatalog.all.filter { it.group == group }.forEach { spec ->
-                                        EditorNumber(spec.shortLabel,
-                                            v.activeAgxValues().valueOf(spec.parameter),
-                                            spec.minimum, spec.maximum, spec.step,
-                                            v.activeAgxDefaults().valueOf(spec.parameter)) { send(SetAgxValue(spec.parameter, it)) }
-                                    }
-                                }
-                                if (groups.size == 1) parameters()
-                                else EditorGroup(when (group) {
-                                    AgxGroup.Curve -> "Basic"
-                                    AgxGroup.AdvancedCurve -> "Advanced"
-                                    AgxGroup.Before -> "Before tone mapping"
-                                    AgxGroup.After -> "After tone mapping"
-                                    else -> group.title
-                                }) { parameters() }
-                            }
-                        }
-                    }
+                    agxParameters()
                 } else {
                     val profiles=listOf("RAWR","sRGB")+v.userLutProfiles.map{it.name}
-                    EditorChoice("Profile",v.editorProfileLabel(),profiles){when(it){0->send(SetColorRenderProfile(ColorRenderProfile.RawrBase));1->send(SetColorRenderProfile(ColorRenderProfile.SRgb));else->send(SelectUserLutProfile(v.userLutProfiles[it-2].id))}}
-                    EditorSection("Contrast") {
-                        listOf(ImageToneNumericParameter.Contrast, ImageToneNumericParameter.MidtonePivot).forEach { tone(it) }
-                    }
-                    EditorGroup("Tonal range") {
-                        listOf(ImageToneNumericParameter.BlackToe, ImageToneNumericParameter.Shadows,
-                            ImageToneNumericParameter.Highlights, ImageToneNumericParameter.ShoulderWhitePoint).forEach { tone(it) }
-                    }
-                    EditorGroup("Color") {
-                        tone(ImageToneNumericParameter.Saturation)
-                        tone(ImageToneNumericParameter.Vibrance)
-                        tone(ImageToneNumericParameter.ColorRenderingStrength)
-                    }
-                    v.userLutProfiles.firstOrNull { it.id == v.selectedUserLutProfileId }?.let { profile ->
-                        EditorGroup("LUT profile") {
-                            EditorChoice("Input gamut",profile.inputGamut.label,LutGamut.entries.map{it.label}){send(SetUserLutInputGamut(profile.id,LutGamut.entries[it]))}
-                            EditorChoice("Input transfer",profile.inputTransfer.label,LutTransfer.entries.map{it.label}){send(SetUserLutInputTransfer(profile.id,LutTransfer.entries[it]))}
-                            EditorChoice("Output gamut",profile.outputGamut.label,LutGamut.entries.map{it.label}){send(SetUserLutOutputGamut(profile.id,LutGamut.entries[it]))}
-                            EditorChoice("Output transfer",profile.outputTransfer.label,LutTransfer.entries.map{it.label}){send(SetUserLutOutputTransfer(profile.id,LutTransfer.entries[it]))}
-                            EditorChoice("After LUT",profile.afterLut.label,AfterLutAction.entries.map{it.label}){send(SetUserLutAfterAction(profile.id,AfterLutAction.entries[it]))}
-                            profile.stages.forEach { lut ->
-                                EditorChoice(lut.fileName,"Edit",listOf("Move up","Move down","Remove")){when(it){
-                                    0->send(MoveUserLutStage(profile.id,lut.id,-1))
-                                    1->send(MoveUserLutStage(profile.id,lut.id,1))
-                                    else->send(RemoveUserLutStage(profile.id,lut.id))
-                                }}
-                            }
-                        }
-                    }
-                    TextButton(onClick={importLut(v.selectedUserLutProfileId)}){Text("+ Import LUT",style=EditorHeadingStyle,color=CaptureColors.AccentSoft)}
+                    EditorChoice("Profile",v.activeProfileLabel(),profiles){when(it){0->send(SetColorRenderProfile(ColorRenderProfile.RawrBase));1->send(SetColorRenderProfile(ColorRenderProfile.SRgb));else->send(SelectUserLutProfile(v.userLutProfiles[it-2].id))}}
+                    profileTone()
+                    importLutButton()
                 }
                 }
             }
@@ -553,7 +574,7 @@ internal fun RendererFilmGroup(section: FilmSimSection, look: FilmSimLook, dispa
                 }
             }
         }
-    }, content)
+    }, content = content)
 }
 
 private fun rendererFilmSectionFlags(section: FilmSimSection): List<FilmSimFlag> = when (section) {

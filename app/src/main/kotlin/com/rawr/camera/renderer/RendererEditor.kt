@@ -73,6 +73,7 @@ internal fun RendererEditorContent(
     onShadowLift: (com.rawr.camera.settings.model.AutoKeyExposure) -> Unit = {},
     onLocalTone: (Float) -> Unit = {}
 ) {
+    val openedLook = remember(job.id) { values.effectiveLook() }
     var waveformVisible by remember(job.id) { mutableStateOf(false) }
     var metadataVisible by remember(job.id) { mutableStateOf(false) }
     val waveform = preview.frame?.waveform
@@ -127,7 +128,7 @@ internal fun RendererEditorContent(
                         paneFraction = if (pane == 2) .72f else .45f
                         sideFraction = if (pane == 2) .55f else .38f
                     }) {
-                    RendererControls(selectedStage, values, dispatch, job, onSaveResolution, onImportLut, onShadowLift, onLocalTone)
+                    RendererControls(selectedStage, values, dispatch, job, onSaveResolution, onImportLut, onShadowLift, onLocalTone, openedLook)
                 }
             })
     }

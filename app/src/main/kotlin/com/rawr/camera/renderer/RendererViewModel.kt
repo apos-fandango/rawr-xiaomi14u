@@ -95,10 +95,21 @@ internal class RendererViewModel(application: Application) : AndroidViewModel(ap
             mutableEditor.value = selected?.let { job ->
                 val initial = RendererRecipe.decode(job.draft, settings.state.value)
                 var presets = initial.filmPresets to initial.agxLooks
+                var looks = initial.lookLibrary
                 RendererEditorSession(initial) {
                     store.updateDraft(job.id, it)
                     // Presets saved or edited here belong to the shared library.
                     // Push only this editor's own changes, never its stale copy.
+                    if (it.lookLibrary != looks) {
+                        val before = looks
+                        looks = it.lookLibrary
+                        settings.update { global ->
+                            val library = global.lookLibrary.withEdits(before, looks)
+                            // The camera's look in use follows an update unless it has changes of its own.
+                            val inUse = global.activeLookId?.takeIf { id -> global.look == global.lookLibrary.byId(id)?.look }
+                            global.copy(lookLibrary = library, look = inUse?.let { id -> library.byId(id)?.look } ?: global.look)
+                        }
+                    }
                     val next = it.filmPresets to it.agxLooks
                     if (next != presets) {
                         val before = presets

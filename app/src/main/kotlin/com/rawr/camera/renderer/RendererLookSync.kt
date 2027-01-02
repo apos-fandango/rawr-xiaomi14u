@@ -4,6 +4,8 @@ import com.rawr.camera.settings.architecture.SetColorRenderProfile
 import com.rawr.camera.settings.architecture.SettingsAction
 import com.rawr.camera.settings.model.AgxLookData
 import com.rawr.camera.settings.model.ColorRenderProfile
+import com.rawr.camera.settings.model.LookLibrary
+import com.rawr.camera.settings.model.LookSettings
 import com.rawr.camera.settings.model.LookTonemap
 import com.rawr.camera.settings.model.SettingsValues
 
@@ -13,27 +15,12 @@ import com.rawr.camera.settings.model.SettingsValues
  * the two and not the other, so the text stayed, or the picture did.
  */
 
-/** The profile's name, as rendered. */
-internal fun SettingsValues.editorProfileLabel(): String {
-    val lut = userLutProfiles.firstOrNull { it.id == selectedUserLutProfileId }?.takeIf { colorRenderProfile == ColorRenderProfile.UserLut }
-    val mapper = if (lookEngineEnabled) effectiveLook().tonemap else LookTonemap.Ntrl
-    return when {
-        lut != null -> lut.name.ifBlank { colorRenderProfile.label }
-        // Sigmoid, filmic rgb and the curves run on top of the RAWR profile.
-        colorRenderProfile == ColorRenderProfile.RawrBase && mapper.shaderKind != 0 -> mapper.label
-        else -> colorRenderProfile.label
-    }
-}
-
 /** [after] an editor action, with the look and the profile fields saying the same: the one the action changed leads. */
 internal fun lookAndProfileAlike(action: SettingsAction, before: SettingsValues, after: SettingsValues): SettingsValues {
     if (!after.lookEngineEnabled) return after
     if (before.look != after.look) {
         // The editor shows photos, whatever mode the camera is in.
-        val fields = after.copy(captureModeId = "photo").lookResolved().copy(captureModeId = after.captureModeId)
-        // A look knows no sRGB profile: one chosen here stays until another is.
-        val keepsSRgb = after.colorRenderProfile == ColorRenderProfile.SRgb && after.effectiveLook().tonemap == LookTonemap.Ntrl
-        return if (keepsSRgb) fields.copy(colorRenderProfile = ColorRenderProfile.SRgb) else fields
+        return after.copy(captureModeId = "photo").lookResolved().copy(captureModeId = after.captureModeId)
     }
     val agx = AgxLookData(after.agxPreset, after.agxValuesFor(after.agxPreset))
     val changed = action is SetColorRenderProfile || before.colorRenderProfile != after.colorRenderProfile ||
@@ -47,4 +34,36 @@ internal fun lookAndProfileAlike(action: SettingsAction, before: SettingsValues,
         ColorRenderProfile.UserLut -> look.copy(tonemap = LookTonemap.TechnicalLut, technicalLutId = after.selectedUserLutProfileId)
         else -> look.copy(tonemap = LookTonemap.Ntrl, technicalLutId = null)
     })
+}
+
+/** Whether [a] and [b] draw a photo alike: what a recipe keeps of a look (settings of stages that are off are not in it). */
+internal fun rendersAlike(a: LookSettings, b: LookSettings): Boolean =
+    a.renderProfile == b.renderProfile && a.filmOn == b.filmOn && a.lookLutId == b.lookLutId &&
+        (a.renderProfile != ColorRenderProfile.UserLut || a.technicalLutId == b.technicalLutId) &&
+        (a.renderProfile != ColorRenderProfile.AgX || (a.agx ?: AgxLookData.Rawr) == (b.agx ?: AgxLookData.Rawr)) &&
+        (!a.filmOn || a.film == b.film) && a.toControls().contentEquals(b.toControls())
+
+/**
+ * A photo's recipe has its look's settings and not its name. These values with the saved look they came from in use:
+ * [savedId] from an earlier edit, else the saved look that draws the same; none of them leaves the look nameless.
+ */
+internal fun SettingsValues.withKnownLook(savedId: String?): SettingsValues {
+    val current = look ?: return this
+    if (!lookEngineEnabled) return this
+    val own = if (current.renderProfile == ColorRenderProfile.AgX && current.agx == null)
+        current.copy(agx = AgxLookData(agxPreset, agxValuesFor(agxPreset))) else current
+    val named = lookLibrary.byId(savedId)
+    val same = named?.takeIf { rendersAlike(it.look, own) }
+        ?: if (named == null) lookLibrary.looks.firstOrNull { rendersAlike(it.look, own) } else null
+    return copy(look = same?.look ?: own, activeLookId = (same ?: named)?.id)
+}
+
+/** These looks with the ones added or changed between [before] and [after] (an editor's own edits, not its older copy). */
+internal fun LookLibrary.withEdits(before: LookLibrary, after: LookLibrary): LookLibrary = after.looks.fold(this) { all, edited ->
+    when {
+        before.byId(edited.id)?.look == edited.look -> all
+        all.byId(edited.id) != null -> all.save(edited.id, edited.look)
+        before.byId(edited.id) == null -> all.add(edited.name, edited.look, edited.id)
+        else -> all  // deleted in the camera meanwhile
+    }
 }

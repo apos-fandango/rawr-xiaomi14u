@@ -58,6 +58,8 @@ internal fun reduceAppSettings(
     is SetLook -> {
         state.withValues(state.values.copy(look = action.look))
     }
+    is SetEditorLook -> state.withValues(
+        state.values.copy(look = action.look, activeLookId = action.activeLookId, lookLibrary = action.library))
 
     is SetCustomGpuDriverEnabled -> {
         state.withValues(

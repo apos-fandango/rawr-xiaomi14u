@@ -103,6 +103,8 @@ internal object RendererRecipe {
             it.with(AgxParameter.WhiteEv, maxOf(it.valueOf(AgxParameter.WhiteEv), white))
         }
         val values = v.copy(colorRenderProfile = ColorRenderProfile.AgX, agxPreset = AgxPreset.Rawr,
+            // With looks on, film and the tone mapper are the look's.
+            look = v.look?.copy(filmOn = false, tonemap = LookTonemap.AgX, agx = AgxLookData(AgxPreset.Rawr, agx)),
             selectedAgxLookId = null, selectedUserLutProfileId = null, filmSimEnabled = false,
             agxValues = v.agxValues + (AgxPreset.Rawr to agx),
             localToneTuning = v.localToneTuning.copy(highlightsEv = 2.5f, boostLocalContrast = true).sanitized())
@@ -127,6 +129,7 @@ internal object RendererRecipe {
 
     fun encode(v: SettingsValues): String = JSONObject(CaptureRecipe.encode(v)).apply {
         put("editorFilmPresetId", v.filmPresetId())
+        if (v.lookEngineEnabled) put("editorLookId", v.activeLookId ?: "")
         put("editorProfiles", LutProfileCodec.encode(v.userLutProfiles))
         put("editorTones", JSONObject().apply {
             put("rawr", LutProfileCodec.encodeTone(v.rawrBaseTone))
@@ -400,7 +403,8 @@ internal object RendererRecipe {
             ))
         // The recipe stores film as plain fields; with the look engine on the editor reads it from the look.
         return if (decoded.lookEngineEnabled) decoded.copy(look = decoded.look?.copy(
-            filmOn = decoded.filmSimEnabled, film = decoded.filmSimLook, filmPresetId = decoded.selectedFilmPresetId)) else decoded
+            filmOn = decoded.filmSimEnabled, film = decoded.filmSimLook, filmPresetId = decoded.selectedFilmPresetId))
+            .withKnownLook(j.optString("editorLookId").takeIf { it.isNotBlank() }) else decoded
     }
     fun neutral(library: SettingsValues): SettingsValues = SettingsCatalog.initialState().values.copy(
         userLutProfiles = library.userLutProfiles, filmPresets = library.filmPresets, agxLooks = library.agxLooks,

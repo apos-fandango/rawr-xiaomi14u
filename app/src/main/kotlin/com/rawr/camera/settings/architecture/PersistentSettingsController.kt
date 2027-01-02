@@ -103,7 +103,7 @@ class PersistentSettingsController(
             is SetSaveLocationTree, is SetPipelineDiagnosticsEnabled, is SetPowerReadoutEnabled, is SetExperimentalZeroCopyEnabled,
             is SetSaveBaseDng, is SetHotPixelCleanup, is SetHotPixelStrength, is SetKeepBrightAreas, is SetExperimentalMultiframeEnabled, is SetUltraHdrEnabled, is SetAePriorityDisabled, is SetFaceDetectionEnabled,
             is SetRawrAeSettings,
-            is SetPersistentEngineEnabled, is SetLookEngineEnabled, is SetLook, is SetCustomGpuDriverEnabled, is SetCustomGpuDriverInstalled,
+            is SetPersistentEngineEnabled, is SetLookEngineEnabled, is SetLook, is SetEditorLook, is SetCustomGpuDriverEnabled, is SetCustomGpuDriverInstalled,
             is SetPersistZslRingEnabled, is SetPersistZslRingOnShutterEnabled -> reduceAppSettings(state, action)
 
             is SetChoice -> reduceChoiceSettings(state, action)

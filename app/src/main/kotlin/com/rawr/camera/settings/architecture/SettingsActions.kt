@@ -155,6 +155,12 @@ data class SetPersistentEngineEnabled(val enabled: Boolean) : SettingsApplicatio
 
 data class SetLookEngineEnabled(val enabled: Boolean) : SettingsApplicationAction
 data class SetLook(val look: com.rawr.camera.settings.model.LookSettings) : SettingsApplicationAction
+/** X14U: the DNG editor's look in use, which saved look it came from (null: none of them) and the looks themselves. */
+data class SetEditorLook(
+    val look: com.rawr.camera.settings.model.LookSettings,
+    val activeLookId: String?,
+    val library: com.rawr.camera.settings.model.LookLibrary
+) : SettingsApplicationAction
 
 /** Look library edits (Settings > Image > Rextone, the capture screen drawer). */
 data class SelectLook(val id: String) : SettingsApplicationAction
