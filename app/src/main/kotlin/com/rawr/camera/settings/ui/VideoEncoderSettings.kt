@@ -315,12 +315,12 @@ private fun RawVideoGroup() {
     }
     SettingsGroup(
         title = "RAW Video",
-        description = "In testing. The whole sensor, every frame, losslessly compressed: one .rraw file in Documents/Rawr RAW, 10 GB a minute or more at 30 fps. Looks, film, LOG and stabilisation aren't in it. Convert a clip to CinemaDNG to edit it."
+        description = "In testing. The sensor's own frames, losslessly compressed: one .rraw file in Documents/Rawr RAW, 10 GB a minute or more at 30 fps. Looks, film, LOG and stabilisation aren't in it. Convert a clip to CinemaDNG to edit it."
     ) {
         SettingsSwitchRow(
             title = "Record RAW",
             checked = on,
-            supportingText = "Instead of HEVC. Pick OPEN in the size menu to see the whole frame.",
+            supportingText = "Instead of HEVC. Pick OPEN in the size menu for the whole 4:3 sensor.",
             testTag = "raw_video_on"
         ) { com.rawr.camera.video.RawVideoSettings.set(it) }
         SettingDivider()
